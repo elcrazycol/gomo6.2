@@ -549,11 +549,18 @@ export const MessageComposer = memo(function MessageComposer({
   // Opt-in only: the strip used to appear in every dev build, which put a green
   // panel over the chat for anyone running the dev stack (it is not something a
   // messenger user should have to ignore). Enable it when debugging:
+  //   ?kb-diag=1 in the URL (a phone has no console) or
   //   localStorage.setItem("kb-diag", "1")  + reload
   // and remove the key (or clear site data) to get rid of it.
   useEffect(() => {
+    let fromUrl = false;
+    try {
+      fromUrl = new URLSearchParams(window.location.search).get("kb-diag") === "1";
+    } catch {
+      fromUrl = false;
+    }
     const enabled =
-      typeof localStorage !== "undefined" && localStorage.getItem("kb-diag") === "1";
+      fromUrl || (typeof localStorage !== "undefined" && localStorage.getItem("kb-diag") === "1");
     if (!enabled) return;
     const strip = document.createElement("div");
     strip.id = "kb-diag";
