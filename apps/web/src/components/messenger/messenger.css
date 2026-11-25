@@ -2805,7 +2805,12 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
    ever paint above a panel-level scrim — the selected message and its panel
    would end up BEHIND the blur. Blurring each sibling surface directly
    (excluding .is-menu-host) keeps the selected message crisp in every
-   stacking context, mobile and desktop alike. */
+   stacking context, mobile and desktop alike.
+
+   The blur is deliberately light: it only has to push the rest of the chat
+   out of focus, not erase it. The selected bubble carries the weight instead
+   (see the highlight rule below), so the reader keeps the context of the
+   conversation around the message they grabbed. */
 .chat-panel.has-message-menu .chat-header-group,
 .chat-panel.has-message-menu .composer,
 .chat-panel.has-message-menu .notes-key-banner,
@@ -2813,8 +2818,8 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
 .chat-panel.has-message-menu .scroll-to-bottom-btn,
 .chat-panel.has-message-menu .msg-history-loader,
 .chat-panel.has-message-menu .message-row:not(.is-menu-host) {
-  filter: blur(6px) brightness(0.85);
-  opacity: 0.55;
+  filter: blur(2px) brightness(0.94);
+  opacity: 0.72;
   transition: filter 0.18s ease, opacity 0.18s ease;
 }
 
@@ -2829,10 +2834,21 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   z-index: 55;
 }
 
-/* Mark the floated copy as the selected message. */
-.msg-action-lift .message-bubble {
-  background: oklch(var(--primary) / 0.08);
-  box-shadow: 0 0 0 1px oklch(var(--primary) / 0.3);
+/* Mark the floated copy as the selected message: a firmer primary tint, a
+   crisp ring that reads on both light and dark palettes, and a soft elevation
+   so the bubble sits ABOVE the chat instead of merely recolouring.
+   The base is OPAQUE on purpose: the copy is lifted over the chat, and a
+   translucent bubble lets the blurred conversation behind it show through
+   (visible as doubled text once the blur is light). The tint is an INSET
+   shadow, so it lands on top of the bubble's own surface while the content
+   stays crisp above it. The three-class selector outranks the later
+   `.message-bubble.is-mine` surface rules without `!important`. */
+.msg-action-lift .msg-action-lift-bubble .message-bubble {
+  background: oklch(var(--card));
+  box-shadow:
+    inset 0 0 0 100px oklch(var(--primary) / 0.12),
+    0 0 0 1.5px oklch(var(--primary) / 0.45),
+    0 10px 28px oklch(0 0 0 / 0.14);
 }
 
 /* Prevent text selection on message bubbles — use "Копировать" menu item instead */
