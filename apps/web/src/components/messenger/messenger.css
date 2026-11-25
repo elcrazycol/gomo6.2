@@ -2863,24 +2863,34 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
    so the bubble sits ABOVE the chat instead of merely recolouring.
    The base is OPAQUE on purpose: the copy is lifted over the chat, and a
    translucent bubble lets the blurred conversation behind it show through
-   (visible as doubled text once the blur is light). The tint is an INSET
-   shadow, so it lands on top of the bubble's own surface while the content
-   stays crisp above it. The three-class selector outranks the later
-   `.message-bubble.is-mine` surface rules without `!important`. */
+   (visible as doubled text once the blur is light). It is also the EXACT
+   surface the real bubble is composited on, with the same 11% primary wash,
+   because the highlight fades out just before the hand-off: a copy ending on
+   bare white would flash white for one frame when the real bubble returns.
+   The three-class selector outranks the later `.message-bubble.is-mine`
+   surface rules without `!important`. */
 .msg-action-lift .msg-action-lift-bubble .message-bubble {
-  background: oklch(var(--card));
+  --msg-selected-tint: 0.11;
+  background: oklch(var(--background));
   box-shadow:
-    inset 0 0 0 100px oklch(var(--primary) / 0.12),
+    inset 0 0 0 100px oklch(var(--primary) / var(--msg-selected-tint)),
     0 0 0 1.5px oklch(var(--primary) / 0.45),
     0 10px 28px oklch(0 0 0 / 0.14);
   /* The "selected" look is part of the gesture, not a state that appears:
-     the ring, tint and elevation breathe in while the panel springs out, and
+     the ring and elevation breathe in while the panel springs out, and
      breathe out while the copy goes home. */
   animation: msg-selected-in 0.16s ease-out both;
 }
 
-/* Exit: the highlight is gone by the time the copy lands, so the hand-off to
-   the real bubble (which carries no highlight) changes nothing. */
+/* Received messages sit on the card surface, not on a primary wash. */
+.msg-action-lift .msg-action-lift-bubble .message-bubble:not(.is-mine) {
+  --msg-selected-tint: 0;
+  background: oklch(var(--card));
+}
+
+/* Exit: ring and elevation are gone by the time the copy lands, while the
+   fill settles on the real bubble's own colour — the hand-off changes
+   nothing, not even for a frame. */
 .msg-action-lift.is-closing .msg-action-lift-bubble .message-bubble {
   animation: msg-selected-out 0.16s ease-in both;
 }
@@ -2897,7 +2907,7 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
 @keyframes msg-selected-out {
   to {
     box-shadow:
-      inset 0 0 0 100px oklch(var(--primary) / 0),
+      inset 0 0 0 100px oklch(var(--primary) / var(--msg-selected-tint)),
       0 0 0 1.5px oklch(var(--primary) / 0),
       0 10px 28px oklch(0 0 0 / 0);
   }
