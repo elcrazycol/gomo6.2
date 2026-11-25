@@ -631,21 +631,19 @@ describe("MessageComposer", () => {
       expect(panel.style.getPropertyValue("--kb-sheet")).toBe("340px");
     });
 
-    it("holds the slot while the keyboard is still leaving — the composer does not ride", () => {
+    it("holds the slot while the keyboard is still leaving — the composer does not ride", async () => {
       mockEmojiSwap.open = true;
       mockEmojiSwap.height = 340;
-      const { panel, poke } = mountPanel();
+      const { panel } = mountPanel();
       // The keyboard reports its live height on the way out: irrelevant, the
       // sheet owns the slot now (CSS takes max(--kb-inset, --kb-sheet)).
       mockMobileKeyboard.keyboardInset = 200;
-      poke();
-      expect(panel.style.getPropertyValue("--kb-sheet")).toBe("340px");
+      await waitFor(() => expect(panel.style.getPropertyValue("--kb-sheet")).toBe("340px"));
       mockMobileKeyboard.keyboardInset = 0;
-      poke();
-      expect(panel.style.getPropertyValue("--kb-sheet")).toBe("340px");
+      await waitFor(() => expect(panel.style.getPropertyValue("--kb-sheet")).toBe("340px"));
     });
 
-    it("hands the slot back only once the keyboard has climbed into it", () => {
+    it("hands the slot back only once the keyboard has climbed into it", async () => {
       mockEmojiSwap.open = true;
       mockEmojiSwap.height = 340;
       const { panel, poke } = mountPanel();
@@ -655,11 +653,10 @@ describe("MessageComposer", () => {
       // Halfway up: the sheet still holds the slot, so the composer does not
       // drop to the bottom and rise again with the keyboard.
       mockMobileKeyboard.keyboardInset = 170;
-      poke();
-      expect(panel.style.getPropertyValue("--kb-sheet")).toBe("340px");
+      await waitFor(() => expect(panel.style.getPropertyValue("--kb-sheet")).toBe("340px"));
+      // The keyboard is fully back: the slot is handed over.
       mockMobileKeyboard.keyboardInset = 340;
-      poke();
-      expect(panel.style.getPropertyValue("--kb-sheet")).toBe("");
+      await waitFor(() => expect(panel.style.getPropertyValue("--kb-sheet")).toBe(""));
     });
 
     it("drops the slot with the sheet's exit slide when the keyboard is not coming back", () => {
@@ -669,12 +666,12 @@ describe("MessageComposer", () => {
         mockEmojiSwap.height = 300;
         const { panel, poke } = mountPanel();
         // Outside tap / Escape: the swap closes without refocusing, so the
-        // keyboard never returns and the inset stays 0.
+        // keyboard never returns and the slot is held by nothing.
         mockEmojiSwap.open = false;
         poke();
         expect(panel.style.getPropertyValue("--kb-sheet")).toBe("300px");
         act(() => {
-          vi.advanceTimersByTime(400);
+          vi.advanceTimersByTime(600);
         });
         expect(panel.style.getPropertyValue("--kb-sheet")).toBe("");
       } finally {

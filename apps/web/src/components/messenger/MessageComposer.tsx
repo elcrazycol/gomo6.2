@@ -137,7 +137,7 @@ export const MessageComposer = memo(function MessageComposer({
   // (useEmojiKeyboardSwap): only one of them can occupy the keyboard's space
   // at a time. `activeSheet` tells which one is up.
   const swap = useEmojiKeyboardSwap(editorRef);
-  const { keyboardInset, isTouch } = useMobileKeyboard();
+  const { isTouch } = useMobileKeyboard();
   const [activeSheet, setActiveSheet] = useState<"emoji" | "attach" | null>(null);
   /**
    * The keyboard slot belongs to the emoji panel unless the attach sheet owns it.
@@ -502,23 +502,43 @@ export const MessageComposer = memo(function MessageComposer({
       return;
     }
 
-    if (sheetSlotRef.current === 0) return;
-    // Plain DOM writes: the slot is geometry, not UI state — a timer that
-    // releases it must not schedule a render.
+    const held = sheetSlotRef.current;
+    if (held === 0) return;
+    // Plain DOM writes: the slot is geometry, not UI state — neither the poll
+    // nor the timer may schedule a render.
     const release = () => {
       sheetSlotRef.current = 0;
       chatPanel.style.removeProperty("--kb-sheet");
     };
-    // The keyboard already owns the slot again (refocus landed, inset climbed).
-    if (keyboardInset >= sheetSlotRef.current - 4) {
-      release();
-      return;
-    }
-    // Not coming back (outside tap / Escape): the sheet's exit slide is the
-    // only motion left, so drop the slot with it.
-    const timer = setTimeout(release, 320);
-    return () => clearTimeout(timer);
-  }, [swap.open, swap.height, keyboardInset]);
+    // Hand back only when the keyboard has ACTUALLY taken the slot over. The
+    // signal has to be engine-agnostic: on Android `keyboardInset` stays 0 (the
+    // layout gives the space back instead), while `keyboardHeight` grows with
+    // the keyboard on every engine. Read it off the module per frame — routing
+    // it through React state would re-render the messenger on every keyboard
+    // frame of the hand-over.
+    let raf = 0;
+    const poll = () => {
+      const kb = getMobileKeyboardState();
+      if (Math.max(kb.keyboardInset, kb.keyboardHeight) >= held - 4) {
+        release();
+        return;
+      }
+      raf = requestAnimationFrame(poll);
+    };
+    raf = requestAnimationFrame(poll);
+    // The two closes are different: the trigger re-focuses the editor (the
+    // keyboard is on its way, so the poll above is what ends the hold), while
+    // an outside tap / Escape leaves focus nowhere — then the sheet's exit
+    // slide is the only motion left and the slot goes with it. The timers are
+    // only a safety net for a keyboard that never arrives.
+    const keyboardReturning =
+      typeof document !== "undefined" && isEditableElement(document.activeElement);
+    const timer = setTimeout(release, keyboardReturning ? 1200 : 320);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(timer);
+    };
+  }, [swap.open, swap.height]);
 
   // Keyboard-geometry diagnostics strip: live numbers pinned to the screen
   // (visualViewport vs state vs the composer's sheet slot). The whole

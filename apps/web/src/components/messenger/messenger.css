@@ -4324,7 +4324,9 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
      box, so the native `bottom` is ignored. */
   .kbmode-track .chat-panel {
     bottom: 0;
-    height: var(--app-vh, 100dvh);
+    /* The visible height already accounts for the keyboard; the sheet still
+       takes its slot out of it (the two are never up at the same time). */
+    height: calc(var(--app-vh, 100dvh) - var(--kb-sheet, 0px));
   }
 
   /* ── Floating composer (Telegram's phone layout) ──────────────────────────
