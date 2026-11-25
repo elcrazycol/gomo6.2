@@ -2789,10 +2789,10 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
    (excluding .is-menu-host) keeps the selected message crisp in every
    stacking context, mobile and desktop alike.
 
-   The blur is deliberately light: it only has to push the rest of the chat
-   out of focus, not erase it. The selected bubble carries the weight instead
-   (see the highlight rule below), so the reader keeps the context of the
-   conversation around the message they grabbed. */
+   The blur is gone on purpose: the dim alone already drops the chat back,
+   and the selected bubble carries the weight (see the highlight rule below),
+   so the reader keeps the conversation around the message they grabbed —
+   soft and calm instead of frosted. */
 .chat-panel.has-message-menu .chat-header-group,
 .chat-panel.has-message-menu .composer,
 .chat-panel.has-message-menu .notes-key-banner,
@@ -2800,7 +2800,7 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
 .chat-panel.has-message-menu .scroll-to-bottom-btn,
 .chat-panel.has-message-menu .msg-history-loader,
 .chat-panel.has-message-menu .message-row:not(.is-menu-host) {
-  filter: blur(2px) brightness(0.94);
+  filter: brightness(0.94);
   opacity: 0.72;
   transition: filter 0.18s ease, opacity 0.18s ease;
 }
