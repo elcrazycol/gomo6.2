@@ -71,11 +71,20 @@ tree, in order:
    rises" feel), capped at the default 800px. The glide target is the zero-height
    trigger *after* the content, so it lands on the real bottom, not one sentinel
    above it.
-4. **An explicit "to the newest message"** (the FAB) — Telegram Web's
-   scroll-to-bottom button: the distance the reader cannot see is *cut*, and the
-   last ≤500px glides down (`maxDistance: 500, forceDirection: 'down'`). Gliding
-   through thousands of pixels reads as a hang; a jump with no glide at all reads
-   as a teleport. This is the middle ground the reference client settled on.
+4. **An explicit "to the newest message"** (the FAB, and the send gesture) —
+   Telegram Web's scroll-to-bottom button: the distance the reader cannot see is
+   *cut*, and the last ≤500px glides down (`maxDistance: 500, forceDirection:
+   'down'`). Gliding through thousands of pixels reads as a hang; a jump with no
+   glide at all reads as a teleport. This is the middle ground the reference
+   client settled on. Two guards keep it honest:
+   - the run-up is capped by the distance itself (`min(500, distance)`), so a
+     short chat never starts the glide at the very top… and
+   - from the bottom it is a **no-op**. `ChatView` calls `scrollToBottom()` on
+     the frame after a send; by then the arrival is already at the bottom, and a
+     fixed 500px run-up would start *above* the reader and drag the chat up
+     before bringing it back — the send-time jerk. Following the tail costs
+     nothing there: the commit itself glides (or pins).
+
 5. **The reader was at the bottom** — pin with the sentinel
    (`scrollTop = 1e7`, which the engine clamps to the new maximum). This single
    write keeps a growing list glued, whatever grew and on which side.

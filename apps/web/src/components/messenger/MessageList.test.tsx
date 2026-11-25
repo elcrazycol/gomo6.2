@@ -242,6 +242,39 @@ function restoreLayout() {
   }
 }
 
+/** The app's real motion: springs/glides run over frames instead of landing in one. */
+function useRealMotion() {
+  window.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  })) as unknown as typeof window.matchMedia;
+}
+
+/**
+ * Every `scrollTop` value written to ONE scroller, in order. The engine's
+ * visible jumps are exactly its writes, so a test can assert where a movement
+ * started without sampling frames.
+ */
+function trackScrollWrites(scroller: HTMLElement) {
+  const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollTop")!;
+  const writes: number[] = [];
+  Object.defineProperty(HTMLElement.prototype, "scrollTop", {
+    configurable: true,
+    get: descriptor.get,
+    set(this: HTMLElement, value: number) {
+      if (this === scroller) writes.push(value);
+      descriptor.set!.call(this, value);
+    },
+  });
+  return { values: () => writes };
+}
+
 // ── Fixtures ───────────────────────────────────────────────────────────────
 
 const makeMessage = (id: string, overrides: Partial<MessageView> = {}): MessageView => ({
@@ -945,12 +978,67 @@ describe("MessageList — the engine's own discipline", () => {
   it("ticks when the reader asks to jump to the newest message", async () => {
     const ref = createRef<MessageListHandle>();
     setStore({ messages: longList(200) });
-    await mountList({}, ref);
+    const { container } = await mountList({}, ref);
+    // The button only exists up in history: from the bottom there is nothing to
+    // jump to (see the next test).
+    await scrollTo(container, 0);
+    await settle();
     mockHaptics.tick.mockClear();
 
     act(() => ref.current?.scrollToBottom());
 
     expect(mockHaptics.tick).toHaveBeenCalledWith(10);
+  });
+
+  it("does not navigate or tick when the newest message is already in view", async () => {
+    const ref = createRef<MessageListHandle>();
+    setStore({ messages: longList(200) });
+    const { container } = await mountList({}, ref);
+    const scroller = scrollerOf(container);
+    const bottom = bottomOf(container);
+    expect(scrollTopValue).toBe(bottom);
+
+    // Sending calls `scrollToBottom` on the next frame, and the arrival commit
+    // has already placed the reader on the newest row by then. A run-up glide
+    // from here would drag the chat up 500px and bring it back — the jerk that
+    // made every send jump.
+    const writes = trackScrollWrites(scroller);
+    mockHaptics.tick.mockClear();
+    act(() => ref.current?.scrollToBottom());
+    await flushCommit();
+
+    expect(writes.values()).toEqual([]);
+    expect(mockHaptics.tick).not.toHaveBeenCalled();
+    expect(scrollTopValue).toBe(bottom);
+  });
+
+  it("covers only the distance that is actually unseen on the way to the newest row", async () => {
+    // A glide is a real animation here: it must START where the reader is, not
+    // 500px above them just because that is the button's run-up.
+    useRealMotion();
+    const ref = createRef<MessageListHandle>();
+    setStore({ messages: longList(40) });
+    const { container } = await mountList({}, ref);
+    const bottom = bottomOf(container);
+
+    // 300px from the bottom: less than the 500px the button would cover.
+    await scrollTo(container, bottom - 300);
+    const from = scrollTopValue;
+    expect(from).toBe(bottom - 300);
+
+    const writes = trackScrollWrites(scrollerOf(container));
+    act(() => ref.current?.scrollToBottom());
+    await flushCommit();
+
+    // Never above the reader's own position (the old `forceDirection` run-up
+    // began at `target - 500`, i.e. 200px above them, and in a short chat it
+    // began at the very top).
+    expect(writes.values().every((value) => value >= from - 0.5)).toBe(true);
+    expect(writes.values()[0]).toBeGreaterThanOrEqual(from);
+
+    // …and it still ends on the newest row.
+    await settle();
+    expect(scrollTopValue).toBe(bottom);
   });
 
   it("does not flash the newest-message button while an arrival is settling", async () => {
