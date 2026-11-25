@@ -36,14 +36,13 @@
       })();
     </script>
     <meta charset="UTF-8" />
-    <!-- Deliberately NO interactive-widget=resizes-content. The messenger keeps
-     its layout height constant and lifts the chat panel with one compositor-only
-     translate driven by visualViewport (lib/mobileKeyboard.ts). Letting Android
-     resize the layout viewport made every list row re-layout on each keyboard
-     frame — the "not smooth on Android" report. The default resizes-visual keeps
-     the layout still and only shrinks the visual viewport, which is what the
-     inset reads. -->
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <!-- The keyboard resizes the LAYOUT viewport on Android (Chrome 108+,
+     Firefox 132+, Samsung Internet 21+): with a flex/grid page the composer
+     then rides above the keyboard in the same frame as the keyboard itself —
+     no JS, no translate, nothing to fall out of sync. iOS ignores the hint
+     (WebKit bug 259770), so lib/mobileKeyboard.ts carries the inset there and
+     the chat panel's bottom edge follows it. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>gomo6</title>
     <meta name="description" content="gomo6 — социальная сеть с мессенджером, досками и обсуждениями." />
     <meta name="author" content="gomo6" />

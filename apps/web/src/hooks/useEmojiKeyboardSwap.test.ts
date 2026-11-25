@@ -10,7 +10,7 @@ vi.mock("@/lib/mobileKeyboard", () => ({
 }));
 
 vi.mock("@/hooks/useMobileKeyboard", () => ({
-  useMobileKeyboard: () => ({ isTouch: true, isOpen: false, keyboardInset: 0, viewportHeight: 800 }),
+  useMobileKeyboard: () => ({ isTouch: true, isOpen: false, keyboardInset: 0, keyboardHeight: 0, viewportHeight: 800 }),
 }));
 
 import { useEmojiKeyboardSwap } from "./useEmojiKeyboardSwap";
@@ -18,7 +18,7 @@ import { useEmojiKeyboardSwap } from "./useEmojiKeyboardSwap";
 describe("useEmojiKeyboardSwap", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockGetState.mockReturnValue({ isTouch: true, isOpen: true, keyboardInset: 300, viewportHeight: 500 });
+    mockGetState.mockReturnValue({ isTouch: true, isOpen: true, keyboardInset: 0, keyboardHeight: 300, viewportHeight: 500 });
     mockIsEditable.mockReturnValue(true);
   });
 
@@ -56,14 +56,14 @@ describe("useEmojiKeyboardSwap", () => {
     act(() => result.current.toggle());
 
     expect(result.current.open).toBe(true);
-    expect(result.current.height).toBe(300); // exact keyboard inset
+    expect(result.current.height).toBe(300); // the keyboard's real height
     expect(blurSpy).toHaveBeenCalled();
 
     el.remove();
   });
 
   it("falls back to a provisional height when the keyboard was never open", () => {
-    mockGetState.mockReturnValue({ isTouch: true, isOpen: false, keyboardInset: 0, viewportHeight: 800 });
+    mockGetState.mockReturnValue({ isTouch: true, isOpen: false, keyboardInset: 0, keyboardHeight: 0, viewportHeight: 800 });
     Object.defineProperty(window, "innerHeight", { value: 800, configurable: true });
     mockIsEditable.mockReturnValue(false);
 

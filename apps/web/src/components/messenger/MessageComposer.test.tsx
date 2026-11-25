@@ -238,6 +238,7 @@ describe("MessageComposer", () => {
     editorSpies.clearCalls = 0;
     editorSpies.events.length = 0;
     mockEmojiSwap.open = false;
+    mockEmojiSwap.height = 0;
     mockEmojiSwap.isTouch = false;
     mockEmojiSwap.isSheetVisible = () => false;
     mockEmojiSwap.toggle = vi.fn();
@@ -246,6 +247,7 @@ describe("MessageComposer", () => {
       void refocus;
     });
     mockMobileKeyboard.keyboardInset = 0;
+    mockMobileKeyboard.keyboardHeight = 0;
     mockMobileKeyboard.viewportHeight = 0;
     mockMobileKeyboard.isTouch = false;
     delete editorSpies.mockEditor.state;
@@ -416,61 +418,6 @@ describe("MessageComposer", () => {
     // The emoji picker is no longer the active sheet — the swap stays up,
     // only the slot's content switched.
     expect(screen.getByTestId("emoji-picker")).toHaveAttribute("data-swap-open", "false");
-  });
-
-  it("keyboard slot: freezes the lift at the full visual slot (URL bar included), releases it in one step on close", async () => {
-    mockEmojiSwap.height = 300;
-    mockMobileKeyboard.keyboardInset = 0;
-    // The keyboard was up with the iOS URL bar expanded: the full slot delta
-    // (innerHeight − visualViewport.height) exceeds the keyboard's own height.
-    mockMobileKeyboard.viewportHeight = window.innerHeight - 360; // delta = 360
-    const { container, rerender } = render(
-      <div className="chat-panel">
-        <MessageComposer
-          draft=""
-          setDraft={vi.fn()}
-          isSending={false}
-          onSend={vi.fn()}
-          composerRef={{ current: null }}
-        />
-      </div>,
-    );
-    const panel = container.querySelector(".chat-panel") as HTMLElement;
-    const textarea = screen.getByPlaceholderText("Напиши сообщение...") as HTMLTextAreaElement;
-    // Re-render so the lift effect sees the mutated keyboard mock values.
-    const poke = () => rerender(
-      <div className="chat-panel">
-        <MessageComposer
-          draft=""
-          setDraft={vi.fn()}
-          isSending={false}
-          onSend={vi.fn()}
-          composerRef={{ current: null }}
-        />
-      </div>,
-    );
-    // Open the sheet: the lift freezes at the FULL slot (360), not the
-    // keyboard height (300) — otherwise the panel would get less space than
-    // the keyboard and the composer would sit a hair low.
-    mockEmojiSwap.open = true;
-    poke();
-    await waitFor(() => expect(panel.style.getPropertyValue("--kb-inset")).toBe("360px"));
-    // Close with the keyboard returning (tap on the editor): the local freeze
-    // is removed in ONE step — no hold, no glide. From here the live global
-    // geometry owns the composer (the keyboard rides up with it).
-    textarea.focus();
-    mockEmojiSwap.open = false;
-    mockMobileKeyboard.keyboardInset = 0;
-    poke();
-    expect(panel.style.getPropertyValue("--kb-inset")).toBe("");
-    // The keyboard is back at its full height — the local override stays gone:
-    // the global variable (not the freeze) positions the composer now.
-    mockMobileKeyboard.keyboardInset = 360;
-    poke();
-    expect(panel.style.getPropertyValue("--kb-inset")).toBe("");
-    mockMobileKeyboard.viewportHeight = window.innerHeight - 359;
-    poke();
-    expect(panel.style.getPropertyValue("--kb-inset")).toBe("");
   });
 
   it("keeps the full input height regardless of focus, paperclip always on the left", () => {
@@ -652,732 +599,104 @@ describe("MessageComposer", () => {
   });
 
   describe("emoji panel ↔ keyboard", () => {
-    it("keeps the chat panel's bottom at the emoji panel height while it is open", () => {
+    /**
+     * Mount the composer inside a chat panel — the element that owns the
+     * bottom slot (`--kb-sheet`, see messenger.css). The keyboard's own slot
+     * (`--kb-inset`) belongs to lib/mobileKeyboard and is mocked here.
+     */
+    const mountPanel = () => {
+      const tree = () => (
+        <div className="chat-panel">
+          <MessageComposer
+            draft=""
+            setDraft={vi.fn()}
+            isSending={false}
+            onSend={vi.fn()}
+            composerRef={{ current: null }}
+          />
+        </div>
+      );
+      const view = render(tree());
+      const panel = view.container.querySelector(".chat-panel") as HTMLElement;
+      // A re-render is how a test delivers new mock keyboard values (the real
+      // component re-renders from useSyncExternalStore).
+      const poke = () => view.rerender(tree());
+      return { panel, poke };
+    };
+
+    it("gives the panel the sheet's slot the moment it opens (no flash at the bottom)", () => {
       mockEmojiSwap.open = true;
       mockEmojiSwap.height = 340;
-      // The keyboard is up at the panel height when the swap opens (realistic).
-      mockMobileKeyboard.keyboardInset = 340;
-      // No URL bar: the keyboard occupied the full delta (innerHeight − vv).
-      mockMobileKeyboard.viewportHeight = window.innerHeight - 340;
-      const { container } = render(
-        <div className="chat-panel">
-          <MessageComposer
-            draft=""
-            setDraft={vi.fn()}
-            isSending={false}
-            onSend={vi.fn()}
-            composerRef={{ current: null }}
-          />
-        </div>,
-      );
-      const chatPanel = container.querySelector(".chat-panel") as HTMLElement;
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("340px");
+      const { panel } = mountPanel();
+      expect(panel.style.getPropertyValue("--kb-sheet")).toBe("340px");
     });
 
-    it("releases the lift once the swap panel is gone", () => {
-      mockEmojiSwap.open = false;
-      mockEmojiSwap.height = 0;
-      const { container } = render(
-        <div className="chat-panel">
-          <MessageComposer
-            draft=""
-            setDraft={vi.fn()}
-            isSending={false}
-            onSend={vi.fn()}
-            composerRef={{ current: null }}
-          />
-        </div>,
-      );
-      const chatPanel = container.querySelector(".chat-panel") as HTMLElement;
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("");
-    });
-
-    it("keeps the composer glued to the panel while it is open, even when the keyboard height matches at swap time", () => {
-      // At the moment the swap opens the keyboard is still up at the panel
-      // height — the handoff must not fire then (it would drop the lift and
-      // the composer would fall under the panel as the keyboard dismisses).
+    it("holds the slot while the keyboard is still leaving — the composer does not ride", () => {
       mockEmojiSwap.open = true;
       mockEmojiSwap.height = 340;
-      mockMobileKeyboard.keyboardInset = 340;
-      mockMobileKeyboard.viewportHeight = window.innerHeight - 340;
-      const { container, rerender } = render(
-        <div className="chat-panel">
-          <MessageComposer
-            draft=""
-            setDraft={vi.fn()}
-            isSending={false}
-            onSend={vi.fn()}
-            composerRef={{ current: null }}
-          />
-        </div>,
-      );
-      const chatPanel = container.querySelector(".chat-panel") as HTMLElement;
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("340px");
-
-      // The keyboard dismisses (inset → 0) — the composer must NOT follow it
-      // down; the panel now occupies that space.
+      const { panel, poke } = mountPanel();
+      // The keyboard reports its live height on the way out: irrelevant, the
+      // sheet owns the slot now (CSS takes max(--kb-inset, --kb-sheet)).
+      mockMobileKeyboard.keyboardInset = 200;
+      poke();
+      expect(panel.style.getPropertyValue("--kb-sheet")).toBe("340px");
       mockMobileKeyboard.keyboardInset = 0;
-      rerender(
-        <div className="chat-panel">
-          <MessageComposer
-            draft=""
-            setDraft={vi.fn()}
-            isSending={false}
-            onSend={vi.fn()}
-            composerRef={{ current: null }}
-          />
-        </div>,
-      );
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("340px");
+      poke();
+      expect(panel.style.getPropertyValue("--kb-sheet")).toBe("340px");
     });
 
-    it("drops the composer in one step on a no-refocus close (no exit glide)", async () => {
+    it("hands the slot back only once the keyboard has climbed into it", () => {
       mockEmojiSwap.open = true;
       mockEmojiSwap.height = 340;
-      // The keyboard is up at the panel height when the swap opens (realistic).
-      mockMobileKeyboard.keyboardInset = 340;
-      mockMobileKeyboard.viewportHeight = window.innerHeight - 340;
-      const { container, rerender } = render(
-        <div className="chat-panel">
-          <MessageComposer
-            draft=""
-            setDraft={vi.fn()}
-            isSending={false}
-            onSend={vi.fn()}
-            composerRef={{ current: null }}
-          />
-        </div>,
-      );
-      const chatPanel = container.querySelector(".chat-panel") as HTMLElement;
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("340px");
-
-      // Panel closes via outside tap / Escape: no editable is focused and the
-      // keyboard stays gone. The freeze is removed in ONE step — the sheet's
-      // own exit slide is the only motion, the composer never glides.
+      const { panel, poke } = mountPanel();
+      // Trigger re-tap: the swap closes and the editor is refocused.
       mockEmojiSwap.open = false;
-      mockEmojiSwap.height = 340;
-      rerender(
-        <div className="chat-panel">
-          <MessageComposer
-            draft=""
-            setDraft={vi.fn()}
-            isSending={false}
-            onSend={vi.fn()}
-            composerRef={{ current: null }}
-          />
-        </div>,
-      );
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("");
-    });
-
-    it("releases the freeze the moment the swap closes on refocus — the live global owns the return", () => {
-      mockEmojiSwap.open = true;
-      mockEmojiSwap.height = 340;
-      // The keyboard is up at the panel height when the swap opens (realistic).
+      poke();
+      // Halfway up: the sheet still holds the slot, so the composer does not
+      // drop to the bottom and rise again with the keyboard.
+      mockMobileKeyboard.keyboardInset = 170;
+      poke();
+      expect(panel.style.getPropertyValue("--kb-sheet")).toBe("340px");
       mockMobileKeyboard.keyboardInset = 340;
-      mockMobileKeyboard.viewportHeight = window.innerHeight - 340;
-      const { container, rerender } = render(
-        <div className="chat-panel">
-          <MessageComposer
-            draft=""
-            setDraft={vi.fn()}
-            isSending={false}
-            onSend={vi.fn()}
-            composerRef={{ current: null }}
-          />
-          <input data-testid="kb-return" />
-        </div>,
-      );
-      const chatPanel = container.querySelector(".chat-panel") as HTMLElement;
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("340px");
-
-      // The keyboard returns: the user taps the editor — an editable grabs
-      // focus and the swap closes. The freeze is removed in ONE step; from
-      // here the live global geometry (which the keyboard module tracks every
-      // frame) rides the composer up with the rising keyboard.
-      (container.querySelector("input") as HTMLInputElement).focus();
-      mockEmojiSwap.open = false;
-      rerender(
-        <div className="chat-panel">
-          <MessageComposer
-            draft=""
-            setDraft={vi.fn()}
-            isSending={false}
-            onSend={vi.fn()}
-            composerRef={{ current: null }}
-          />
-          <input data-testid="kb-return" />
-        </div>,
-      );
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("");
-
-      // Later keyboard reports never touch the local override: the global
-      // variable positions the composer now.
-      mockMobileKeyboard.keyboardInset = 340;
-      rerender(
-        <div className="chat-panel">
-          <MessageComposer
-            draft=""
-            setDraft={vi.fn()}
-            isSending={false}
-            onSend={vi.fn()}
-            composerRef={{ current: null }}
-          />
-          <input data-testid="kb-return" />
-        </div>,
-      );
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("");
-      mockMobileKeyboard.viewportHeight = window.innerHeight - 341;
-      rerender(
-        <div className="chat-panel">
-          <MessageComposer
-            draft=""
-            setDraft={vi.fn()}
-            isSending={false}
-            onSend={vi.fn()}
-            composerRef={{ current: null }}
-          />
-          <input data-testid="kb-return" />
-        </div>,
-      );
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("");
+      poke();
+      expect(panel.style.getPropertyValue("--kb-sheet")).toBe("");
     });
 
-    it("never steers the local freeze from keyboard reports (no overshoot rides)", async () => {
-      mockEmojiSwap.open = true;
-      mockEmojiSwap.height = 340;
-      // The keyboard is up at the panel height when the swap opens (realistic).
-      mockMobileKeyboard.keyboardInset = 340;
-      mockMobileKeyboard.viewportHeight = window.innerHeight - 340;
-      const { container, rerender } = render(
-        <div className="chat-panel">
-          <MessageComposer
-            draft=""
-            setDraft={vi.fn()}
-            isSending={false}
-            onSend={vi.fn()}
-            composerRef={{ current: null }}
-          />
-          <input data-testid="kb-return" />
-        </div>,
-      );
-      const chatPanel = container.querySelector(".chat-panel") as HTMLElement;
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("340px");
-
-      // Keyboard return begins (tap on the editor): the freeze is already gone
-      // — the local override never rides keyboard reports, overshoot or not.
-      (container.querySelector("input") as HTMLInputElement).focus();
-      mockEmojiSwap.open = false;
-      mockMobileKeyboard.keyboardInset = 0;
-      rerender(
-        <div className="chat-panel">
-          <MessageComposer
-            draft=""
-            setDraft={vi.fn()}
-            isSending={false}
-            onSend={vi.fn()}
-            composerRef={{ current: null }}
-          />
-          <input data-testid="kb-return" />
-        </div>,
-      );
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("");
-
-      // A transient report HIGHER than the sheet was (overshoot): the local
-      // override stays gone.
-      mockMobileKeyboard.keyboardInset = 350;
-      rerender(
-        <div className="chat-panel">
-          <MessageComposer
-            draft=""
-            setDraft={vi.fn()}
-            isSending={false}
-            onSend={vi.fn()}
-            composerRef={{ current: null }}
-          />
-          <input data-testid="kb-return" />
-        </div>,
-      );
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("");
-
-      // And it stays gone — nothing to hand off, no glide.
-      mockMobileKeyboard.keyboardInset = 350;
-      mockMobileKeyboard.viewportHeight = window.innerHeight - 349;
-      rerender(
-        <div className="chat-panel">
-          <MessageComposer
-            draft=""
-            setDraft={vi.fn()}
-            isSending={false}
-            onSend={vi.fn()}
-            composerRef={{ current: null }}
-          />
-          <input data-testid="kb-return" />
-        </div>,
-      );
-      await waitFor(() => expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe(""));
-    });
-
-    it("touch: never touches window.scrollTo — the document is unscrollable while a chat is open", async () => {
-      mockMobileKeyboard.isTouch = true;
-      // The browser "panned" the document (iOS keyboard-open reveal).
-      Object.defineProperty(window, "scrollY", { value: 40, configurable: true });
-      Object.defineProperty(window, "scrollX", { value: 0, configurable: true });
-      const scrollSpy = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
-      mockMobileKeyboard.isTouch = true;
-      mockEmojiSwap.open = true;
-      mockEmojiSwap.height = 340;
-      mockMobileKeyboard.keyboardInset = 340;
-      mockMobileKeyboard.viewportHeight = window.innerHeight - 340;
-      const { container, rerender } = render(
-        <div className="chat-panel">
-          <MessageComposer
-            draft=""
-            setDraft={vi.fn()}
-            isSending={false}
-            onSend={vi.fn()}
-            composerRef={{ current: null }}
-          />
-          <input data-testid="kb-return" />
-        </div>,
-      );
-      const chatPanel = container.querySelector(".chat-panel") as HTMLElement;
-      const rerenderPanel = () =>
-        rerender(
-          <div className="chat-panel">
-            <MessageComposer
-              draft=""
-              setDraft={vi.fn()}
-              isSending={false}
-              onSend={vi.fn()}
-              composerRef={{ current: null }}
-            />
-            <input data-testid="kb-return" />
-          </div>,
-        );
-      // Open, close, refocus: the composer must never fight the document —
-      // scrollTo stays untouched throughout (the open chat is unscrollable via
-      // body.messenger-mobile-chat-active, so Safari cannot pan it at all).
-      await waitFor(() => expect(scrollSpy).not.toHaveBeenCalled());
-      (container.querySelector("input") as HTMLInputElement).focus();
-      mockEmojiSwap.open = false;
-      mockMobileKeyboard.keyboardInset = 0;
-      rerenderPanel();
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("");
-      await waitFor(() => expect(scrollSpy).not.toHaveBeenCalled());
-
-      mockMobileKeyboard.keyboardInset = 340;
-      rerenderPanel();
-      mockMobileKeyboard.viewportHeight = window.innerHeight - 341;
-      rerenderPanel();
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("");
-      await waitFor(() => expect(scrollSpy).not.toHaveBeenCalled());
-    });
-
-    it("touch: opening a sheet over a real keyboard freezes the lift at the keyboard height (layout effect, no flash)", () => {
-      mockMobileKeyboard.isTouch = true;
-      mockMobileKeyboard.keyboardInset = 340; // the keyboard is really up
-      mockMobileKeyboard.viewportHeight = window.innerHeight - 340;
-      mockEmojiSwap.height = 340;
-      const { container, rerender } = render(
-        <div className="chat-panel">
-          <MessageComposer
-            draft=""
-            setDraft={vi.fn()}
-            isSending={false}
-            onSend={vi.fn()}
-            composerRef={{ current: null }}
-          />
-        </div>,
-      );
-      const chatPanel = container.querySelector(".chat-panel") as HTMLElement;
-      fireEvent.click(screen.getByRole("button", { name: "Прикрепить файл" }));
-      // The swap opens (the mock's toggle is a no-op — flip it like the real
-      // hook does): the layout effect freezes the lift before paint, so the
-      // composer never flashes at the bottom for a frame.
-      mockEmojiSwap.open = true;
-      rerender(
-        <div className="chat-panel">
-          <MessageComposer
-            draft=""
-            setDraft={vi.fn()}
-            isSending={false}
-            onSend={vi.fn()}
-            composerRef={{ current: null }}
-          />
-        </div>,
-      );
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("340px");
-      // The engine then reports the keyboard closed early (Firefox), with the
-      // keyboard still visually collapsing — the frozen lift holds the
-      // composer, no drop to the bottom.
-      mockMobileKeyboard.keyboardInset = 0;
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("340px");
-    });
-
-    it("firefox-style: the window itself collapses with the keyboard (vv-delta 0) — the slot measures the shrink, close releases in one step", async () => {
-      mockMobileKeyboard.isTouch = true;
-      mockMobileKeyboard.keyboardInset = 0; // Firefox: vv moves with innerHeight, delta stays 0
-      mockMobileKeyboard.viewportHeight = window.innerHeight; // vv === innerHeight, always
-      const { container, rerender } = render(
-        <div className="chat-panel">
-          <MessageComposer
-            draft=""
-            setDraft={vi.fn()}
-            isSending={false}
-            onSend={vi.fn()}
-            composerRef={{ current: null }}
-          />
-          <input data-testid="kb-return" />
-        </div>,
-      );
-      const chatPanel = container.querySelector(".chat-panel") as HTMLElement;
-      const rerenderPanel = () =>
-        rerender(
-          <div className="chat-panel">
-            <MessageComposer
-              draft=""
-              setDraft={vi.fn()}
-              isSending={false}
-              onSend={vi.fn()}
-              composerRef={{ current: null }}
-            />
-            <input data-testid="kb-return" />
-          </div>,
-        );
-      // The keyboard is up: the window has collapsed by the keyboard's height
-      // (baseline was captured at the full 768 during the mount render, the
-      // effect's max-tracker never shrinks back).
-      Object.defineProperty(window, "innerHeight", { value: window.innerHeight - 340, configurable: true });
-      mockMobileKeyboard.viewportHeight = window.innerHeight; // still vv === innerHeight
-      // Tap the attach trigger: nothing is written synchronously — the freeze
-      // lands with the swap open (layout effect), measured from the 340
-      // shrink (the vv-delta reads 0 in this engine).
-        fireEvent.click(screen.getByRole("button", { name: "Прикрепить файл" }));
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("");
-      // The swap's open flip lands after the tap (the mock's toggle is a
-      // no-op — flip it like the real hook does, then let the open branch run).
-      mockEmojiSwap.open = true;
-      mockEmojiSwap.height = 400; // provisional guess must NOT win over the real 340 measurement
-      rerenderPanel();
-      // The window is still collapsed at the flip — the composer sits at its
-      // keyboard-up seat (window bottom = keyboard top), no lift needed yet.
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("");
-      // The window grows back as the keyboard dismisses: the lift compensates
-      // exactly (lift = innerHeight − sheetTop), the composer never moves.
-      Object.defineProperty(window, "innerHeight", { value: 768, configurable: true });
-      mockMobileKeyboard.viewportHeight = 768; // vv === innerHeight, always
-      rerenderPanel();
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("340px");
-      // The sheet is sized to the REAL keyboard (340) and pinned by its TOP
-      // edge (baseline 768 − 340 = 428) — the collapsing window can't carry it
-      // over the messages or fly it up on return.
-      const sheet = screen.getByTestId("attach-sheet");
-      expect(sheet).toHaveStyle({ height: "340px", top: "428px" });
-
-      // Return to the input: the swap closes and the freeze is removed in ONE
-      // step. Resizes afterwards never re-lift: the sheet session is over and
-      // the live global owns the composer.
-      (container.querySelector("input") as HTMLInputElement).focus();
-      mockEmojiSwap.open = false;
-      mockMobileKeyboard.keyboardInset = 0;
-      Object.defineProperty(window, "innerHeight", { value: 591, configurable: true });
-      mockMobileKeyboard.viewportHeight = 591;
-      rerenderPanel();
-      fireEvent(window, new Event("resize"));
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("");
-      Object.defineProperty(window, "innerHeight", { value: 428, configurable: true });
-      mockMobileKeyboard.viewportHeight = 428;
-      fireEvent(window, new Event("resize"));
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("");
-      // And a later window growth (keyboard dismissed by an outside tap etc.)
-      // must NOT re-lift the composer: the session is over (local 0).
-      Object.defineProperty(window, "innerHeight", { value: 768, configurable: true });
-      fireEvent(window, new Event("resize"));
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("");
-      Object.defineProperty(window, "innerHeight", { value: 768, configurable: true });
-    });
-
-    it("switch attach↔emoji keeps the composer lift (no drop to the bottom)", async () => {
-      mockMobileKeyboard.isTouch = true;
-      mockMobileKeyboard.keyboardInset = 0;
-      mockMobileKeyboard.viewportHeight = window.innerHeight;
-      const { container, rerender } = render(
-        <div className="chat-panel">
-          <MessageComposer
-            draft=""
-            setDraft={vi.fn()}
-            isSending={false}
-            onSend={vi.fn()}
-            composerRef={{ current: null }}
-          />
-          <input data-testid="kb-return" />
-        </div>,
-      );
-      const chatPanel = container.querySelector(".chat-panel") as HTMLElement;
-      const rerenderPanel = () =>
-        rerender(
-          <div className="chat-panel">
-            <MessageComposer
-              draft=""
-              setDraft={vi.fn()}
-              isSending={false}
-              onSend={vi.fn()}
-              composerRef={{ current: null }}
-            />
-            <input data-testid="kb-return" />
-          </div>,
-        );
-      // Keyboard up: window collapsed by 340.
-      Object.defineProperty(window, "innerHeight", { value: window.innerHeight - 340, configurable: true });
-      mockMobileKeyboard.viewportHeight = window.innerHeight;
-        fireEvent.click(screen.getByRole("button", { name: "Прикрепить файл" }));
-      mockEmojiSwap.open = true;
-      mockEmojiSwap.height = 400;
-      rerenderPanel();
-      // Window grows back (keyboard dismissed) — composer held at the sheet top.
-      Object.defineProperty(window, "innerHeight", { value: 768, configurable: true });
-      mockMobileKeyboard.viewportHeight = 768;
-      rerenderPanel();
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("340px");
-
-      // Switch attach → emoji (same slot machinery, no keyboard): the lift
-      // must stay put — the composer never drops to the bottom. The switch
-      // tap reaches the attach sheet's document-level mousedown close as an
-      // "outside tap" (the emoji trigger lives in the composer chrome, not in
-      // the sheet) — fire the REAL mousedown first, exactly like on the
-      // device, then the click.
-      fireEvent.mouseDown(screen.getByTestId("swap-toggle"));
-      fireEvent.click(screen.getByTestId("swap-toggle"));
-      rerenderPanel();
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("340px");
-      // No glide may have been armed by the (now skipped) close — let any
-      // pending rAF finish and re-check.
-      await new Promise((r) => setTimeout(r, 320));
-      rerenderPanel();
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("340px");
-
-      // Switch emoji → attach — same: a real mousedown on the paperclip must
-      // not close the swap either.
-      fireEvent.mouseDown(screen.getByRole("button", { name: "Прикрепить файл" }));
-      fireEvent.click(screen.getByRole("button", { name: "Прикрепить файл" }));
-      rerenderPanel();
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("340px");
-      await new Promise((r) => setTimeout(r, 320));
-      rerenderPanel();
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("340px");
-
-      Object.defineProperty(window, "innerHeight", { value: 768, configurable: true });
-    });
-
-    it("firefox-style: a resize while the sheet is OPEN never releases the lift (no composer drop on the second trigger)", async () => {
-      mockMobileKeyboard.isTouch = true;
-      mockMobileKeyboard.keyboardInset = 0; // Firefox: vv moves with innerHeight, delta stays 0
-      mockMobileKeyboard.viewportHeight = window.innerHeight;
-      const { container, rerender } = render(
-        <div className="chat-panel">
-          <MessageComposer
-            draft=""
-            setDraft={vi.fn()}
-            isSending={false}
-            onSend={vi.fn()}
-            composerRef={{ current: null }}
-          />
-          <input data-testid="kb-return" />
-        </div>,
-      );
-      const chatPanel = container.querySelector(".chat-panel") as HTMLElement;
-      // The touch pin loop scrolls the document to 0 every frame while the
-      // lift is held — jsdom doesn't implement scrollTo, stub it.
-      vi.spyOn(window, "scrollTo").mockImplementation(() => {});
-      const rerenderPanel = () =>
-        rerender(
-          <div className="chat-panel">
-            <MessageComposer
-              draft=""
-              setDraft={vi.fn()}
-              isSending={false}
-              onSend={vi.fn()}
-              composerRef={{ current: null }}
-            />
-            <input data-testid="kb-return" />
-          </div>,
-        );
-      // Keyboard up: window collapsed by 340, sheet opens over the slot.
-      Object.defineProperty(window, "innerHeight", { value: window.innerHeight - 340, configurable: true });
-      mockMobileKeyboard.viewportHeight = window.innerHeight;
-        fireEvent.click(screen.getByRole("button", { name: "Прикрепить файл" }));
-      mockEmojiSwap.open = true;
-      mockEmojiSwap.height = 400;
-      rerenderPanel();
-      // The window grows back as the keyboard dismisses — and a REAL resize
-      // event lands while the sheet is still up. On the window-collapse engine
-      // this used to arm the window-follow release, which then dropped the
-      // composer under the still-open sheet ~LIFT_HOLD_FALLBACK_MS later —
-      // exactly when the user taps the second trigger (attach↔emoji switch).
-      Object.defineProperty(window, "innerHeight", { value: 768, configurable: true });
-      mockMobileKeyboard.viewportHeight = 768;
-      rerenderPanel();
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("340px");
-      fireEvent(window, new Event("resize"));
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("340px");
-      // Longer than the follow's release deadline: the lift must SURVIVE —
-      // the sheet session owns it, no keyboard is returning.
-      await new Promise((r) => setTimeout(r, 950));
-      rerenderPanel();
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("340px");
-      // The attach↔emoji switch stays seamless.
-      fireEvent.mouseDown(screen.getByTestId("swap-toggle"));
-      fireEvent.click(screen.getByTestId("swap-toggle"));
-      fireEvent.mouseDown(screen.getByRole("button", { name: "Прикрепить файл" }));
-      fireEvent.click(screen.getByRole("button", { name: "Прикрепить файл" }));
-      await new Promise((r) => setTimeout(r, 320));
-      rerenderPanel();
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("340px");
-      Object.defineProperty(window, "innerHeight", { value: 768, configurable: true });
-    });
-
-    it("constant-window: closing the swap releases the freeze immediately even while the keyboard is visibly rising", async () => {
-      mockMobileKeyboard.isTouch = true;
-      // The sheet opens over the (constant-window) keyboard at the sheet height.
-      mockMobileKeyboard.keyboardInset = 340;
-      mockMobileKeyboard.viewportHeight = window.innerHeight - 340;
-      vi.spyOn(window, "scrollTo").mockImplementation(() => {});
-      const { container, rerender } = render(
-        <div className="chat-panel">
-          <MessageComposer
-            draft=""
-            setDraft={vi.fn()}
-            isSending={false}
-            onSend={vi.fn()}
-            composerRef={{ current: null }}
-          />
-          <input data-testid="kb-return" />
-        </div>,
-      );
-      const chatPanel = container.querySelector(".chat-panel") as HTMLElement;
-      const rerenderPanel = () =>
-        rerender(
-          <div className="chat-panel">
-            <MessageComposer
-              draft=""
-              setDraft={vi.fn()}
-              isSending={false}
-              onSend={vi.fn()}
-              composerRef={{ current: null }}
-            />
-            <input data-testid="kb-return" />
-          </div>,
-        );
+    it("drops the slot with the sheet's exit slide when the keyboard is not coming back", () => {
+      vi.useFakeTimers();
+      try {
         mockEmojiSwap.open = true;
-      mockEmojiSwap.height = 340;
-      rerenderPanel();
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("340px");
-
-      // Return to typing: the editor grabs focus and the swap closes. The
-      // freeze is removed in ONE step even though the live visual viewport
-      // still shows the keyboard up (its events are late) — from here the
-      // live global geometry owns the composer, no hold, no blink window.
-      (container.querySelector("input") as HTMLInputElement).focus();
-      mockEmojiSwap.open = false;
-      mockMobileKeyboard.keyboardInset = 0;
-      mockMobileKeyboard.viewportHeight = window.innerHeight;
-      rerenderPanel();
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("");
-
-      Object.defineProperty(window, "visualViewport", {
-        value: { height: window.innerHeight - 340, offsetTop: 0 },
-        configurable: true,
-      });
-      try {
-        await new Promise((r) => setTimeout(r, 150));
-        rerenderPanel();
-        expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("");
-
-        // Late reports land at the keyboard height: the local override stays
-        // gone throughout — the global variable positions the composer now.
-        mockMobileKeyboard.keyboardInset = 340;
-        rerenderPanel();
-        expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("");
-        mockMobileKeyboard.viewportHeight = window.innerHeight - 341;
-        rerenderPanel();
-        expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("");
+        mockEmojiSwap.height = 300;
+        const { panel, poke } = mountPanel();
+        // Outside tap / Escape: the swap closes without refocusing, so the
+        // keyboard never returns and the inset stays 0.
+        mockEmojiSwap.open = false;
+        poke();
+        expect(panel.style.getPropertyValue("--kb-sheet")).toBe("300px");
+        act(() => {
+          vi.advanceTimersByTime(400);
+        });
+        expect(panel.style.getPropertyValue("--kb-sheet")).toBe("");
       } finally {
-        delete (window as any).visualViewport;
+        vi.useRealTimers();
       }
     });
 
-    it("firefox-style: closing the swap releases the freeze even mid-collapse (no riding, no re-lift)", async () => {
-      mockMobileKeyboard.isTouch = true;
-      mockMobileKeyboard.keyboardInset = 0; // Firefox: vv moves with innerHeight, delta stays 0
-      mockMobileKeyboard.viewportHeight = window.innerHeight;
-      vi.spyOn(window, "scrollTo").mockImplementation(() => {});
-      const { container, rerender } = render(
-        <div className="chat-panel">
-          <MessageComposer
-            draft=""
-            setDraft={vi.fn()}
-            isSending={false}
-            onSend={vi.fn()}
-            composerRef={{ current: null }}
-          />
-          <input data-testid="kb-return" />
-        </div>,
-      );
-      const chatPanel = container.querySelector(".chat-panel") as HTMLElement;
-      const rerenderPanel = () =>
-        rerender(
-          <div className="chat-panel">
-            <MessageComposer
-              draft=""
-              setDraft={vi.fn()}
-              isSending={false}
-              onSend={vi.fn()}
-              composerRef={{ current: null }}
-            />
-            <input data-testid="kb-return" />
-          </div>,
-        );
-      // Sheet opens over the (window-collapse) keyboard: window collapsed by 340.
-      Object.defineProperty(window, "innerHeight", { value: window.innerHeight - 340, configurable: true });
-      mockMobileKeyboard.viewportHeight = window.innerHeight;
-        fireEvent.click(screen.getByRole("button", { name: "Прикрепить файл" }));
+    it("takes a taller slot when a second sheet open measures more", () => {
       mockEmojiSwap.open = true;
-      mockEmojiSwap.height = 400;
-      rerenderPanel();
-      // Keyboard dismissed, window grown back — composer held at the sheet top.
-      Object.defineProperty(window, "innerHeight", { value: 768, configurable: true });
-      mockMobileKeyboard.viewportHeight = 768;
-      rerenderPanel();
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("340px");
+      mockEmojiSwap.height = 320;
+      const { panel, poke } = mountPanel();
+      mockEmojiSwap.height = 340;
+      poke();
+      expect(panel.style.getPropertyValue("--kb-sheet")).toBe("340px");
+      expect(mockEmojiSwap.open).toBe(true);
+    });
 
-      // Return: editor focused, swap closed. The freeze is removed in ONE
-      // step even mid-collapse — collapse resizes never re-lift once the
-      // sheet session is over.
-      (container.querySelector("input") as HTMLInputElement).focus();
-      mockEmojiSwap.open = false;
-      Object.defineProperty(window, "innerHeight", { value: 500, configurable: true });
-      mockMobileKeyboard.viewportHeight = 500;
-      rerenderPanel();
-      fireEvent(window, new Event("resize"));
-      expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("");
-
-      try {
-        await new Promise((r) => setTimeout(r, 150));
-        rerenderPanel();
-        expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("");
-
-        // The collapse completes — still no lift: the session is over.
-        Object.defineProperty(window, "innerHeight", { value: 428, configurable: true });
-        mockMobileKeyboard.viewportHeight = 428;
-        fireEvent(window, new Event("resize"));
-        expect(chatPanel.style.getPropertyValue("--kb-inset")).toBe("");
-      } finally {
-        // Restore even if an assertion above fails, so a mid-test failure
-        // can't pollute the tests that run after this one.
-        Object.defineProperty(window, "innerHeight", { value: 768, configurable: true });
-        mockMobileKeyboard.viewportHeight = 768;
-      }
+    it("never writes the old panel-wide inset override", () => {
+      mockEmojiSwap.open = true;
+      mockEmojiSwap.height = 340;
+      const { panel } = mountPanel();
+      expect(panel.style.getPropertyValue("--kb-inset")).toBe("");
     });
   });
 

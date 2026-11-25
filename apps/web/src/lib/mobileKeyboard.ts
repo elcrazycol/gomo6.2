@@ -3,18 +3,39 @@
  * Android Chrome / Android Firefox / tablets), built on the native Visual
  * Viewport API.
  *
- * One rule, one writer: the published geometry (`--kb-inset` / `--app-vh` on
- * <html>, plus the `kb-open` class) ALWAYS equals the latest live
- * visual-viewport measurement. Nothing here resizes, pins, or animates
- * anything in JS — smoothness comes from a single CSS `transition: translate`
- * on the chat panel (see messenger.css), which turns both the choppy
- * open-steps and the late close event into one continuous glide.
+ * ## One rule: the panel's box is the visible box
  *
- * Standard behavior, no resistance: the WHOLE chat panel — topbar included —
- * rides up with the keyboard and glides back down when it leaves, exactly
- * like a native page. Pinning the header while the body moved is what used
- * to read as flicker (two competing motions on the first open); now there is
- * only one motion and nothing to fight it.
+ * Nothing is translated. The chat panel is bottom-anchored at `--kb-inset`
+ * (see messenger.css), and `--kb-inset` is *the part of the window the
+ * keyboard covers that the layout has not already given up*:
+ *
+ *   **`innerHeight − (visualViewport.height + visualViewport.offsetTop)`**
+ *
+ * That single formula is the whole engine-difference handling:
+ *  • **Android** (`interactive-widget=resizes-content`, index.html) resizes the
+ *    LAYOUT viewport with the keyboard, so `innerHeight` shrinks by exactly the
+ *    keyboard height and the formula yields **0** — the browser moves the
+ *    composer, in the same frame as the keyboard, with no JS write at all.
+ *  • **iOS** never resizes the layout viewport, so `innerHeight` stays put and
+ *    the formula yields the keyboard height — the panel's `bottom` moves up,
+ *    the header stays pinned, the message list shrinks.
+ *
+ * `keyboardHeight` in the published state is the keyboard's REAL height (the
+ * `stable` max height minus the visible area). It is only needed for the emoji
+ * panel, which replaces the keyboard 1:1 — on Android the layout has already
+ * given the space back by the time the panel opens, so `keyboardInset` alone
+ * cannot size it.
+ *
+ * `--app-vh` is the visible height itself, published for engines that do not
+ * resize the layout viewport (the iOS path, and the `?kbmode=track` A/B).
+ *
+ * ## No smoothing, deliberately
+ *
+ * There is no CSS transition on the lifted edge: `visualViewport.height` is a
+ * LIVE property and the per-frame follow loop samples it, so the panel tracks
+ * the keyboard frame by frame. A transition would retarget on every step and
+ * produce a second, independent motion — that is what read as "the composer
+ * jumps after the keyboard, too far, then snaps back".
  *
  * Two WebKit quirks are absorbed without timers:
  *  • the keyboard-open animation can end with ONE transient resize reporting
@@ -30,10 +51,6 @@
  * (`body.messenger-mobile-chat-active`), so Safari cannot pan it to "reveal"
  * the focused input — no scroll pinning needed.
  *
- * On Android (interactive-widget=resizes-content, set in index.html) the
- * layout viewport shrinks natively: the delta is ~0 and the fixed panel moves
- * with the layout — no translate is applied.
- *
  * Only touch devices ((pointer: coarse)) get keyboard handling; desktop is
  * untouched.
  */
@@ -41,8 +58,17 @@
 export interface MobileKeyboardState {
   /** True while a software keyboard covers part of the viewport (touch only). */
   isOpen: boolean;
-  /** Height in px of the area covered by the keyboard (0 when closed / non-touch). */
+  /**
+   * Pixels the layout has NOT given up for the keyboard — what the panel must
+   * lift itself by. 0 on engines that resize the layout viewport (Android
+   * `resizes-content`), the keyboard height on iOS.
+   */
   keyboardInset: number;
+  /**
+   * The keyboard's real height in px — the slot the emoji panel replaces.
+   * Unlike {@link keyboardInset} this is independent of who moved the layout.
+   */
+  keyboardHeight: number;
   /** Current visual viewport height in px (screen minus URL bar/keyboard). */
   viewportHeight: number;
   /** True on touch devices — keyboard handling is active there. */
@@ -52,8 +78,8 @@ export interface MobileKeyboardState {
 type Listener = () => void;
 
 const TOUCH_QUERY = "(pointer: coarse)";
-/** Below this height difference the resize is URL-bar noise, not a keyboard. */
-const OPEN_THRESHOLD_PX = 60;
+/** Below this the shrink is URL-bar noise, not a keyboard. */
+const OPEN_THRESHOLD_PX = 100;
 /** After a committed close, stale "open" transients without live focus are
  *  ignored for this long — the keyboard cannot genuinely come back with no
  *  editable owner. */
@@ -68,13 +94,22 @@ let initialized = false;
 let state: MobileKeyboardState = {
   isOpen: false,
   keyboardInset: 0,
+  keyboardHeight: 0,
   viewportHeight: typeof window === "undefined" ? 0 : window.innerHeight,
   isTouch: false,
 };
-// Last published geometry (equality guard: skip redundant DOM writes so the
-// CSS transition is never pointlessly retargeted).
+/**
+ * Tallest layout height seen since the last rotation: the window with the URL
+ * bar collapsed and no keyboard. `stable − visible` is the keyboard's real
+ * height on every engine, including the ones that also shrink `innerHeight`
+ * (where it is the only way to still know the keyboard's size).
+ */
+let stableHeight = typeof window === "undefined" ? 0 : window.innerHeight;
+// Last published geometry (equality guard: skip redundant DOM writes).
 let lastInset = -1;
 let lastVh = -1;
+/** `?kbmode=track` — opt-in A/B: do the shrink in JS instead of the platform. */
+const MODE_STORAGE_KEY = "kb-mode";
 // Until this timestamp, "open" reports without live focus are stale
 // post-close transients and are ignored.
 let suppressOpenUntil = 0;
@@ -112,9 +147,14 @@ export function initMobileKeyboard(): () => void {
     vv.addEventListener("scroll", handleMetricsChanged);
   }
   window.addEventListener("resize", handleMetricsChanged);
-  window.addEventListener("orientationchange", handleMetricsChanged);
+  window.addEventListener("orientationchange", handleOrientationChange);
   window.addEventListener("pageshow", handleMetricsChanged);
   document.addEventListener("focusin", handleFocusIn);
+
+  // Opt-in A/B (`?kbmode=track`): the class lets CSS do the shrink in JS
+  // instead of the platform so both paths can be felt on one build. Read once
+  // — a mid-session flip would fight a live keyboard animation.
+  applyModeClass();
 
   // Seed the CSS variables immediately so full-screen surfaces are sized
   // correctly before the first user interaction. Reset everything first: a
@@ -122,9 +162,11 @@ export function initMobileKeyboard(): () => void {
   // leftover open state would arm the stale-open suppression in the seed
   // itself, swallowing the next genuine open. The sentinel (-1) forces the
   // seed write through the equality guard.
+  stableHeight = window.innerHeight;
   state = {
     isOpen: false,
     keyboardInset: 0,
+    keyboardHeight: 0,
     viewportHeight: typeof window === "undefined" ? 0 : window.innerHeight,
     isTouch: state.isTouch,
   };
@@ -160,22 +202,34 @@ export function computeKeyboardMetrics(input: {
   /** iOS: the visual viewport is pushed down by the expanded URL bar
    *  (visualViewport.offsetTop ≈ URL-bar height, 0 when collapsed). */
   visualViewportOffsetTop?: number;
+  /** Tallest layout height seen this session (defaults to `innerHeight`). */
+  stableHeight?: number;
   isTouch: boolean;
-}): Pick<MobileKeyboardState, "isOpen" | "keyboardInset" | "viewportHeight"> {
-  const { innerHeight, visualViewportHeight, visualViewportOffsetTop = 0, isTouch } = input;
+}): Pick<MobileKeyboardState, "isOpen" | "keyboardInset" | "keyboardHeight" | "viewportHeight"> {
+  const {
+    innerHeight,
+    visualViewportHeight,
+    visualViewportOffsetTop = 0,
+    stableHeight: stable = innerHeight,
+    isTouch,
+  } = input;
   if (visualViewportHeight === null) {
-    return { isOpen: false, keyboardInset: 0, viewportHeight: innerHeight };
+    return { isOpen: false, keyboardInset: 0, keyboardHeight: 0, viewportHeight: innerHeight };
   }
-  const delta = innerHeight - visualViewportHeight;
-  const isOpen = isTouch && delta >= OPEN_THRESHOLD_PX;
+  // The part of the window the keyboard hides, measured from the stable
+  // baseline (URL bar collapsed, no keyboard). The SAME number on engines that
+  // resize the layout viewport and on engines that do not.
+  const visible = visualViewportHeight + visualViewportOffsetTop;
+  const covered = stable - visible;
+  const isOpen = isTouch && covered >= OPEN_THRESHOLD_PX;
   return {
     isOpen,
-    // The delta covers everything below the visual viewport — on iOS that is
-    // the keyboard PLUS the expanded URL bar (visualViewport.offsetTop), which
-    // sits at the TOP of the screen. A bottom-anchored bar must only clear the
-    // real keyboard height; including the URL bar makes it float up by that
-    // amount whenever the keyboard opens mid-page (URL bar expanded).
-    keyboardInset: isOpen ? Math.max(0, Math.round(delta - visualViewportOffsetTop)) : 0,
+    // What the LAYOUT has not already given up. Android's resizes-content
+    // shrinks `innerHeight` by exactly the keyboard height, so this is 0 there;
+    // on iOS the layout viewport is untouched, so it is the keyboard height.
+    keyboardInset: isOpen ? Math.max(0, Math.round(innerHeight - visible)) : 0,
+    // The keyboard's real height — the slot the emoji panel replaces 1:1.
+    keyboardHeight: isOpen ? Math.max(0, Math.round(covered)) : 0,
     viewportHeight: Math.round(visualViewportHeight),
   };
 }
@@ -245,6 +299,9 @@ export function isEditableElement(el: Element | null): boolean {
 function computeRaw(): MobileKeyboardState {
   const isTouch = isTouchDevice();
   const innerHeight = typeof window === "undefined" ? 0 : window.innerHeight;
+  // Only touch devices get the baseline: a desktop window can be resized DOWN
+  // mid-session, and a stale max would read as a permanently open keyboard.
+  if (isTouch && innerHeight > stableHeight) stableHeight = innerHeight;
   const vv = typeof window !== "undefined" ? window.visualViewport : null;
   return {
     isTouch,
@@ -252,6 +309,7 @@ function computeRaw(): MobileKeyboardState {
       innerHeight,
       visualViewportHeight: vv ? vv.height : null,
       visualViewportOffsetTop: vv ? vv.offsetTop : 0,
+      stableHeight: isTouch ? stableHeight : innerHeight,
       isTouch,
     }),
   };
@@ -271,8 +329,21 @@ function activeEditable(): HTMLElement | null {
   return el && isEditableElement(el) ? (el as HTMLElement) : null;
 }
 
-/** Instant write; skips the DOM when nothing changed (fewer style recalcs, and
- *  the CSS transition is never pointlessly retargeted). */
+/** `?kbmode=track` (or `localStorage["kb-mode"] = "track"`): let the JS own the
+ *  shrink instead of the platform, so both paths can be felt on one build. */
+function applyModeClass(): void {
+  if (typeof document === "undefined" || typeof window === "undefined") return;
+  let mode: string | null = null;
+  try {
+    mode = new URLSearchParams(window.location.search).get("kbmode");
+    if (!mode) mode = window.localStorage.getItem(MODE_STORAGE_KEY);
+  } catch {
+    mode = null;
+  }
+  document.documentElement.classList.toggle("kbmode-track", mode === "track");
+}
+
+/** Instant write; skips the DOM when nothing changed (fewer style recalcs). */
 function writeGeometryVars(inset: number, vh: number): void {
   if (inset === lastInset && vh === lastVh) return;
   lastInset = inset;
@@ -313,6 +384,7 @@ function applyState(next: MobileKeyboardState): void {
   const changed =
     next.isOpen !== state.isOpen ||
     next.keyboardInset !== state.keyboardInset ||
+    next.keyboardHeight !== state.keyboardHeight ||
     next.viewportHeight !== state.viewportHeight ||
     next.isTouch !== state.isTouch;
   state = next;
@@ -327,11 +399,12 @@ function applyState(next: MobileKeyboardState): void {
 }
 
 /**
- * Per-frame geometry follow. visualViewport.height is a LIVE property, so
- * this loop tracks the keyboard's true position every frame: it covers
- * keyboards that open without firing any visual-viewport event (iOS re-focus)
- * and keeps the panel glued between choppy events. The CSS transition turns
- * the stepwise writes into one smooth glide.
+ * Per-frame geometry follow. visualViewport.height is a LIVE property, so this
+ * loop reads the keyboard's true position every frame — that is the whole
+ * smoothing: the lifted edge is written in the same frame the keyboard moved,
+ * with no transition that could retarget and double-play the motion. It also
+ * covers keyboards that open without firing any visual-viewport event (iOS
+ * re-focus) and keeps the panel glued between choppy events.
  */
 function startFollowLoop(): void {
   // Guards against re-entrant chains: applyState runs INSIDE a step and calls
@@ -352,6 +425,12 @@ function startFollowLoop(): void {
 }
 
 function handleMetricsChanged(): void {
+  applyState(computeRaw());
+}
+
+/** A rotation changes both sides of the baseline: start it over. */
+function handleOrientationChange(): void {
+  stableHeight = window.innerHeight;
   applyState(computeRaw());
 }
 

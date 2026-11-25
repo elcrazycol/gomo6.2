@@ -11,10 +11,11 @@
    state — and the page itself never scrolls. */
 main.is-messenger-page {
   flex: 0 0 auto;
-  /* Constant height, exactly like Telegram Web: the keyboard NEVER resizes this
-     box. Shrinking it re-laid out every mounted row on every keyboard frame
-     (the Android jank). The mobile chat panel is lifted with a compositor-only
-     translate instead — see `.chat-panel.is-open` below. */
+  /* The messenger page is exactly one viewport tall. On engines that resize
+     the layout viewport with the keyboard (Android: interactive-widget=
+     resizes-content) this box shrinks WITH the keyboard, natively and in the
+     same frame; on iOS it stays put and the chat panel's `bottom` carries the
+     inset (see .chat-panel in the ≤980px block). */
   height: 100dvh;
   max-height: 100dvh;
   overflow: hidden;
@@ -3057,8 +3058,9 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
 .composer {
   position: relative;
   /* Safe-area bottom: on iPhone with a home indicator the composer must clear
-     the indicator; when the keyboard is open env() reports 0 and the composer
-     already sits exactly on top of it (the shell shrank via --app-vh). */
+     the indicator. While the keyboard is open it sits exactly on the keyboard
+     top and the indicator is behind the keyboard — the mobile rule below drops
+     the pad then (`html.kb-open`). */
   padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid oklch(var(--border));
   background: oklch(var(--card));
@@ -3067,13 +3069,12 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
 
 /* ── Composer above the keyboard ─────────────────────────────────────────────
 
-   The composer never leaves the flow: on mobile the chat panel itself is
-   bottom-anchored at --kb-inset (see the ≤980px .chat-panel rule), so the
-   panel — and with it the composer, its last grid row — always ends exactly at
-   the keyboard top. While the keyboard-swap emoji panel is up it replaces the
-   keyboard at the same height, and MessageComposer mirrors that height into
-   the chat panel's local --kb-inset, so the composer stays glued to the
-   panel's top edge the same way. No fixed/flow switching, no measuring, no
+   The composer never leaves the flow: on mobile the chat panel's bottom edge is
+   the keyboard's top edge (`bottom: max(--kb-inset, --kb-sheet)`, see the
+   ≤980px .chat-panel rule), so the panel — and with it the composer, its last
+   grid row — ends exactly where the keyboard begins. A keyboard-swap sheet
+   (emoji/attach) takes the same slot via `--kb-sheet`, so the hand-over between
+   the two never moves the composer. No fixed/flow switching, no measuring, no
    reserved space — nothing to flicker. */
 
 .composer-row {
@@ -4240,12 +4241,11 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   .messenger-app {
     position: fixed;
     inset: 0;
-    /* Constant full-screen height — NEVER the visual viewport. Shrinking the
-       shell with the keyboard used to re-layout every fixed descendant
-       mid-animation on iOS (another source of the flying topbar). The keyboard
-       is handled purely by the compositor-only `translate` lift on the chat
-       body below; the header grid row is untouched and cannot move. */
-    height: 100dvh;
+    /* Exactly the viewport. `inset: 0` alone (no explicit height) is the point:
+       with interactive-widget=resizes-content the browser shrinks the
+       containing block itself as the keyboard animates, so the shell, the
+       composer and the conversation list all follow with no JS at all. */
+    height: auto;
     min-height: 0;
     border: 0;
     border-radius: 0;
@@ -4279,17 +4279,22 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
 
   .chat-panel {
     position: fixed;
-    /* Full-screen surface: the LAYOUT never changes while the keyboard opens
-       and closes — the header stays pinned, and the message area + composer
-       (below) are lifted above the keyboard purely via the compositor-only
-       `translate` property. That keeps 60–120fps without relaying-out the
-       virtual message list every frame (which the old `bottom:` offset caused).
-       `translate` is independent of `transform`, so the is-open slide (below)
-       and the keyboard lift never fight. */
+    /* The panel's box IS the visible box. `bottom` is the part of the window
+       the keyboard covers that the layout has NOT already given up
+       (lib/mobileKeyboard.ts): 0 on Android, whose resizes-content shrinks the
+       layout viewport with the keyboard, so the browser moves the composer in
+       the same frame it moves the keyboard; the keyboard's height on iOS,
+       whose layout viewport never resizes. In both cases the header stays
+       pinned and the message list shrinks — no transform, no transition, no
+       second motion to desynchronise. */
     top: 0;
     left: 0;
     right: 0;
-    bottom: 0;
+    /* Two occupants share the bottom slot: the keyboard (--kb-inset) and a
+       keyboard-swap sheet (--kb-sheet, the emoji/attach panel). They hand the
+       slot over to each other — the max keeps the composer perfectly still
+       while the keyboard closes and the panel opens, instead of moving twice. */
+    bottom: max(var(--kb-inset, 0px), var(--kb-sheet, 0px));
     z-index: 30;
     background: oklch(var(--background));
     grid-template-rows: auto 1fr auto;
@@ -4312,26 +4317,14 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
     pointer-events: auto;
   }
 
-  /* The whole panel — topbar included — rides above the soft keyboard with
-     one GPU-only motion (no layout): standard native behavior, no resistance.
-     The inset is the classic visual-viewport delta (innerHeight − vv.height)
-     published by lib/mobileKeyboard.ts: the real keyboard height on iOS
-     Safari, where the layout viewport never resizes. The single `transition`
-     is the ONLY smoothing in the system — it turns both the choppy open
-     steps and the late close event into one continuous glide, so there is no
-     JS animation to double-play or fight. Browsers that DO resize the layout
-     viewport with the keyboard (Chrome/Firefox Android with
-     interactive-widget=resizes-content, Firefox on iOS) already move the
-     fixed panel so the composer clears the keyboard natively — there the
-     delta is 0 and no lift is applied. */
-  .chat-panel.is-open {
-    translate: 0 calc(-1 * var(--kb-inset, 0px));
-    /* The ONLY smoothing in the system, and it applies on every engine: the
-       JS follow loop writes the live inset each frame, this transition turns
-       the stepwise writes into one continuous glide. Android no longer gets a
-       separate native path (see index.html). */
-    transition: translate 0.18s cubic-bezier(0.2, 0, 0, 1);
-    will-change: translate;
+  /* ── A/B: the JS owns the shrink (`?kbmode=track`) ───────────────────────
+     The visible result is identical to the native path — this only changes WHO
+     computes it, so the two can be felt on one build (lib/mobileKeyboard.ts
+     publishes `--app-vh` on every engine). `height` + `top` over-constrain the
+     box, so the native `bottom` is ignored. */
+  .kbmode-track .chat-panel {
+    bottom: 0;
+    height: var(--app-vh, 100dvh);
   }
 
   /* ── Floating composer (Telegram's phone layout) ──────────────────────────
@@ -4354,6 +4347,13 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
     box-shadow: none;
   }
 
+  /* The keyboard sits below the composer, so the home-indicator zone is behind
+     it — the safe-area pad would read as a gap floating the bar above the
+     keyboard (same rule the composer sheet already follows). */
+  html.kb-open .composer {
+    padding-bottom: 8px;
+  }
+
   .composer-row {
     gap: 6px;
   }
@@ -4367,15 +4367,6 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   .composer-input-pill:focus-within,
   .composer.is-sheet-open .composer-input-pill {
     border-color: oklch(var(--primary));
-  }
-
-  /* Browsers without the standalone `translate` property (Safari < 14.1) fall
-     back to the previous bottom-offset approach so the composer still clears
-     the keyboard. */
-  @supports not (translate: 0px) {
-    .chat-panel {
-      bottom: var(--kb-inset, 0px);
-    }
   }
 
   .conversation-list {

@@ -14,7 +14,7 @@ import {
 describe("computeKeyboardMetrics", () => {
   it("passes values through verbatim with no visualViewport support", () => {
     const r = computeKeyboardMetrics({ innerHeight: 800, visualViewportHeight: null, isTouch: true });
-    expect(r).toEqual({ isOpen: false, keyboardInset: 0, viewportHeight: 800 });
+    expect(r).toEqual({ isOpen: false, keyboardInset: 0, keyboardHeight: 0, viewportHeight: 800 });
   });
 
   it("treats a delta below the threshold as URL-bar noise", () => {
@@ -32,13 +32,43 @@ describe("computeKeyboardMetrics", () => {
       isTouch: true,
     });
     expect(r.isOpen).toBe(true);
-    expect(r.keyboardInset).toBe(275); // (800 - 450) - 75
+    expect(r.keyboardInset).toBe(275); // 800 - (450 + 75)
+    expect(r.keyboardHeight).toBe(275); // the same here: the layout did not move
     expect(r.viewportHeight).toBe(450);
+  });
+
+  it("asks for no lift when the engine resizes the layout viewport with the keyboard", () => {
+    // Android (interactive-widget=resizes-content): innerHeight shrank by the
+    // keyboard height, so the layout already ends above the keyboard and the
+    // panel must not move itself — the browser did it, in the keyboard's own
+    // frames. The keyboard's real height is still known from the baseline.
+    const r = computeKeyboardMetrics({
+      innerHeight: 500,
+      visualViewportHeight: 500,
+      stableHeight: 800,
+      isTouch: true,
+    });
+    expect(r.isOpen).toBe(true);
+    expect(r.keyboardInset).toBe(0);
+    expect(r.keyboardHeight).toBe(300);
+  });
+
+  it("ignores a URL-bar-only shrink", () => {
+    // 50px of missing window is the browser's chrome, not a keyboard.
+    const r = computeKeyboardMetrics({
+      innerHeight: 750,
+      visualViewportHeight: 750,
+      stableHeight: 800,
+      isTouch: true,
+    });
+    expect(r.isOpen).toBe(false);
+    expect(r.keyboardInset).toBe(0);
+    expect(r.keyboardHeight).toBe(0);
   });
 
   it("never opens on desktop", () => {
     const r = computeKeyboardMetrics({ innerHeight: 800, visualViewportHeight: 450, isTouch: false });
-    expect(r).toEqual({ isOpen: false, keyboardInset: 0, viewportHeight: 450 });
+    expect(r).toEqual({ isOpen: false, keyboardInset: 0, keyboardHeight: 0, viewportHeight: 450 });
   });
 });
 

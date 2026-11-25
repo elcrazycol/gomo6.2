@@ -126,38 +126,24 @@ export const MessageComposer = memo(function MessageComposer({
   // while it is up the app has visibly handed the screen to iOS; the close
   // signal (window focus) ends the attach session deterministically.
   const fileSheetFocusRef = useRef<(() => void) | null>(null);
-  // While a keyboard-slot sheet (emoji panel / touch attach sheet) is up, the
-  // soft keyboard is gone and the global --kb-inset drops to 0 — but the
-  // composer must stay exactly where the keyboard was. The chat panel's LOCAL
-  // --kb-inset shadows the global one for the `translate` lift (see
-  // messenger.css), so the sheet session freezes it once at the keyboard's
-  // height and removes it once on close: no glides, no follows, no timers.
-  // The keyboard's FULL visual slot, captured once when a sheet opens: on iOS
-  // the generic keyboard inset subtracts the expanded URL bar, but a bottom
-  // sheet (fixed to the LAYOUT bottom) must fill the whole slot the keyboard
-  // rendered — delta INCLUDING the bar. The bar collapses after the keyboard
-  // hides, so the slot cannot be re-derived live; capture it at open.
+  // While a keyboard-swap sheet (emoji panel / attach sheet) is up, the soft
+  // keyboard is gone — but the composer must stay exactly where it was. The
+  // panel's bottom slot is `max(--kb-inset, --kb-sheet)` (messenger.css): the
+  // shim owns --kb-inset (the keyboard), the sheet session below owns
+  // --kb-sheet. They hand the slot over to each other, so the hand-over never
+  // moves the composer.
   const sheetSlotRef = useRef(0);
   // The emoji panel and the touch attach sheet share ONE keyboard-slot swap
   // (useEmojiKeyboardSwap): only one of them can occupy the keyboard's space
   // at a time. `activeSheet` tells which one is up.
   const swap = useEmojiKeyboardSwap(editorRef);
-  const { keyboardInset, viewportHeight, isTouch } = useMobileKeyboard();
+  const { keyboardInset, isTouch } = useMobileKeyboard();
   const [activeSheet, setActiveSheet] = useState<"emoji" | "attach" | null>(null);
   /**
    * The keyboard slot belongs to the emoji panel unless the attach sheet owns it.
    * A single derived value — no third "null" state to desync from `swap.open`.
    */
   const emojiPanelOpen = swap.open && activeSheet !== "attach";
-  // The sheet/panel height: swap.height is the *keyboard height*, but the
-  // lifted composer sits at the full visual slot (URL bar included) — the
-  // panels must match it so no gap shows between the composer and the sheet.
-  const [sheetSlot, setSheetSlot] = useState(0);
-  // TOP edge (window coords) the sheet/panel is pinned to — the keyboard's top
-  // in the full window. Bottom-anchoring lets a collapsing window (Firefox
-  // iOS) carry the panel up, so panels are top-pinned instead (see the open
-  // branch).
-  const [sheetTop, setSheetTop] = useState(0);
   // While the attach sheet is closing it stays mounted (with the exit slide)
   // and unmounts after a short delay — so closing reads as one smooth motion.
   const [attachClosing, setAttachClosing] = useState(false);
@@ -496,99 +482,46 @@ export const MessageComposer = memo(function MessageComposer({
     }
   }, [swap.open]);
 
-  // The window's FULL height with the keyboard dismissed — the max innerHeight
-  // seen since mount. On engines that collapse innerHeight WITH the keyboard
-  // (window-collapse engines, e.g. Firefox iOS: the vv-delta stays 0 there),
-  // baseline − innerHeight IS the keyboard's height and feeds the slot, so the
-  // sheet still fills the keyboard's space. On constant-window engines the
-  // shrink is 0 and the vv-based numbers own the geometry.
-  const baselineHeightRef = useRef<number | null>(null);
-  // Once a window-collapse engine is observed, the swap height (a provisional
-  // guess there — the hook cannot measure a keyboard it cannot see) never
-  // feeds the slot floor again.
-  const collapseEngineRef = useRef(false);
-
-  // Tracks the full-window baseline on every render (no state — just a max).
-  useEffect(() => {
-    const winH = typeof window !== "undefined" ? window.innerHeight : 0;
-    if (winH > 0 && (baselineHeightRef.current === null || winH > baselineHeightRef.current)) {
-      baselineHeightRef.current = winH;
-    }
-  });
-
-  // Freeze the sheet lift: compute the slot and write the local override.
-  // One formula for both engines — lift = slot − shrink: on constant-window
-  // engines the shrink is 0 and the composer sits at the full slot; on
-  // collapse engines the lift tracks the window's seat (0 while collapsed —
-  // the composer already sits at the keyboard's top — growing as the window
-  // grows back). Idempotent: re-freezing the same values moves nothing.
-  const freezeSheetLift = useCallback(() => {
-    const chatPanel = rootRef.current?.closest<HTMLElement>(".chat-panel");
-    if (!chatPanel) return;
-    const winH = typeof window !== "undefined" ? window.innerHeight : 0;
-    const shrink = baselineHeightRef.current !== null
-      ? Math.max(0, baselineHeightRef.current - winH)
-      : 0;
-    if (shrink > 0) collapseEngineRef.current = true;
-    // The slot is the keyboard's full visual footprint. keyboardInset already
-    // subtracts the iOS URL bar, but a bottom sheet (fixed to the LAYOUT
-    // bottom) must fill the whole visual slot — delta INCLUDING the bar — or
-    // a gap shows between the composer and the sheet. The floor never shrinks
-    // across sessions: a re-open can capture the keyboard mid-rise (a fragment
-    // of its height), which would shrink the panel.
-    const delta = Math.round(winH - viewportHeight);
-    const candidate = collapseEngineRef.current
-      ? Math.max(keyboardInset, delta, shrink)
-      : Math.max(swap.height, keyboardInset, delta);
-    if (candidate > sheetSlotRef.current) sheetSlotRef.current = candidate;
-    const slot = sheetSlotRef.current;
-    if (sheetSlot !== slot) setSheetSlot(slot);
-    // Top-pin the panel: the keyboard's top edge in the full window. A fixed
-    // full-height baseline keeps the top stable while the window grows/shrinks
-    // around it (URL-bar collapse), instead of riding the resize.
-    const topVal = Math.max(0, Math.round(baselineHeightRef.current ?? winH) - slot);
-    setSheetTop(topVal);
-    const lift = Math.max(0, slot - shrink);
-    if (lift > 0) chatPanel.style.setProperty("--kb-inset", `${lift}px`);
-    else chatPanel.style.removeProperty("--kb-inset");
-  }, [swap.height, keyboardInset, viewportHeight, sheetSlot]);
-
   // ── Keyboard-slot sheet (emoji / touch attach) ↔ keyboard ─────────────────
-  // The chat panel's local --kb-inset shadows the global one for the
-  // `translate` lift (see messenger.css). While a keyboard-swap sheet is up,
-  // the soft keyboard is gone and the global inset drops to 0 — so the sheet
-  // session freezes the local var and removes it on close. No glides, no
-  // follows, no timers: open and close are each a single step, and the global
-  // module keeps writing the live geometry underneath (shadowed, never
-  // fighting). Layout effect: the freeze commits before the browser paints,
-  // so the open never flashes the composer at the bottom for a frame.
+  // The sheet takes the keyboard's slot on the panel (`--kb-sheet`, see
+  // messenger.css) and hands it back only once the keyboard has climbed into
+  // it — the trigger re-tap refocuses the editor, so the two swap places
+  // without the composer moving. `max(--kb-inset, --kb-sheet)` in CSS keeps the
+  // higher of the two, which is exactly the invariant: the composer sits above
+  // whichever one currently occupies the bottom of the window.
+  //
+  // Layout effect: the slot commits before the browser paints, so opening the
+  // panel never flashes the composer at the bottom for a frame.
   useLayoutEffect(() => {
     const chatPanel = rootRef.current?.closest<HTMLElement>(".chat-panel");
     if (!chatPanel) return;
-    if (!swap.open) {
-      chatPanel.style.removeProperty("--kb-inset");
+
+    if (swap.open) {
+      sheetSlotRef.current = swap.height;
+      chatPanel.style.setProperty("--kb-sheet", `${swap.height}px`);
       return;
     }
-    freezeSheetLift();
-  }, [swap.open, freezeSheetLift]);
 
-  // Collapse engines can grow/shrink the window with NO visual-viewport event
-  // that reaches React state (the global module sees an unchanged delta and
-  // doesn't re-render) — re-freeze synchronously in the resize handler so the
-  // composer stays glued to the sheet's top edge regardless of frames.
-  useEffect(() => {
-    if (!swap.open) return;
-    const onResize = () => freezeSheetLift();
-    window.addEventListener("resize", onResize);
-    window.visualViewport?.addEventListener("resize", onResize);
-    return () => {
-      window.removeEventListener("resize", onResize);
-      window.visualViewport?.removeEventListener("resize", onResize);
+    if (sheetSlotRef.current === 0) return;
+    // Plain DOM writes: the slot is geometry, not UI state — a timer that
+    // releases it must not schedule a render.
+    const release = () => {
+      sheetSlotRef.current = 0;
+      chatPanel.style.removeProperty("--kb-sheet");
     };
-  }, [swap.open, freezeSheetLift]);
+    // The keyboard already owns the slot again (refocus landed, inset climbed).
+    if (keyboardInset >= sheetSlotRef.current - 4) {
+      release();
+      return;
+    }
+    // Not coming back (outside tap / Escape): the sheet's exit slide is the
+    // only motion left, so drop the slot with it.
+    const timer = setTimeout(release, 320);
+    return () => clearTimeout(timer);
+  }, [swap.open, swap.height, keyboardInset]);
 
   // Keyboard-geometry diagnostics strip: live numbers pinned to the screen
-  // (visualViewport vs state vs the composer's local lift). The whole
+  // (visualViewport vs state vs the composer's sheet slot). The whole
   // sheet↔keyboard choreography depends on values that cannot be reproduced in
   // jsdom — on-device recordings with these numbers show exactly what the engine
   // reports at the moment of a jump.
@@ -615,15 +548,15 @@ export const MessageComposer = memo(function MessageComposer({
       const vv = typeof window !== "undefined" ? window.visualViewport : null;
       const kb = getMobileKeyboardState();
       const panel = rootRef.current?.closest<HTMLElement>(".chat-panel");
-      const local = panel ? panel.style.getPropertyValue("--kb-inset") || "''" : "—";
+      const local = panel ? panel.style.getPropertyValue("--kb-sheet") || "''" : "—";
       const active =
         typeof document !== "undefined" && document.activeElement
           ? document.activeElement.tagName
           : "—";
       const lines = [
-        `open:${String(swap.open)} sheet:${String(activeSheet)} slot:${sheetSlot} top:${sheetTop} h:${swap.height}`,
-        `kbInset:${kb.keyboardInset} vv:${vv ? Math.round(vv.height) : "—"} / ${typeof window !== "undefined" ? window.innerHeight : "—"} offT:${vv ? Math.round(vv.offsetTop) : "—"}`,
-        `local:${local}`,
+        `open:${String(swap.open)} sheet:${String(activeSheet)} h:${swap.height} mode:${document.documentElement.classList.contains("kbmode-track") ? "track" : "native"}`,
+        `kb:${kb.keyboardInset}/${kb.keyboardHeight} vv:${vv ? Math.round(vv.height) : "—"} / ${typeof window !== "undefined" ? window.innerHeight : "—"} offT:${vv ? Math.round(vv.offsetTop) : "—"}`,
+        `sheet:${local}`,
         `focus:${active} scroll:${typeof window !== "undefined" ? window.scrollY : "—"}`,
       ].join("\n");
       if (strip.textContent !== lines) strip.textContent = lines;
@@ -634,11 +567,11 @@ export const MessageComposer = memo(function MessageComposer({
       cancelAnimationFrame(raf);
       strip.remove();
     };
-  }, [swap.open, activeSheet, sheetSlot, sheetTop, swap.height]);
+  }, [swap.open, activeSheet, swap.height]);
 
-  // Clean up the local lift override on unmount.
+  // Clean up the sheet slot on unmount.
   useEffect(() => () => {
-    rootRef.current?.closest<HTMLElement>(".chat-panel")?.style.removeProperty("--kb-inset");
+    rootRef.current?.closest<HTMLElement>(".chat-panel")?.style.removeProperty("--kb-sheet");
   }, []);
 
   // The attach sheet exits with a slide whenever the swap closes from ANY
@@ -744,8 +677,7 @@ useEffect(() => {
       triggerRef={emojiButtonRef}
       keyboardSwap
       swapOpen={emojiPanelOpen}
-      swapHeight={sheetSlot || swap.height}
-      swapTop={sheetTop}
+      swapHeight={swap.height}
       onSwapToggle={handleEmojiTrigger}
       onSwapClose={handleSheetClose}
     >
@@ -882,7 +814,7 @@ useEffect(() => {
       <div
         className={`composer-attach-sheet${attachClosing ? " is-closing" : ""}`}
         data-testid="attach-sheet"
-        style={{ ...(sheetTop > 0 ? { top: sheetTop } : {}), height: sheetSlot || swap.height || 300 }}
+        style={{ height: swap.height || 300 }}
       >
         <button
           type="button"

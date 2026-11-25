@@ -496,15 +496,27 @@ one independently reversible:
   `last_read_at` and the local read marker. The divider is deliberately not a
   `.message-item`, so the anchor compensation and the read-line search never see
   it as a row.
-* **The keyboard moves the panel, never the layout** (Phase 5). The mobile chat
-  panel has a constant layout height; `lib/mobileKeyboard.ts` publishes the
-  visual-viewport inset and CSS applies ONE compositor-only `translate`. The
-  `interactive-widget=resizes-content` hint is deliberately absent: with it,
-  Android shrank the layout viewport and re-laid out every mounted row on every
-  keyboard frame — the reported "not smooth on Android". The e2e check asserts
-  the invariant: setting `--kb-inset: 300px` changes the panel's `translate`
-  and the composer's screen position, while `main`, the panel and the message
-  area keep their exact heights (no reflow).
+* **The keyboard moves the panel's BOX, never a transform** (Phase 5). The chat
+  panel is bottom-anchored at `max(--kb-inset, --kb-sheet)` (messenger.css), so
+  its bottom edge *is* the keyboard's top edge — the header stays pinned, the
+  message list shrinks, and nothing is translated. `lib/mobileKeyboard.ts`
+  publishes `--kb-inset` as *the part of the window the keyboard covers that the
+  layout has not already given up* (`innerHeight − (vv.height + vv.offsetTop)`):
+  - **Android** now runs `interactive-widget=resizes-content`, so the browser
+    shrinks the layout viewport with the keyboard and the formula yields 0 — the
+    composer rides up in the keyboard's own frames with **no JS write at all**;
+  - **iOS** ignores the hint, so the layout stays and the formula yields the
+    keyboard height — the panel's `bottom` follows it, written per frame from
+    the LIVE `visualViewport.height` with no CSS transition (a transition
+    retargets on every step and double-plays the motion: that was the "composer
+    jumps, overshoots, snaps back" report).
+  The old `translate` mechanism — and the per-frame chase it forced — is gone,
+  as is the emoji panel's local `--kb-inset` shadow: the sheet takes the slot
+  via `--kb-sheet` and the CSS `max()` hands it back without moving anything.
+* **`?kbmode=track` is the opt-in A/B** for the keyboard path: the same visible
+  box, but the height is written by JS (`height: var(--app-vh)`) instead of the
+  platform. It exists so both paths can be felt on one build on a real device;
+  `?kbmode=native` (or no param) is the default.
 * **The keyboard diagnostics strip is opt-in.** It used to be enabled by
   `import.meta.env.DEV`, i.e. on for every developer; now
   `localStorage.setItem("kb-diag", "1")` + reload.
