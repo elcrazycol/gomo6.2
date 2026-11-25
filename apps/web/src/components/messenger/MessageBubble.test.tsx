@@ -902,13 +902,16 @@ describe("MessageBubble", () => {
     expect(scroller).not.toBeNull();
     fireEvent.pointerDown(scroller as Element);
     // The tap sends the group home instead of cutting it: the panel is still
-    // mounted for the length of the exit, flagged as leaving, and the chat is
-    // still blurred while the message travels back.
+    // mounted for the length of the exit, flagged as leaving…
     expect(document.querySelector(".msg-action-panel.is-closing")).not.toBeNull();
     expect(document.querySelector(".msg-action-lift.is-closing")).not.toBeNull();
-    expect(container.querySelector(".chat-panel")?.className).toContain("has-message-menu");
+    // …the chat keeps its dim while the scrim plays its brighten-out (it is not
+    // cut at the same frame the class would be dropped)…
+    const chatPanel = container.querySelector(".chat-panel");
+    expect(chatPanel?.className).toContain("has-message-menu");
+    expect(chatPanel?.className).toContain("is-menu-closing");
 
-    // …and everything is released once the message has landed.
+    // …and the copy is released once the message has landed.
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
     expect(container.querySelector(".chat-panel")?.className).not.toContain("has-message-menu");
     expect(container.querySelector(".message-bubble.is-menu-hidden")).toBeNull();

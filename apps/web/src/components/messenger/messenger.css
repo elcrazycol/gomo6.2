@@ -2736,6 +2736,21 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   .msg-action-lift.is-closing {
     transition-duration: 1ms;
   }
+
+  .msg-action-lift .msg-action-lift-bubble .message-bubble,
+  .msg-action-lift.is-closing .msg-action-lift-bubble .message-bubble {
+    animation-duration: 1ms;
+  }
+
+  .chat-panel.has-message-menu .chat-header-group,
+  .chat-panel.has-message-menu .composer,
+  .chat-panel.has-message-menu .notes-key-banner,
+  .chat-panel.has-message-menu .notes-filter-bar,
+  .chat-panel.has-message-menu .scroll-to-bottom-btn,
+  .chat-panel.has-message-menu .msg-history-loader,
+  .chat-panel.has-message-menu .message-row:not(.is-menu-host) {
+    transition-duration: 1ms;
+  }
 }
 
 .msg-action-item {
@@ -2792,17 +2807,44 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
    The blur is gone on purpose: the dim alone already drops the chat back,
    and the selected bubble carries the weight (see the highlight rule below),
    so the reader keeps the conversation around the message they grabbed —
-   soft and calm instead of frosted. */
-.chat-panel.has-message-menu .chat-header-group,
-.chat-panel.has-message-menu .composer,
-.chat-panel.has-message-menu .notes-key-banner,
-.chat-panel.has-message-menu .notes-filter-bar,
-.chat-panel.has-message-menu .scroll-to-bottom-btn,
-.chat-panel.has-message-menu .msg-history-loader,
-.chat-panel.has-message-menu .message-row:not(.is-menu-host) {
-  filter: brightness(0.94);
-  opacity: 0.72;
-  transition: filter 0.18s ease, opacity 0.18s ease;
+   soft and calm instead of frosted.
+
+   Dimming is done with OPACITY ONLY: `filter: none ⇄ brightness()` cannot be
+   interpolated by CSS, so the chat used to snap back in one frame the moment
+   the menu closed. Opacity interpolates on both edges. */
+.chat-panel.has-message-menu :is(
+  .chat-header-group,
+  .composer,
+  .notes-key-banner,
+  .notes-filter-bar,
+  .scroll-to-bottom-btn,
+  .msg-history-loader,
+  .message-row:not(.is-menu-host)
+) {
+  opacity: 0.68;
+  transition: opacity 0.18s ease;
+}
+
+/* The scrim's way home. It cannot be a TRANSITION: this class is removed when
+   the overlay unmounts, and CSS drops a transition in the same frame its own
+   rule stops matching — the chat used to snap back in a single frame. The
+   closing flag stays for the whole exit, so the surfaces play a short
+   brighten under the leaving panel and are already at full opacity when the
+   class finally goes away. */
+.chat-panel.has-message-menu.is-menu-closing :is(
+  .chat-header-group,
+  .composer,
+  .notes-key-banner,
+  .notes-filter-bar,
+  .scroll-to-bottom-btn,
+  .msg-history-loader,
+  .message-row:not(.is-menu-host)
+) {
+  animation: chat-scrim-out 0.18s ease forwards;
+}
+
+@keyframes chat-scrim-out {
+  to { opacity: 1; }
 }
 
 /* Freeze touch scrolling while the panel is open. */
@@ -2831,6 +2873,34 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
     inset 0 0 0 100px oklch(var(--primary) / 0.12),
     0 0 0 1.5px oklch(var(--primary) / 0.45),
     0 10px 28px oklch(0 0 0 / 0.14);
+  /* The "selected" look is part of the gesture, not a state that appears:
+     the ring, tint and elevation breathe in while the panel springs out, and
+     breathe out while the copy goes home. */
+  animation: msg-selected-in 0.16s ease-out both;
+}
+
+/* Exit: the highlight is gone by the time the copy lands, so the hand-off to
+   the real bubble (which carries no highlight) changes nothing. */
+.msg-action-lift.is-closing .msg-action-lift-bubble .message-bubble {
+  animation: msg-selected-out 0.16s ease-in both;
+}
+
+@keyframes msg-selected-in {
+  from {
+    box-shadow:
+      inset 0 0 0 100px oklch(var(--primary) / 0),
+      0 0 0 1.5px oklch(var(--primary) / 0),
+      0 10px 28px oklch(0 0 0 / 0);
+  }
+}
+
+@keyframes msg-selected-out {
+  to {
+    box-shadow:
+      inset 0 0 0 100px oklch(var(--primary) / 0),
+      0 0 0 1.5px oklch(var(--primary) / 0),
+      0 10px 28px oklch(0 0 0 / 0);
+  }
 }
 
 /* Prevent text selection on message bubbles — use "Копировать" menu item instead */
