@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { motion, useReducedMotion } from "motion/react";
 import { hapticTick } from "@/lib/haptics";
+import { SPRING, springFor } from "@/lib/motion";
 import type { ReactionSummary } from "./types";
 import { QUICK_REACTIONS, REACTION_SET, describeChip } from "./reactions";
 
@@ -13,11 +15,21 @@ import { QUICK_REACTIONS, REACTION_SET, describeChip } from "./reactions";
 // non-interactive clone there), which is why it can be pressed while the chat
 // behind it is blurred.
 
+/** Same spring language as the action panel: it pops in and is let go the same
+ *  way, with the fade kept to the tail of the exit. */
+const BAR_ENTER = { opacity: 0, y: 4, scale: 0.86 } as const;
+const BAR_REST = { opacity: 1, y: 0, scale: 1 } as const;
+const BAR_EXIT = { opacity: 0, y: 10, scale: 0.9 } as const;
+const BAR_EXIT_TRANSITION = {
+  ...SPRING.snappy,
+  opacity: { duration: 0.07, delay: 0.09, ease: "linear" },
+} as const;
+
 interface Props {
   chips: ReactionSummary[];
   viewerId: string;
   onPick: (emoji: string) => void;
-  /** The panel is playing its exit: the bar fades with it instead of hanging
+  /** The panel is playing its exit: the bar leaves with it instead of hanging
    *  over the message while it glides back to its slot. */
   closing?: boolean;
 }
@@ -25,6 +37,7 @@ interface Props {
 export function ReactionBar({ chips, viewerId, onPick, closing }: Props) {
   const [expanded, setExpanded] = useState(false);
   const barRef = useRef<HTMLDivElement | null>(null);
+  const reduceMotion = useReducedMotion();
 
   // A press inside the bar must never reach the overlay's outside-tap handler,
   // and Escape folds the grid back before it closes the panel.
@@ -44,11 +57,16 @@ export function ReactionBar({ chips, viewerId, onPick, closing }: Props) {
   const mine = new Set(chips.filter((chip) => chip.mine).map((chip) => chip.emoji));
 
   return (
-    <div
+    <motion.div
       ref={barRef}
       className={`msg-reaction-bar${expanded ? " is-expanded" : ""}${closing ? " is-closing" : ""}`}
       role="group"
       aria-label="Быстрые реакции"
+      initial={BAR_ENTER}
+      animate={closing ? BAR_EXIT : BAR_REST}
+      transition={reduceMotion
+        ? { duration: 0 }
+        : closing ? BAR_EXIT_TRANSITION : springFor("snappy", reduceMotion)}
       onPointerDown={stop}
       onPointerUp={stop}
       onTouchStart={stop}
@@ -108,6 +126,6 @@ export function ReactionBar({ chips, viewerId, onPick, closing }: Props) {
           </button>
         </div>
       )}
-    </div>
+    </motion.div>
   );
 }

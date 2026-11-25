@@ -1996,7 +1996,7 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   -webkit-backdrop-filter: blur(max(var(--surface-blur, 0px), 14px)) saturate(1.6);
   backdrop-filter: blur(max(var(--surface-blur, 0px), 14px)) saturate(1.6);
   box-shadow: 0 8px 24px oklch(0 0 0 / 0.16);
-  animation: reaction-bar-in 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.1);
+  /* Entrance/exit are springs from ReactionBar.tsx (framer), not keyframes. */
   -webkit-user-select: none;
   user-select: none;
 }
@@ -2058,17 +2058,6 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   font-size: 17px;
   font-weight: 600;
   color: oklch(var(--muted-foreground));
-}
-
-@keyframes reaction-bar-in {
-  from {
-    opacity: 0;
-    transform: scale(0.86) translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2682,7 +2671,6 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   border-radius: 12px;
   background: oklch(var(--card));
   box-shadow: 0 12px 32px rgb(0 0 0 / 0.22);
-  animation: msg-panel-in 0.16s cubic-bezier(0.34, 1.3, 0.64, 1);
   -webkit-user-select: none;
   user-select: none;
 }
@@ -2721,22 +2709,17 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
    pixel-identical copy. */
 .message-bubble.is-menu-hidden { visibility: hidden; }
 
-@keyframes msg-panel-in {
-  from { opacity: 0; transform: translateY(-6px) scale(0.96); }
-  to { opacity: 1; transform: none; }
-}
+/* Entrance, exit and every pose in between are springs driven by framer
+   (`MENU_PANEL_*` in MessageBubble.tsx): the panel drops in from above the
+   message and is let go the same way — fast movement first, a short fade only
+   at the tail. There is deliberately no opacity-only animation here: a menu
+   that dissolves in place reads as a 2000s tooltip, not as an object. */
 
-/* The exit mirrors the entrance: the panel glides DOWN and fades while the
-   floated copy returns to the message's real slot, so nothing blinks out when
-   the panel is dismissed — by an action, an outside tap or Escape. */
-@keyframes msg-panel-out {
-  to { opacity: 0; transform: translateY(14px) scale(0.97); }
-}
-
+/* The exit clears hit-testing immediately, even while the spring is still
+   running: a press during the flight must reach the chat, not a dying panel. */
 .msg-action-panel.is-closing,
 .msg-reaction-bar.is-closing {
   pointer-events: none;
-  animation: msg-panel-out 0.2s cubic-bezier(0.4, 0, 0.9, 0.6) forwards;
 }
 
 /* The group lands on the bubble at the panel's tempo (the open lift takes
@@ -2748,11 +2731,6 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
 @media (prefers-reduced-motion: reduce) {
   .msg-action-lift {
     transition-duration: 1ms;
-  }
-
-  .msg-action-panel.is-closing,
-  .msg-reaction-bar.is-closing {
-    animation-duration: 1ms;
   }
 
   .msg-action-lift.is-closing {
