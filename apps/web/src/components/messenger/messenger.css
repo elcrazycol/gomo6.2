@@ -4290,11 +4290,14 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
     top: 0;
     left: 0;
     right: 0;
-    /* Two occupants share the bottom slot: the keyboard (--kb-inset) and a
-       keyboard-swap sheet (--kb-sheet, the emoji/attach panel). They hand the
-       slot over to each other — the max keeps the composer perfectly still
-       while the keyboard closes and the panel opens, instead of moving twice. */
-    bottom: max(var(--kb-inset, 0px), var(--kb-sheet, 0px));
+    /* Two occupants share the bottom slot: the keyboard and a keyboard-swap
+       sheet (--kb-sheet, the emoji/attach panel). They hand the slot over to
+       each other — the max keeps the composer perfectly still while the
+       keyboard closes and the panel opens, instead of moving twice.
+       The keyboard side is `--kb-lift` when the platform reports live geometry
+       (lib/mobileKeyboard.ts: it is the keyboard height MINUS what the layout
+       already gave up, signed, so the descent rides too), else `--kb-inset`. */
+    bottom: max(var(--kb-sheet, 0px), var(--kb-lift, var(--kb-inset, 0px)));
     z-index: 30;
     background: oklch(var(--background));
     grid-template-rows: auto 1fr auto;
@@ -4315,18 +4318,6 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   .chat-panel.is-open {
     transform: translateX(0);
     pointer-events: auto;
-  }
-
-  /* ── A/B: the JS owns the shrink (`?kbmode=track`) ───────────────────────
-     The visible result is identical to the native path — this only changes WHO
-     computes it, so the two can be felt on one build (lib/mobileKeyboard.ts
-     publishes `--app-vh` on every engine). `height` + `top` over-constrain the
-     box, so the native `bottom` is ignored. */
-  .kbmode-track .chat-panel {
-    bottom: 0;
-    /* The visible height already accounts for the keyboard; the sheet still
-       takes its slot out of it (the two are never up at the same time). */
-    height: calc(var(--app-vh, 100dvh) - var(--kb-sheet, 0px));
   }
 
   /* ── Floating composer (Telegram's phone layout) ──────────────────────────

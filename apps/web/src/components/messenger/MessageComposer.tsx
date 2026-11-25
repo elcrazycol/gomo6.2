@@ -574,7 +574,7 @@ export const MessageComposer = memo(function MessageComposer({
           ? document.activeElement.tagName
           : "—";
       const lines = [
-        `open:${String(swap.open)} sheet:${String(activeSheet)} h:${swap.height} mode:${document.documentElement.classList.contains("kbmode-track") ? "track" : "native"}`,
+        `open:${String(swap.open)} sheet:${String(activeSheet)} h:${swap.height} lift:${document.documentElement.style.getPropertyValue("--kb-lift") || "—"}`,
         `kb:${kb.keyboardInset}/${kb.keyboardHeight} vv:${vv ? Math.round(vv.height) : "—"} / ${typeof window !== "undefined" ? window.innerHeight : "—"} offT:${vv ? Math.round(vv.offsetTop) : "—"}`,
         `sheet:${local}`,
         `focus:${active} scroll:${typeof window !== "undefined" ? window.scrollY : "—"}`,

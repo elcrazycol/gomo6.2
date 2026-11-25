@@ -27,7 +27,27 @@
  * cannot size it.
  *
  * `--app-vh` is the visible height itself, published for engines that do not
- * resize the layout viewport (the iOS path, and the `?kbmode=track` A/B).
+ * resize the layout viewport (the iOS path, and the `?kbmode=native` A/B).
+ *
+ * ## Riding the keyboard's animation (`--kb-lift`)
+ *
+ * The formula above is *late* on every engine: the layout resize and the
+ * visual-viewport shrink are both reported only once the keyboard has already
+ * landed, so a composer positioned by them arrives after it — the "keyboard is
+ * already up, now the composer teleports" report.
+ *
+ * Chromium's VirtualKeyboard API is the one signal that arrives WHILE the
+ * keyboard slides (`geometrychange` fires several times per open), so when it
+ * is present we additionally publish `--kb-lift`:
+ *
+ *     lift = max(0, apiHeight − (layoutHeightWithKeyboardClosed − innerHeight))
+ *
+ * i.e. the keyboard height MINUS whatever the layout has already given up. The
+ * panel's bottom is `max(--kb-sheet, var(--kb-lift, var(--kb-inset)))`, so with
+ * the API the panel rides the real animation, and without it (or with
+ * `?kbmode=native`) the value falls straight back to `--kb-inset`, i.e. today's
+ * behaviour. Nothing can end up mispositioned: at rest the lift is 0 and the
+ * layout owns the truth.
  *
  * ## No smoothing, deliberately
  *
@@ -108,8 +128,45 @@ let stableHeight = typeof window === "undefined" ? 0 : window.innerHeight;
 // Last published geometry (equality guard: skip redundant DOM writes).
 let lastInset = -1;
 let lastVh = -1;
-/** `?kbmode=track` — opt-in A/B: do the shrink in JS instead of the platform. */
+let lastLift: number | null = null;
+/** `?kbmode=native` (or `localStorage["kb-mode"]`) pins the platform path. */
 const MODE_STORAGE_KEY = "kb-mode";
+
+/**
+ * Chromium's VirtualKeyboard API (not in `lib.dom` yet).
+ *
+ * The platform reports the keyboard's geometry while it ANIMATES
+ * (`geometrychange` fires several times during the slide), which is the only
+ * per-frame keyboard signal a web page can get: neither `innerHeight`, nor
+ * `visualViewport.height`, nor the layout resize tells you anything until the
+ * keyboard has already landed — that is why the composer used to arrive after
+ * it. `boundingRect.height` is read live, per frame, by the follow loop.
+ */
+interface VirtualKeyboardLike {
+  overlaysContent: boolean;
+  readonly boundingRect: { readonly height: number };
+  addEventListener(type: string, listener: () => void): void;
+  removeEventListener(type: string, listener: () => void): void;
+}
+
+let keyboardApi: VirtualKeyboardLike | null = null;
+/**
+ * The layout height with the keyboard CLOSED (whatever the URL bar is doing).
+ * The lift is the keyboard height minus what the layout has already given up,
+ * so it needs a baseline that is not polluted by the address bar collapsing
+ * under the keyboard. Only ever grows while no keyboard is up.
+ */
+let closedInnerHeight = typeof window === "undefined" ? 0 : window.innerHeight;
+/**
+ * Distinct non-zero heights the API has reported since the keyboard started
+ * rising. One report is a late snapshot (the platform telling us where the
+ * keyboard LANDED, which is the behaviour we are trying to improve on) — two
+ * or more is a stream, i.e. the platform is reporting the animation. The lift
+ * is only trusted in the second case, so a browser whose API is quiet at the
+ * wrong moment cannot make the panel worse than it is today.
+ */
+let apiSamples = 0;
+let lastApiHeight = 0;
 // Until this timestamp, "open" reports without live focus are stale
 // post-close transients and are ignored.
 let suppressOpenUntil = 0;
@@ -154,7 +211,7 @@ export function initMobileKeyboard(): () => void {
   // Opt-in A/B (`?kbmode=track`): the class lets CSS do the shrink in JS
   // instead of the platform so both paths can be felt on one build. Read once
   // — a mid-session flip would fight a live keyboard animation.
-  applyModeClass();
+  attachKeyboardApi();
 
   // Seed the CSS variables immediately so full-screen surfaces are sized
   // correctly before the first user interaction. Reset everything first: a
@@ -172,6 +229,10 @@ export function initMobileKeyboard(): () => void {
   };
   lastInset = -1;
   lastVh = -1;
+  lastLift = null;
+  closedInnerHeight = window.innerHeight;
+  apiSamples = 0;
+  lastApiHeight = 0;
   suppressOpenUntil = 0;
   focusedCloseFrames = 0;
   applyState(computeRaw());
@@ -329,10 +390,21 @@ function activeEditable(): HTMLElement | null {
   return el && isEditableElement(el) ? (el as HTMLElement) : null;
 }
 
-/** `?kbmode=track` (or `localStorage["kb-mode"] = "track"`): let the JS own the
- *  shrink instead of the platform, so both paths can be felt on one build. */
-function applyModeClass(): void {
-  if (typeof document === "undefined" || typeof window === "undefined") return;
+/**
+ * Subscribe to the platform's live keyboard geometry when the browser has it.
+ * Purely an ADDITION: the layout still resizes (the meta is unchanged), so if
+ * the API is missing or quiet nothing changes — `--kb-lift` simply stays unset
+ * and the panel keeps using `--kb-inset`.
+ *
+ * `?kbmode=native` (or `localStorage["kb-mode"] = "native"`) turns it off, so
+ * the two paths can be compared on one build.
+ */
+function attachKeyboardApi(): void {
+  if (typeof navigator === "undefined" || typeof window === "undefined") return;
+  keyboardApi = null;
+  // Desktop/keyboard-less devices: the layout never resizes there, nothing to
+  // ride.
+  if (!isTouchDevice()) return;
   let mode: string | null = null;
   try {
     mode = new URLSearchParams(window.location.search).get("kbmode");
@@ -340,46 +412,100 @@ function applyModeClass(): void {
   } catch {
     mode = null;
   }
-  document.documentElement.classList.toggle("kbmode-track", mode === "track");
+  if (mode === "native") return;
+  const api = (navigator as Navigator & { virtualKeyboard?: VirtualKeyboardLike }).virtualKeyboard;
+  if (!api) return;
+  try {
+    api.overlaysContent = false;
+    api.addEventListener("geometrychange", handleMetricsChanged);
+    keyboardApi = api;
+  } catch {
+    keyboardApi = null;
+  }
+}
+
+/**
+ * How far the panel must lift ITSELF, on top of what the layout has already
+ * given up: `keyboard − layoutShrink`, floored at 0. While the keyboard opens
+ * the layout has not moved yet, so this is the whole animation; once the
+ * layout catches up the lift is 0 and the platform owns the position. On the
+ * way back the layout is still shrunk while the keyboard descends, so the lift
+ * stays 0 — the panel keeps sitting on the keyboard's top edge until the
+ * platform restores it, exactly as it does without the API. `null` when the
+ * platform has no live geometry (then `--kb-inset` alone is the answer).
+ */
+function currentLift(): number | null {
+  if (!keyboardApi) return null;
+  const apiHeight = Math.max(0, Math.round(keyboardApi.boundingRect.height));
+  const innerHeight = typeof window === "undefined" ? 0 : window.innerHeight;
+  if (apiHeight === 0) {
+    // No keyboard: the window is at its resting height — remember it. Only
+    // grow, so the first frames of a close (layout still shrunk) cannot
+    // collapse the baseline under the subtraction.
+    if (innerHeight > closedInnerHeight) closedInnerHeight = innerHeight;
+    apiSamples = 0;
+    lastApiHeight = 0;
+    return 0;
+  }
+  if (apiHeight !== lastApiHeight) {
+    lastApiHeight = apiHeight;
+    apiSamples += 1;
+  }
+  // A single snapshot is late by definition — leave the position to the
+  // layout (today's behaviour). Only a stream can be ridden.
+  if (apiSamples < 2) return 0;
+  return Math.max(0, apiHeight - Math.max(0, closedInnerHeight - innerHeight));
 }
 
 /** Instant write; skips the DOM when nothing changed (fewer style recalcs). */
 function writeGeometryVars(inset: number, vh: number): void {
-  if (inset === lastInset && vh === lastVh) return;
+  const lift = currentLift();
+  if (inset === lastInset && vh === lastVh && lift === lastLift) return;
   lastInset = inset;
   lastVh = vh;
+  lastLift = lift;
   const root = document.documentElement;
   root.style.setProperty("--kb-inset", `${inset}px`);
   root.style.setProperty("--app-vh", `${vh}px`);
+  // UNSET (not 0) without live geometry, so CSS can fall back to --kb-inset
+  // through `var(--kb-lift, var(--kb-inset, 0px))`.
+  if (lift === null) root.style.removeProperty("--kb-lift");
+  else root.style.setProperty("--kb-lift", `${lift}px`);
 }
 
-function applyState(next: MobileKeyboardState): void {
-  const focusLive = activeEditable() !== null;
-
-  // A swallowed transient changes NOTHING — not vars, not state, not class —
-  // so no listener ever observes the phantom geometry.
+/**
+ * Gate for the WebKit transients. Returns false for a report that must change
+ * NOTHING — no vars, no state, no class — so no listener ever observes the
+ * phantom geometry. Only used without live platform geometry: the
+ * VirtualKeyboard API is authoritative and needs no guessing.
+ */
+function shouldPublish(next: MobileKeyboardState, focusLive: boolean): boolean {
   if (next.isOpen) {
-    if (!focusLive && Date.now() < suppressOpenUntil) {
-      return; // stale post-close "open" with no focus owner
-    }
+    if (!focusLive && Date.now() < suppressOpenUntil) return false; // stale post-close "open"
     focusedCloseFrames = 0;
-    writeGeometryVars(next.keyboardInset, next.viewportHeight);
-  } else if (focusLive) {
+    return true;
+  }
+  if (focusLive) {
     // Close report while an editable still has focus: usually the one-frame
     // WebKit false-close at the end of the open animation. Tolerate a few
     // frames; a close that persists is real (its blur is just late).
     focusedCloseFrames += 1;
-    if (focusedCloseFrames <= FOCUSED_CLOSE_TOLERANCE_FRAMES) return;
+    if (focusedCloseFrames <= FOCUSED_CLOSE_TOLERANCE_FRAMES) return false;
     focusedCloseFrames = 0;
     if (state.isOpen) suppressOpenUntil = Date.now() + POST_CLOSE_SUPPRESS_MS;
-    writeGeometryVars(next.keyboardInset, next.viewportHeight);
-  } else {
-    focusedCloseFrames = 0;
-    // A genuine open→closed transition arms the stale-open suppression so a
-    // trailing transient can't bounce the panel back up mid-glide.
-    if (state.isOpen) suppressOpenUntil = Date.now() + POST_CLOSE_SUPPRESS_MS;
-    writeGeometryVars(next.keyboardInset, next.viewportHeight);
+    return true;
   }
+  focusedCloseFrames = 0;
+  // A genuine open→closed transition arms the stale-open suppression so a
+  // trailing transient can't bounce the panel back up mid-glide.
+  if (state.isOpen) suppressOpenUntil = Date.now() + POST_CLOSE_SUPPRESS_MS;
+  return true;
+}
+
+function applyState(next: MobileKeyboardState): void {
+  const focusLive = activeEditable() !== null;
+  if (!keyboardApi && !shouldPublish(next, focusLive)) return;
+  writeGeometryVars(next.keyboardInset, next.viewportHeight);
 
   const changed =
     next.isOpen !== state.isOpen ||

@@ -513,10 +513,22 @@ one independently reversible:
   The old `translate` mechanism — and the per-frame chase it forced — is gone,
   as is the emoji panel's local `--kb-inset` shadow: the sheet takes the slot
   via `--kb-sheet` and the CSS `max()` hands it back without moving anything.
-* **`?kbmode=track` is the opt-in A/B** for the keyboard path: the same visible
-  box, but the height is written by JS (`height: var(--app-vh)`) instead of the
-  platform. It exists so both paths can be felt on one build on a real device;
-  `?kbmode=native` (or no param) is the default.
+* **Riding the keyboard's animation (`--kb-lift`).** Everything above is
+  *late* — the layout resize and the visual-viewport shrink are both reported
+  only after the keyboard has landed, so a composer placed by them arrives
+  afterwards ("the keyboard is up, now the composer teleports"). Chromium's
+  VirtualKeyboard API is the one signal that arrives *during* the slide
+  (`geometrychange` fires several times per open), so `lib/mobileKeyboard.ts`
+  also publishes
+  `--kb-lift = max(0, boundingRect.height − (closedHeight − innerHeight))` and
+  the panel's bottom becomes
+  `max(--kb-sheet, var(--kb-lift, var(--kb-inset)))`. With the API the panel
+  rides the real animation; without it the value is unset and CSS falls back to
+  `--kb-inset`, i.e. the platform path. The lift is only trusted after the API
+  has reported **two** distinct heights for the same open (a stream, not a late
+  snapshot), so a quiet API can never add a second jump. `?kbmode=native` (or
+  `localStorage["kb-mode"] = "native"`) turns the API path off for an A/B on a
+  real device.
 * **The keyboard diagnostics strip is opt-in.** It used to be enabled by
   `import.meta.env.DEV`, i.e. on for every developer; now
   `localStorage.setItem("kb-diag", "1")` + reload.
