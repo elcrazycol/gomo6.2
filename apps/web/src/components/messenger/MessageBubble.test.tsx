@@ -901,8 +901,17 @@ describe("MessageBubble", () => {
     const scroller = container.querySelector(".message-scroll");
     expect(scroller).not.toBeNull();
     fireEvent.pointerDown(scroller as Element);
-    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    // The tap sends the group home instead of cutting it: the panel is still
+    // mounted for the length of the exit, flagged as leaving, and the chat is
+    // still blurred while the message travels back.
+    expect(document.querySelector(".msg-action-panel.is-closing")).not.toBeNull();
+    expect(document.querySelector(".msg-action-lift.is-closing")).not.toBeNull();
+    expect(container.querySelector(".chat-panel")?.className).toContain("has-message-menu");
+
+    // …and everything is released once the message has landed.
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
     expect(container.querySelector(".chat-panel")?.className).not.toContain("has-message-menu");
+    expect(container.querySelector(".message-bubble.is-menu-hidden")).toBeNull();
   });
 
   it("dismisses the panel on Escape and drops the scrim classes", async () => {
@@ -913,9 +922,25 @@ describe("MessageBubble", () => {
     await screen.findByRole("menu");
 
     fireEvent.keyDown(document, { key: "Escape" });
-    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    // Escape mirrors an outside tap: the exit plays, then the scrim goes.
+    expect(document.querySelector(".msg-action-panel.is-closing")).not.toBeNull();
+
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
     expect(container.querySelector(".chat-panel")?.className).not.toContain("has-message-menu");
     expect(container.querySelector(".message-row")?.className).not.toContain("is-menu-host");
+  });
+
+  it("closes instantly when the chat scrolls — the slot may leave the viewport", async () => {
+    const { container } = renderInChat(
+      <MessageBubble message={createMessage()} {...defaultProps} />,
+    );
+    fireEvent.contextMenu(screen.getByText("Hello, world!"));
+    await screen.findByRole("menu");
+
+    fireEvent.scroll(container.querySelector(".message-scroll") as Element);
+    // No return trip: unmounted in the same commit, no `.is-closing` frame.
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(document.querySelector(".msg-action-lift")).toBeNull();
   });
 
   it("floats exactly ONE copy of the message even under StrictMode double effects", async () => {
@@ -949,8 +974,9 @@ describe("MessageBubble", () => {
     act(() => { scroller.dispatchEvent(evt); });
     // The outside tap is swallowed so it cannot blur the composer input…
     expect(evt.defaultPrevented).toBe(true);
-    // …and the panel still dismisses.
-    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    // …and the panel still dismisses (with the return trip).
+    expect(document.querySelector(".msg-action-panel.is-closing")).not.toBeNull();
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
   });
 
   it("does not swallow outside taps when the composer had no focus", async () => {
@@ -964,6 +990,28 @@ describe("MessageBubble", () => {
     const evt = new MouseEvent("pointerdown", { bubbles: true, cancelable: true });
     act(() => { scroller.dispatchEvent(evt); });
     expect(evt.defaultPrevented).toBe(false);
-    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+  });
+
+  it("a second menu closes the first one instantly instead of stacking overlays", async () => {
+    const { container } = renderInChat(
+      <>
+        <MessageBubble message={createMessage()} {...defaultProps} />
+        <MessageBubble
+          message={createMessage({ id: "msg-2", content: "Second" })}
+          {...defaultProps}
+        />
+      </>,
+    );
+    fireEvent.contextMenu(screen.getByText("Hello, world!"));
+    await screen.findByRole("menu");
+    expect(container.querySelectorAll(".msg-action-lift").length).toBe(1);
+
+    fireEvent.contextMenu(screen.getByText("Second"));
+    // The chat owns a single `.has-message-menu` class: the first overlay must
+    // already be gone when the second one mounts, never a lingering exit.
+    expect(container.querySelectorAll(".msg-action-lift").length).toBe(1);
+    expect(document.querySelector(".msg-action-lift.is-closing")).toBeNull();
+    expect(container.querySelector(".chat-panel")?.className).toContain("has-message-menu");
   });
 });

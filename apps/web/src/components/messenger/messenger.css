@@ -2689,13 +2689,13 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
 
 /* The floated group: positioned over the original bubble's slot in the chat
    panel, held above the blurred surfaces. `transform` is written exactly once
-   per open (the lift, 0 → −overflow) and transitions smoothly — a single
-   eased move, no per-frame jitter. */
+   per open (the lift, 0 → −overflow) and transitions smoothly — one eased
+   move, short enough to feel like the bubble was picked up, not a ride. */
 .msg-action-lift {
   position: absolute;
   z-index: 55;
   pointer-events: none;
-  transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
 .msg-action-lift.is-mine > .msg-action-panel { right: 0; }
@@ -2728,7 +2728,7 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
 
 /* The exit mirrors the entrance: the panel glides DOWN and fades while the
    floated copy returns to the message's real slot, so nothing blinks out when
-   an action is chosen. */
+   the panel is dismissed — by an action, an outside tap or Escape. */
 @keyframes msg-panel-out {
   to { opacity: 0; transform: translateY(14px) scale(0.97); }
 }
@@ -2736,16 +2736,20 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
 .msg-action-panel.is-closing,
 .msg-reaction-bar.is-closing {
   pointer-events: none;
-  animation: msg-panel-out 0.16s cubic-bezier(0.4, 0, 0.9, 0.6) forwards;
+  animation: msg-panel-out 0.2s cubic-bezier(0.4, 0, 0.9, 0.6) forwards;
 }
 
 /* The group lands on the bubble at the panel's tempo (the open lift takes
-   0.38s; the exit must not outlast the panel). */
+   0.22s; the exit must not outlast the panel). */
 .msg-action-lift.is-closing {
-  transition-duration: 0.16s;
+  transition-duration: 0.2s;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .msg-action-lift {
+    transition-duration: 1ms;
+  }
+
   .msg-action-panel.is-closing,
   .msg-reaction-bar.is-closing {
     animation-duration: 1ms;

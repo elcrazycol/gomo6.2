@@ -17,9 +17,12 @@ interface Props {
   chips: ReactionSummary[];
   viewerId: string;
   onPick: (emoji: string) => void;
+  /** The panel is playing its exit: the bar fades with it instead of hanging
+   *  over the message while it glides back to its slot. */
+  closing?: boolean;
 }
 
-export function ReactionBar({ chips, viewerId, onPick }: Props) {
+export function ReactionBar({ chips, viewerId, onPick, closing }: Props) {
   const [expanded, setExpanded] = useState(false);
   const barRef = useRef<HTMLDivElement | null>(null);
 
@@ -43,7 +46,7 @@ export function ReactionBar({ chips, viewerId, onPick }: Props) {
   return (
     <div
       ref={barRef}
-      className={`msg-reaction-bar${expanded ? " is-expanded" : ""}`}
+      className={`msg-reaction-bar${expanded ? " is-expanded" : ""}${closing ? " is-closing" : ""}`}
       role="group"
       aria-label="Быстрые реакции"
       onPointerDown={stop}
