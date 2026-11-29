@@ -1261,7 +1261,7 @@ export const RichComposer = ({
             Out here it is painted once and never moves. Swipes starting here
             must neither dismiss the keyboard nor scroll the page behind. */}
         {toolbarEditor && (
-          <div data-kb-locked className="shrink-0 px-3 pt-1">
+          <div className="shrink-0 px-3 pt-1">
             <Toolbar editor={toolbarEditor} />
           </div>
         )}
@@ -1317,10 +1317,9 @@ export const RichComposer = ({
           </MediaAttachmentsProvider>
         </div>
 
-        {/* Toolbar — pinned above the keyboard (see [data-kb-locked] in
-            lib/mobileKeyboard.ts): swipes starting here must neither
-            dismiss the keyboard nor scroll the page behind. */}
-        <div data-kb-locked className="contents">
+        {/* Toolbar — pinned above the keyboard: it is a fixed row, not part
+            of the scroller, so the keyboard lift never re-lays it out. */}
+        <div className="contents">
         <InkBar
           blobClassName="h-9 w-9"
           className="kb-sheet-bar flex shrink-0 items-center gap-0.5 border-t border-border/60 pl-2 pr-2 pt-1.5 pb-1.5 md:pr-7"

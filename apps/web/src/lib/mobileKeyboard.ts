@@ -208,9 +208,9 @@ export function initMobileKeyboard(): () => void {
   window.addEventListener("pageshow", handleMetricsChanged);
   document.addEventListener("focusin", handleFocusIn);
 
-  // Opt-in A/B (`?kbmode=track`): the class lets CSS do the shrink in JS
-  // instead of the platform so both paths can be felt on one build. Read once
-  // — a mid-session flip would fight a live keyboard animation.
+  // Opt into the platform's live keyboard geometry (`?kbmode=native` opts out
+  // for an A/B). Read once: a mid-session flip would fight a running keyboard
+  // animation.
   attachKeyboardApi();
 
   // Seed the CSS variables immediately so full-screen surfaces are sized
@@ -416,7 +416,6 @@ function attachKeyboardApi(): void {
   const api = (navigator as Navigator & { virtualKeyboard?: VirtualKeyboardLike }).virtualKeyboard;
   if (!api) return;
   try {
-    api.overlaysContent = false;
     api.addEventListener("geometrychange", handleMetricsChanged);
     keyboardApi = api;
   } catch {

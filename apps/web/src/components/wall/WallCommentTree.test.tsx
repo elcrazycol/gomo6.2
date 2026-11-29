@@ -797,7 +797,6 @@ describe("WallCommentTree", () => {
       expect(anchor).toBeTruthy();
       await waitFor(() => {
         expect(anchor!.classList.contains("wall-composer-pinned")).toBe(true);
-        expect(anchor!.getAttribute("data-kb-locked")).toBe("true");
       });
       // The scroll-room pad kicks in while the composer is pinned.
       expect(view.container.querySelector(".wall-comments-pad")).toBeTruthy();
@@ -808,7 +807,6 @@ describe("WallCommentTree", () => {
       });
       await waitFor(() => {
         expect(anchor!.classList.contains("wall-composer-pinned")).toBe(false);
-        expect(anchor!.getAttribute("data-kb-locked")).toBeNull();
       });
       expect(view.container.querySelector(".wall-comments-pad")).toBeNull();
     } finally {
@@ -852,7 +850,6 @@ describe("WallCommentTree", () => {
         pill.focus();
       });
       expect(anchor!.classList.contains("wall-composer-pinned")).toBe(false);
-      expect(anchor!.getAttribute("data-kb-locked")).toBeNull();
       expect(view.container.querySelector(".wall-comments-pad")).toBeNull();
 
       // The click then expands the composer and the editor takes focus — only
@@ -864,7 +861,6 @@ describe("WallCommentTree", () => {
       });
       await waitFor(() => {
         expect(anchor!.classList.contains("wall-composer-pinned")).toBe(true);
-        expect(anchor!.getAttribute("data-kb-locked")).toBe("true");
       });
       expect(view.container.querySelector(".wall-comments-pad")).toBeTruthy();
     } finally {

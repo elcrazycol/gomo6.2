@@ -1,5 +1,12 @@
 # Скролл и клавиатура чата: эталонная схема (что делают большие)
 
+> **Статус: справочный материал, не план.** Это исследование от 2026-10-14
+> (TanStack Virtual, `interactive-widget`, VirtualKeyboard API). Часть выводов
+> устарела: виртуализатор так и не внедрили, а клавиатура в итоге живёт на
+> `interactive-widget=resizes-content` + Chromium VirtualKeyboard API — см.
+> актуальное описание в
+> [`MESSENGER_CHAT_SCROLL.md`](./MESSENGER_CHAT_SCROLL.md#9-companion-behaviours-taken-from-the-reference-client).
+
 Дата: 2026-10-14. Дополнение к [`MESSENGER_V3_RFC.md`](./MESSENGER_V3_RFC.md).
 
 Цель — заменить самодельный движок скролла и клавиатурную хореографию на **отраслевые

@@ -624,7 +624,6 @@ export const ThreadCommentTree = ({
     if (!anchor || !isTouchRef.current) return;
     const rect = anchor.getBoundingClientRect();
     anchor.classList.add("wall-composer-pinned");
-    anchor.setAttribute("data-kb-locked", "true");
     anchor.style.left = `${rect.left}px`;
     anchor.style.width = `${rect.width}px`;
   }, []);
@@ -633,7 +632,6 @@ export const ThreadCommentTree = ({
     const anchor = composerAnchorRef.current;
     if (!anchor) return;
     anchor.classList.remove("wall-composer-pinned");
-    anchor.removeAttribute("data-kb-locked");
     anchor.style.left = "";
     anchor.style.width = "";
   }, []);

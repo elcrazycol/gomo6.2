@@ -77,7 +77,6 @@ export const WallCommentTree = ({
     // pixel-aligned with the comment column in every layout.
     const rect = anchor.getBoundingClientRect();
     anchor.classList.add("wall-composer-pinned");
-    anchor.setAttribute("data-kb-locked", "true");
     anchor.style.left = `${rect.left}px`;
     anchor.style.width = `${rect.width}px`;
   }, []);
@@ -86,7 +85,6 @@ export const WallCommentTree = ({
     const anchor = composerAnchorRef.current;
     if (!anchor) return;
     anchor.classList.remove("wall-composer-pinned");
-    anchor.removeAttribute("data-kb-locked");
     anchor.style.left = "";
     anchor.style.width = "";
   }, []);

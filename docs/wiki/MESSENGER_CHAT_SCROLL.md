@@ -497,14 +497,15 @@ one independently reversible:
   `.message-item`, so the anchor compensation and the read-line search never see
   it as a row.
 * **The keyboard moves the panel's BOX, never a transform** (Phase 5). The chat
-  panel is bottom-anchored at `max(--kb-inset, --kb-sheet)` (messenger.css), so
-  its bottom edge *is* the keyboard's top edge — the header stays pinned, the
+  panel is bottom-anchored at
+  `max(--kb-sheet, var(--kb-lift, var(--kb-inset)))` (messenger.css), so its
+  bottom edge *is* the keyboard's top edge — the header stays pinned, the
   message list shrinks, and nothing is translated. `lib/mobileKeyboard.ts`
   publishes `--kb-inset` as *the part of the window the keyboard covers that the
   layout has not already given up* (`innerHeight − (vv.height + vv.offsetTop)`):
-  - **Android** now runs `interactive-widget=resizes-content`, so the browser
+  - **Android** runs `interactive-widget=resizes-content`, so the browser
     shrinks the layout viewport with the keyboard and the formula yields 0 — the
-    composer rides up in the keyboard's own frames with **no JS write at all**;
+    layout alone keeps the composer above the keyboard, with no JS write;
   - **iOS** ignores the hint, so the layout stays and the formula yields the
     keyboard height — the panel's `bottom` follows it, written per frame from
     the LIVE `visualViewport.height` with no CSS transition (a transition
@@ -520,7 +521,7 @@ one independently reversible:
   VirtualKeyboard API is the one signal that arrives *during* the slide
   (`geometrychange` fires several times per open), so `lib/mobileKeyboard.ts`
   also publishes
-  `--kb-lift = max(0, boundingRect.height − (closedHeight − innerHeight))` and
+  `--kb-lift = max(0, boundingRect.height − layoutShrink − --kb-inset)` and
   the panel's bottom becomes
   `max(--kb-sheet, var(--kb-lift, var(--kb-inset)))`. With the API the panel
   rides the real animation; without it the value is unset and CSS falls back to
