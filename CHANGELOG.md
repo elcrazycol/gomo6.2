@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.45.0](https://github.com/elcrazycol/gomo6.2/compare/v2.44.0...v2.45.0) (2026-11-29)
+
+
+### Features
+
+* **messenger:** клавиатура как в нативном мессенджере, плавное меню и чистка легаси ([#617](https://github.com/elcrazycol/gomo6.2/issues/617)) ([2f4ee95](https://github.com/elcrazycol/gomo6.2/commit/2f4ee951d033c61956b0dc0b8a748b5ba4c2e6bb))
+
 ## [2.44.0](https://github.com/elcrazycol/gomo6.2/compare/v2.43.0...v2.44.0) (2026-11-25)
 
 
