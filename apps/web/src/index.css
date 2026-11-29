@@ -375,9 +375,14 @@ html {
    Mobile virtual keyboard (see lib/mobileKeyboard.ts)
    ═══════════════════════════════════════════════════════════════════════════
 
-   lib/mobileKeyboard.ts publishes two CSS variables on <html>:
-     --app-vh   — visual viewport height in px (keyboard + URL bar aware)
-     --kb-inset — software keyboard height in px (0 when closed / desktop)
+   lib/mobileKeyboard.ts publishes three CSS variables on <html>:
+     --app-vh    — visual viewport height in px (keyboard + URL bar aware)
+     --kb-inset  — the part of the window the keyboard covers that the LAYOUT
+                   has not already given up (0 on engines that resize the
+                   layout viewport with the keyboard, the keyboard height on
+                   iOS); unset while no keyboard is up
+     --kb-lift   — only on Chromium: a boost that makes a bottom-anchored panel
+                   ride the keyboard's own animation; unset otherwise
    plus a `kb-open` class on <html> while the keyboard is up.
 
    These unlayered rules win over Tailwind utilities, so `kb-bottom-*` can
@@ -410,9 +415,6 @@ html.kb-open body {
 .kb-bottom-2 {
   bottom: calc(0.5rem + var(--kb-inset, 0px));
 }
-.kb-bottom-4 {
-  bottom: calc(1rem + var(--kb-inset, 0px));
-}
 .kb-bottom-8 {
   bottom: calc(2rem + var(--kb-inset, 0px));
 }
@@ -423,9 +425,6 @@ html.kb-open body {
 @media (min-width: 640px) {
   /* Match Tailwind's sm:bottom-6 (1.5rem) for the thread composer. */
   .kb-bottom-2 {
-    bottom: calc(1.5rem + var(--kb-inset, 0px));
-  }
-  .kb-bottom-4 {
     bottom: calc(1.5rem + var(--kb-inset, 0px));
   }
 }

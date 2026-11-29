@@ -1244,9 +1244,14 @@ export const MessageList = memo(
         } else if (pendingBottomGlide) {
           // Telegram Web's scroll-to-bottom button: cover everything the reader
           // cannot see at once, then glide the last stretch down.
-          if (bottomTriggerRef.current) {
+          const distanceToTail = Math.max(0, bottomOffset - clientHeight);
+          if (bottomTriggerRef.current && distanceToTail > AT_BOTTOM_THRESHOLD) {
             glideTarget = bottomTriggerRef.current;
-            glideMaxDistance = BOTTOM_FOCUS_DISTANCE;
+            // The run-up is capped by the distance itself. `forceDirection:
+            // "down"` starts at `target - maxDistance`, so a fixed 500px would
+            // begin ABOVE the reader (and, in a chat shorter than 500px, at the
+            // very top) and glide the whole list down for no reason.
+            glideMaxDistance = Math.min(BOTTOM_FOCUS_DISTANCE, distanceToTail);
             glideDirection = "down";
             glideMargin = 0;
           } else {
@@ -1494,6 +1499,23 @@ export const MessageList = memo(
     const jumpToLatest = useCallback(() => {
       const list = messagesRef.current;
       if (list.length === 0) return;
+      const scroller = scrollerRef.current;
+      // Already at the newest row: there is no unseen distance to cover, and
+      // the run-up glide below (`forceDirection: "down"`) would start 500px
+      // ABOVE the tail and drag the chat up before bringing it back — the
+      // jerk every send used to produce, because ChatView calls this right
+      // after the composer clears. Following the tail costs nothing from here:
+      // the commit that carries the new row glides it in (or pins) by itself.
+      if (
+        scroller &&
+        scroller.scrollHeight - readContainerScrollTop(scroller) - scroller.clientHeight <= AT_BOTTOM_THRESHOLD
+      ) {
+        followingRef.current = true;
+        setFollowing(true);
+        setUnread(0);
+        pendingJumpRef.current = null;
+        return;
+      }
       // A deliberate jump deserves the same confirmation as a tap on a button.
       hapticTick(10);
       followingRef.current = true;

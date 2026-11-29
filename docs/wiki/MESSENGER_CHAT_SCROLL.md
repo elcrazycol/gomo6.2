@@ -71,11 +71,20 @@ tree, in order:
    rises" feel), capped at the default 800px. The glide target is the zero-height
    trigger *after* the content, so it lands on the real bottom, not one sentinel
    above it.
-4. **An explicit "to the newest message"** (the FAB) — Telegram Web's
-   scroll-to-bottom button: the distance the reader cannot see is *cut*, and the
-   last ≤500px glides down (`maxDistance: 500, forceDirection: 'down'`). Gliding
-   through thousands of pixels reads as a hang; a jump with no glide at all reads
-   as a teleport. This is the middle ground the reference client settled on.
+4. **An explicit "to the newest message"** (the FAB, and the send gesture) —
+   Telegram Web's scroll-to-bottom button: the distance the reader cannot see is
+   *cut*, and the last ≤500px glides down (`maxDistance: 500, forceDirection:
+   'down'`). Gliding through thousands of pixels reads as a hang; a jump with no
+   glide at all reads as a teleport. This is the middle ground the reference
+   client settled on. Two guards keep it honest:
+   - the run-up is capped by the distance itself (`min(500, distance)`), so a
+     short chat never starts the glide at the very top… and
+   - from the bottom it is a **no-op**. `ChatView` calls `scrollToBottom()` on
+     the frame after a send; by then the arrival is already at the bottom, and a
+     fixed 500px run-up would start *above* the reader and drag the chat up
+     before bringing it back — the send-time jerk. Following the tail costs
+     nothing there: the commit itself glides (or pins).
+
 5. **The reader was at the bottom** — pin with the sentinel
    (`scrollTop = 1e7`, which the engine clamps to the new maximum). This single
    write keeps a growing list glued, whatever grew and on which side.
@@ -487,15 +496,40 @@ one independently reversible:
   `last_read_at` and the local read marker. The divider is deliberately not a
   `.message-item`, so the anchor compensation and the read-line search never see
   it as a row.
-* **The keyboard moves the panel, never the layout** (Phase 5). The mobile chat
-  panel has a constant layout height; `lib/mobileKeyboard.ts` publishes the
-  visual-viewport inset and CSS applies ONE compositor-only `translate`. The
-  `interactive-widget=resizes-content` hint is deliberately absent: with it,
-  Android shrank the layout viewport and re-laid out every mounted row on every
-  keyboard frame — the reported "not smooth on Android". The e2e check asserts
-  the invariant: setting `--kb-inset: 300px` changes the panel's `translate`
-  and the composer's screen position, while `main`, the panel and the message
-  area keep their exact heights (no reflow).
+* **The keyboard moves the panel's BOX, never a transform** (Phase 5). The chat
+  panel is bottom-anchored at
+  `max(--kb-sheet, var(--kb-lift, var(--kb-inset)))` (messenger.css), so its
+  bottom edge *is* the keyboard's top edge — the header stays pinned, the
+  message list shrinks, and nothing is translated. `lib/mobileKeyboard.ts`
+  publishes `--kb-inset` as *the part of the window the keyboard covers that the
+  layout has not already given up* (`innerHeight − (vv.height + vv.offsetTop)`):
+  - **Android** runs `interactive-widget=resizes-content`, so the browser
+    shrinks the layout viewport with the keyboard and the formula yields 0 — the
+    layout alone keeps the composer above the keyboard, with no JS write;
+  - **iOS** ignores the hint, so the layout stays and the formula yields the
+    keyboard height — the panel's `bottom` follows it, written per frame from
+    the LIVE `visualViewport.height` with no CSS transition (a transition
+    retargets on every step and double-plays the motion: that was the "composer
+    jumps, overshoots, snaps back" report).
+  The old `translate` mechanism — and the per-frame chase it forced — is gone,
+  as is the emoji panel's local `--kb-inset` shadow: the sheet takes the slot
+  via `--kb-sheet` and the CSS `max()` hands it back without moving anything.
+* **Riding the keyboard's animation (`--kb-lift`).** Everything above is
+  *late* — the layout resize and the visual-viewport shrink are both reported
+  only after the keyboard has landed, so a composer placed by them arrives
+  afterwards ("the keyboard is up, now the composer teleports"). Chromium's
+  VirtualKeyboard API is the one signal that arrives *during* the slide
+  (`geometrychange` fires several times per open), so `lib/mobileKeyboard.ts`
+  also publishes
+  `--kb-lift = max(0, boundingRect.height − layoutShrink − --kb-inset)` and
+  the panel's bottom becomes
+  `max(--kb-sheet, var(--kb-lift, var(--kb-inset)))`. With the API the panel
+  rides the real animation; without it the value is unset and CSS falls back to
+  `--kb-inset`, i.e. the platform path. The lift is only trusted after the API
+  has reported **two** distinct heights for the same open (a stream, not a late
+  snapshot), so a quiet API can never add a second jump. `?kbmode=native` (or
+  `localStorage["kb-mode"] = "native"`) turns the API path off for an A/B on a
+  real device.
 * **The keyboard diagnostics strip is opt-in.** It used to be enabled by
   `import.meta.env.DEV`, i.e. on for every developer; now
   `localStorage.setItem("kb-diag", "1")` + reload.

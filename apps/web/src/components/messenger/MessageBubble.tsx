@@ -1,11 +1,38 @@
 import { memo, useCallback, useEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
+import { motion, useReducedMotion } from "motion/react";
 import { useDrag } from "@use-gesture/react";
 import { Pencil, Trash2, Pin, PinOff, RefreshCw, CornerDownRight, Reply, Copy, Folder, Tag, Tags, CheckCheck, Clock } from "lucide-react";
+import { SPRING, springFor } from "@/lib/motion";
 import { runDeleteExit } from "./core/deleteAnimation";
 
-/** The action panel's exit, mirrored in `msg-panel-out` (messenger.css). */
-const MENU_EXIT_MS = 160;
+/** The action panel's exit, mirrored in `msg-panel-out` and in the floated
+ *  group's `.is-closing` duration (messenger.css): the panel fades down while
+ *  the message glides back to its slot, then the overlay unmounts. */
+const MENU_EXIT_MS = 200;
+
+/**
+ * The panel's poses. It drops in from above the message and leaves the same
+ * way — a fast SPRING back down, never a fade-in-place: the fade is only the
+ * last breath of the exit (after the movement is already on its way), so the
+ * panel reads as an object being let go instead of a bitmap dissolving.
+ */
+const MENU_PANEL_ENTER = { opacity: 0, y: -6, scale: 0.96 } as const;
+const MENU_PANEL_REST = { opacity: 1, y: 0, scale: 1 } as const;
+const MENU_PANEL_EXIT = { opacity: 0, y: 12, scale: 0.93 } as const;
+/** Movement keeps the spring; only opacity gets a short tail. */
+const MENU_PANEL_EXIT_TRANSITION = {
+  ...SPRING.snappy,
+  opacity: { duration: 0.07, delay: 0.09, ease: "linear" },
+} as const;
+
+/**
+ * Open action menus by message id. The exit is animated, so two overlays could
+ * briefly coexist — and both mark the SAME chat with `.has-message-menu`: the
+ * first one's cleanup would then un-blur the chat under the second panel.
+ * `openMenu` therefore closes every other menu instantly before mounting.
+ */
+const openMenuClosers = new Map<string, () => void>();
 
 function prefersReducedMotion(): boolean {
   return typeof window !== "undefined"
@@ -119,6 +146,9 @@ export const MessageBubble = memo(function MessageBubble({
   onVoiceListen,
   voiceUnheard = false,
 }: Props) {
+  // Framer springs collapse to instant transitions when the reader asked for
+  // reduced motion (the panel/bar poses below go through `springFor`).
+  const reduceMotion = useReducedMotion();
   // Message bubbles are memoized; subscribe explicitly so their timestamps
   // refresh when the language changes even if message props stay identical.
   const language = useLanguageStore((state) => state.language);
@@ -205,18 +235,25 @@ export const MessageBubble = memo(function MessageBubble({
       clearTimeout(menuCloseTimerRef.current);
       menuCloseTimerRef.current = null;
     }
+    // One floating group at a time: a second menu opened during the previous
+    // one's animated exit would land under a half-removed scrim.
+    for (const [id, close] of openMenuClosers) {
+      if (id !== message.id) close();
+    }
     setMenuClosing(false);
     composerEngagedRef.current = hasComposerEngaged(
       rowInnerRef.current?.closest(".chat-panel") ?? null,
     );
     menuOpenRef.current = true;
     setMenuOpen(true);
-  }, []);
+  }, [message.id]);
 
   /**
-   * `animate` is for an action chosen IN the panel: the panel glides down the
-   * way it came in and is unmounted when the exit ends. Outside taps, Escape
-   * and scroll stay instant — the reader is already looking elsewhere.
+   * `animate` plays the panel's exit (it glides down) and the floated copy's
+   * return trip to the message's real slot — choosing an action, an outside
+   * tap and Escape all leave the way they arrived. Scrolling stacks instantly
+   * instead: the message can leave the viewport (or be sliced out of the
+   * mounted window) mid-flight, and the group would land on nothing.
    */
   const dismissMenu = useCallback((options?: { animate?: boolean }) => {
     if (!menuOpenRef.current) return;
@@ -395,10 +432,10 @@ export const MessageBubble = memo(function MessageBubble({
   const handleTouchEnd = useCallback(() => clearLongPress(), [clearLongPress]);
   const handleTouchCancel = useCallback(() => clearLongPress(), [clearLongPress]);
 
-  // While the panel is open: the .chat-panel::before scrim blurs and dims
-  // every other surface, this row ("is-menu-host") and its panel paint above
-  // it and stay crisp, touch scrolling is frozen, and the panel dismisses on
-  // scroll / outside tap / Escape.
+  // While the panel is open: every chat surface except this message is dimmed,
+  // this row ("is-menu-host") and its panel paint above it and stay crisp,
+  // touch scrolling is frozen, and the panel dismisses on scroll / outside tap
+  // / Escape.
   useEffect(() => {
     if (!menuOpen) return;
     const rowEl = rowInnerRef.current;
@@ -407,6 +444,9 @@ export const MessageBubble = memo(function MessageBubble({
     const scroller = rowEl?.closest(".message-scroll");
     chatEl?.classList.add("has-message-menu");
     hostEl?.classList.add("is-menu-host");
+    // Lets a second menu close this one instantly before it mounts (see
+    // `openMenuClosers`): the exit animation must not race a new panel.
+    openMenuClosers.set(message.id, () => dismissMenu());
 
     const onPointerDown = (e: PointerEvent) => {
       if (actionPanelRef.current?.contains(e.target as Node)) return;
@@ -427,16 +467,17 @@ export const MessageBubble = memo(function MessageBubble({
         );
         if (!interactive) e.preventDefault();
       }
-      dismissMenu();
+      dismissMenu({ animate: true });
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") dismissMenu();
+      if (e.key === "Escape") dismissMenu({ animate: true });
     };
     const onScroll = () => {
       // Scrolling takes the message away from the panel (and the row can even
-      // be sliced out of the mounted window) — close instead of leaving an
-      // orphaned floating panel. Nothing scrolls programmatically while the
-      // menu is open, so every scroll event here is genuinely user-driven.
+      // be sliced out of the mounted window) — close instantly instead of
+      // leaving a group that would fly back to a slot nobody can see. Nothing
+      // scrolls programmatically while the menu is open, so every scroll event
+      // here is genuinely user-driven.
       dismissMenu();
     };
     chatEl?.addEventListener("pointerdown", onPointerDown, true);
@@ -444,13 +485,24 @@ export const MessageBubble = memo(function MessageBubble({
     scroller?.addEventListener("scroll", onScroll, { passive: true });
 
     return () => {
+      openMenuClosers.delete(message.id);
       chatEl?.classList.remove("has-message-menu");
       hostEl?.classList.remove("is-menu-host");
       chatEl?.removeEventListener("pointerdown", onPointerDown, true);
       document.removeEventListener("keydown", onKeyDown);
       scroller?.removeEventListener("scroll", onScroll);
     };
-  }, [menuOpen, dismissMenu]);
+  }, [menuOpen, dismissMenu, message.id]);
+
+  // The scrim fades home on its own clock (see `chat-scrim-out`): the flag
+  // lives as long as the exit animation, not just the open state.
+  useEffect(() => {
+    if (!menuClosing) return;
+    const chatEl = rowInnerRef.current?.closest(".chat-panel");
+    if (!chatEl) return;
+    chatEl.classList.add("is-menu-closing");
+    return () => chatEl.classList.remove("is-menu-closing");
+  }, [menuClosing]);
 
   const getStatusIcon = () => {
     // Telegram's clock while the outbox still owns the message.
@@ -815,14 +867,20 @@ export const MessageBubble = memo(function MessageBubble({
               chips={message.reactions ?? []}
               viewerId={viewerId}
               onPick={handlePickReaction}
+              closing={menuClosing}
             />
           ) : undefined}
         >
-          <div
+          <motion.div
             ref={actionPanelRef}
             className={`msg-action-panel${menuClosing ? " is-closing" : ""}`}
             role="menu"
             tabIndex={-1}
+            initial={MENU_PANEL_ENTER}
+            animate={menuClosing ? MENU_PANEL_EXIT : MENU_PANEL_REST}
+            transition={reduceMotion
+              ? { duration: 0 }
+              : menuClosing ? MENU_PANEL_EXIT_TRANSITION : springFor("snappy", reduceMotion)}
             onDoubleClick={(e) => e.stopPropagation()}
             // One tactile cue for every action in the panel (Telegram ticks on the
             // menu item, not on the menu itself).
@@ -878,7 +936,7 @@ export const MessageBubble = memo(function MessageBubble({
                 </div>
               </>
             )}
-          </div>
+          </motion.div>
         </MessageActionOverlay>,
         chatPanelEl,
       )}

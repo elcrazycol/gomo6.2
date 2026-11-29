@@ -20,10 +20,11 @@ import { initCustomThemes } from "@/theme";
 initCustomThemes();
 import "@/components/Lightbox.css";
 
-// Mobile virtual keyboard: tracks the visual viewport, publishes --app-vh /
-// --kb-inset CSS variables, and plays a single eased descent when the keyboard
-// closes. Open/close are each exactly one motion; layout heights never change
-// (the topbar cannot move) — see lib/mobileKeyboard.ts.
+// Mobile virtual keyboard: tracks the visual viewport (and Chromium's live
+// keyboard geometry when it exists) and publishes --app-vh / --kb-inset /
+// --kb-lift. Nothing is animated here — the values are written in the frame the
+// keyboard moves, so the panel's box simply follows it. See
+// lib/mobileKeyboard.ts.
 const disposeMobileKeyboard = initMobileKeyboard();
 
 // Whether the engine compensates a layout change above the viewport with native

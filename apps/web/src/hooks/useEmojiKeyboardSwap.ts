@@ -27,11 +27,10 @@ const CLOSE_ANIMATION_MS = 300;
  * instead the soft keyboard slides away and an emoji panel slides up into
  * exactly the space the keyboard occupied:
  *
- *  • the panel height is the REAL keyboard height — on iOS read straight from
- *    the visual-viewport metrics (`--kb-inset`); on Android
- *    (`interactive-widget=resizes-content`) the layout viewport grows by the
- *    keyboard height once it hides, so we measure that growth and correct the
- *    panel;
+ *  • the panel height is the REAL keyboard height — `keyboardHeight` from the
+ *    global keyboard module, which is the same number on every engine (on
+ *    Android the layout viewport has already given the space back, so the
+ *    panel's inset would be 0 there);
  *  • the focused editor is blurred to dismiss the keyboard, but ProseMirror
  *    keeps the caret in its own state — nothing is lost;
  *  • tapping the trigger again closes the panel and refocuses the editor, so
@@ -58,29 +57,19 @@ export function useEmojiKeyboardSwap(
   /** Until this timestamp the panel is still sliding out (and still visible). */
   const closingUntilRef = useRef(0);
   openRef.current = open;
-  // Tracks the Android height re-measure loop so it can be cancelled on
-  // unmount / reopen instead of firing setHeight on a dead component.
-  const measureTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (measureTimerRef.current !== null) {
-        clearTimeout(measureTimerRef.current);
-        measureTimerRef.current = null;
-      }
-    };
-  }, []);
 
   const openPanel = useCallback(() => {
     // Snapshot the metrics BEFORE blurring: the blur starts the keyboard
     // dismissal, which collapses --kb-inset to 0 within a debounce window.
+    // `keyboardHeight` is the REAL keyboard height on every engine — on Android
+    // the layout has already given the space back, so the inset is 0 there and
+    // the panel would have nothing to size itself from.
     const kb = getMobileKeyboardState();
-    const beforeHeight = window.innerHeight;
-    const inset = kb.keyboardInset;
+    const keyboard = kb.keyboardHeight;
     const provisional = Math.round(
       Math.max(PROVISIONAL_MIN, Math.min(PROVISIONAL_MAX, window.innerHeight * PROVISIONAL_RATIO))
     );
-    setHeight(inset >= MIN_KB_HEIGHT ? inset : provisional);
+    setHeight(keyboard >= MIN_KB_HEIGHT ? keyboard : provisional);
 
     // Dismiss the keyboard: blur whatever editable is focused. ProseMirror
     // keeps the caret in its state, so the insertion point survives.
@@ -89,34 +78,6 @@ export function useEmojiKeyboardSwap(
       active.blur();
     }
     setOpen(true);
-
-    if (inset < MIN_KB_HEIGHT) {
-      // Android resizes-content: the layout viewport grows back by the exact
-      // keyboard height once it hides — measure it and correct the panel so it
-      // fills precisely the freed space. The growth can lag the keyboard
-      // dismissal by half a second on slow devices; retry for a full second
-      // instead of 300ms so the FIRST panel open is never smaller than the
-      // keyboard it replaces (which made the composer redraw when the keyboard
-      // came back).
-      if (measureTimerRef.current !== null) {
-        clearTimeout(measureTimerRef.current);
-      }
-      let attempts = 0;
-      const measure = () => {
-        const grown = window.innerHeight - beforeHeight;
-        if (grown >= MIN_KB_HEIGHT) {
-          measureTimerRef.current = null;
-          setHeight(Math.round(grown));
-          return;
-        }
-        if (++attempts < 20) {
-          measureTimerRef.current = window.setTimeout(measure, 50);
-        } else {
-          measureTimerRef.current = null;
-        }
-      };
-      measureTimerRef.current = window.setTimeout(measure, 50);
-    }
   }, []);
 
   const closePanel = useCallback(
