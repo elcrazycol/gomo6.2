@@ -596,29 +596,47 @@ main.is-messenger-page {
   z-index: 2;
 }
 
-/* ── Chat topbar ── */
+/* ── Chat topbar ──
+   Not a strip across the panel: a floating row with a round back button and one
+   capsule holding the avatar, the name and the status. It speaks the same
+   language as the composer pill at the bottom (border, `--background` fill,
+   big radius) instead of a full-width bar with a hairline under it. */
 
 .chat-topbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 6px 14px;
-  border-bottom: 1px solid oklch(var(--border));
-  background: oklch(var(--card));
-  box-shadow: 0 2px 8px -2px rgba(0, 0, 0, 0.04);
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 0;
+  background: transparent;
+  box-shadow: none;
   cursor: pointer;
-  transition: background-color 0.15s ease;
-}
-
-.chat-topbar:hover {
-  background: oklch(var(--thread-hover));
 }
 
 .chat-topbar-main {
   display: flex;
   align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.chat-topbar-pill {
+  display: flex;
+  align-items: center;
   gap: 10px;
   min-width: 0;
+  max-width: 100%;
+  padding: 4px 16px 4px 4px;
+  border: 1px solid oklch(var(--input));
+  border-radius: 999px;
+  background: oklch(var(--background));
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.chat-topbar:hover .chat-topbar-pill {
+  border-color: oklch(var(--input) / 0.85);
+  background: oklch(var(--card));
 }
 
 .chat-topbar-profile-trigger {
@@ -691,8 +709,8 @@ main.is-messenger-page {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 42px;
+  height: 42px;
   flex: 0 0 auto;
   padding: 0;
   border-radius: 50%;
@@ -700,11 +718,12 @@ main.is-messenger-page {
   background: oklch(var(--background));
   color: inherit;
   cursor: pointer;
-  transition: background-color 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .messenger-back-button:hover {
-  background: oklch(var(--thread-hover));
+  background: oklch(var(--card));
+  border-color: oklch(var(--input) / 0.85);
 }
 
 /* ── Pinned message banner ── */
@@ -4500,9 +4519,9 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   }
 
   .chat-topbar {
-    padding: 5px 10px;
-    padding-top: max(5px, env(safe-area-inset-top));
-    background: oklch(var(--card));
+    padding: 6px 10px;
+    padding-top: max(6px, env(safe-area-inset-top));
+    background: transparent;
   }
 
   .chat-topbar-main {
@@ -4512,14 +4531,17 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
     align-items: center;
   }
 
+  /* The capsule hugs its content instead of spanning the row (it reads as a
+     pill, not as a search field); a long name grows it up to the edge and then
+     truncates. */
   .chat-topbar-main > div:last-child {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     min-width: 0;
   }
 
   .messenger-back-button {
-    width: 32px;
-    height: 32px;
+    width: 38px;
+    height: 38px;
   }
 
   .message-list {

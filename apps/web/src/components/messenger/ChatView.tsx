@@ -645,67 +645,72 @@ export const ChatView = memo(function ChatView({
             <button type="button" className="mobile-only messenger-back-button" onClick={(e) => { e.stopPropagation(); onBack(); }} aria-label="Назад">
               <ArrowLeft size={16} />
             </button>
-            {conversation.other_user_id && !conversation.is_group && !conversation.is_notes ? (
-              <button
-                type="button"
-                className="chat-topbar-profile-trigger"
-                aria-label="Открыть профиль"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  openConversationProfile(event.currentTarget);
-                }}
-              >
+            {/* Avatar + name + status live in one capsule; the back button is
+                its own circle beside it (the composer's pill language, moved
+                to the header). */}
+            <div className="chat-topbar-pill">
+              {conversation.other_user_id && !conversation.is_group && !conversation.is_notes ? (
+                <button
+                  type="button"
+                  className="chat-topbar-profile-trigger"
+                  aria-label="Открыть профиль"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    openConversationProfile(event.currentTarget);
+                  }}
+                >
+                  <div className="avatar small">
+                    {conversation.other_avatar_url ? (
+                      <UserAvatar
+                        src={conversation.other_avatar_url}
+                        userId={conversation.other_user_id}
+                        alt={conversation.other_username || ""}
+                        className="w-full h-full"
+                      />
+                    ) : (
+                      <span>{getInitials(conversation.other_username || "")}</span>
+                    )}
+                  </div>
+                </button>
+              ) : (
                 <div className="avatar small">
-                  {conversation.other_avatar_url ? (
-                    <UserAvatar
-                      src={conversation.other_avatar_url}
-                      userId={conversation.other_user_id}
-                      alt={conversation.other_username || ""}
-                      className="w-full h-full"
-                    />
+                  {conversation.is_notes ? (
+                    <div className="avatar notes-avatar">
+                      <span className="notes-avatar-icon"><NotebookPen size={18} /></span>
+                    </div>
                   ) : (
-                    <span>{getInitials(conversation.other_username || "")}</span>
+                    <span>{getGroupInitials(conversation.group_name)}</span>
                   )}
                 </div>
-              </button>
-            ) : (
-              <div className="avatar small">
-                {conversation.is_notes ? (
-                <div className="avatar notes-avatar">
-                  <span className="notes-avatar-icon"><NotebookPen size={18} /></span>
+              )}
+              <div className="chat-topbar-info">
+                <div className="chat-topbar-username flex items-center gap-1">
+                  {conversation.is_notes ? (
+                    <span className="font-bold text-sm">Заметки</span>
+                  ) : conversation.is_group ? (
+                    <span className="font-bold text-sm">{conversation.group_name || "Группа"}</span>
+                  ) : (
+                    <UserBadge userId={conversation.other_user_id || ""} username={conversation.other_username || ""} displayName={conversation.other_display_name} emojiId={conversation.other_nickname_emoji_id} disableLink />
+                  )}
                 </div>
-                ) : (
-                  <span>{getGroupInitials(conversation.group_name)}</span>
-                )}
+                <p className="presence-copy">
+                  {connection !== "connected" && !conversation.is_notes ? (
+                    <span className={`presence-connection is-${connection}`}>
+                      <span className="presence-connection-dot" aria-hidden="true" />
+                      {connection === "offline" ? "Нет сети" : "Соединение…"}
+                    </span>
+                  ) : conversation.is_notes
+                    ? "Шифрование на устройстве"
+                    : conversation.encryption_mode === "e2e"
+                      ? "🔒 Сквозное шифрование"
+                      : typingUsername
+                      ? <em>{conversation.is_group ? "печатают..." : "печатает..."}</em>
+                      : conversation.is_group
+                        ? `${conversation.member_count} участник${conversation.member_count === 1 ? "" : conversation.member_count < 5 ? "а" : "ов"}`
+                        : formatPresence(conversation.other_is_online, conversation.other_last_seen_at)
+                  }
+                </p>
               </div>
-            )}
-            <div className="chat-topbar-info">
-              <div className="chat-topbar-username flex items-center gap-1">
-                {conversation.is_notes ? (
-                  <span className="font-bold text-sm">Заметки</span>
-                ) : conversation.is_group ? (
-                  <span className="font-bold text-sm">{conversation.group_name || "Группа"}</span>
-                ) : (
-                  <UserBadge userId={conversation.other_user_id || ""} username={conversation.other_username || ""} displayName={conversation.other_display_name} emojiId={conversation.other_nickname_emoji_id} disableLink />
-                )}
-              </div>
-              <p className="presence-copy">
-                {connection !== "connected" && !conversation.is_notes ? (
-                  <span className={`presence-connection is-${connection}`}>
-                    <span className="presence-connection-dot" aria-hidden="true" />
-                    {connection === "offline" ? "Нет сети" : "Соединение…"}
-                  </span>
-                ) : conversation.is_notes
-                  ? "Шифрование на устройстве"
-                  : conversation.encryption_mode === "e2e"
-                    ? "🔒 Сквозное шифрование"
-                    : typingUsername
-                    ? <em>{conversation.is_group ? "печатают..." : "печатает..."}</em>
-                    : conversation.is_group
-                      ? `${conversation.member_count} участник${conversation.member_count === 1 ? "" : conversation.member_count < 5 ? "а" : "ов"}`
-                      : formatPresence(conversation.other_is_online, conversation.other_last_seen_at)
-                }
-              </p>
             </div>
           </div>
         </div>
