@@ -667,7 +667,7 @@ main.is-messenger-page {
   max-width: 100%;
   /* No left padding: the avatar sits flush against the capsule's edge, so the
      rounded end follows the avatar's circle exactly. */
-  padding: 0 16px 0 0;
+  padding: 2px 16px 2px 2px;
   border: 1px solid oklch(var(--input));
   border-radius: 999px;
   background: oklch(var(--background));
