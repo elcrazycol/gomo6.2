@@ -24,6 +24,11 @@ func TestAttachmentKeyForLookup(t *testing.T) {
 	if got := attachmentKeyForLookup("user/messenger/photo.jpg.preview.jpg"); got != "user/messenger/photo.jpg" {
 		t.Fatalf("unexpected original key: %q", got)
 	}
+	// A video's poster is authorized through the clip's own attachment row: the
+	// media grid asks for `<clip>.poster.jpg`.
+	if got := attachmentKeyForLookup("user/messenger/clip.mp4.poster.jpg"); got != "user/messenger/clip.mp4" {
+		t.Fatalf("unexpected poster key: %q", got)
+	}
 	if got := attachmentKeyForLookup("user/messenger/photo.jpg"); got != "user/messenger/photo.jpg" {
 		t.Fatalf("unexpected unchanged key: %q", got)
 	}

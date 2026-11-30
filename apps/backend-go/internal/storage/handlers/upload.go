@@ -55,6 +55,9 @@ type videoVariantResponse struct {
 	// does not jump while the clip loads.
 	Width  int `json:"width,omitempty"`
 	Height int `json:"height,omitempty"`
+	// Duration is the finished clip's length in seconds, so a media grid can
+	// label a video thumbnail (0:20) without downloading it again.
+	Duration float64 `json:"duration,omitempty"`
 }
 
 type StorageHandler struct {
@@ -364,6 +367,7 @@ func (h *StorageHandler) UploadFileWithKey(c *gin.Context) {
 			Animated: generatedVideo.IsAnimated(),
 			Width:    generatedVideo.Width,
 			Height:   generatedVideo.Height,
+			Duration: generatedVideo.Duration.Seconds(),
 		}
 	}
 
@@ -470,6 +474,12 @@ func isImmutableMediaKey(bucket, key string) bool {
 }
 
 func attachmentKeyForLookup(key string) string {
+	// A rendered preview belongs to the attachment it was derived from: the
+	// grid asks for `<video>.poster.jpg` and the image path for
+	// `<image>.preview.jpg`, while `message_attachments.url` stores the
+	// original. Stripping the suffix is what lets the membership check find the
+	// row instead of 403ing the owner's own poster.
+	key = strings.TrimSuffix(key, ".poster.jpg")
 	return strings.TrimSuffix(key, ".preview.jpg")
 }
 

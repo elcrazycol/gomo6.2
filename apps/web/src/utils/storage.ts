@@ -100,7 +100,7 @@ export type UploadedImageVariants = {
 export type UploadFileResult = {
   path: string;
   variants?: UploadedImageVariants;
-  video?: { poster_key: string; content_type: string; animated?: boolean; width?: number; height?: number };
+  video?: { poster_key: string; content_type: string; animated?: boolean; width?: number; height?: number; duration?: number };
 };
 
 type UploadBody = {

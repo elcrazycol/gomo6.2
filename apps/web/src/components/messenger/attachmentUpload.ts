@@ -86,6 +86,12 @@ export async function uploadFilesAsAttachments(
               ...(uploaded.video.animated ? { animated: true } : {}),
               ...(uploaded.video.width ? { width: uploaded.video.width } : {}),
               ...(uploaded.video.height ? { height: uploaded.video.height } : {}),
+              // Length of the finished clip: the media grid labels the tile
+              // with it instead of probing the video a second time.
+              ...(uploaded.video.duration ? { duration: uploaded.video.duration } : {}),
+              // The server's JPEG poster, so a grid can show a still frame
+              // instead of trying to decode the clip as an image.
+              ...(uploaded.video.poster_key ? { preview_key: uploaded.video.poster_key } : {}),
             }
           : null;
       const hasVideoMeta = videoMeta && Object.keys(videoMeta).length > 0;
