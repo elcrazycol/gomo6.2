@@ -4148,7 +4148,9 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
 /* ── User info panel (slide-out from right) ── */
 
 .user-info-panel-backdrop {
-  position: fixed;
+  /* Dims the chat behind the drawer (the desktop panel is anchored to the chat
+     area, not the window). */
+  position: absolute;
   inset: 0;
   background: rgba(0, 0, 0, 0.3);
   z-index: 40;
@@ -4199,11 +4201,16 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
 }
 
 .user-info-panel {
-  position: fixed;
+  /* Desktop: a drawer inside the chat panel, not a window-wide overlay. Fixed
+     positioning put its top edge under the app header (the header is a z-50
+     fixed bar), so the first 50px of the profile — and both floating buttons —
+     were hidden behind it. Anchored to the chat, it starts exactly where the
+     chat does, whatever the header height is. */
+  position: absolute;
   top: 0;
   right: 0;
+  bottom: 0;
   width: 320px;
-  height: var(--app-vh, 100dvh);
   background: oklch(var(--background));
   border-left: 1px solid oklch(var(--border));
   z-index: 41;
@@ -4351,6 +4358,8 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   }
 
   .user-info-panel {
+    /* The phone page covers the whole viewport, not just the chat column. */
+    position: fixed;
     inset: 0;
     width: 100%;
     height: var(--app-vh, 100dvh);
