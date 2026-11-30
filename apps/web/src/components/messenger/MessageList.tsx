@@ -469,16 +469,22 @@ export const MessageList = memo(
       if (unreadKey) {
         const at = messages.findIndex((message) => messageKey(message) === unreadKey);
         if (at >= 0) {
+          // The marker almost always sits inside the window the chat would open
+          // with anyway, so follow the tail there: whatever page lands later
+          // simply extends the window, instead of the first key pinning it to a
+          // handful of rows from a thin warm cache.
+          const tailStart = Math.max(0, messages.length - INITIAL_WINDOW);
           return {
-            // History above the divider (the chat opens on the first unread
-            // message with context behind it, not on a bare edge) and still
-            // following the tail: when the full page lands after a short warm
-            // cache, the window grows with it instead of freezing around a
-            // handful of rows that cannot even scroll.
-            window: {
-              first: messageKey(messages[Math.max(0, at - ANCHOR_BEFORE)]),
-              last: null,
-            },
+            window:
+              at >= tailStart
+                ? { first: null, last: null }
+                : {
+                    // A long unread backlog: mount history above the divider too,
+                    // so the chat opens on the first unread with context behind
+                    // it, not on a bare edge.
+                    first: messageKey(messages[Math.max(0, at - ANCHOR_BEFORE)]),
+                    last: null,
+                  },
             restore: null as MessageScrollAnchor | null,
             unreadKey,
           };

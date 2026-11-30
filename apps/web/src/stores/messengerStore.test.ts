@@ -1535,6 +1535,7 @@ describe("messengerStore", () => {
 
   describe("local actions", () => {
     it("addMessage inserts and deduplicates", () => {
+      useMessengerStore.setState({ selectedConversationId: "conv-1" });
       const msg = mockMsg({ id: "msg-1" });
       useMessengerStore.getState().addMessage(msg);
       useMessengerStore.getState().addMessage(msg); // should be deduplicated
@@ -1543,6 +1544,7 @@ describe("messengerStore", () => {
     });
 
     it("addMessage sorts by sent_at", () => {
+      useMessengerStore.setState({ selectedConversationId: "conv-1" });
       const older = mockMsg({ id: "older", sent_at: "2025-01-01T00:00:00Z", client_id: "cold" });
       const newer = mockMsg({ id: "newer", sent_at: "2025-06-01T00:00:00Z", client_id: "cnew" });
 
@@ -1551,6 +1553,23 @@ describe("messengerStore", () => {
 
       const ids = useMessengerStore.getState().messages.map((m) => m.id);
       expect(ids).toEqual(["older", "newer"]);
+    });
+
+    it("ignores an arrival for a chat that is not on screen", () => {
+      // The reader sits on the list (or in another chat) when the message lands:
+      // the open list must not take the row, and — the bug this guards — the
+      // arrival must not be cached as that chat's history. A one-message cache
+      // made the chat open with only that message mounted.
+      useMessengerStore.setState({ selectedConversationId: "conv-1", messages: [mockMsg({ id: "open-1" })] });
+
+      useMessengerStore.getState().addMessage(mockMsg({ id: "bg-1", conversation_id: "conv-2" }));
+
+      expect(useMessengerStore.getState().messages.map((m) => m.id)).toEqual(["open-1"]);
+
+      useMessengerStore.setState({ selectedConversationId: null, messages: [] });
+      useMessengerStore.getState().addMessage(mockMsg({ id: "bg-2", conversation_id: "conv-2" }));
+
+      expect(useMessengerStore.getState().messages).toHaveLength(0);
     });
 
     it("updateMessage modifies a message in place", () => {

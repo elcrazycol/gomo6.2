@@ -2394,9 +2394,12 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       set((s) => {
         // Dedup
         if (s.messages.some((m) => m.id === message.id || m.client_id === message.client_id)) return s;
-        // Events for another conversation update its preview, but must never
-        // leak into the currently visible message list.
-        if (s.selectedConversationId && s.selectedConversationId !== message.conversation_id) return s;
+        // Only the conversation on screen may take the arrival. A background
+        // chat updates its list preview elsewhere; appending here would write
+        // `messages` — the *open* chat's rows, or nothing at all — into the
+        // arrival's LRU snapshot. Opening that chat then seeded its window from
+        // a one-message cache and showed only that message.
+        if (s.selectedConversationId !== message.conversation_id) return s;
         // Fast in-order append (no full re-sort); falls back to a merge on
         // clock skew.
         const messages = appendMessages(s.messages, [finalMessage]);
