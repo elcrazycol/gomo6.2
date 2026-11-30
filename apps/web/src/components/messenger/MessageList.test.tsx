@@ -935,15 +935,43 @@ describe("MessageList — unread marker", () => {
     expect(divider).not.toBeNull();
     expect(divider?.textContent).toContain("Непрочитанные");
 
-    // The mounted window starts at the marker, so the unread messages are the
-    // first thing on screen — and the marker sits right before them.
+    // The window mounts history above the marker too, so the chat opens with
+    // context behind the unread block instead of on a bare edge. The scroller
+    // lands on the marker as far as the content allows — with a short unread
+    // block that is the bottom.
     const firstUnread = container.querySelector<HTMLElement>('.message-item[data-message-id="new0"]');
-    expect(rowIds(container)[0]).toBe("new0");
     expect(firstUnread?.previousElementSibling).toBe(divider);
-    expect(scrollerOf(container).scrollTop).toBe(0);
+    expect(rowIds(container)).toContain("old0");
+    expect(rowIds(container).indexOf("new0")).toBeGreaterThan(0);
+    const scroller = scrollerOf(container);
+    expect(scroller.scrollTop).toBeGreaterThan(0);
+    expect(scroller.scrollTop).toBe(Math.min(divider!.offsetTop - 12, bottomOf(container)));
 
     // Away from the bottom: the "to the newest" button is offered.
     expect(container.querySelector(".scroll-to-bottom-btn")).not.toBeNull();
+  });
+
+  it("re-places on the marker when the full page lands after mount", async () => {
+    // A warm cache (or the first page in flight) can be shorter than the
+    // viewport: the open placement would clamp to the top and, once the rest of
+    // the page arrived, leave the reader there — the chat "opened at the very
+    // top". The placement is retried until there is something to scroll.
+    const short = [
+      ...longList(2, "old"),
+      ...longList(3, "new").map((message) => ({ ...message, sent_at: "2026-08-09T09:00:00.000Z" })),
+    ];
+    setStore({ messages: short });
+    const { container } = await mountList({ unreadBoundaryAt: "2026-08-08T12:00:00.000Z" });
+    const scroller = scrollerOf(container);
+    expect(scroller.scrollTop).toBe(0);
+
+    setStore({ messages: unreadChat() });
+    await flushCommit();
+
+    const divider = container.querySelector<HTMLElement>(".chat-unread-divider")!;
+    expect(divider).not.toBeNull();
+    expect(scroller.scrollTop).toBeGreaterThan(0);
+    expect(scroller.scrollTop).toBe(Math.min(divider.offsetTop - 12, bottomOf(container)));
   });
 
   it("does not render (or open on) a marker when everything is read", async () => {

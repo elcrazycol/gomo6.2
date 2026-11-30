@@ -89,6 +89,12 @@ import {
  */
 const FOLLOW_SLACK = 100;
 /**
+ * How many commits the open placement may wait for the window to become
+ * scrollable (a warm cache or an in-flight page mounts fewer rows than the
+ * viewport). Past this, the placement settles where it is.
+ */
+const INITIAL_PLACEMENT_ATTEMPTS = 5;
+/**
  * The band around the bottom trigger in which native scroll snapping is armed
  * (Telegram's `BOTTOM_SNAP_THRESHOLD`). Outside it the reader is exploring
  * history and snapping must not pull them back.
@@ -464,12 +470,15 @@ export const MessageList = memo(
         const at = messages.findIndex((message) => messageKey(message) === unreadKey);
         if (at >= 0) {
           return {
-            window: windowFromSlice(
-              messages,
-              at,
-              Math.min(messages.length, at + INITIAL_WINDOW),
-              false,
-            ),
+            // History above the divider (the chat opens on the first unread
+            // message with context behind it, not on a bare edge) and still
+            // following the tail: when the full page lands after a short warm
+            // cache, the window grows with it instead of freezing around a
+            // handful of rows that cannot even scroll.
+            window: {
+              first: messageKey(messages[Math.max(0, at - ANCHOR_BEFORE)]),
+              last: null,
+            },
             restore: null as MessageScrollAnchor | null,
             unreadKey,
           };
@@ -559,6 +568,8 @@ export const MessageList = memo(
     } | null>(null);
 
     const didInitialPositionRef = useRef(false);
+    /** Commits spent waiting for a mountable window before the open placement settles. */
+    const initialPlacementAttemptsRef = useRef(0);
     const pendingJumpRef = useRef<{ id: string; attempts: number } | null>(null);
     /** A "take me to the newest message" request the commit has to serve. */
     const pendingBottomGlideRef = useRef(false);
@@ -1202,7 +1213,22 @@ export const MessageList = memo(
         let glideDirection: ScrollDirection | undefined;
 
         if (isFirstCommit) {
-          didInitialPositionRef.current = true;
+          // The first commit can land on a window that is still mounting — the
+          // warm cache (a handful of rows) or a page that is in flight. Such a
+          // list is shorter than the viewport, so the write below clamps to 0
+          // and the reader is left at the very top once the rest of the page
+          // arrives. Keep the placement pending until there is something to
+          // scroll, with a small budget so a genuinely short chat settles too.
+          const canScroll = scroller.scrollHeight > scroller.clientHeight + 1;
+          const settlePlacement = () => {
+            if (canScroll) {
+              didInitialPositionRef.current = true;
+              return;
+            }
+            initialPlacementAttemptsRef.current += 1;
+            didInitialPositionRef.current =
+              initialPlacementAttemptsRef.current >= INITIAL_PLACEMENT_ATTEMPTS;
+          };
           const row = restore ? findRowByKey(rows, restore.key) : null;
           if (row && restore) {
             nextScrollTop = Math.max(0, row.offsetTop - restore.offset);
@@ -1212,18 +1238,36 @@ export const MessageList = memo(
             followingRef.current = false;
             setFollowing(false);
             showBottomHint(true);
+            settlePlacement();
           } else {
             // Where the unread messages begin is a better place to open than the
             // bottom: the reader sees what is new, and the newest messages are
             // one FAB press away (Telegram opens at the first unread).
             const divider = scroller.querySelector<HTMLElement>(".chat-unread-divider");
             if (divider) {
-              nextScrollTop = Math.max(0, divider.offsetTop - UNREAD_DIVIDER_TOP);
-              followingRef.current = false;
-              setFollowing(false);
-              showBottomHint(true);
+              const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+              nextScrollTop = Math.min(
+                Math.max(0, divider.offsetTop - UNREAD_DIVIDER_TOP),
+                maxScroll,
+              );
+              if (nextScrollTop >= maxScroll - AT_BOTTOM_THRESHOLD) {
+                // The unread block is shorter than the viewport, so placing the
+                // marker lands on the bottom: the reader is following the tail,
+                // and the "to the newest" pill must not be offered.
+                followingRef.current = true;
+                setFollowing(true);
+                showBottomHint(false);
+              } else {
+                followingRef.current = false;
+                setFollowing(false);
+                showBottomHint(true);
+              }
+              settlePlacement();
             } else {
+              // Nothing to place against: pinning to the bottom is exact even in
+              // a short list, so this one is always final.
               pin = true;
+              didInitialPositionRef.current = true;
             }
           }
         } else if (pendingJump) {
