@@ -4155,14 +4155,14 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   animation: fade-in 0.15s ease;
 }
 
-/* Floating way out. There is no title bar any more: on a phone that strip cost
-   47px of the screen and only repeated what the page already said. The button
-   hangs below the status bar (safe-area aware) and floats over the content, the
-   way Telegram's back button does. */
-.user-info-panel-back {
+/* Floating way out, and its mirror on the other side. There is no title bar any
+   more: on a phone that strip cost 47px of the screen and only repeated what the
+   page already said. Both buttons hang below the status bar (safe-area aware) and
+   float over the content, the way Telegram's do. */
+.user-info-panel-back,
+.user-info-panel-more {
   position: absolute;
   top: calc(14px + env(safe-area-inset-top, 0px));
-  left: 12px;
   z-index: 3;
   display: inline-flex;
   align-items: center;
@@ -4180,11 +4180,21 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   transition: background-color 0.15s ease, transform 0.15s ease;
 }
 
-.user-info-panel-back:hover {
+.user-info-panel-back {
+  left: 12px;
+}
+
+.user-info-panel-more {
+  right: 12px;
+}
+
+.user-info-panel-back:hover,
+.user-info-panel-more:hover {
   background: oklch(var(--background) / 0.9);
 }
 
-.user-info-panel-back:active {
+.user-info-panel-back:active,
+.user-info-panel-more:active {
   transform: scale(0.94);
 }
 
@@ -6369,108 +6379,6 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
 
 .user-info-hero .user-info-presence {
   margin-top: 4px;
-}
-
-.user-info-switches {
-  display: flex;
-  flex-direction: column;
-  /* No horizontal margins: children are `width: 100%` of the body's padded
-     box, and any side margin pushed them past it (that was the 12px the page
-     could be panned sideways by). */
-  margin: 14px 0 4px;
-  border: 1px solid oklch(var(--border));
-  border-radius: 12px;
-  overflow: hidden;
-}
-
-.user-info-switch-row {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  width: 100%;
-  padding: 9px 12px;
-  border: 0;
-  background: none;
-  color: oklch(var(--foreground));
-  text-align: left;
-  cursor: pointer;
-}
-
-.user-info-switch-row + .user-info-switch-row {
-  border-top: 1px solid oklch(var(--border));
-}
-
-.user-info-switch-row:hover {
-  background: oklch(var(--foreground) / 0.04);
-}
-
-.user-info-switch-row:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.user-info-switch-icon {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: oklch(var(--muted) / 0.55);
-  color: oklch(var(--muted-foreground));
-  flex: 0 0 auto;
-}
-
-.user-info-switch-copy {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  font-size: 13px;
-}
-
-.user-info-switch-copy small {
-  font-size: 11px;
-  color: oklch(var(--muted-foreground));
-}
-
-.user-info-switch {
-  flex: 0 0 auto;
-  position: relative;
-  width: 34px;
-  height: 20px;
-  border-radius: 999px;
-  background: oklch(var(--input));
-  transition: background-color 0.16s ease;
-}
-
-.user-info-switch > span {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: oklch(var(--background));
-  box-shadow: 0 1px 3px oklch(0 0 0 / 0.3);
-  transition: transform 0.16s ease;
-}
-
-.user-info-switch.is-on {
-  background: oklch(var(--primary));
-}
-
-.user-info-switch.is-on > span {
-  transform: translateX(14px);
-}
-
-.user-info-block-row .user-info-switch-icon {
-  color: oklch(var(--destructive));
-  background: oklch(var(--destructive) / 0.12);
-}
-
-.user-info-block-row.is-blocked .user-info-switch-copy span {
-  color: oklch(var(--destructive));
 }
 
 .user-info-section {

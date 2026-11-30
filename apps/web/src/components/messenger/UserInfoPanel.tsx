@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Ban, Bell, BellOff, ChevronLeft, ExternalLink, FileText, Gift, Image as ImageIcon, Play, Search, Unlock, UserPlus } from "lucide-react";
+import { Ban, Bell, BellOff, ChevronLeft, ExternalLink, FileText, Gift, Image as ImageIcon, MoreHorizontal, Play, Search, Unlock, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { DropsBalance } from "@/components/DropsBalance";
 import { NicknameEmoji } from "@/components/NicknameEmoji";
 import { UserAvatar } from "@/components/UserAvatar";
@@ -374,10 +380,45 @@ export function UserInfoPanel({
       >
         {/* No title bar: the page is just the profile, and the way out floats
             below the status bar (Telegram's back button) instead of sitting in
-            a strip that ate 47px of a phone screen. */}
+            a strip that ate 47px of a phone screen. The actions that used to be
+            a row of switches in the body live behind the three dots on the
+            other side — same circle, same glass. */}
         <button type="button" className="user-info-panel-back" onClick={onClose} aria-label="Назад">
           <ChevronLeft size={22} />
         </button>
+
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <button type="button" className="user-info-panel-more" aria-label="Ещё">
+              <MoreHorizontal size={20} />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-[13.5rem]">
+            <DropdownMenuItem
+              onClick={() => void handleToggleMute()}
+              disabled={muteBusy}
+              title={muted ? "Включить уведомления" : "Отключить уведомления"}
+            >
+              {muted ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
+              {muted ? "Включить уведомления" : "Отключить уведомления"}
+            </DropdownMenuItem>
+            {userId && (
+              <DropdownMenuItem
+                onClick={() => (blocked ? void handleToggleBlock() : setConfirmBlock(true))}
+                disabled={blockBusy}
+                className={
+                  blocked
+                    ? "text-green-600 focus:bg-green-500/15 focus:text-green-600"
+                    : "text-destructive focus:bg-destructive/15 focus:text-destructive"
+                }
+                title={blocked ? "Разблокировать" : "Заблокировать"}
+              >
+                {blocked ? <Unlock className="h-4 w-4" /> : <Ban className="h-4 w-4" />}
+                {blocked ? "Разблокировать" : "Заблокировать"}
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
 
         <div className="user-info-panel-body">
           {isGroup ? (
@@ -490,44 +531,6 @@ export function UserInfoPanel({
                   </button>
                 </div>
               )}
-
-              <div className="user-info-switches">
-                <button
-                  type="button"
-                  className="user-info-switch-row"
-                  onClick={() => void handleToggleMute()}
-                  aria-pressed={muted}
-                  disabled={muteBusy}
-                >
-                  <span className="user-info-switch-icon">
-                    {muted ? <BellOff size={16} /> : <Bell size={16} />}
-                  </span>
-                  <span className="user-info-switch-copy">
-                    <span>Уведомления</span>
-                    <small>{muted ? "Выключены" : "Включены"}</small>
-                  </span>
-                  <span className={`user-info-switch${muted ? " is-on" : ""}`} aria-hidden="true">
-                    <span />
-                  </span>
-                </button>
-
-                {userId && (
-                  <button
-                    type="button"
-                    className={`user-info-switch-row user-info-block-row${blocked ? " is-blocked" : ""}`}
-                    onClick={() => (blocked ? void handleToggleBlock() : setConfirmBlock(true))}
-                    disabled={blockBusy}
-                  >
-                    <span className="user-info-switch-icon">
-                      {blocked ? <Unlock size={16} /> : <Ban size={16} />}
-                    </span>
-                    <span className="user-info-switch-copy">
-                      <span>{blocked ? "Разблокировать" : "Заблокировать"}</span>
-                      <small>{blocked ? "Сообщения и звонки запрещены" : "Скрыть переписку и звонки"}</small>
-                    </span>
-                  </button>
-                )}
-              </div>
 
               <div className="user-info-section">
                 <div className="user-info-section-head">
