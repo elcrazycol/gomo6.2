@@ -220,14 +220,23 @@ export function getOrLoadAttachmentUrl(
 
     created.promise = (async () => {
       const result = await new Promise<{ url: string; bytes: number } | null>((resolve) => {
+        let settled = false;
+        const settle = (value: { url: string; bytes: number } | null) => {
+          if (settled) return;
+          settled = true;
+          resolve(value);
+        };
         schedule(tier, () => {
           if (controller.signal.aborted) {
-            resolve(null);
+            // Cancelled while queued: give the slot back, otherwise four
+            // cancelled rows would permanently stall every later download.
+            releaseSlot(tier);
+            settle(null);
             return;
           }
           loader(controller.signal, report)
-            .then((value) => resolve(value))
-            .catch(() => resolve(null))
+            .then((value) => settle(value))
+            .catch(() => settle(null))
             .finally(() => releaseSlot(tier));
         });
       });

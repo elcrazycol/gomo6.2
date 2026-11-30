@@ -214,6 +214,35 @@ describe("download scheduler", () => {
     flights.forEach((flight) => flight.release());
   });
 
+  it("gives the slot back when a queued load is cancelled", async () => {
+    const started: string[] = [];
+    const settlers: Array<(value: { url: string; bytes: number } | null) => void> = [];
+    const load = (key: string) => getOrLoadAttachmentUrl(key, () => {
+      started.push(key);
+      return new Promise<{ url: string; bytes: number } | null>((resolve) => {
+        settlers.push(resolve);
+      });
+    });
+
+    // Fill every preview slot, then queue four more and cancel them.
+    const running = Array.from({ length: 4 }, (_, i) => load(`q/${i}.preview.jpg`));
+    expect(started).toHaveLength(4);
+    const queued = Array.from({ length: 4 }, (_, i) => load(`q/cancelled${i}.preview.jpg`));
+    queued.forEach((flight) => flight.release());
+
+    // Let the running ones finish so their slots are handed to the queue.
+    settlers.splice(0).forEach((settle) => settle({ url: "blob:x", bytes: 1 }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    // All four slots must be usable again: a cancelled row used to burn one
+    // forever, which stalled every later photo after a few list remounts.
+    const fresh = Array.from({ length: 4 }, (_, i) => load(`q/fresh${i}.preview.jpg`));
+    expect(started.filter((key) => key.includes("fresh"))).toHaveLength(4);
+
+    fresh.forEach((flight) => flight.release());
+    running.forEach((flight) => flight.release());
+  });
+
   it("reports byte progress to a subscriber", async () => {
     let progress = 0;
     const flight = getOrLoadAttachmentUrl("u/progress.preview.jpg", async (_signal, onProgress) => {
