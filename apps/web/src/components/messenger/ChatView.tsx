@@ -585,7 +585,6 @@ export const ChatView = memo(function ChatView({
             onJumpToMessage={handleJumpToMessage}
             quotedMessage={quoted}
             peerReadAt={peerReceipt?.read_at ?? null}
-            peerDeliveredAt={peerReceipt?.delivered_at ?? null}
           />
         </div>
       );

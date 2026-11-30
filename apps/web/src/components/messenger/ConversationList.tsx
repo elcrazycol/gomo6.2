@@ -48,7 +48,6 @@ const ConversationCard = memo(function ConversationCard({
   const lastMessageAt = conversation.last_message_at;
   const peerReadLine = !conversation.is_group && !conversation.is_notes ? conversation.other_last_read_at ?? null : null;
   const peerRead = Boolean(peerReadLine && lastMessageAt && Date.parse(peerReadLine) >= Date.parse(lastMessageAt));
-  const peerDelivered = !peerRead && Boolean(peerReadLine);
 
   const rawPreview = conversation.last_message_preview;
   const previewIsGift = Boolean(rawPreview?.startsWith("__GIFT__"));
@@ -104,10 +103,10 @@ const ConversationCard = memo(function ConversationCard({
           <div className="conversation-last-meta" aria-label={`Последнее сообщение: ${formatConversationDate(conversation.last_message_at)}`}>
             {lastMessageIsMine && !conversation.is_notes && (
               <span
-                className={`conversation-status ${peerRead ? "status-double-check is-read" : peerDelivered ? "status-double-check" : "status-check"}`}
-                aria-label={peerRead ? "Прочитано" : peerDelivered ? "Доставлено" : "Отправлено"}
+                className={`conversation-status ${peerRead ? "status-double-check is-read" : "status-check"}`}
+                aria-label={peerRead ? "Прочитано" : "Не прочитано"}
               >
-                {peerRead || peerDelivered ? "✓✓" : "✓"}
+                {peerRead ? "✓✓" : "✓"}
               </span>
             )}
             {conversation.is_muted && (

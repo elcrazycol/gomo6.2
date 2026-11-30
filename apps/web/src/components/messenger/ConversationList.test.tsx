@@ -275,13 +275,15 @@ describe("ConversationList", () => {
       expect(tick.textContent).toBe("✓✓");
     });
 
-    it("shows gray double ticks while the peer has not read it yet", () => {
+    it("shows a single grey tick while the peer has not read it yet", () => {
       mockStore.me = { id: "u2" };
       mockStore.conversations = [mockConversation({ other_last_read_at: "2025-05-01T12:00:00Z" })];
       const { container } = render(<ConversationList />);
       const tick = container.querySelector(".conversation-status")!;
-      expect(tick.className).toContain("status-double-check");
-      expect(tick.className).not.toContain("is-read");
+      // Two states only: unread is one grey tick, read is two in the accent.
+      expect(tick.className).toContain("status-check");
+      expect(tick.className).not.toContain("status-double-check");
+      expect(tick.textContent).toBe("✓");
     });
 
     it("keeps the last message preview and 'Нет сообщений' for groups", () => {

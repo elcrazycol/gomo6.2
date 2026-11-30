@@ -339,33 +339,33 @@ describe("MessageBubble", () => {
     expect(container.querySelector(".status-pending")).toBeNull();
   });
 
-  it("shows double check when delivered", () => {
+  it("shows a single grey tick until the peer reads it", () => {
     const { container } = render(
       <MessageBubble
         message={createMessage()}
         {...defaultProps}
         isMine={true}
-        peerDeliveredAt="2025-06-01T12:01:00Z"
         peerReadAt={null}
       />,
     );
-    const check = container.querySelector(".status-double-check");
-    expect(check).toBeInTheDocument();
+    // Only two states exist: delivered-but-unread is the same single tick.
+    expect(container.querySelector(".status-check")).toBeInTheDocument();
+    expect(container.querySelector(".status-double-check")).toBeNull();
   });
 
-  it("shows double check with is-read class when read", () => {
+  it("shows the double tick in the accent colour when read", () => {
     const { container } = render(
       <MessageBubble
         message={createMessage()}
         {...defaultProps}
         isMine={true}
-        peerDeliveredAt="2025-06-01T12:01:00Z"
         peerReadAt="2025-06-01T12:02:00Z"
       />,
     );
     const check = container.querySelector(".status-double-check");
     expect(check).toBeInTheDocument();
     expect(check?.className).toContain("is-read");
+    expect(container.querySelector(".status-check")).toBeNull();
   });
 
   it("does not show status section for other user's messages", () => {
