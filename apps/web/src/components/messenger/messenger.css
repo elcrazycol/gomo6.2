@@ -3397,42 +3397,150 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   to { transform: translateY(100%); }
 }
 
-/* The empty top area of the sheet: tap to close without the keyboard. */
+/* The empty top area of the sheet: tap to close without the keyboard. It is
+   an absolute layer BEHIND the content, so taps on the panel's own air (not
+   on a tile) still close the sheet. */
 .composer-attach-backdrop {
-  flex: 1;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
   border: none;
   background: transparent;
   cursor: default;
 }
 
-.composer-attach-options {
+/* The sheet's content: a quiet heading row with the rare camera path as a
+   small chip, then two full-width source tiles. The gallery tile is the
+   primary one — it is where almost every attach starts. The block is centered
+   in the keyboard's slot, so the panel reads as a sheet instead of a strip
+   glued to the bottom edge. */
+.composer-attach-panel {
+  position: relative;
+  z-index: 1;
+  flex: 1;
   display: flex;
+  flex-direction: column;
+  justify-content: center;
   gap: 8px;
-  padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+  padding: 8px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+  /* Air is not a control: taps there fall through to the backdrop. */
+  pointer-events: none;
 }
 
-.composer-attach-option {
-  display: inline-flex;
-  flex-direction: column;
+.composer-attach-panel button {
+  pointer-events: auto;
+}
+
+.composer-attach-head {
+  display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 4px 2px;
+}
+
+.composer-attach-heading {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: oklch(var(--muted-foreground));
+}
+
+.composer-attach-camera {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
-  flex: 1;
-  min-height: 72px;
-  padding: 10px 8px;
-  border: 1px solid oklch(var(--border));
-  border-radius: 14px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: oklch(var(--muted) / 0.45);
+  color: oklch(var(--muted-foreground));
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+
+.composer-attach-camera:active {
+  transform: scale(0.95);
+  background: oklch(var(--thread-hover));
+  color: oklch(var(--foreground));
+}
+
+.composer-attach-action {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 60px;
+  padding: 9px 12px;
+  border: 1px solid oklch(var(--border) / 0.8);
+  border-radius: 16px;
   background: oklch(var(--background));
   color: oklch(var(--foreground));
-  font-size: 12px;
-  line-height: 1;
+  text-align: left;
   cursor: pointer;
-  transition: background-color 0.15s ease, transform 0.12s ease;
+  transition: background-color 0.15s ease, transform 0.12s ease, border-color 0.15s ease;
 }
 
-.composer-attach-option:active {
-  transform: scale(0.96);
+.composer-attach-action:active {
+  transform: scale(0.985);
   background: oklch(var(--thread-hover));
+}
+
+.composer-attach-action.is-primary {
+  border-color: oklch(var(--primary) / 0.32);
+  background: oklch(var(--primary) / 0.06);
+}
+
+.composer-attach-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: 12px;
+  background: oklch(var(--muted) / 0.5);
+  color: oklch(var(--foreground));
+}
+
+.composer-attach-action.is-primary .composer-attach-icon {
+  background: oklch(var(--primary) / 0.16);
+  color: oklch(var(--primary));
+}
+
+.composer-attach-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.composer-attach-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.composer-attach-hint {
+  font-size: 12px;
+  line-height: 1.2;
+  color: oklch(var(--muted-foreground));
+}
+
+.composer-attach-chevron {
+  flex: 0 0 auto;
+  color: oklch(var(--muted-foreground));
+  opacity: 0.7;
+}
+
+.composer-attach-action:focus-visible,
+.composer-attach-camera:focus-visible {
+  outline: 2px solid oklch(var(--ring));
+  outline-offset: 2px;
 }
 
 /* ── Emoji trigger — transparent circle inside the pill (right), sized a bit

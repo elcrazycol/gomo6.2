@@ -98,6 +98,34 @@ func (h *StorageHandler) isAdmin(userID string) bool {
 	return ok
 }
 
+// allowedUploadExtensions is the server-side allow-list for every upload
+// endpoint. It is deliberately an allow-list: the client's declared MIME type
+// is never trusted, and anything outside this set is rejected before a byte is
+// stored. Types that are not safe to render inline are served as
+// `application/octet-stream; attachment` (see safeContentHeaders), so a
+// document or archive can be downloaded but never executed in the app origin.
+var allowedUploadExtensions = map[string]bool{
+	// Images
+	".jpg": true, ".jpeg": true, ".png": true, ".gif": true,
+	".webp": true,
+	// Video inputs are normalized to H.264/AAC MP4 before storing.
+	".mp4": true, ".webm": true, ".mov": true, ".m4v": true,
+	// Audio
+	".mp3": true, ".ogg": true, ".wav": true, ".flac": true,
+	".m4a": true, ".aac": true,
+	// Audio-only WebM (a voice note recorded by Chromium). Deliberately not
+	// ".webm": that extension is the video pipeline's, and an audio-only
+	// file cannot be transcoded as a video.
+	".weba": true,
+	// Documents
+	".pdf": true, ".txt": true, ".md": true,
+	// Office documents, data and archives.
+	".doc": true, ".docx": true, ".xls": true, ".xlsx": true,
+	".ppt": true, ".pptx": true, ".odt": true, ".ods": true, ".odp": true,
+	".csv": true, ".json": true, ".rtf": true, ".epub": true,
+	".zip": true, ".rar": true, ".7z": true, ".tar": true, ".gz": true,
+}
+
 // readUploadFile reads and validates a single file from multipart form.
 // Returns file data, original header, and any error.
 func (h *StorageHandler) readUploadFile(c *gin.Context) (data []byte, header *multipart.FileHeader, err error) {
@@ -112,23 +140,7 @@ func (h *StorageHandler) readUploadFile(c *gin.Context) (data []byte, header *mu
 	}
 
 	ext := strings.ToLower(filepath.Ext(header.Filename))
-	allowedTypes := map[string]bool{
-		// Images
-		".jpg": true, ".jpeg": true, ".png": true, ".gif": true,
-		".webp": true,
-		// Video inputs are normalized to H.264/AAC MP4 before storing.
-		".mp4": true, ".webm": true, ".mov": true, ".m4v": true,
-		// Audio
-		".mp3": true, ".ogg": true, ".wav": true, ".flac": true,
-		".m4a": true, ".aac": true,
-		// Audio-only WebM (a voice note recorded by Chromium). Deliberately not
-		// ".webm": that extension is the video pipeline's, and an audio-only
-		// file cannot be transcoded as a video.
-		".weba": true,
-		// Documents
-		".pdf": true, ".txt": true, ".md": true,
-	}
-	if !allowedTypes[ext] {
+	if !allowedUploadExtensions[ext] {
 		return nil, nil, fmt.Errorf("file type not allowed: %s", ext)
 	}
 

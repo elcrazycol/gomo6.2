@@ -33,3 +33,28 @@ func TestAttachmentKeyForLookup(t *testing.T) {
 		t.Fatalf("unexpected unchanged key: %q", got)
 	}
 }
+
+func TestAllowedUploadExtensions(t *testing.T) {
+	allowed := []string{
+		".jpg", ".png", ".gif", ".webp",
+		".mp4", ".webm", ".mov", ".m4v",
+		".mp3", ".ogg", ".wav", ".flac", ".m4a", ".aac", ".weba",
+		".pdf", ".txt", ".md",
+		".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+		".odt", ".ods", ".odp", ".csv", ".json", ".rtf", ".epub",
+		".zip", ".rar", ".7z", ".tar", ".gz",
+	}
+	for _, ext := range allowed {
+		if !allowedUploadExtensions[ext] {
+			t.Errorf("%s should be allowed", ext)
+		}
+	}
+	// Types that could execute in the app origin (or that no messenger flow
+	// produces) stay rejected.
+	denied := []string{"", ".exe", ".html", ".htm", ".svg", ".js", ".wasm", ".php"}
+	for _, ext := range denied {
+		if allowedUploadExtensions[ext] {
+			t.Errorf("%s should be rejected", ext)
+		}
+	}
+}
