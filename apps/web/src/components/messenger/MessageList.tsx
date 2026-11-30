@@ -887,6 +887,11 @@ export const MessageList = memo(
       if (!scroller) return;
       const isFollowing =
         scroller.scrollHeight - readContainerScrollTop(scroller) - scroller.clientHeight <= FOLLOW_SLACK;
+      // At the newest message there is nothing to jump to — hide the pill even
+      // when the follow state itself does not change. (Scrolling down inside the
+      // bottom band, or the browser snapping to the bottom, otherwise leaves the
+      // hint set and the button pops up exactly where it must not.)
+      if (isFollowing) showBottomHint(false);
       if (isFollowing === followingRef.current) return;
       // An arrival in flight: the reader is following, the position is briefly
       // further from the bottom than the slack. Leaving the follow state here is
@@ -897,8 +902,6 @@ export const MessageList = memo(
         followingRef.current = true;
         setFollowing(true);
         setUnread(0);
-        // At the newest message there is nothing to jump to.
-        showBottomHint(false);
         // Back at the newest message: re-seed the window to the tail. Every row
         // that leaves is above the viewport, so nothing the reader sees moves.
         const next = tailKeyWindow(messagesRef.current);

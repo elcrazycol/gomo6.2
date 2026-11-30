@@ -550,6 +550,27 @@ describe("MessageList — bottom stickiness", () => {
     expect(container.querySelector(".scroll-to-bottom-btn")).toBeNull();
   });
 
+  it("never offers the FAB at the very bottom, even on a downward gesture", async () => {
+    setStore({ messages: longList(200) });
+    const { container } = await mountList();
+    const bottom = bottomOf(container);
+
+    // Up into history, then down: the way back is offered.
+    await scrollTo(container, bottom - 600);
+    await scrollTo(container, bottom - 400);
+    expect(container.querySelector(".scroll-to-bottom-btn")).not.toBeNull();
+
+    // Reaching the bottom retires it…
+    await scrollTo(container, bottom);
+    expect(container.querySelector(".scroll-to-bottom-btn")).toBeNull();
+
+    // …and a downward nudge inside the bottom band must not bring it back
+    // (that was the stray flash right at the newest message).
+    await scrollTo(container, bottom - 20);
+    await scrollTo(container, bottom);
+    expect(container.querySelector(".scroll-to-bottom-btn")).toBeNull();
+  });
+
   it("pins to the new bottom when a message arrives while following", async () => {
     setStore({ messages: longList(200) });
     const { container } = await mountList();
