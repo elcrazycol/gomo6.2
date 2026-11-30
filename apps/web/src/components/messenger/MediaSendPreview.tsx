@@ -297,7 +297,7 @@ export const MediaSendPreview = memo(function MediaSendPreview({
         <button
           type="button"
           className="msp-send"
-          onClick={onSend}
+          onClick={() => onSend()}
           disabled={sending || !canSend || items.length === 0}
           aria-label="Отправить"
         >

@@ -618,7 +618,10 @@ export const ChatView = memo(function ChatView({
   }, [conversation?.id, insertPendingMessage, updateAttachmentProgress, failPendingMessage, sendMessage]);
 
   const handleSendStaged = useCallback((override?: StagedAttachment[]) => {
-    const items = override ?? stagedItems;
+    // `override` is the list the photo editor just changed. Guard the shape:
+    // the button used to hand its click event in here, which silently turned
+    // the whole batch into a non-array and made «Отправить» do nothing.
+    const items = Array.isArray(override) ? override : stagedItems;
     if (!conversation || items.length === 0) return;
     const caption = (previewCaptionDirty ? previewCaption : draft).trim();
     const parentId = replyToMessage?.id ?? undefined;

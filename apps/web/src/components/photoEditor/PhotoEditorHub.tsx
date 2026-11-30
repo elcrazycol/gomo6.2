@@ -80,7 +80,7 @@ export const PhotoEditorHub = memo(function PhotoEditorHub({
           </div>
 
           {onSend && (
-            <button type="button" className="pe-hub-send" onClick={onSend} aria-label="Отправить">
+            <button type="button" className="pe-hub-send" onClick={() => onSend()} aria-label="Отправить">
               <SendHorizontal size={19} />
             </button>
           )}

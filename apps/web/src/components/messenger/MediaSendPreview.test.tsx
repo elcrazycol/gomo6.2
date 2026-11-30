@@ -80,6 +80,8 @@ describe("MediaSendPreview", () => {
     const props = setup();
     fireEvent.click(screen.getByRole("button", { name: "Отправить" }));
     expect(props.onSend).toHaveBeenCalledTimes(1);
+    // No arguments: a click event here used to be taken for the batch list.
+    expect(props.onSend).toHaveBeenCalledWith();
   });
 
   it("forwards caption edits", () => {
