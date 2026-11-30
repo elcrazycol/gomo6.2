@@ -176,6 +176,13 @@ export const ChatView = memo(function ChatView({
   const [previewCaptionDirty, setPreviewCaptionDirty] = useState(false);
   // Photo/video editors opened from a preview tile.
   const [editingPhoto, setEditingPhoto] = useState<StagedAttachment | null>(null);
+  // «Фото 2 из 3» in the editor header — the position among the picked visuals.
+  const photoEditorTitle = useMemo(() => {
+    if (!editingPhoto) return undefined;
+    const visual = stagedItems.filter((item) => item.type === "image" || item.type === "video");
+    const index = visual.findIndex((item) => item.id === editingPhoto.id);
+    return index >= 0 && visual.length > 1 ? `Фото ${index + 1} из ${visual.length}` : "Фото";
+  }, [editingPhoto, stagedItems]);
   // Released on the next render: a same-tick double click must not send the
   // same draft twice, but a NEW message never waits for the previous one.
   const sendLockRef = useRef(false);
@@ -392,16 +399,17 @@ export const ChatView = memo(function ChatView({
     if (pid) messageListRef.current?.scrollToMessage(pid);
   }, [conversation?.pinned_message_id]);
 
-  // Escape key to go back to conversation list
+  // Escape key to go back to conversation list. Suppressed while the photo
+  // editor is up: that screen owns Escape (it steps back a screen, then leaves).
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !editingMessageId) {
+      if (e.key === "Escape" && !editingMessageId && !editingPhoto) {
         onBack();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onBack, editingMessageId]);
+  }, [onBack, editingMessageId, editingPhoto]);
 
   // ── Staged media: paperclip / paste / drop → preview → send ──────────────
   // Picking files no longer uploads anything. They are staged locally (object
@@ -484,24 +492,29 @@ export const ChatView = memo(function ChatView({
     })();
   }, []);
 
-  const handleApplyPhotoEdit = useCallback(async (dataUrl: string) => {
-    const item = editingPhoto;
-    if (!item) return;
-    setEditingPhoto(null);
+  /** Replaces a staged photo with its edited version and returns the new list,
+      so «Отправить» from the editor can send the batch it just changed. */
+  const applyPhotoEdit = useCallback(async (
+    item: StagedAttachment,
+    dataUrl: string,
+  ): Promise<StagedAttachment[]> => {
     try {
       const blob = await (await fetch(dataUrl)).blob();
       const name = `${item.file.name.replace(/\.[^.]+$/, "")}.png`;
       const staged = await stageFile(new File([blob], name, { type: "image/png" }));
-      setStagedItems((prev) => prev.map((candidate) => {
+      const next = stagedItems.map((candidate) => {
         if (candidate.id !== item.id) return candidate;
         releaseStaged(candidate);
         // Keep the id so the tile keeps its place and drag identity.
         return { ...staged, id: candidate.id, edited: true };
-      }));
+      });
+      setStagedItems(next);
+      return next;
     } catch {
       toast.error("Не удалось сохранить фото");
+      return stagedItems;
     }
-  }, [editingPhoto]);
+  }, [stagedItems]);
 
   // Uploads the staged batch and turns each chunk into a real message. The
   // optimistic bubbles already exist (local previews + clocks), so the reader
@@ -604,9 +617,9 @@ export const ChatView = memo(function ChatView({
     })();
   }, [conversation?.id, insertPendingMessage, updateAttachmentProgress, failPendingMessage, sendMessage]);
 
-  const handleSendStaged = useCallback(() => {
-    if (!conversation || stagedItems.length === 0) return;
-    const items = stagedItems;
+  const handleSendStaged = useCallback((override?: StagedAttachment[]) => {
+    const items = override ?? stagedItems;
+    if (!conversation || items.length === 0) return;
     const caption = (previewCaptionDirty ? previewCaption : draft).trim();
     const parentId = replyToMessage?.id ?? undefined;
     setPreviewOpen(false);
@@ -1115,8 +1128,10 @@ export const ChatView = memo(function ChatView({
       />
       )}
 
-      {/* Staged media: the picked batch owns the screen until «Отправить». */}
-      {previewOpen && (
+      {/* Staged media: the picked batch owns the screen until «Отправить».
+          Unmounted while the photo editor is open — that screen is full-screen
+          and owns Escape, so the preview must not also react to it. */}
+      {previewOpen && !editingPhoto && (
         <MediaSendPreview
           items={stagedItems}
           caption={previewCaptionDirty ? previewCaption : messengerTextToPlain(draft)}
@@ -1133,13 +1148,29 @@ export const ChatView = memo(function ChatView({
 
       {/* Photo editor opened from a preview tile. Portaled to the body: inside
           the chat panel it would be trapped under the preview's own stacking
-          context. */}
+          context. The hub screen is the first thing the reader sees — tools
+          open from there. */}
       {editingPhoto?.previewUrl && createPortal(
         <div className="msp-editor-layer">
           <PhotoEditor
             src={editingPhoto.previewUrl}
-            onApply={(dataUrl) => void handleApplyPhotoEdit(dataUrl)}
+            title={photoEditorTitle}
+            caption={previewCaptionDirty ? previewCaption : messengerTextToPlain(draft)}
+            onCaptionChange={handlePreviewCaption}
+            onApply={(dataUrl) => {
+              const item = editingPhoto;
+              setEditingPhoto(null);
+              void applyPhotoEdit(item, dataUrl);
+            }}
             onCancel={() => setEditingPhoto(null)}
+            onSend={(dataUrl) => {
+              const item = editingPhoto;
+              setEditingPhoto(null);
+              void (async () => {
+                const next = dataUrl ? await applyPhotoEdit(item, dataUrl) : stagedItems;
+                handleSendStaged(next);
+              })();
+            }}
           />
         </div>,
         document.body,
