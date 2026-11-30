@@ -4048,11 +4048,21 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   /* Belt and braces: nothing inside is meant to scroll sideways, and the
      profile page must never be pannable left-right under the back-swipe. */
   overflow-x: hidden;
+  /* The page scrolls, but a scrollbar drawn over the profile reads as a stray
+     strip (Telegram hides it too). Scrolling itself is untouched. */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   display: flex;
   flex-direction: column;
   align-items: center;
   padding: 24px 16px;
   gap: 12px;
+}
+
+.user-info-panel-body::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
 }
 
 .user-info-avatar {
