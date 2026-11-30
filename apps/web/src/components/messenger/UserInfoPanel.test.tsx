@@ -219,9 +219,9 @@ describe("UserInfoPanel", () => {
     render(<UserInfoPanel {...baseProps} onClose={onClose} />);
 
     const panel = screen.getByLabelText("Информация о чате");
-    firePointer(panel, "pointerdown", { clientX: 320 });
-    firePointer(panel, "pointermove", { clientX: 20 });
-    firePointer(panel, "pointerup", { clientX: 20 });
+    firePointer(panel, "pointerdown", { clientX: 20 });
+    firePointer(panel, "pointermove", { clientX: 340 });
+    firePointer(panel, "pointerup", { clientX: 340 });
 
     expect(onClose).toHaveBeenCalled();
     matchMedia.mockRestore();
@@ -233,9 +233,9 @@ describe("UserInfoPanel", () => {
     render(<UserInfoPanel {...baseProps} onClose={onClose} />);
 
     const panel = screen.getByLabelText("Информация о чате");
-    firePointer(panel, "pointerdown", { clientX: 320 });
-    firePointer(panel, "pointermove", { clientX: 290 });
-    firePointer(panel, "pointerup", { clientX: 290 });
+    firePointer(panel, "pointerdown", { clientX: 20 });
+    firePointer(panel, "pointermove", { clientX: 50 });
+    firePointer(panel, "pointerup", { clientX: 50 });
 
     expect(onClose).not.toHaveBeenCalled();
     matchMedia.mockRestore();

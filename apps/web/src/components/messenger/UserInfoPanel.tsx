@@ -46,8 +46,8 @@ const SHARED_FILE_LIMIT = 4;
 const SWIPE_START_PX = 8;
 /** Share of the page width dragged back that closes it. */
 const CLOSE_FRACTION = 0.28;
-/** Leftward flick speed that closes it regardless of distance (px/ms). */
-const CLOSE_VELOCITY = -0.45;
+/** Rightward flick speed that closes it regardless of distance (px/ms). */
+const CLOSE_VELOCITY = 0.45;
 
 /** `user-info-panel` becomes a full page below this width (see messenger.css). */
 const PAGE_MODE_QUERY = "(max-width: 980px)";
@@ -65,13 +65,13 @@ interface DragState {
 /**
  * Telegram-style chat profile panel.
  *
- * Desktop: a quiet sidebar card — who this is, two primary actions, the two
- * switches people actually change here (notifications, block), and the media
- * already exchanged in the conversation.
+ * Desktop: a quiet sidebar card — who this is, the two switches people actually
+ * change here (notifications, block), and the media already exchanged in the
+ * conversation.
  *
- * Mobile: the same content as a full page, pushed in from the left the way
- * Telegram opens a chat profile, closed by a back-swipe (drag to the left) or
- * the header's arrow. Everything is loaded when the panel opens — the message
+ * Mobile: the same content as a full page, pushed in from the right the way
+ * Telegram opens a chat profile, closed by a back-swipe (drag to the right) or
+ * the floating arrow. Everything is loaded when the panel opens — the message
  * history is never touched.
  */
 export function UserInfoPanel({
@@ -276,7 +276,7 @@ export function UserInfoPanel({
   const avatarSrc = avatarUrl ? storageUrl("post-images", avatarUrl) || undefined : undefined;
 
   // ── Back-swipe (mobile page mode) ──────────────────────────────────────
-  // The page enters from the left, so dragging it back to the left is the
+  // The page enters from the right, so dragging it back to the right is the
   // reverse gesture. The offset lives in a CSS variable (`--panel-drag`) that
   // is part of both transforms, which lets the release animation continue from
   // the dropped position instead of jumping back to 0 first.
@@ -332,7 +332,8 @@ export function UserInfoPanel({
     drag.lastAt = event.timeStamp;
 
     const width = event.currentTarget.getBoundingClientRect().width || window.innerWidth;
-    writeDragOffset(Math.max(-width, Math.min(0, dx)));
+    // Rightwards only: the page entered from the right, so that is "back".
+    writeDragOffset(Math.min(width, Math.max(0, dx)));
   }, [writeDragOffset]);
 
   const finishDrag = useCallback(
@@ -342,11 +343,11 @@ export function UserInfoPanel({
       if (!drag || drag.axis !== "x") return;
 
       const width = event.currentTarget.getBoundingClientRect().width || window.innerWidth;
-      const dx = Math.max(-width, Math.min(0, event.clientX - drag.startX));
+      const dx = Math.min(width, Math.max(0, event.clientX - drag.startX));
       const elapsed = event.timeStamp - drag.lastAt;
       const velocity = elapsed > 0 ? (event.clientX - drag.lastX) / elapsed : 0;
 
-      const close = !cancelled && (dx < -width * CLOSE_FRACTION || velocity < CLOSE_VELOCITY);
+      const close = !cancelled && (dx > width * CLOSE_FRACTION || velocity > CLOSE_VELOCITY);
 
       // Reset the finger offset in the same commit that drops `is-dragging`, so
       // the transform animates from where it was released (0 → exit when

@@ -4148,14 +4148,14 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   opacity: 0.9;
 }
 
-/* Mobile: a full page pushed in from the LEFT (not a bottom sheet).
+/* Mobile: a full page pushed in from the RIGHT (not a bottom sheet).
    Telegram's profile page owns the whole screen and enters horizontally; the
    sheet only ever showed 70% of a scrollable card and travelled bottom-up. The
-   page closes with a swipe back (drag to the left) or the header's back arrow.
+   page closes with a swipe back (drag to the right) or the floating back arrow.
 
    `--panel-drag` is written by the swipe handler and is part of BOTH transforms:
-   while open it is the finger offset (0 → -100vw), and the closed transform is
-   `-100% + offset`. Releasing past the threshold therefore animates from the
+   while open it is the finger offset (0 → 100vw), and the closed transform is
+   `100% + offset`. Releasing past the threshold therefore animates from the
    dropped position straight to the exit instead of snapping back to 0 first. */
 @media (max-width: 980px) {
   /* The page covers the chat completely, so no scrim behind it — darkening a
@@ -4174,7 +4174,7 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
     border-radius: 0;
     box-shadow: none;
     touch-action: pan-y;
-    transform: translateX(calc(-100% + var(--panel-drag, 0px)));
+    transform: translateX(calc(100% + var(--panel-drag, 0px)));
     transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
   }
 
