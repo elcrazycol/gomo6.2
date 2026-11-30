@@ -168,4 +168,74 @@ describe("UserInfoPanel", () => {
     expect(store.setConversationBlockedByMe).toHaveBeenCalledWith("conv-1", false);
     expect(store.loadConversations).toHaveBeenCalledWith({ force: true });
   });
+
+  it("closes from the mobile page back arrow", () => {
+    const onClose = vi.fn();
+    render(<UserInfoPanel {...baseProps} onClose={onClose} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Назад" }));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  // jsdom has no PointerEvent, so the gesture is driven with plain events that
+  // carry the coordinates React reads.
+  function firePointer(
+    element: Element,
+    type: "pointerdown" | "pointermove" | "pointerup",
+    init: { clientX: number; clientY?: number },
+  ) {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.assign(event, {
+      pointerId: 1,
+      pointerType: "touch",
+      button: 0,
+      clientY: 200,
+      ...init,
+    });
+    fireEvent(element, event);
+  }
+
+  function mockPageMode() {
+    return vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === "(max-width: 980px)",
+          media: query,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        }) as unknown as MediaQueryList,
+    );
+  }
+
+  it("closes when the page is dragged back past the threshold", () => {
+    const onClose = vi.fn();
+    const matchMedia = mockPageMode();
+    render(<UserInfoPanel {...baseProps} onClose={onClose} />);
+
+    const panel = screen.getByLabelText("Информация о чате");
+    firePointer(panel, "pointerdown", { clientX: 320 });
+    firePointer(panel, "pointermove", { clientX: 20 });
+    firePointer(panel, "pointerup", { clientX: 20 });
+
+    expect(onClose).toHaveBeenCalled();
+    matchMedia.mockRestore();
+  });
+
+  it("snaps back when the drag is too short", () => {
+    const onClose = vi.fn();
+    const matchMedia = mockPageMode();
+    render(<UserInfoPanel {...baseProps} onClose={onClose} />);
+
+    const panel = screen.getByLabelText("Информация о чате");
+    firePointer(panel, "pointerdown", { clientX: 320 });
+    firePointer(panel, "pointermove", { clientX: 290 });
+    firePointer(panel, "pointerup", { clientX: 290 });
+
+    expect(onClose).not.toHaveBeenCalled();
+    matchMedia.mockRestore();
+  });
 });

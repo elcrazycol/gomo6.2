@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Ban, Bell, BellOff, ExternalLink, FileText, Gift, Image as ImageIcon, Play, Search, Unlock, UserPlus, X } from "lucide-react";
+import { Ban, Bell, BellOff, ChevronLeft, ExternalLink, FileText, Gift, Image as ImageIcon, Play, Search, Unlock, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -8,6 +8,7 @@ import { DropsBalance } from "@/components/DropsBalance";
 import { NicknameEmoji } from "@/components/NicknameEmoji";
 import { UserAvatar } from "@/components/UserAvatar";
 import { storageUrl, giftImageUrl } from "@/utils/storage";
+import { GESTURE_OWNING_SELECTOR } from "@/utils/overlaySwipeGesture";
 import { formatPresence, getGroupInitials, getInitials } from "./utils";
 import type { GiftCatalogItem } from "@/components/GiftCard";
 import { formatDropsLabel } from "@/utils/formatDropsLabel";
@@ -41,13 +42,37 @@ interface Props {
 const SHARED_MEDIA_LIMIT = 9;
 const SHARED_FILE_LIMIT = 4;
 
+/** Horizontal travel that commits the gesture to the axis (px). */
+const SWIPE_START_PX = 8;
+/** Share of the page width dragged back that closes it. */
+const CLOSE_FRACTION = 0.28;
+/** Leftward flick speed that closes it regardless of distance (px/ms). */
+const CLOSE_VELOCITY = -0.45;
+
+/** `user-info-panel` becomes a full page below this width (see messenger.css). */
+const PAGE_MODE_QUERY = "(max-width: 980px)";
+
+interface DragState {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  /** Chosen on the first few pixels: `x` drags the page, `y` is a scroll. */
+  axis: "x" | "y" | null;
+  lastX: number;
+  lastAt: number;
+}
+
 /**
  * Telegram-style chat profile panel.
  *
- * A quiet card: who this is, two primary actions (profile / gift), the two
+ * Desktop: a quiet sidebar card — who this is, two primary actions, the two
  * switches people actually change here (notifications, block), and the media
- * already exchanged in the conversation. Everything is loaded when the panel
- * opens — the message history is never touched.
+ * already exchanged in the conversation.
+ *
+ * Mobile: the same content as a full page, pushed in from the left the way
+ * Telegram opens a chat profile, closed by a back-swipe (drag to the left) or
+ * the header's arrow. Everything is loaded when the panel opens — the message
+ * history is never touched.
  */
 export function UserInfoPanel({
   open,
@@ -250,17 +275,108 @@ export function UserInfoPanel({
 
   const avatarSrc = avatarUrl ? storageUrl("post-images", avatarUrl) || undefined : undefined;
 
+  // ── Back-swipe (mobile page mode) ──────────────────────────────────────
+  // The page enters from the left, so dragging it back to the left is the
+  // reverse gesture. The offset lives in a CSS variable (`--panel-drag`) that
+  // is part of both transforms, which lets the release animation continue from
+  // the dropped position instead of jumping back to 0 first.
+  const panelRef = useRef<HTMLElement | null>(null);
+  const dragRef = useRef<DragState | null>(null);
+  const [dragging, setDragging] = useState(false);
+
+  const writeDragOffset = useCallback((px: number) => {
+    panelRef.current?.style.setProperty("--panel-drag", `${px.toFixed(1)}px`);
+  }, []);
+
+  const handlePointerDown = useCallback((event: React.PointerEvent<HTMLElement>) => {
+    if (!open) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (!window.matchMedia(PAGE_MODE_QUERY).matches) return;
+    // A control that owns the horizontal axis (button, link, input, media with
+    // native controls) keeps it. This is deliberately narrower than
+    // `canStartOverlayDrag`: the page body is a scroll container, and that
+    // helper treats any scrollable ancestor as an owner of the gesture — which
+    // would make the swipe work nowhere on the page itself.
+    if (!(event.target instanceof Element)) return;
+    if (event.target.closest(GESTURE_OWNING_SELECTOR)) return;
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      axis: null,
+      lastX: event.clientX,
+      lastAt: event.timeStamp,
+    };
+  }, [open]);
+
+  const handlePointerMove = useCallback((event: React.PointerEvent<HTMLElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+
+    if (!drag.axis) {
+      if (Math.abs(dx) < SWIPE_START_PX && Math.abs(dy) < SWIPE_START_PX) return;
+      if (Math.abs(dy) > Math.abs(dx)) {
+        // This is a scroll, not a swipe: let the page have it.
+        dragRef.current = null;
+        return;
+      }
+      drag.axis = "x";
+      setDragging(true);
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    }
+
+    drag.lastX = event.clientX;
+    drag.lastAt = event.timeStamp;
+
+    const width = event.currentTarget.getBoundingClientRect().width || window.innerWidth;
+    writeDragOffset(Math.max(-width, Math.min(0, dx)));
+  }, [writeDragOffset]);
+
+  const finishDrag = useCallback(
+    (event: React.PointerEvent<HTMLElement>, cancelled: boolean) => {
+      const drag = dragRef.current;
+      dragRef.current = null;
+      if (!drag || drag.axis !== "x") return;
+
+      const width = event.currentTarget.getBoundingClientRect().width || window.innerWidth;
+      const dx = Math.max(-width, Math.min(0, event.clientX - drag.startX));
+      const elapsed = event.timeStamp - drag.lastAt;
+      const velocity = elapsed > 0 ? (event.clientX - drag.lastX) / elapsed : 0;
+
+      const close = !cancelled && (dx < -width * CLOSE_FRACTION || velocity < CLOSE_VELOCITY);
+
+      // Reset the finger offset in the same commit that drops `is-dragging`, so
+      // the transform animates from where it was released (0 → exit when
+      // closing, back to 0 when snap-back is the answer).
+      setDragging(false);
+      writeDragOffset(0);
+      if (close) onClose();
+    },
+    [onClose, writeDragOffset],
+  );
+
   return (
     <>
       {open && <div className="user-info-panel-backdrop" onClick={onClose} />}
 
-      <aside className={`user-info-panel ${open ? "is-open" : ""}`} aria-label="Информация о чате">
-        <div className="user-info-panel-header">
-          <span>{isGroup ? "О группе" : "Профиль"}</span>
-          <button type="button" className="user-info-panel-close" onClick={onClose} aria-label="Закрыть">
-            <X size={18} />
-          </button>
-        </div>
+      <aside
+        ref={panelRef}
+        className={`user-info-panel ${open ? "is-open" : ""}${dragging ? " is-dragging" : ""}`}
+        aria-label="Информация о чате"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={(event) => finishDrag(event, false)}
+        onPointerCancel={(event) => finishDrag(event, true)}
+      >
+        {/* No title bar: the page is just the profile, and the way out floats
+            below the status bar (Telegram's back button) instead of sitting in
+            a strip that ate 47px of a phone screen. */}
+        <button type="button" className="user-info-panel-back" onClick={onClose} aria-label="Назад">
+          <ChevronLeft size={22} />
+        </button>
 
         <div className="user-info-panel-body">
           {isGroup ? (

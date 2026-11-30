@@ -3989,6 +3989,39 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   animation: fade-in 0.15s ease;
 }
 
+/* Floating way out. There is no title bar any more: on a phone that strip cost
+   47px of the screen and only repeated what the page already said. The button
+   hangs below the status bar (safe-area aware) and floats over the content, the
+   way Telegram's back button does. */
+.user-info-panel-back {
+  position: absolute;
+  top: calc(14px + env(safe-area-inset-top, 0px));
+  left: 12px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid oklch(var(--border) / 0.55);
+  border-radius: 50%;
+  background: oklch(var(--background) / 0.72);
+  backdrop-filter: blur(14px) saturate(1.4);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  color: oklch(var(--foreground));
+  cursor: pointer;
+  box-shadow: 0 1px 6px oklch(0 0 0 / 0.12);
+  transition: background-color 0.15s ease, transform 0.15s ease;
+}
+
+.user-info-panel-back:hover {
+  background: oklch(var(--background) / 0.9);
+}
+
+.user-info-panel-back:active {
+  transform: scale(0.94);
+}
+
 .user-info-panel {
   position: fixed;
   top: 0;
@@ -4009,38 +4042,12 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   transform: translateX(0);
 }
 
-.user-info-panel-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 16px;
-  border-bottom: 1px solid oklch(var(--border));
-  font-size: 14px;
-  font-weight: 600;
-  flex-shrink: 0;
-}
-
-.user-info-panel-close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border: none;
-  border-radius: 50%;
-  background: transparent;
-  color: oklch(var(--muted-foreground));
-  cursor: pointer;
-  transition: background-color 0.15s ease;
-}
-
-.user-info-panel-close:hover {
-  background: oklch(var(--thread-hover));
-}
-
 .user-info-panel-body {
   flex: 1;
   overflow-y: auto;
+  /* Belt and braces: nothing inside is meant to scroll sideways, and the
+     profile page must never be pannable left-right under the back-swipe. */
+  overflow-x: hidden;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -4141,24 +4148,53 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   opacity: 0.9;
 }
 
-/* Mobile: bottom sheet */
+/* Mobile: a full page pushed in from the LEFT (not a bottom sheet).
+   Telegram's profile page owns the whole screen and enters horizontally; the
+   sheet only ever showed 70% of a scrollable card and travelled bottom-up. The
+   page closes with a swipe back (drag to the left) or the header's back arrow.
+
+   `--panel-drag` is written by the swipe handler and is part of BOTH transforms:
+   while open it is the finger offset (0 → -100vw), and the closed transform is
+   `-100% + offset`. Releasing past the threshold therefore animates from the
+   dropped position straight to the exit instead of snapping back to 0 first. */
 @media (max-width: 980px) {
+  /* The page covers the chat completely, so no scrim behind it — darkening a
+     half-visible chat mid-slide read as a modal, not as a page push. */
+  .user-info-panel-backdrop {
+    display: none;
+  }
+
   .user-info-panel {
-    top: auto;
-    bottom: 0;
-    right: 0;
-    left: 0;
+    inset: 0;
     width: 100%;
-    height: auto;
-    max-height: 70dvh;
-    border-left: none;
-    border-top: 1px solid oklch(var(--border));
-    border-radius: 16px 16px 0 0;
-    transform: translateY(100%);
+    height: var(--app-vh, 100dvh);
+    max-height: none;
+    z-index: 60; /* above the app header (z-50) and the mobile tab bar */
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    touch-action: pan-y;
+    transform: translateX(calc(-100% + var(--panel-drag, 0px)));
+    transition: transform 0.3s cubic-bezier(0.32, 0.72, 0, 1);
   }
 
   .user-info-panel.is-open {
-    transform: translateY(0);
+    transform: translateX(var(--panel-drag, 0px));
+  }
+
+  /* The finger drives the transform directly: no easing while dragging. */
+  .user-info-panel.is-dragging {
+    transition: none;
+  }
+
+  /* No title bar on the page: the floating back button is the only chrome.
+     The body starts under it, with enough top room for the button not to sit
+     on the avatar. */
+  .user-info-panel .user-info-panel-body {
+    padding: calc(56px + env(safe-area-inset-top, 0px)) 16px calc(28px + env(safe-area-inset-bottom, 0px));
+    overscroll-behavior-y: contain;
+    /* The vertical list still scrolls; horizontal drags belong to the page. */
+    touch-action: pan-y;
   }
 }
 
@@ -6120,6 +6156,10 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
 .user-info-panel-body > * {
   flex: 0 0 auto;
   width: 100%;
+  /* One readable column on any screen: the sidebar is narrower, a full-screen
+     phone page is wider than this, and tablets would otherwise stretch the
+     cards edge to edge. Centred by the body's `align-items: center`. */
+  max-width: 560px;
 }
 
 .user-info-actions {
@@ -6130,7 +6170,7 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 18px 16px 4px;
+  padding: 18px 0 4px;
   text-align: center;
 }
 
@@ -6145,7 +6185,10 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
 .user-info-switches {
   display: flex;
   flex-direction: column;
-  margin: 14px 10px 4px;
+  /* No horizontal margins: children are `width: 100%` of the body's padded
+     box, and any side margin pushed them past it (that was the 12px the page
+     could be panned sideways by). */
+  margin: 14px 0 4px;
   border: 1px solid oklch(var(--border));
   border-radius: 12px;
   overflow: hidden;
@@ -6242,7 +6285,7 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
 }
 
 .user-info-section {
-  margin: 10px 12px 4px;
+  margin: 10px 0 4px;
 }
 
 .user-info-section-head {
@@ -6590,6 +6633,11 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   .presence-connection-dot,
   .messenger-connection-spinner {
     animation: none;
+  }
+
+  /* The profile page still has to appear/disappear, just without the glide. */
+  .user-info-panel {
+    transition-duration: 0.01ms;
   }
 }
 
