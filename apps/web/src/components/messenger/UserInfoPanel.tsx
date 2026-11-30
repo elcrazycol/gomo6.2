@@ -479,19 +479,16 @@ export function UserInfoPanel({
                 <p className="user-info-presence">{formatPresence(isOnline ?? null, lastSeenAt ?? null)}</p>
               </div>
 
-              <div className="user-info-actions">
-                {userId && (
-                  <Link to={`/profile/${userId}`} className="user-info-action-btn" onClick={onClose}>
-                    Профиль
-                  </Link>
-                )}
-                {giftCatalog.length > 0 && (
+              {/* No "Профиль" button: the @username above is already the link
+                  to the profile, so the wide button only repeated it. */}
+              {giftCatalog.length > 0 && (
+                <div className="user-info-actions">
                   <button type="button" className="user-info-action-btn primary" onClick={() => setShowCatalog(true)}>
                     <Gift size={14} />
                     Подарить
                   </button>
-                )}
-              </div>
+                </div>
+              )}
 
               <div className="user-info-switches">
                 <button

@@ -89,7 +89,9 @@ describe("UserInfoPanel", () => {
     expect(screen.getByText("Алиса")).toBeInTheDocument();
     expect(screen.getByText("@alice")).toBeInTheDocument();
     expect(screen.getByText("в сети")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Профиль" })).toBeInTheDocument();
+    // The @username is the only way into the profile — no duplicate wide button.
+    expect(screen.queryByRole("link", { name: "Профиль" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /@alice/ })).toHaveAttribute("href", "/profile/user-1");
     // The notification switch is on by default.
     expect(screen.getByRole("button", { name: /Уведомления/ })).toHaveAttribute("aria-pressed", "false");
   });
