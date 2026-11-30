@@ -3854,7 +3854,7 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   display: grid;
   place-items: center;
   color: #fff;
-  background: rgb(0 0 0 / 0.18);
+  background: rgb(0 0 0 / 0.14);
   pointer-events: none;
 }
 
@@ -3918,6 +3918,145 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   opacity: 1;
   filter: blur(0);
   transform: scale(1);
+}
+
+/* A photo that was already in memory when the row mounted must not replay the
+   520ms blur-up: it is painted sharp on the very first frame. */
+.msg-attachment-image.is-instant .msg-attachment-lqip,
+.msg-attachment-image.is-instant .msg-attachment-preview,
+.msg-media-mosaic-tile.is-instant .msg-attachment-lqip,
+.msg-media-mosaic-tile.is-instant .msg-attachment-preview,
+.msg-video-bubble.is-instant .msg-video-lqip,
+.msg-video-bubble.is-instant .msg-video-poster {
+  transition: none;
+}
+
+/* ── A clip in the feed: still frame first, bytes only on demand ─────────── */
+
+.msg-video-bubble {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.msg-video-lqip,
+.msg-video-poster {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: opacity 260ms ease, filter 260ms ease, transform 260ms ease;
+}
+
+.msg-video-lqip {
+  filter: blur(16px);
+  transform: scale(1.09);
+  opacity: 0.96;
+}
+
+.msg-video-poster {
+  opacity: 0;
+  filter: blur(8px);
+  transform: scale(1.02);
+}
+
+.msg-video-bubble.is-loaded .msg-video-poster {
+  opacity: 1;
+  filter: blur(0);
+  transform: scale(1);
+}
+
+.msg-video-bubble.is-loaded .msg-video-lqip {
+  opacity: 0;
+  filter: blur(0);
+  transform: scale(1);
+}
+
+.msg-video-play {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.42);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: #fff;
+  cursor: pointer;
+  transform: translate(-50%, -50%);
+  transition: background-color 0.15s ease, transform 0.12s ease;
+}
+
+.msg-video-play:hover {
+  background: rgb(0 0 0 / 0.58);
+}
+
+.msg-video-play:active {
+  transform: translate(-50%, -50%) scale(0.94);
+}
+
+.msg-video-play svg {
+  margin-left: 3px;
+}
+
+.msg-video-duration {
+  position: absolute;
+  right: 8px;
+  bottom: 7px;
+  z-index: 2;
+  padding: 1px 6px;
+  border-radius: 7px;
+  background: rgb(0 0 0 / 0.5);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+  pointer-events: none;
+}
+
+.msg-video-player {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+}
+
+.msg-video-bubble.is-animated .msg-video-loop,
+.msg-media-mosaic-loop {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: transparent;
+}
+
+.msg-media-mosaic-duration {
+  position: absolute;
+  right: 6px;
+  bottom: 5px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgb(0 0 0 / 0.55);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
 }
 
 

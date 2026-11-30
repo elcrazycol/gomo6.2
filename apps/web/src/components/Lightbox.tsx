@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import useEmblaCarousel from "embla-carousel-react";
 import { X, Download, ZoomOut, ChevronLeft, ChevronRight, Scissors, Trash2 } from "lucide-react";
@@ -116,19 +116,29 @@ type LightboxSlideProps = {
 };
 
 function LightboxSlide({ item, bucket, index, active, enabled, zoom, pan, onZoom, onPan, onOriginalLoaded }: LightboxSlideProps) {
-  const url = useLightboxItemUrl(item, bucket, item.url, enabled);
+  const isImage = item.type === "image";
+  const meta = useMemo(() => parseImageMeta(toAttachment(item)), [item]);
+  // Progressive load, like Telegram: the sharp feed preview is already in
+  // memory, so the viewer opens on it immediately while the full-size original
+  // downloads in the background and silently replaces it.
+  const previewKey = isImage && meta.preview_key && meta.preview_key !== item.url ? meta.preview_key : null;
+  const previewUrl = useLightboxItemUrl(item, bucket, previewKey ?? item.url, enabled && Boolean(previewKey));
+  const originalUrl = useLightboxItemUrl(item, bucket, item.url, enabled);
+  const url = originalUrl ?? previewUrl;
+  // A clip shows its poster until its own bytes arrive.
+  const posterKey = !isImage && meta.preview_key ? meta.preview_key : null;
+  const posterUrl = useLightboxItemUrl(item, bucket, posterKey ?? item.url, enabled && Boolean(posterKey));
   const mediaRef = useRef<HTMLImageElement | HTMLVideoElement | null>(null);
   const dragRef = useRef<{ pointerId: number; lastX: number; lastY: number } | null>(null);
   const panRef = useRef(pan);
   const [isAnimating, setIsAnimating] = useState(false);
   panRef.current = pan;
 
-  const isImage = item.type === "image";
   const isZoomed = zoom > MIN_ZOOM;
 
   useEffect(() => {
-    if (url) onOriginalLoaded(index, url);
-  }, [index, url, onOriginalLoaded]);
+    if (originalUrl) onOriginalLoaded(index, originalUrl);
+  }, [index, originalUrl, onOriginalLoaded]);
 
   useEffect(() => {
     const el = mediaRef.current;
@@ -217,7 +227,7 @@ function LightboxSlide({ item, bucket, index, active, enabled, zoom, pan, onZoom
           <video
             ref={mediaRef as React.RefObject<HTMLVideoElement>}
             src={url}
-            poster={item.poster}
+            poster={item.poster ?? posterUrl ?? undefined}
             controls={!item.animated}
             muted={item.animated}
             loop={item.animated}

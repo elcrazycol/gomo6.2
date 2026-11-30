@@ -16,8 +16,16 @@ import (
 )
 
 const (
-	previewMaxWidth  = 720
-	previewMaxHeight = 480
+	// Chat previews are what the feed actually paints. A bubble is up to 640 CSS
+	// px wide, which is 1280 physical pixels on a 2× phone screen — the old
+	// 720×480 derivative was visibly soft there (Telegram ships ~1280). The
+	// result is still a JPEG well under 200 KB and it is cached immutably, so the
+	// extra bytes are paid once per photo per device.
+	previewMaxWidth  = 1280
+	previewMaxHeight = 1280
+	// 78 keeps a 1280px photo around 120–200 KB; 82 was noticeably fatter for a
+	// difference no one can see at feed size.
+	previewQuality   = 78
 	lqipMaxDimension = 24
 	maxImageWidth    = 12000
 	maxImageHeight   = 12000
@@ -77,7 +85,7 @@ func GenerateImageVariants(data []byte) (*ImageVariants, error) {
 	}
 
 	preview := resizeToFit(img, previewMaxWidth, previewMaxHeight)
-	previewBytes, err := encodeJPEG(preview, 80)
+	previewBytes, err := encodeJPEG(preview, previewQuality)
 	if err != nil {
 		return nil, fmt.Errorf("encode preview: %w", err)
 	}

@@ -1,7 +1,8 @@
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { parseGiftContent, MessageContent } from './MessageContent';
 import type { Attachment } from './types';
+import { cacheAttachmentUrl, clearAttachmentBlobCache } from './attachmentBlobCache';
 
 vi.mock('@/components/share/ShareCard', () => ({
   ShareCard: ({ target }: any) => (
@@ -90,7 +91,117 @@ describe('MessageContent share token', () => {
   });
 });
 
+describe('MessageContent video tiles', () => {
+  const videoAttachment: Attachment = {
+    id: 'v1',
+    url: 'u/v.mp4',
+    type: 'video',
+    name: 'v.mp4',
+    size: 10,
+    mime: 'video/mp4',
+    meta: JSON.stringify({ preview_key: 'u/v.mp4.poster.jpg', duration: 12, width: 1280, height: 720 }),
+  };
+
+  beforeEach(() => {
+    // Storage is irrelevant here; a 404 stops the loader on the first try.
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404, headers: { get: () => null } })));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('shows a poster still, never the clip, in an album tile', () => {
+    const { container } = render(
+      <MessageContent content="" attachments={[videoAttachment, makeImageAttachment('a.jpg', 'a')]} />,
+    );
+
+    // A grid tile is an <img>: handing a JPEG poster (or a 30 MB .mp4) to a
+    // <video> element is what left album videos stuck on their placeholder.
+    expect(container.querySelector('video')).toBeNull();
+    const tile = container.querySelector('.msg-media-mosaic-tile');
+    expect(tile).toBeInTheDocument();
+    expect(tile?.querySelector('.msg-media-mosaic-duration')?.textContent).toBe('0:12');
+  });
+
+  it('waits for a tap before loading the clip in a single bubble', () => {
+    const { container } = render(<MessageContent content="" attachments={[videoAttachment]} />);
+
+    expect(container.querySelector('.msg-video-bubble')).toBeInTheDocument();
+    expect(container.querySelector('video')).toBeNull();
+    expect(container.querySelector('.msg-video-duration')?.textContent).toBe('0:12');
+    expect(screen.getByRole('button', { name: /Воспроизвести/ })).toBeInTheDocument();
+  });
+});
+
+describe('MessageContent download ring', () => {
+  const photo: Attachment = {
+    id: 'p1',
+    url: 'u/ring.jpg',
+    type: 'image',
+    name: 'ring.jpg',
+    size: 10,
+    mime: 'image/jpeg',
+    meta: JSON.stringify({ preview_key: 'u/ring.jpg.preview.jpg', width: 1280, height: 960 }),
+  };
+
+  beforeEach(() => {
+    // The suite's IntersectionObserver polyfill never reports an intersection,
+    // so lazy-gated rows would never start loading. Fire it immediately.
+    class ImmediateObserver {
+      constructor(private readonly cb: IntersectionObserverCallback) {}
+      observe(target: Element) {
+        this.cb([{ isIntersecting: true, target } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+      }
+      unobserve() {}
+      disconnect() {}
+      takeRecords() { return []; }
+    }
+    vi.stubGlobal('IntersectionObserver', ImmediateObserver);
+    // The loader refuses to run without a session hint; a CSRF cookie is enough.
+    document.cookie = 'gomo6_csrf=test';
+    if (typeof URL.revokeObjectURL !== 'function') {
+      URL.revokeObjectURL = () => {};
+    }
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    clearAttachmentBlobCache();
+    vi.restoreAllMocks();
+  });
+
+  it('shows a byte-progress ring while a fresh preview downloads', () => {
+    vi.useFakeTimers();
+    // A load that never finishes: the ring must appear on its own.
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    render(<MessageContent content="" attachments={[photo]} />);
+
+    expect(document.querySelector('.attachment-progress-ring')).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+
+    const ring = document.querySelector('.attachment-progress-ring');
+    expect(ring).not.toBeNull();
+    expect(ring?.getAttribute('aria-label')).toContain('Загрузка');
+  });
+
+  it('does not flash a ring for a preview that is already in memory', () => {
+    cacheAttachmentUrl('u/ring.jpg.preview.jpg', 'blob:cached-ring', 80 * 1024);
+    render(<MessageContent content="" attachments={[photo]} />);
+
+    expect(document.querySelector('.attachment-progress-ring')).toBeNull();
+    const box = document.querySelector('.msg-attachment-image');
+    expect(box).toHaveClass('is-loaded');
+    expect(box).toHaveClass('is-instant');
+  });
+});
+
 describe('MessageContent media mosaic', () => {
+
   it('renders every photo in a six-item album mosaic', () => {
     const { container } = render(
       <MessageContent

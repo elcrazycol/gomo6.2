@@ -48,6 +48,9 @@ type imageVariantResponse struct {
 type videoVariantResponse struct {
 	PosterKey   string `json:"poster_key"`
 	ContentType string `json:"content_type"`
+	// ThumbHash is the poster's ~30-byte placeholder, so a clip's tile paints
+	// instantly like a photo instead of a flat grey box.
+	ThumbHash string `json:"thumb_hash,omitempty"`
 	// Animated marks a soundless clip (the editor's "GIF" mode) so clients can
 	// treat it like an animated image.
 	Animated bool `json:"animated,omitempty"`
@@ -374,6 +377,7 @@ func (h *StorageHandler) UploadFileWithKey(c *gin.Context) {
 		videoVariants = &videoVariantResponse{
 			PosterKey:   key + ".poster.jpg",
 			ContentType: "video/mp4",
+			ThumbHash:   generatedVideo.PosterThumbHash,
 			// Derived from the finished file (soundless + short, or a converted
 			// .gif), never from the client's edit flag.
 			Animated: generatedVideo.IsAnimated(),
@@ -463,6 +467,15 @@ func isImageBucket(bucket string) bool {
 
 func isPreviewKey(key string) bool {
 	return strings.HasSuffix(strings.ToLower(key), ".preview.jpg")
+}
+
+// isImmutableDerivative reports whether a private uploads key is a derivative
+// that never changes after it is written (a photo preview or a video poster).
+// Those are safe to cache forever — including in the browser's HTTP cache, which
+// is what stops a re-scrolled photo from being downloaded again.
+func isImmutableDerivative(key string) bool {
+	lower := strings.ToLower(key)
+	return strings.HasSuffix(lower, ".preview.jpg") || strings.HasSuffix(lower, ".poster.jpg")
 }
 
 // isImmutableMediaKey reports whether a public object is safe to cache forever:
@@ -691,7 +704,7 @@ func (h *StorageHandler) ServeObject(c *gin.Context) {
 		// H2.1: legacy objects may carry a client-forged type — force unsafe
 		// types to an opaque attachment so they can never run as a document.
 		ctype, disp := safeContentHeaders(contentType)
-		if strings.HasSuffix(strings.ToLower(key), ".preview.jpg") {
+		if isImmutableDerivative(key) {
 			c.Header("Cache-Control", "private, max-age=31536000, immutable")
 		} else {
 			c.Header("Cache-Control", "private, no-store")
@@ -769,7 +782,7 @@ func (h *StorageHandler) ServeObject(c *gin.Context) {
 	}
 	c.Header("Accept-Ranges", "bytes")
 	if bucket == "uploads" {
-		if strings.HasSuffix(strings.ToLower(key), ".preview.jpg") {
+		if isImmutableDerivative(key) {
 			c.Header("Cache-Control", "private, max-age=31536000, immutable")
 		} else {
 			c.Header("Cache-Control", "private, no-store")

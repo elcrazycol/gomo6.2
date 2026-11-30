@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo } from "react";
 import { Play } from "lucide-react";
 import type { Attachment } from "./types";
 import {
@@ -7,10 +7,13 @@ import {
   parseImageMeta,
   rememberMeasuredAttachmentRatio,
   thumbHashToPlaceholderDataUrl,
-  useAuthenticatedAttachmentUrl,
+  useAttachmentSource,
+  useDelayedFlag,
+  useLazyVisible,
+  videoPosterKey,
 } from "./attachmentMedia";
-import { AnimatedVideo } from "@/components/AnimatedVideo";
 import { AttachmentProgressRing } from "./AttachmentProgressRing";
+import { formatClipDuration } from "./mediaStaging";
 
 export type MessageMediaMosaicProps = {
   attachments: Attachment[];
@@ -19,81 +22,84 @@ export type MessageMediaMosaicProps = {
 
 function MosaicTile({ attachment, index, onOpen }: { attachment: Attachment; index: number; onOpen: (index: number) => void }) {
   const meta = useMemo(() => parseImageMeta(attachment), [attachment]);
-  // Albums must remain useful for older attachments that predate preview
-  // derivatives. Fall back to the authenticated original so every tile still
-  // displays an image instead of a dead placeholder.
-  const previewKey = meta.preview_key || attachment.url;
+  const isVideo = attachment.type === "video";
+  const animated = isAnimatedAttachment(attachment);
+  // A tile is a STILL frame, always an <img>: for a photo its preview, for a
+  // clip its poster. Albums used to hand the poster (or the whole .mp4) to a
+  // <video> element, which never fired `loadedmetadata` — the tile stayed on
+  // its placeholder forever and the grid quietly downloaded clips it could not
+  // display.
+  const stillKey = isVideo ? videoPosterKey(attachment) : meta.preview_key || attachment.url;
   // A staged file is already on the device: its local object URL paints the
   // tile instantly, and the authenticated loader must not ask for a row that
   // the server has not received yet.
   const localPreviewUrl = attachment.localPreviewUrl ?? null;
-  const remoteUrl = useAuthenticatedAttachmentUrl(attachment, previewKey, !localPreviewUrl);
-  const url = localPreviewUrl ?? remoteUrl;
+  const { ref: nearRef, near } = useLazyVisible(Boolean(stillKey) || Boolean(localPreviewUrl));
+  const source = useAttachmentSource(attachment, stillKey, near && !localPreviewUrl);
+  const url = localPreviewUrl ?? source.url;
+  // An animated clip autoplays in the grid once its tile is near; it rides the
+  // same latch as the poster, so the tile keeps one observer instead of two.
+  const clip = useAttachmentSource(attachment, attachment.url, animated && near && !localPreviewUrl);
   const progress = typeof attachment.uploadProgress === "number" ? attachment.uploadProgress : null;
   const isUploading = progress !== null && progress < 100;
   const placeholder = useMemo(
     () => thumbHashToPlaceholderDataUrl(meta.thumb_hash) ?? meta.lqip ?? null,
     [meta.thumb_hash, meta.lqip],
   );
-  const [isLoaded, setIsLoaded] = useState(false);
-  const tileRef = useRef<HTMLButtonElement | null>(null);
-
-  useEffect(() => setIsLoaded(false), [url]);
+  const isLoaded = Boolean(url);
+  const showRing = useDelayedFlag(source.loading && !source.ready);
+  const duration = meta.duration ?? null;
 
   const handleImageLoad = (event: React.SyntheticEvent<HTMLImageElement>) => {
-    setIsLoaded(true);
     const { naturalWidth, naturalHeight } = event.currentTarget;
     if (naturalWidth > 0 && naturalHeight > 0 && !attachment.meta) {
       rememberMeasuredAttachmentRatio(attachment, naturalWidth / naturalHeight);
     }
   };
 
-  const isVideo = attachment.type === "video";
-  const animated = isAnimatedAttachment(attachment);
+  const setRefs = (node: HTMLButtonElement | null) => {
+    nearRef.current = node;
+  };
 
   return (
     <button
-      ref={tileRef}
+      ref={setRefs}
       type="button"
-      className={`msg-media-mosaic-tile msg-attachment-image tile-${index + 1}${isLoaded ? " is-loaded" : " is-loading"}`}
+      className={`msg-media-mosaic-tile msg-attachment-image tile-${index + 1}${isLoaded ? " is-loaded" : " is-loading"}${source.instant ? " is-instant" : ""}`}
       onClick={() => onOpen(index)}
       aria-label={`Открыть ${attachment.name}`}
     >
       {placeholder && <img className="msg-attachment-lqip" src={placeholder} alt="" aria-hidden="true" />}
-      {url && (isVideo ? (
-        animated ? (
-          <AnimatedVideo
-            className="msg-media-mosaic-image msg-attachment-preview"
-            src={url}
-            interactive={false}
-            ariaLabel={attachment.name}
-            onReady={() => setIsLoaded(true)}
-          />
-        ) : (
-          <video
-            className="msg-media-mosaic-image msg-attachment-preview"
-            src={url}
-            muted
-            playsInline
-            preload="metadata"
-            onLoadedMetadata={() => setIsLoaded(true)}
-          />
-        )
-      ) : (
+      {url && (
         <img
           className="msg-media-mosaic-image msg-attachment-preview"
           src={url}
           alt={attachment.name}
-          loading="lazy"
           decoding="async"
           onLoad={handleImageLoad}
         />
-      ))}
+      )}
+      {animated && clip.url && (
+        <video
+          className="msg-media-mosaic-image msg-media-mosaic-loop"
+          src={clip.url}
+          muted
+          loop
+          autoPlay
+          playsInline
+          preload="metadata"
+          aria-hidden="true"
+        />
+      )}
       {!url && placeholder && <span className="msg-attachment-loading-shimmer" aria-hidden="true" />}
       {!url && !placeholder && <span className="msg-attachment-legacy-placeholder" aria-hidden="true">Открыть фото</span>}
       {isVideo && !animated && (
-        <span className="msg-media-mosaic-video" aria-hidden="true"><Play size={22} fill="currentColor" /></span>
+        <span className="msg-media-mosaic-video" aria-hidden="true">
+          <Play size={22} fill="currentColor" />
+          {duration !== null && <span className="msg-media-mosaic-duration">{formatClipDuration(duration)}</span>}
+        </span>
       )}
+      {showRing && <AttachmentProgressRing percent={source.progress} size={36} />}
       {isUploading && <AttachmentProgressRing percent={progress} size={40} />}
     </button>
   );

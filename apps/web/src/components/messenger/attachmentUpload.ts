@@ -66,6 +66,9 @@ export async function uploadStagedAttachment(
         // The server's JPEG poster, so a grid can show a still frame instead of
         // trying to decode the clip as an image.
         ...(uploaded.video.poster_key ? { preview_key: uploaded.video.poster_key } : {}),
+        // The poster's ThumbHash: the tile paints a real colour blur instantly
+        // instead of a flat grey box while the poster downloads.
+        ...(uploaded.video.thumb_hash ? { thumb_hash: uploaded.video.thumb_hash } : {}),
       }
     : null;
 
