@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { ArrowLeft, Folder, Lock, MessageCircle, NotebookPen, Pin, Gift, FileUp } from "lucide-react";
 import { toast } from "sonner";
@@ -10,6 +11,7 @@ import { toViewportRect } from "@/utils/domRect";
 import {
   getConversationReadThrough,
   isMessageDeleted,
+  isSendCancelled,
   queueMarkDelivered,
   selectSelectedConversation,
   useDeletedMessagesVersion,
@@ -29,14 +31,57 @@ import { NotesPinnedBanner } from "./NotesPinnedBanner";
 import { messengerApi } from "@/services/messengerApi";
 import { useMessengerConnection } from "@/hooks/useMessengerConnection";
 import { hasNotesKey } from "@/utils/notesCrypto";
-import { chunkAttachments } from "./attachmentAlbum";
-import { uploadFilesAsAttachments } from "./attachmentUpload";
+import { attachmentMetaOf, uploadStagedAttachment } from "./attachmentUpload";
+import { cacheAttachmentUrl } from "./attachmentBlobCache";
+import { MediaSendPreview } from "./MediaSendPreview";
+import { releaseStaged, stageFile, stageFiles, validatePickedFiles, type StagedAttachment } from "./mediaStaging";
+import {
+  forgetStagedBatch,
+  rememberStagedBatch,
+  takeStagedBatch,
+} from "./stagedSendRegistry";
+import { PhotoEditor } from "@/components/PhotoEditor";
+import { openVideoEditor } from "@/stores/videoEditorStore";
 import { useFileDrop } from "@/hooks/useFileDrop";
 import type { GomoRichEditorHandle } from "@/components/GomoRichEditor";
-import { isMessengerTextEmpty, messengerPlainPreview, messengerTextToCopy } from "./messengerRichTextUtils";
-import type { Attachment, MessageView, UploadingFile } from "./types";
+import { isMessengerTextEmpty, messengerPlainPreview, messengerTextToCopy, messengerTextToPlain } from "./messengerRichTextUtils";
+import type { Attachment, MessageView } from "./types";
 import { indexById } from "./core/messageModel";
 import { flushDrafts, readDraft, writeDraft } from "./core/drafts";
+
+/**
+ * The optimistic attachment of a staged file: a `local:` placeholder URL (never
+ * fetched), the local object URL the tile paints, and the ring's starting
+ * progress. Images carry their measured dimensions so the bubble reserves the
+ * right box before the server's variants exist.
+ */
+function optimisticAttachment(item: StagedAttachment): Attachment {
+  return {
+    url: `local:${item.id}`,
+    type: item.type,
+    name: item.file.name,
+    size: item.file.size,
+    mime: item.file.type || "application/octet-stream",
+    ...(item.previewUrl ? { localPreviewUrl: item.previewUrl } : {}),
+    uploadProgress: 0,
+    ...(item.type === "image" && item.width && item.height
+      ? { meta: JSON.stringify({ width: item.width, height: item.height }) }
+      : {}),
+  };
+}
+
+/**
+ * Hands the local object URL to the attachment blob cache under the server's
+ * preview key, so the moment the optimistic bubble is replaced by the server
+ * row the picture is already there — no second fetch, no flash.
+ */
+function seedStagedPreviewCache(attachment: Attachment, item: StagedAttachment): void {
+  if (attachment.type !== "image" || !item.previewUrl) return;
+  const meta = attachmentMetaOf(attachment);
+  const previewKey = typeof meta.preview_key === "string" ? meta.preview_key : null;
+  if (!previewKey) return;
+  cacheAttachmentUrl(previewKey, item.previewUrl, item.file.size);
+}
 
 interface Props {
   onBack: () => void;
@@ -64,6 +109,9 @@ export const ChatView = memo(function ChatView({
   const connection = useMessengerConnection();
 
   const sendMessage = useMessengerStore((s) => s.sendMessage);
+  const insertPendingMessage = useMessengerStore((s) => s.insertPendingMessage);
+  const updateAttachmentProgress = useMessengerStore((s) => s.updateAttachmentProgress);
+  const failPendingMessage = useMessengerStore((s) => s.failPendingMessage);
   const editMessage = useMessengerStore((s) => s.editMessage);
   const deleteMessage = useMessengerStore((s) => s.deleteMessage);
   const togglePin = useMessengerStore((s) => s.togglePin);
@@ -120,14 +168,30 @@ export const ChatView = memo(function ChatView({
   const [giftDetailRecipientId, setGiftDetailRecipientId] = useState<string | null>(null);
   const [unblocking, setUnblocking] = useState(false);
   const [replyToMessage, setReplyToMessage] = useState<MessageView | null>(null);
-  const [pendingAttachments, setPendingAttachments] = useState<Attachment[]>([]);
-  const [uploadingFiles, setUploadingFiles] = useState<UploadingFile[]>([]);
+  // Staged files live only on the device until «Отправить» on the preview
+  // screen. Nothing is uploaded while the reader edits/reorders them.
+  const [stagedItems, setStagedItems] = useState<StagedAttachment[]>([]);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewCaption, setPreviewCaption] = useState("");
+  const [previewCaptionDirty, setPreviewCaptionDirty] = useState(false);
+  // Photo/video editors opened from a preview tile.
+  const [editingPhoto, setEditingPhoto] = useState<StagedAttachment | null>(null);
   // Released on the next render: a same-tick double click must not send the
   // same draft twice, but a NEW message never waits for the previous one.
   const sendLockRef = useRef(false);
   useEffect(() => {
     sendLockRef.current = false;
-  }, [draft, pendingAttachments]);
+  }, [draft]);
+  // Cleanup of the preview's local object URLs on unmount. Failed batches live
+  // in the module registry (they outlive a chat switch) and are freed when the
+  // bubble is sent or deleted.
+  const stagedItemsRef = useRef<StagedAttachment[]>([]);
+  useEffect(() => {
+    stagedItemsRef.current = stagedItems;
+  }, [stagedItems]);
+  useEffect(() => () => {
+    stagedItemsRef.current.forEach(releaseStaged);
+  }, []);
   // Message-list handle: send-time follow and the pinned-message jump.
   const messageListRef = useRef<MessageListHandle>(null);
   // Notes self-chat organization
@@ -234,7 +298,14 @@ export const ChatView = memo(function ChatView({
     setReplyToMessage(null);
     setEditingMessageId(null);
     setEditingContent("");
-    setPendingAttachments([]);
+    // Staged files belong to the chat they were picked in.
+    setStagedItems((prev) => {
+      prev.forEach(releaseStaged);
+      return [];
+    });
+    setPreviewOpen(false);
+    setPreviewCaption("");
+    setPreviewCaptionDirty(false);
   }, [activeConversationId]);
 
   // A message that disappears (deleted here or on another device) must not stay
@@ -332,35 +403,223 @@ export const ChatView = memo(function ChatView({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onBack, editingMessageId]);
 
-  // Central upload path for the paperclip button, Ctrl+V and drag & drop.
-  // Shows a per-file progress chip until the attachment lands in the composer.
+  // ── Staged media: paperclip / paste / drop → preview → send ──────────────
+  // Picking files no longer uploads anything. They are staged locally (object
+  // URLs + dimensions), and the preview screen becomes the center of the chat.
   const handleAttachFiles = useCallback(async (files: File[]) => {
-    const entries: UploadingFile[] = files.map((file, index) => ({
-      id: `up_${Date.now().toString(36)}_${index}_${Math.random().toString(36).slice(2, 7)}`,
-      name: file.name,
-      percent: 0,
-      type: file.type.startsWith("image/") ? "image"
-        : file.type.startsWith("video/") ? "video"
-        : file.type.startsWith("audio/") ? "audio"
-        : "file",
-    }));
-    setUploadingFiles((prev) => [...prev, ...entries]);
-
-    try {
-      const newAttachments = await uploadFilesAsAttachments(files, (progress) => {
-        setUploadingFiles((prev) => prev.map((u) =>
-          u.id === entries[progress.index]?.id ? { ...u, percent: progress.percent } : u,
-        ));
-      });
-      if (newAttachments.length > 0) {
-        setPendingAttachments((prev) => [...prev, ...newAttachments]);
-      }
-    } catch (err) {
-      console.error("Upload failed:", err);
-    } finally {
-      setUploadingFiles((prev) => prev.filter((u) => !entries.some((e) => e.id === u.id)));
-    }
+    const accepted = validatePickedFiles(files);
+    if (accepted.length === 0) return;
+    const staged = await stageFiles(accepted);
+    if (staged.length === 0) return;
+    setStagedItems((prev) => [...prev, ...staged]);
+    setPreviewOpen(true);
+    // The preview owns the screen: drop the soft keyboard so it cannot push
+    // the overlay around while the reader picks tiles.
+    (document.activeElement as HTMLElement | null)?.blur?.();
   }, []);
+
+  const handleRemoveStaged = useCallback((id: string) => {
+    setStagedItems((prev) => {
+      const target = prev.find((item) => item.id === id);
+      if (target) releaseStaged(target);
+      return prev.filter((item) => item.id !== id);
+    });
+  }, []);
+
+  const handleReorderStaged = useCallback((from: number, to: number) => {
+    setStagedItems((prev) => {
+      if (from === to || from < 0 || to < 0 || from >= prev.length || to >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(from, 1);
+      next.splice(to, 0, moved);
+      return next;
+    });
+  }, []);
+
+  const handlePreviewCaption = useCallback((value: string) => {
+    setPreviewCaption(value);
+    setPreviewCaptionDirty(true);
+  }, []);
+
+  const handleClosePreview = useCallback(() => {
+    // The caption the reader typed belongs to the composer, not to the picked
+    // files: closing the preview keeps it as the draft.
+    if (previewCaptionDirty) setDraft(previewCaption);
+    setStagedItems((prev) => {
+      prev.forEach(releaseStaged);
+      return [];
+    });
+    setPreviewOpen(false);
+    setPreviewCaption("");
+    setPreviewCaptionDirty(false);
+  }, [previewCaptionDirty, previewCaption, setDraft]);
+
+  // Removing the last tile closes the screen instead of leaving an empty
+  // preview with a dead send button.
+  useEffect(() => {
+    if (previewOpen && stagedItems.length === 0) handleClosePreview();
+  }, [previewOpen, stagedItems.length, handleClosePreview]);
+
+  // A preview tile tap: the photo editor for an image, the clip editor for a
+  // video. Both work on the local file — nothing has been uploaded yet.
+  const handleEditStaged = useCallback((item: StagedAttachment) => {
+    if (item.type === "image") {
+      if (item.previewUrl) setEditingPhoto(item);
+      return;
+    }
+    if (item.type !== "video") return;
+    void (async () => {
+      const edit = await openVideoEditor(item.file);
+      if (!edit) return;
+      setStagedItems((prev) => prev.map((candidate) => candidate.id === item.id
+        ? {
+            ...candidate,
+            videoEdit: edit,
+            edited: true,
+            ...(typeof edit.end === "number"
+              ? { duration: Math.max(0.1, edit.end - (edit.start ?? 0)) }
+              : {}),
+          }
+        : candidate));
+    })();
+  }, []);
+
+  const handleApplyPhotoEdit = useCallback(async (dataUrl: string) => {
+    const item = editingPhoto;
+    if (!item) return;
+    setEditingPhoto(null);
+    try {
+      const blob = await (await fetch(dataUrl)).blob();
+      const name = `${item.file.name.replace(/\.[^.]+$/, "")}.png`;
+      const staged = await stageFile(new File([blob], name, { type: "image/png" }));
+      setStagedItems((prev) => prev.map((candidate) => {
+        if (candidate.id !== item.id) return candidate;
+        releaseStaged(candidate);
+        // Keep the id so the tile keeps its place and drag identity.
+        return { ...staged, id: candidate.id, edited: true };
+      }));
+    } catch {
+      toast.error("Не удалось сохранить фото");
+    }
+  }, [editingPhoto]);
+
+  // Uploads the staged batch and turns each chunk into a real message. The
+  // optimistic bubbles already exist (local previews + clocks), so the reader
+  // watches the rings fill instead of a blocked composer.
+  const runStagedSend = useCallback((
+    items: StagedAttachment[],
+    caption: string,
+    parentId?: string,
+    reuseClientId?: string,
+  ) => {
+    const conversationId = conversation?.id;
+    if (!conversationId || items.length === 0) return;
+
+    // Telegram's album limit, same as the renderer's mosaic. A retry owns one
+    // stored chunk, so it is always a single message.
+    const chunkSize = 6;
+    const chunks: StagedAttachment[][] = reuseClientId
+      ? [items]
+      : [];
+    if (!reuseClientId) {
+      for (let index = 0; index < items.length; index += chunkSize) {
+        chunks.push(items.slice(index, index + chunkSize));
+      }
+    }
+    const clientIds = reuseClientId
+      ? [reuseClientId]
+      : chunks.map((_, index) => `c${Date.now().toString(36)}_${index}_${Math.random().toString(36).slice(2, 8)}`);
+
+    chunks.forEach((chunk, index) => {
+      const clientId = clientIds[index];
+      insertPendingMessage({
+        conversationId,
+        clientId,
+        content: index === chunks.length - 1 ? caption : "",
+        parentMessageId: index === 0 ? parentId : undefined,
+        attachments: chunk.map(optimisticAttachment),
+      });
+      rememberStagedBatch(clientId, chunk);
+    });
+
+    void (async () => {
+      for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex += 1) {
+        const clientId = clientIds[chunkIndex];
+        const chunk = chunks[chunkIndex];
+        if (isSendCancelled(clientId)) {
+          forgetStagedBatch(clientId);
+          continue;
+        }
+        const uploaded: Attachment[] = [];
+        try {
+          for (let index = 0; index < chunk.length; index += 1) {
+            if (isSendCancelled(clientId)) throw new Error("cancelled");
+            const item = chunk[index];
+            let lastReported = -1;
+            const attachment = await uploadStagedAttachment(item, (percent) => {
+              // The ring only needs a few frames per second: message rows are
+              // memoized on the message object, so a 60Hz write would re-render
+              // every tile on every network tick.
+              if (percent >= 100 || percent - lastReported >= 4) {
+                lastReported = percent;
+                updateAttachmentProgress(conversationId, clientId, index, percent);
+              }
+            });
+            seedStagedPreviewCache(attachment, item);
+            uploaded.push(attachment);
+          }
+          if (isSendCancelled(clientId)) throw new Error("cancelled");
+          await sendMessage(
+            chunkIndex === chunks.length - 1 ? caption : "",
+            clientId,
+            chunkIndex === 0 ? parentId : undefined,
+            uploaded,
+            conversationId,
+          );
+          forgetStagedBatch(clientId);
+          // Videos are not cached by the blob cache (their server preview is a
+          // poster, not the clip), so their local object URLs go now.
+          chunk.forEach((item) => {
+            if (item.type !== "image") releaseStaged(item);
+          });
+        } catch {
+          if (isSendCancelled(clientId)) {
+            forgetStagedBatch(clientId);
+            continue;
+          }
+          failPendingMessage(conversationId, clientId);
+          toast.error(
+            chunk.length > 1
+              ? `Не удалось отправить ${chunk.length} файла — попробуйте ещё раз`
+              : `Не удалось отправить «${chunk[0].file.name}»`,
+          );
+          // The later chunks never started: turn their clocks into the
+          // tap-to-retry state instead of leaving them pending forever.
+          for (let rest = chunkIndex + 1; rest < chunks.length; rest += 1) {
+            failPendingMessage(conversationId, clientIds[rest]);
+          }
+          break;
+        }
+      }
+    })();
+  }, [conversation?.id, insertPendingMessage, updateAttachmentProgress, failPendingMessage, sendMessage]);
+
+  const handleSendStaged = useCallback(() => {
+    if (!conversation || stagedItems.length === 0) return;
+    const items = stagedItems;
+    const caption = (previewCaptionDirty ? previewCaption : draft).trim();
+    const parentId = replyToMessage?.id ?? undefined;
+    setPreviewOpen(false);
+    setStagedItems([]);
+    setPreviewCaption("");
+    setPreviewCaptionDirty(false);
+    setDraft("");
+    setReplyToMessage(null);
+    // Follow the optimistic bubble we just wrote, even if the reader had
+    // scrolled up to read history.
+    requestAnimationFrame(() => messageListRef.current?.scrollToBottom());
+    runStagedSend(items, caption, parentId);
+  }, [conversation, stagedItems, previewCaptionDirty, previewCaption, draft, replyToMessage, setDraft, runStagedSend]);
 
   const handleDropFiles = useCallback((files: File[]) => {
     void handleAttachFiles(files);
@@ -411,9 +670,7 @@ export const ChatView = memo(function ChatView({
   }, [sendMessage, replyToMessage]);
 
   const handleSend = useCallback(() => {
-    // Files still uploading must block send — otherwise Enter would send the
-    // message without them and leave the finished attachments as orphans.
-    if ((isMessengerTextEmpty(draft) && pendingAttachments.length === 0) || uploadingFiles.length > 0) return;
+    if (isMessengerTextEmpty(draft)) return;
     if (sendLockRef.current) return;
     // The wire format (BBCode tags, [e:…] tokens) inflates the payload — the
     // server enforces 4000 runes, so a fully-formatted near-limit message
@@ -424,10 +681,6 @@ export const ChatView = memo(function ChatView({
     }
     sendLockRef.current = true;
 
-    const attachmentsToSend = [...pendingAttachments];
-    const batches = attachmentsToSend.length > 0
-      ? chunkAttachments(attachmentsToSend)
-      : [[] as Attachment[]];
     const caption = draft.trim();
     const replyTo = replyToMessage?.id ?? undefined;
 
@@ -436,30 +689,15 @@ export const ChatView = memo(function ChatView({
     // server here is exactly what used to block the next message.
     setDraft("");
     setReplyToMessage(null);
-    setPendingAttachments([]);
     // Sending is an explicit "I am here" gesture: follow the message we just
     // wrote, even if the user had scrolled up to read history.
     requestAnimationFrame(() => messageListRef.current?.scrollToBottom());
 
-    // One selected batch becomes one message. A batch is capped at six so the
-    // renderer can always present it as a complete mosaic. Keep the caption
-    // only on the final batch; otherwise a 7+ photo send duplicates the text.
-    // The store serializes deliveries per chat, so batches cannot overtake
-    // each other even though they are fired without awaiting.
-    batches.forEach((batch, index) => {
-      const clientId = `c${Date.now().toString(36)}_${index}_${Math.random().toString(36).slice(2, 8)}`;
-      // `Promise.resolve` keeps this safe for a stubbed store in tests, and a
-      // rejection must never escape as an unhandled one.
-      void Promise.resolve(
-        sendMessage(
-          index === batches.length - 1 ? caption : "",
-          clientId,
-          index === 0 ? replyTo : undefined,
-          batch.length > 0 ? batch : undefined,
-        ),
-      ).catch(() => "");
-    });
-  }, [draft, sendMessage, replyToMessage, pendingAttachments, uploadingFiles, setDraft]);
+    const clientId = `c${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    // `Promise.resolve` keeps this safe for a stubbed store in tests, and a
+    // rejection must never escape as an unhandled one.
+    void Promise.resolve(sendMessage(caption, clientId, replyTo)).catch(() => "");
+  }, [draft, sendMessage, replyToMessage, setDraft]);
 
   const handleStartEdit = useCallback((msgId: string, content: string) => {
     setEditingMessageId(msgId);
@@ -490,6 +728,24 @@ export const ChatView = memo(function ChatView({
     // Same as cancel: the draft the reader had before the edit is still theirs.
     applyDraft(activeConversationId ? readDraft(activeConversationId) : "");
   }, [activeConversationId, editMessage, editingContent, applyDraft]);
+
+  const handleRetryMessage = useCallback((message: MessageView) => {
+    // A message whose files failed to upload has no server row yet: retry the
+    // staged batch (same client id, so the bubble is replaced, not duplicated).
+    const staged = takeStagedBatch(message.client_id);
+    if (staged && staged.length > 0) {
+      runStagedSend(staged, message.content, message.parent_message_id ?? undefined, message.client_id);
+      return;
+    }
+    void Promise.resolve(
+      sendMessage(
+        message.content,
+        message.client_id,
+        message.parent_message_id ?? undefined,
+        message.attachments,
+      ),
+    ).catch(() => "");
+  }, [runStagedSend, sendMessage]);
 
   const renderMessage = useCallback(
     (
@@ -579,7 +835,7 @@ export const ChatView = memo(function ChatView({
               isNotes: conversation.is_notes,
             })}
             viewerId={me.id}
-            onRetry={(m) => sendMessage(m.content, m.client_id, m.parent_message_id ?? undefined, m.attachments)}
+            onRetry={handleRetryMessage}
             onReply={handleReply}
             onCopy={handleCopy}
             onJumpToMessage={handleJumpToMessage}
@@ -597,7 +853,7 @@ export const ChatView = memo(function ChatView({
       deleteMessage,
       togglePin,
       toggleNotesPin,
-      sendMessage,
+      handleRetryMessage,
       handleReply,
       handleCopy,
       handleJumpToMessage,
@@ -854,12 +1110,39 @@ export const ChatView = memo(function ChatView({
         replyToMessage={replyToMessage}
         replySenderLabel={replyToMessage ? (replyToMessage.sender_user_id === me?.id ? "Вы" : "Собеседник") : undefined}
         onCancelReply={handleCancelReply}
-        pendingAttachments={pendingAttachments}
-        onAttachmentsChange={setPendingAttachments}
-        uploadingFiles={uploadingFiles}
         onAttachFiles={handleAttachFiles}
         placeholder={conversation.is_notes ? "Запиши мысль..." : undefined}
       />
+      )}
+
+      {/* Staged media: the picked batch owns the screen until «Отправить». */}
+      {previewOpen && (
+        <MediaSendPreview
+          items={stagedItems}
+          caption={previewCaptionDirty ? previewCaption : messengerTextToPlain(draft)}
+          onCaptionChange={handlePreviewCaption}
+          onRemove={handleRemoveStaged}
+          onReorder={handleReorderStaged}
+          onEdit={handleEditStaged}
+          onAddMore={(files) => void handleAttachFiles(files)}
+          onSend={handleSendStaged}
+          onClose={handleClosePreview}
+          canSend={stagedItems.length > 0}
+        />
+      )}
+
+      {/* Photo editor opened from a preview tile. Portaled to the body: inside
+          the chat panel it would be trapped under the preview's own stacking
+          context. */}
+      {editingPhoto?.previewUrl && createPortal(
+        <div className="msp-editor-layer">
+          <PhotoEditor
+            src={editingPhoto.previewUrl}
+            onApply={(dataUrl) => void handleApplyPhotoEdit(dataUrl)}
+            onCancel={() => setEditingPhoto(null)}
+          />
+        </div>,
+        document.body,
       )}
 
       {/* Notes security dialog (self-chat) */}
@@ -910,7 +1193,7 @@ export const ChatView = memo(function ChatView({
           <div className="chat-drop-card">
             <div className="chat-drop-card-icon"><FileUp size={30} /></div>
             <div className="chat-drop-card-title">Отпустите, чтобы прикрепить</div>
-            <div className="chat-drop-card-sub">Файлы, фото и видео появятся в поле ввода</div>
+            <div className="chat-drop-card-sub">Фото, видео и файлы откроются в предпросмотре</div>
           </div>
         </div>
       )}

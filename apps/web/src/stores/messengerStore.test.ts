@@ -3,6 +3,8 @@ import { destroyMessenger, isMessageDeleted, queueMarkRead, useMessengerStore, _
 import { messengerApi } from "@/services/messengerApi";
 import { loadCachedMessages, saveCachedMessages } from "@/utils/messengerCache";
 import { listOutbox, outboxKey, putOutbox, __resetOutboxForTests } from "@/components/messenger/core/outbox";
+import { rememberStagedBatch, takeStagedBatch, __resetStagedBatchesForTests } from "@/components/messenger/stagedSendRegistry";
+import type { StagedAttachment } from "@/components/messenger/mediaStaging";
 import { encryptNote, encryptNotesMeta } from "@/utils/notesCrypto";
 import type { ConversationView, MessageView } from "@/components/messenger/types";
 
@@ -493,6 +495,128 @@ describe("messengerStore", () => {
       });
       expect(useMessengerStore.getState().flushPendingOlderMessages("conv-1")).toBe(false);
       expect(useMessengerStore.getState().messages.map((m) => m.id)).toEqual(["n1"]);
+    });
+  });
+
+  describe("staged send", () => {
+    const staged = (id: string, type: StagedAttachment["type"] = "image"): StagedAttachment => ({
+      id,
+      file: new File(["x"], `${id}.jpg`, { type: "image/jpeg" }),
+      type,
+      previewUrl: `blob:${id}`,
+    });
+
+    beforeEach(() => {
+      __resetStagedBatchesForTests();
+    });
+
+    it("inserts the optimistic bubble with local previews and the clock", () => {
+      useMessengerStore.setState({
+        me: { id: "u1", username: "test" },
+        conversations: [mockConv()],
+        selectedConversationId: "conv-1",
+      });
+
+      useMessengerStore.getState().insertPendingMessage({
+        conversationId: "conv-1",
+        clientId: "client-stage",
+        content: "смотрите",
+        attachments: [
+          {
+            url: "local:st_1",
+            type: "image",
+            name: "a.jpg",
+            size: 10,
+            mime: "image/jpeg",
+            localPreviewUrl: "blob:a",
+            uploadProgress: 0,
+          },
+        ],
+      });
+
+      const state = useMessengerStore.getState();
+      expect(state.messages).toHaveLength(1);
+      expect(state.messages[0]).toMatchObject({
+        id: "temp_client-stage",
+        client_id: "client-stage",
+        localStatus: "sending",
+        content: "смотрите",
+      });
+      expect(state.messages[0].attachments?.[0].localPreviewUrl).toBe("blob:a");
+      expect(state.messages[0].attachments?.[0].uploadProgress).toBe(0);
+      // The chat-list line reflects the pending message immediately.
+      expect(state.conversations[0].last_message_preview).toBe("смотрите");
+      // Blob URLs die with the tab: the optimistic row is never cached.
+      expect(saveCachedMessages).not.toHaveBeenCalled();
+    });
+
+    it("updates only the matching attachment's progress", () => {
+      useMessengerStore.setState({
+        me: { id: "u1", username: "test" },
+        conversations: [mockConv()],
+        selectedConversationId: "conv-1",
+      });
+      useMessengerStore.getState().insertPendingMessage({
+        conversationId: "conv-1",
+        clientId: "client-progress",
+        content: "",
+        attachments: [
+          { url: "local:a", type: "image", name: "a.jpg", size: 1, mime: "image/jpeg", uploadProgress: 0 },
+          { url: "local:b", type: "image", name: "b.jpg", size: 1, mime: "image/jpeg", uploadProgress: 0 },
+        ],
+      });
+
+      useMessengerStore.getState().updateAttachmentProgress("conv-1", "client-progress", 1, 42);
+
+      const attachments = useMessengerStore.getState().messages[0].attachments!;
+      expect(attachments[0].uploadProgress).toBe(0);
+      expect(attachments[1].uploadProgress).toBe(42);
+    });
+
+    it("turns the bubble into the failed state and drops the ring", () => {
+      useMessengerStore.setState({
+        me: { id: "u1", username: "test" },
+        conversations: [mockConv()],
+        selectedConversationId: "conv-1",
+      });
+      useMessengerStore.getState().insertPendingMessage({
+        conversationId: "conv-1",
+        clientId: "client-fail",
+        content: "",
+        attachments: [
+          { url: "local:a", type: "image", name: "a.jpg", size: 1, mime: "image/jpeg", uploadProgress: 63 },
+        ],
+      });
+
+      useMessengerStore.getState().failPendingMessage("conv-1", "client-fail");
+
+      const state = useMessengerStore.getState();
+      expect(state.messages[0].localStatus).toBe("failed");
+      expect(state.messages[0].attachments?.[0].uploadProgress).toBeUndefined();
+      // The caller owns the notification (it can name the file); the store does
+      // not raise a second, generic error toast.
+      expect(state.error).toBeNull();
+    });
+
+    it("deleting a failed bubble frees its staged batch", async () => {
+      useMessengerStore.setState({
+        me: { id: "u1", username: "test" },
+        conversations: [mockConv()],
+        selectedConversationId: "conv-1",
+      });
+      useMessengerStore.getState().insertPendingMessage({
+        conversationId: "conv-1",
+        clientId: "client-delete",
+        content: "",
+        attachments: [{ url: "local:a", type: "image", name: "a.jpg", size: 1, mime: "image/jpeg" }],
+      });
+      useMessengerStore.getState().failPendingMessage("conv-1", "client-delete");
+      rememberStagedBatch("client-delete", [staged("st_1")]);
+
+      await useMessengerStore.getState().deleteMessage("temp_client-delete");
+
+      expect(useMessengerStore.getState().messages).toHaveLength(0);
+      expect(takeStagedBatch("client-delete")).toBeNull();
     });
   });
 

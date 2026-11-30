@@ -10,6 +10,7 @@ import {
   useAuthenticatedAttachmentUrl,
 } from "./attachmentMedia";
 import { AnimatedVideo } from "@/components/AnimatedVideo";
+import { AttachmentProgressRing } from "./AttachmentProgressRing";
 
 export type MessageMediaMosaicProps = {
   attachments: Attachment[];
@@ -22,7 +23,14 @@ function MosaicTile({ attachment, index, onOpen }: { attachment: Attachment; ind
   // derivatives. Fall back to the authenticated original so every tile still
   // displays an image instead of a dead placeholder.
   const previewKey = meta.preview_key || attachment.url;
-  const url = useAuthenticatedAttachmentUrl(attachment, previewKey, true);
+  // A staged file is already on the device: its local object URL paints the
+  // tile instantly, and the authenticated loader must not ask for a row that
+  // the server has not received yet.
+  const localPreviewUrl = attachment.localPreviewUrl ?? null;
+  const remoteUrl = useAuthenticatedAttachmentUrl(attachment, previewKey, !localPreviewUrl);
+  const url = localPreviewUrl ?? remoteUrl;
+  const progress = typeof attachment.uploadProgress === "number" ? attachment.uploadProgress : null;
+  const isUploading = progress !== null && progress < 100;
   const placeholder = useMemo(
     () => thumbHashToPlaceholderDataUrl(meta.thumb_hash) ?? meta.lqip ?? null,
     [meta.thumb_hash, meta.lqip],
@@ -86,6 +94,7 @@ function MosaicTile({ attachment, index, onOpen }: { attachment: Attachment; ind
       {isVideo && !animated && (
         <span className="msg-media-mosaic-video" aria-hidden="true"><Play size={22} fill="currentColor" /></span>
       )}
+      {isUploading && <AttachmentProgressRing percent={progress} size={40} />}
     </button>
   );
 }

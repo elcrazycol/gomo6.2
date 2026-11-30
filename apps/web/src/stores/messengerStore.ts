@@ -25,6 +25,7 @@ import { messengerPlainPreview, messengerTextToPlain, stripDanglingTagFragment }
 import { attachmentPreviewText } from "@/components/messenger/attachmentPreview";
 import { appendMessages, mergeMessages, prependOlder, sortBySentAt } from "@/components/messenger/core/messageModel";
 import { deleteExitDuration } from "@/components/messenger/core/deleteAnimation";
+import { releaseStagedBatch } from "@/components/messenger/stagedSendRegistry";
 import {
   deleteOutbox,
   isPermanentSendError,
@@ -351,6 +352,11 @@ export function isMessageDeleted(messageId: string): boolean {
  * instead of re-adding a bubble (and the realtime echo of it is ignored).
  */
 const cancelledSends = new Set<string>();
+
+/** True when the reader deleted this pending message before its send landed. */
+export function isSendCancelled(clientId: string): boolean {
+  return cancelledSends.has(clientId);
+}
 
 /** Test-only reset for the deleted-message journal. */
 export function __resetDeletedMessageJournalForTests(): void {
@@ -943,6 +949,22 @@ type MessengerStore = {
    *  conversation is used; the explicit override lets the share sheet send
    *  into a chat without opening the messenger. */
   sendMessage: (content: string, clientId: string, parentMessageId?: string, attachments?: Attachment[], conversationId?: string) => Promise<string>;
+  /**
+   * Inserts a local-only bubble before its files are uploaded (the staged-send
+   * flow). No network and no outbox yet: the bubble carries local preview URLs
+   * and per-file progress, and `sendMessage` takes over once the uploads end.
+   */
+  insertPendingMessage: (params: {
+    conversationId: string;
+    clientId: string;
+    content: string;
+    attachments: Attachment[];
+    parentMessageId?: string;
+  }) => void;
+  /** Updates one attachment's byte progress in the optimistic bubble. */
+  updateAttachmentProgress: (conversationId: string, clientId: string, index: number, percent: number) => void;
+  /** Turns the optimistic bubble into the failed state (tap-to-retry). */
+  failPendingMessage: (conversationId: string, clientId: string) => void;
   /** Retries every queued message of the signed-in account, oldest first. */
   flushOutbox: () => Promise<void>;
   editMessage: (messageId: string, content: string) => Promise<void>;
@@ -1350,6 +1372,95 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       return { messages };
     });
     return true;
+  },
+
+  // ── Staged send (optimistic bubble before the files are uploaded) ─────
+  insertPendingMessage: ({ conversationId, clientId, content, attachments, parentMessageId }) => {
+    const me = get().me;
+    if (!me) return;
+    // A retry of the same message replaces its bubble instead of stacking a
+    // second row with the same identity.
+    const previous = get().messages.find((m) => m.client_id === clientId);
+    const optimistic: MessageView = {
+      id: previous?.id ?? `temp_${clientId}`,
+      conversation_id: conversationId,
+      sender_user_id: me.id,
+      parent_message_id: parentMessageId ?? previous?.parent_message_id ?? null,
+      content,
+      is_edited: false,
+      is_deleted: false,
+      edited_at: null,
+      sent_at: previous?.sent_at ?? new Date().toISOString(),
+      client_id: clientId,
+      localStatus: "sending",
+      attachments,
+    };
+    set((s) => {
+      const target = s.conversations.find((c) => c.id === conversationId);
+      const previewText = content.trim()
+        ? messengerPlainPreview(content, 80)
+        : attachmentPreviewText(attachments);
+      const conversations = target
+        ? [
+            {
+              ...target,
+              last_message_at: optimistic.sent_at,
+              last_message_preview: previewText,
+              last_message_sender_id: me.id,
+              unread_count: 0,
+            },
+            ...s.conversations.filter((c) => c.id !== conversationId),
+          ]
+        : s.conversations;
+      // `messages` belongs to the open chat. A pending bubble is never written
+      // to the cache: its previews are `blob:` URLs that die with the tab.
+      const isOpen = s.selectedConversationId === conversationId;
+      const messages = !isOpen
+        ? s.messages
+        : previous
+          ? sortBySentAt(s.messages.map((m) => (m.client_id === clientId ? optimistic : m)))
+          : mergeMessages(s.messages, [optimistic]);
+      return { messages, conversations };
+    });
+  },
+
+  updateAttachmentProgress: (conversationId, clientId, index, percent) => {
+    set((s) => {
+      if (s.selectedConversationId !== conversationId) return s;
+      let changed = false;
+      const messages = s.messages.map((message) => {
+        if (message.client_id !== clientId || !message.attachments?.[index]) return message;
+        changed = true;
+        return {
+          ...message,
+          attachments: message.attachments.map((attachment, i) =>
+            i === index ? { ...attachment, uploadProgress: percent } : attachment,
+          ),
+        };
+      });
+      return changed ? { messages } : s;
+    });
+  },
+
+  failPendingMessage: (conversationId, clientId) => {
+    set((s) => ({
+      messages: s.selectedConversationId === conversationId
+        ? s.messages.map((message) => message.client_id === clientId
+            ? {
+                ...message,
+                localStatus: "failed" as const,
+                // The ring stops at its last percent; a failed tile shows the
+                // local picture with the tap-to-retry menu instead.
+                attachments: message.attachments?.map((attachment) => ({
+                  ...attachment,
+                  uploadProgress: undefined,
+                })),
+              }
+            : message)
+        : s.messages,
+      // The caller shows a specific toast (the file's name). Setting the
+      // global error here too would double the notification.
+    }));
   },
 
   // ── Send message ──────────────────────────────────────────────────────
@@ -1785,6 +1896,9 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       (m) => m.id === messageId && (m.localStatus === "sending" || m.localStatus === "failed"),
     );
     if (local?.client_id) {
+      // A failed upload keeps its local files for «Повторить»; deleting the
+      // bubble means they will never be sent, so free them now.
+      releaseStagedBatch(local.client_id);
       if (me) void deleteOutbox(outboxKey(me.id, local.conversation_id, local.client_id));
       // The request may already be on the wire: the send response will delete
       // the row the server just created instead of showing it again.

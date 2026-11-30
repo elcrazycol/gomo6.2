@@ -16,6 +16,7 @@ import {
 import { AnimatedVideo } from "@/components/AnimatedVideo";
 import { MessengerLightbox } from "./MessengerLightbox";
 import { MessageMediaMosaic } from "./MessageMediaMosaic";
+import { AttachmentProgressRing } from "./AttachmentProgressRing";
 import { chunkAttachments } from "./attachmentAlbum";
 import { GiftDetailPanel } from "@/components/GiftDetailPanel";
 import { MessengerRichText } from "./MessengerRichText";
@@ -160,17 +161,33 @@ function AttachmentView({
   // Non-image attachments retain their existing direct-preview behavior.
   const previewKey = meta.preview_key || (attachment.type === "image" ? "" : attachment.url);
   const shouldLazyLoadPreview = Boolean(meta.preview_key && (fitToViewport || attachment.type === "image"));
+  // The optimistic bubble carries the picked file's local object URL: paint it
+  // straight away and never ask storage for a row that does not exist yet.
+  const localPreviewUrl = attachment.localPreviewUrl ?? null;
+  // `local:<id>` is the placeholder URL of a not-yet-uploaded document: there
+  // is nothing to fetch, so the authenticated loader stays off.
+  const isUnuploadedFile = attachment.url.startsWith("local:");
   const previewEnabled = attachment.type === "image"
     ? Boolean(meta.preview_key) && (isNearViewport || !shouldLazyLoadPreview)
     : true;
-  const url = useAuthenticatedAttachmentUrl(attachment, previewKey, previewEnabled);
+  const remoteUrl = useAuthenticatedAttachmentUrl(
+    attachment,
+    previewKey,
+    previewEnabled && !localPreviewUrl && !isUnuploadedFile,
+  );
+  const url = localPreviewUrl ?? remoteUrl;
+  const progress = typeof attachment.uploadProgress === "number" ? attachment.uploadProgress : null;
+  const isUploading = progress !== null && progress < 100;
   const [aspectRatio, setAspectRatio] = useState(() => getAttachmentAspectRatio(attachment));
   // Placeholder: instant ThumbHash for new attachments, inline LQIP data URL
   // for legacy ones, nothing otherwise (legacy placeholder box covers it).
-  const placeholder = useMemo(
+  const computedPlaceholder = useMemo(
     () => thumbHashToPlaceholderDataUrl(meta.thumb_hash) ?? meta.lqip ?? null,
     [meta.thumb_hash, meta.lqip],
   );
+  // The local object URL is already the picture: a placeholder would only
+  // flash over it.
+  const placeholder = localPreviewUrl ? null : computedPlaceholder;
   // Reserved box: sized once from the ratio — never reflows when the keyboard
   // or URL bar changes the visual viewport (the old width formula depended on
   // viewportHeight and resized every photo on mobile while typing).
@@ -219,7 +236,7 @@ function AttachmentView({
         ref={imageRef}
         className={`msg-attachment-image${isPreviewReady ? " is-loaded" : " is-loading"}`}
         style={displayStyle}
-        aria-busy={!url}
+        aria-busy={!url || isUploading}
       >
         {attachment.type === "image" ? (
           <button type="button" className="msg-attachment-open" onClick={() => setLightboxOpen(true)} aria-label={`Открыть ${attachment.name}`}>
@@ -241,6 +258,7 @@ function AttachmentView({
         ) : (
           url && <video src={url} controls preload="metadata" onLoadedMetadata={(event) => { setIsPreviewReady(true); handleVideoMetadata(event); }} style={{ objectFit: "contain" }} />
         )}
+        {isUploading && <AttachmentProgressRing percent={progress} />}
         {lightboxOpen && (
           <MessengerLightbox attachments={[attachment]} initialIndex={0} onClose={() => setLightboxOpen(false)} />
         )}
@@ -268,12 +286,22 @@ function AttachmentView({
   }
 
   return (
-    <a href={url || "#"} target="_blank" rel="noopener noreferrer" className="msg-attachment-file">
+    <a
+      href={url || "#"}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="msg-attachment-file"
+      aria-busy={isUploading}
+      onClick={(event) => {
+        if (!url || isUploading) event.preventDefault();
+      }}
+    >
       <span className="msg-attachment-file-icon">{getAttachmentIcon(attachment.type)}</span>
       <div className="msg-attachment-file-info">
         <div className="msg-attachment-file-name">{attachment.name}</div>
         <div className="msg-attachment-file-size">{formatFileSize(attachment.size)}</div>
       </div>
+      {isUploading && <AttachmentProgressRing percent={progress} size={30} inline />}
     </a>
   );
 }

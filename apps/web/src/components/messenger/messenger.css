@@ -6933,3 +6933,449 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
     display: none;
   }
 }
+
+/* ── Media send preview (the staged batch before «Отправить») ───────────────
+   The picked files stop being a strip above the composer and become the
+   screen: Telegram's «Предпросмотр», painted with the site's own tokens. */
+.media-send-preview {
+  position: fixed;
+  inset: 0;
+  /* Below the video editor (z 120) and the photo editor layer (z 260): a tile
+     tap opens those on top of the preview, exactly like Telegram. */
+  z-index: 110;
+  display: flex;
+  flex-direction: column;
+  color: oklch(var(--foreground));
+  background: oklch(var(--background) / 0.94);
+  backdrop-filter: blur(18px) saturate(1.1);
+  -webkit-backdrop-filter: blur(18px) saturate(1.1);
+  animation: msp-in 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes msp-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.msp-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px;
+}
+
+.msp-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  border: 0;
+  border-radius: 50%;
+  background: oklch(var(--muted) / 0.5);
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s ease, transform 0.12s ease;
+}
+
+.msp-icon-btn:hover {
+  background: oklch(var(--thread-hover));
+}
+
+.msp-icon-btn:active {
+  transform: scale(0.94);
+}
+
+.msp-heading {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.msp-title {
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.msp-subtitle {
+  font-size: 12px;
+  color: oklch(var(--muted-foreground));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.msp-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+}
+
+.msp-mosaic {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.msp-count-1 { grid-template-columns: 1fr; }
+.msp-count-2 { grid-template-columns: repeat(2, 1fr); }
+.msp-count-3 { grid-template-columns: repeat(2, 1fr); }
+.msp-count-4,
+.msp-count-5,
+.msp-count-6,
+.msp-count-7,
+.msp-count-8,
+.msp-count-9 { grid-template-columns: repeat(3, 1fr); }
+
+/* Three items: one tall tile on the left, two stacked on the right. */
+.msp-count-3 .msp-tile:first-child {
+  grid-row: span 2;
+}
+
+.msp-tile {
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 1px solid oklch(var(--border) / 0.7);
+  border-radius: 14px;
+  background: oklch(var(--muted) / 0.4);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+}
+
+.msp-count-1 .msp-tile {
+  aspect-ratio: var(--msp-ratio, 4 / 3);
+  height: auto;
+  max-height: 58vh;
+  min-height: 160px;
+}
+
+.msp-tile.is-dragging {
+  z-index: 2;
+  transform: scale(1.035);
+  opacity: 0.94;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
+}
+
+.msp-tile-media {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.msp-count-1 .msp-tile-media {
+  object-fit: contain;
+  background: oklch(var(--muted) / 0.25);
+}
+
+.msp-tile-fallback {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  color: oklch(var(--muted-foreground));
+}
+
+.msp-index {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: oklch(var(--primary));
+  color: oklch(var(--primary-foreground));
+  font-size: 11.5px;
+  font-weight: 700;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.35);
+}
+
+.msp-remove {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  cursor: pointer;
+  transition: transform 0.12s ease, background-color 0.15s ease;
+}
+
+.msp-remove:hover {
+  background: rgb(0 0 0 / 0.72);
+}
+
+.msp-remove:active {
+  transform: scale(0.9);
+}
+
+.msp-duration {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.msp-edited {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: oklch(var(--primary));
+  color: oklch(var(--primary-foreground));
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.msp-files {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.msp-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid oklch(var(--border) / 0.8);
+  border-radius: 14px;
+  background: oklch(var(--card) / 0.7);
+}
+
+.msp-file-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border-radius: 10px;
+  background: oklch(var(--muted) / 0.5);
+  color: oklch(var(--muted-foreground));
+}
+
+.msp-file-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.msp-file-name {
+  font-size: 13.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.msp-file-size {
+  font-size: 11.5px;
+  color: oklch(var(--muted-foreground));
+}
+
+.msp-file-remove {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: oklch(var(--muted-foreground));
+  cursor: pointer;
+}
+
+.msp-file-remove:hover {
+  background: oklch(var(--thread-hover));
+  color: oklch(var(--foreground));
+}
+
+.msp-hint {
+  margin: 0;
+  text-align: center;
+  font-size: 11.5px;
+  color: oklch(var(--muted-foreground));
+}
+
+.msp-footer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid oklch(var(--border) / 0.7);
+  background: oklch(var(--card) / 0.85);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.msp-caption {
+  flex: 1;
+  min-height: 42px;
+  max-height: 120px;
+  padding: 11px 14px;
+  border: 1px solid oklch(var(--border));
+  border-radius: 22px;
+  background: oklch(var(--background) / 0.8);
+  color: oklch(var(--foreground));
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.3;
+  resize: none;
+  outline: none;
+}
+
+.msp-caption:focus {
+  border-color: oklch(var(--primary) / 0.6);
+}
+
+.msp-caption::placeholder {
+  color: oklch(var(--muted-foreground));
+}
+
+.msp-send {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  flex: 0 0 46px;
+  border: 0;
+  border-radius: 50%;
+  background: oklch(var(--primary));
+  color: oklch(var(--primary-foreground));
+  cursor: pointer;
+  transition: transform 0.12s ease, opacity 0.15s ease;
+}
+
+.msp-send:active:not(:disabled) {
+  transform: scale(0.93);
+}
+
+.msp-send:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.msp-send-count {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  display: grid;
+  place-items: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border: 1px solid oklch(var(--border));
+  border-radius: 999px;
+  background: oklch(var(--background));
+  color: oklch(var(--foreground));
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.msp-editor-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 260;
+  background: #000;
+}
+
+/* ── Per-file upload ring in the optimistic bubble ────────────────────────
+   A real byte-progress arc, not an abstract spinner: the reader sees how far
+   each file has got while the message carries the clock. */
+.attachment-progress-ring {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  margin: auto;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.45);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  pointer-events: none;
+}
+
+.attachment-progress-ring.is-inline {
+  position: static;
+  inset: auto;
+  width: auto;
+  height: auto;
+  margin: 0;
+  flex: 0 0 auto;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.attachment-progress-track {
+  stroke: rgb(255 255 255 / 0.28);
+}
+
+.attachment-progress-fill {
+  stroke: oklch(var(--primary));
+  transition: stroke-dasharray 120ms linear;
+}
+
+.attachment-progress-value {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.attachment-progress-ring.is-inline .attachment-progress-value {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .media-send-preview { animation: none; }
+  .msp-tile { transition: none; }
+  .attachment-progress-fill { transition: none; }
+}
