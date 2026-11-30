@@ -686,7 +686,10 @@ main.is-messenger-page {
 }
 
 .chat-topbar-profile-trigger {
-  display: block;
+  /* `flex`, not `block`: the round avatar inside is inline-level, so a block
+     button added a line box under it — the button measured 50px for a 44px
+     avatar and the capsule's bottom gap came out visibly bigger than the top. */
+  display: flex;
   flex: 0 0 auto;
   padding: 0;
   border: 0;
