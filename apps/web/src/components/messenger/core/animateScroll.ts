@@ -157,6 +157,9 @@ function createMutationFn(args: AnimateScrollArgs): () => void {
     if (!element) return () => undefined;
     const elementTop = getOffsetToContainer(element, container);
     const elementHeight = element.offsetHeight;
+    // Chrome the scroller declares it is covered by (CSS `scroll-padding`).
+    const endReserve =
+      bottomReserve || (parseFloat(getComputedStyle(container).scrollPaddingBottom) || 0);
 
     switch (position) {
       case "start":
@@ -176,7 +179,10 @@ function createMutationFn(args: AnimateScrollArgs): () => void {
       }
       case "end":
       default:
-        target = elementTop + elementHeight + margin - containerHeight;
+        // "End" means the element's end clears whatever chrome the scroller
+        // declares for its bottom edge via `scroll-padding-bottom` (the
+        // messenger's floating composer), not the raw scrollport edge.
+        target = elementTop + elementHeight + margin - containerHeight + endReserve;
         break;
     }
   }

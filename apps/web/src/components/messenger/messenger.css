@@ -842,9 +842,12 @@ main.is-messenger-page {
   min-height: 0;
   overflow-y: auto;
   overflow-x: clip;
-  /* The floating header's height: at rest the first message starts below the
-     frosted bar, while scrolling it slides underneath it. */
-  padding: var(--chat-topbar-height, 62px) 0 0;
+  /* The floating header's height above and the floating composer's height
+     below: at rest the first message starts under the frosted top bar and the
+     last one clears the bottom bar, while scrolling the chat passes under both. */
+  padding: var(--chat-topbar-height, 62px) 0 var(--chat-composer-height, 0px);
+  /* Snap targets and `scrollIntoView` must respect the same two bars. */
+  scroll-padding: var(--chat-topbar-height, 62px) 0 var(--chat-composer-height, 0px);
   position: relative;
   /* Native flow list: let the engine's own scroll anchoring hold the reader's
      message in place when an older page is prepended above it. */
@@ -3160,15 +3163,47 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
 /* ── Composer (always-visible, autogrowing input) ── */
 
 .composer {
-  position: relative;
+  /* Floats over the list, mirroring the header: the chat scrolls underneath
+     and the bar itself is transparent (see ::before for the blur). */
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
   /* Safe-area bottom: on iPhone with a home indicator the composer must clear
      the indicator. While the keyboard is open it sits exactly on the keyboard
      top and the indicator is behind the keyboard — the mobile rule below drops
      the pad then (`html.kb-open`). */
   padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
-  border-top: 1px solid oklch(var(--border));
-  background: oklch(var(--card));
-  box-shadow: 0 -4px 16px -4px rgba(0, 0, 0, 0.04);
+  border-top: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Same melt as the header, mirrored: full strength at the bottom edge, gone
+   towards the list, so the composer never draws a hard line across the chat. */
+.composer::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  backdrop-filter: blur(12px) saturate(1.05);
+  -webkit-backdrop-filter: blur(12px) saturate(1.05);
+  mask-image: linear-gradient(
+    to top,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.85) 30%,
+    rgba(0, 0, 0, 0.35) 72%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to top,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.85) 30%,
+    rgba(0, 0, 0, 0.35) 72%,
+    rgba(0, 0, 0, 0) 100%
+  );
 }
 
 /* ── Composer above the keyboard ─────────────────────────────────────────────
@@ -3996,7 +4031,8 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
 
 .scroll-to-bottom-btn {
   position: absolute;
-  bottom: 12px;
+  /* Above the floating composer — it is a control, it must stay tappable. */
+  bottom: calc(12px + var(--chat-composer-height, 0px));
   right: 18px;
   display: inline-flex;
   align-items: center;

@@ -540,9 +540,31 @@ export const MessageComposer = memo(function MessageComposer({
     };
   }, [swap.open, swap.height]);
 
+  // The composer floats over the message list (like the header), so the list
+  // reserves its height as bottom padding — measured here because the composer
+  // grows: reply/edit banners, attachment previews, the editor itself, the
+  // safe-area pad. Published on the chat root so the scroller and the
+  // "to the newest message" button can read it from CSS.
+  useEffect(() => {
+    const el = rootRef.current;
+    const host = el?.closest<HTMLElement>(".chat-view-dnd-root");
+    if (!el || !host) return;
+    const publish = () => {
+      host.style.setProperty("--chat-composer-height", `${el.offsetHeight}px`);
+    };
+    publish();
+    const observer = new ResizeObserver(publish);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      host.style.removeProperty("--chat-composer-height");
+    };
+  }, []);
+
   // Keyboard-geometry diagnostics strip: live numbers pinned to the screen
   // (visualViewport vs state vs the composer's sheet slot). The whole
   // sheet↔keyboard choreography depends on values that cannot be reproduced in
+
   // jsdom — on-device recordings with these numbers show exactly what the engine
   // reports at the moment of a jump.
   //
