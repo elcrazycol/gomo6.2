@@ -532,14 +532,22 @@ describe("MessageList — bottom stickiness", () => {
     expect(scroller.classList.contains("with-bottom-snap")).toBe(true);
   });
 
-  it("shows the badge and the FAB once the reader leaves the bottom", async () => {
+  it("offers the FAB on a downward gesture and hides it on the way up", async () => {
     setStore({ messages: longList(200) });
     const { container } = await mountList();
     expect(container.querySelector(".scroll-to-bottom-btn")).toBeNull();
 
+    // Up into the history: the reader is looking back, so nothing is offered.
     await scrollTo(container, 0);
+    expect(container.querySelector(".scroll-to-bottom-btn")).toBeNull();
 
+    // Down again, still far from the bottom: now the way back is offered.
+    await scrollTo(container, 400);
     expect(container.querySelector(".scroll-to-bottom-btn")).not.toBeNull();
+
+    // Up once more: it steps aside again.
+    await scrollTo(container, 200);
+    expect(container.querySelector(".scroll-to-bottom-btn")).toBeNull();
   });
 
   it("pins to the new bottom when a message arrives while following", async () => {
@@ -1053,11 +1061,11 @@ describe("MessageList — the engine's own discipline", () => {
     await scrollTo(container, 0);
     expect(container.querySelector(".scroll-to-bottom-btn")).toBeNull();
 
-    // Past the window the button is offered as usual.
+    // Past the window the button is offered as usual (a downward gesture).
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 400));
     });
-    await scrollTo(container, 0);
+    await scrollTo(container, 200);
     expect(container.querySelector(".scroll-to-bottom-btn")).not.toBeNull();
   });
 });

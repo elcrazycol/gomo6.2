@@ -4026,8 +4026,9 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
 }
 
 /* ── Scroll to bottom FAB ──
-   Only rendered while the user is away from the newest message. When unread
-   arrivals are pending it carries the count instead of a separate pill. */
+   Offered only while the reader is away from the newest message AND moving down
+   the history (see `bottomHint` in MessageList). When unread arrivals are
+   pending it carries the count instead of a separate pill. */
 
 .scroll-to-bottom-btn {
   position: absolute;
@@ -4037,22 +4038,45 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  border: 1px solid oklch(var(--border));
+  width: 40px;
+  height: 40px;
+  border: 1px solid oklch(var(--input));
   border-radius: 50%;
-  background: oklch(var(--card));
+  /* Same glass as the header capsule and the composer: it belongs to the same
+     floating layer, not to the list. */
+  background: oklch(var(--card) / 0.86);
+  backdrop-filter: blur(14px) saturate(1.4);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
   color: oklch(var(--foreground));
   cursor: pointer;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 2px 12px oklch(0 0 0 / 0.1);
   z-index: 5;
   /* Never a scroll anchor: it is a control, not content. */
   overflow-anchor: none;
   transition: background-color 0.15s ease;
+  /* Slips in instead of popping: a short rise with a hair of scale. */
+  animation: scroll-to-bottom-in 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes scroll-to-bottom-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll-to-bottom-btn {
+    animation: none;
+  }
 }
 
 .scroll-to-bottom-btn:hover {
-  background: oklch(var(--thread-hover));
+  background: oklch(var(--card) / 0.96);
 }
 
 .scroll-to-bottom-badge {
