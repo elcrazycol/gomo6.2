@@ -591,9 +591,20 @@ main.is-messenger-page {
 
 /* ── Chat header group (topbar + pinned) ── */
 
+/* The header floats OVER the message list (the list reserves its height as top
+   padding), so the conversation scrolls underneath it. The bar itself is fully
+   transparent — only a hair of blur marks the edge, so what passes under it is
+   still the chat, just slightly softened. */
 .chat-header-group {
-  flex-shrink: 0;
-  z-index: 2;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  background: transparent;
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  border-bottom: 0;
 }
 
 /* ── Chat topbar ──
@@ -606,6 +617,7 @@ main.is-messenger-page {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: var(--chat-topbar-height, 70px);
   padding: 8px 12px;
   border-bottom: 0;
   background: transparent;
@@ -625,13 +637,22 @@ main.is-messenger-page {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex: 1 1 auto;
   min-width: 0;
   max-width: 100%;
-  padding: 4px 16px 4px 4px;
+  /* No left padding: the avatar sits flush against the capsule's edge, so the
+     rounded end follows the avatar's circle exactly. */
+  padding: 0 16px 0 0;
   border: 1px solid oklch(var(--input));
   border-radius: 999px;
   background: oklch(var(--background));
   transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+/* Sized so the capsule's end cap (height / 2) is the avatar's radius. */
+.chat-topbar-pill .avatar.small {
+  width: 44px;
+  height: 44px;
 }
 
 .chat-topbar:hover .chat-topbar-pill {
@@ -796,7 +817,9 @@ main.is-messenger-page {
   min-height: 0;
   overflow-y: auto;
   overflow-x: clip;
-  padding: 0;
+  /* The floating header's height: at rest the first message starts below the
+     frosted bar, while scrolling it slides underneath it. */
+  padding: var(--chat-topbar-height, 62px) 0 0;
   position: relative;
   /* Native flow list: let the engine's own scroll anchoring hold the reader's
      message in place when an older page is prepended above it. */
@@ -1116,7 +1139,8 @@ body.is-scrolling-messages .message-scroll::-webkit-scrollbar-thumb {
    scroller, so it cannot take part in the scroll math. */
 .chat-sticky-date {
   position: absolute;
-  top: 6px;
+  /* Below the floating header — it must never hide under the frosted bar. */
+  top: calc(var(--chat-topbar-height, 62px) + 6px);
   left: 50%;
   z-index: 4;
 
@@ -4524,6 +4548,12 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
     background: transparent;
   }
 
+  /* The floating header grows by the status-bar inset on a notched phone; the
+     list's top padding and the date pill follow the same variable. */
+  .chat-view-dnd-root {
+    --chat-topbar-height: calc(62px + env(safe-area-inset-top, 0px));
+  }
+
   .chat-topbar-main {
     min-width: 0;
     width: 100%;
@@ -4531,11 +4561,10 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
     align-items: center;
   }
 
-  /* The capsule hugs its content instead of spanning the row (it reads as a
-     pill, not as a search field); a long name grows it up to the edge and then
-     truncates. */
+  /* The capsule fills the row: whatever width is available to the right of the
+     back button is the pill's width. */
   .chat-topbar-main > div:last-child {
-    flex: 0 1 auto;
+    flex: 1 1 auto;
     min-width: 0;
   }
 
@@ -5217,7 +5246,12 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
      was enough), so the whole chat — header, list and composer — grew past the
      panel and got clipped instead of ellipsizing. */
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto 1fr auto;
+  /* Two rows now: the header floats above the list (absolute), so only the
+     messages and the composer take part in the grid. */
+  grid-template-rows: 1fr auto;
+  /* Height of the floating header. The list reserves it as top padding (the
+     first message starts under the bar) and the date pill clears it. */
+  --chat-topbar-height: 62px;
   /* Span every row of .chat-panel (auto 1fr auto) so the wrapper always fills
      the panel height — a plain height:100% would resolve against an auto-sized
      grid row and could collapse the chat layout. */
