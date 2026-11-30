@@ -128,7 +128,7 @@ describe("GomoThreadCard", () => {
     expect(screen.getByText("Заголовок записи")).toBeInTheDocument();
     expect(screen.getByTestId("processed-content")).toHaveTextContent("Текст записи");
     expect(screen.queryByText("# Разработка")).not.toBeInTheDocument();
-    expect(screen.getByText("в g/test/")).toBeInTheDocument();
+    expect(screen.getByLabelText("в g/test/")).toBeInTheDocument();
     expect(screen.getByText("3")).toBeInTheDocument(); // post_count
   });
 

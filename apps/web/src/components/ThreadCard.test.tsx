@@ -47,8 +47,8 @@ vi.mock("@/components/ProcessedContent", () => ({
 
 vi.mock("react-router-dom", () => ({
   useNavigate: () => mockNavigateFn,
-  Link: ({ children, to, className, onClick }: any) => (
-    <a href={to} className={className} onClick={onClick}>
+  Link: ({ children, to, className, onClick, ...rest }: any) => (
+    <a href={to} className={className} onClick={onClick} {...rest}>
       {children}
     </a>
   ),
@@ -187,8 +187,7 @@ describe("ThreadCard", () => {
     );
 
     await waitFor(() => {
-      const boardLink = screen.getByText(/test-board/);
-      expect(boardLink).toBeInTheDocument();
+      expect(screen.getByLabelText("в /test-board/")).toBeInTheDocument();
     });
   });
 
@@ -568,7 +567,7 @@ describe("ThreadCard", () => {
     );
 
     await waitFor(() => {
-      const boardLink = screen.getByText(/gomo-board/);
+      const boardLink = screen.getByLabelText("в /g/gomo-board/");
       expect(boardLink.closest("a")).toHaveAttribute("href", "/g/gomo-board");
     });
   });
