@@ -707,7 +707,11 @@ export const ChatView = memo(function ChatView({
                       ? <em>{conversation.is_group ? "печатают..." : "печатает..."}</em>
                       : conversation.is_group
                         ? `${conversation.member_count} участник${conversation.member_count === 1 ? "" : conversation.member_count < 5 ? "а" : "ов"}`
-                        : formatPresence(conversation.other_is_online, conversation.other_last_seen_at)
+                        : formatPresence(
+                            conversation.other_is_online,
+                            conversation.other_last_seen_at,
+                            conversation.presence_hidden,
+                          )
                   }
                 </p>
               </div>
@@ -881,6 +885,7 @@ export const ChatView = memo(function ChatView({
           avatarUrl={conversation.other_avatar_url}
           isOnline={conversation.other_is_online}
           lastSeenAt={conversation.other_last_seen_at}
+          presenceHidden={conversation.presence_hidden}
           isMuted={conversation.is_muted}
           onJumpToMessage={handleJumpToMessage}
           isGroup={conversation.is_group}

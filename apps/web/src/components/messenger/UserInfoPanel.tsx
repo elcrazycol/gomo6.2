@@ -35,6 +35,8 @@ interface Props {
   avatarUrl?: string | null;
   isOnline?: boolean | null;
   lastSeenAt?: string | null;
+  /** The peer blocked the viewer: presence is hidden, the label is «давно». */
+  presenceHidden?: boolean;
   isMuted?: boolean;
   /** Jump to the message a shared attachment belongs to. */
   onJumpToMessage?: (messageId: string) => void;
@@ -90,6 +92,7 @@ export function UserInfoPanel({
   avatarUrl,
   isOnline,
   lastSeenAt,
+  presenceHidden = false,
   isMuted = false,
   onJumpToMessage,
   isGroup,
@@ -518,7 +521,7 @@ export function UserInfoPanel({
                     <ExternalLink size={11} />
                   </Link>
                 )}
-                <p className="user-info-presence">{formatPresence(isOnline ?? null, lastSeenAt ?? null)}</p>
+                <p className="user-info-presence">{formatPresence(isOnline ?? null, lastSeenAt ?? null, presenceHidden)}</p>
               </div>
 
               {/* No "Профиль" button: the @username above is already the link

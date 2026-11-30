@@ -222,7 +222,11 @@ export function NewChatDialog({ open, onClose }: Props) {
                           {conversation.other_display_name || conversation.other_username}
                         </span>
                         <span className="new-chat-row-sub">
-                          {formatPresence(conversation.other_is_online, conversation.other_last_seen_at)}
+                          {formatPresence(
+                            conversation.other_is_online,
+                            conversation.other_last_seen_at,
+                            conversation.presence_hidden,
+                          )}
                         </span>
                       </span>
                     </button>

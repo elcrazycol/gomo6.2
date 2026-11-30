@@ -90,10 +90,23 @@ describe("utils", () => {
       expect(result).toMatch(/^был\(а\) в сети .+ назад$/);
     });
 
-    it("collapses anything older than a week to 'был(а) давно'", () => {
-      // Also what a peer hidden by a block looks like — no timestamp leak.
+    it("keeps the real distance for a genuinely old last-seen", () => {
+      // «был(а) давно» is the blocked-peer disguise only: a week- or
+      // month-old last-seen must still read as how long ago it was.
       const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-      expect(formatPresence(false, monthAgo)).toBe("был(а) давно");
+      const result = formatPresence(false, monthAgo);
+      expect(result).toMatch(/^был\(а\) в сети .+ назад$/);
+      expect(result).not.toContain("давно");
+    });
+
+    it("returns 'был(а) давно' only when presence is hidden by a block", () => {
+      const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+      expect(formatPresence(false, monthAgo, true)).toBe("был(а) давно");
+      // Hidden wins even over a fresh timestamp or an online flag: the server
+      // never sends those for a blocked peer, and a stale client must not leak.
+      const justNow = new Date(Date.now() - 5_000).toISOString();
+      expect(formatPresence(false, justNow, true)).toBe("был(а) давно");
+      expect(formatPresence(true, null, true)).toBe("был(а) давно");
     });
 
     it("returns 'не в сети' for an invalid lastSeen date", () => {

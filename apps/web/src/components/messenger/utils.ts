@@ -44,16 +44,25 @@ export const formatConversationDate = (dateStr: string | null): string => {
 // the moment the status flips to offline).
 const JUST_NOW_MS = 60_000;
 
-export const formatPresence = (isOnline: boolean | null, lastSeenAt: string | null): string => {
+export const formatPresence = (
+  isOnline: boolean | null,
+  lastSeenAt: string | null,
+  /**
+   * True when this peer's presence is deliberately hidden — only ever because
+   * they blocked the viewer. «был(а) давно» is that disguise and nothing else:
+   * a genuinely old last-seen keeps its real distance instead of being
+   * collapsed into the same phrase (which made every week-old account look
+   * blocked).
+   */
+  presenceHidden = false,
+): string => {
+  if (presenceHidden) return i18n.t("time.wasOnlineLongAgo");
   if (isOnline) return i18n.t("time.online");
   if (!lastSeenAt) return i18n.t("time.offline");
   const d = new Date(lastSeenAt);
   if (Number.isNaN(d.getTime())) return i18n.t("time.offline");
   const age = Date.now() - d.getTime();
   if (age <= JUST_NOW_MS) return i18n.t("time.wasOnlineJustNow");
-  // Telegram stops counting days after a week: the exact number is noise, and
-  // "был(а) давно" is also what a hidden (blocked) peer looks like.
-  if (age > 7 * 24 * 60 * 60 * 1000) return i18n.t("time.wasOnlineLongAgo");
   const time = formatDistanceToNow(d, { addSuffix: true, locale: getDateLocale() });
   return i18n.t("time.wasOnline", { time });
 };

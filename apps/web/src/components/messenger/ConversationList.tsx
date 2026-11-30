@@ -133,7 +133,11 @@ const ConversationCard = memo(function ConversationCard({
             </span>
           ) : !conversation.is_group && (conversation.other_is_online || conversation.other_last_seen_at) ? (
             <span className="conversation-preview muted">
-              {formatPresence(conversation.other_is_online, conversation.other_last_seen_at)}
+              {formatPresence(
+                conversation.other_is_online,
+                conversation.other_last_seen_at,
+                conversation.presence_hidden,
+              )}
             </span>
           ) : (
             <span className="conversation-preview muted">Нет сообщений</span>
