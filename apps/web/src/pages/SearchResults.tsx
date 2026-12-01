@@ -26,6 +26,7 @@ import {
   SearchResultRow,
   SearchSectionBar,
 } from "@/components/search/SearchResultRow";
+import { markElementScrolling } from "@/components/search/TelegramSearchPanel";
 
 const CATEGORY_TABS: ReadonlyArray<{ value: SearchCategory; label: string }> = [
   { value: "all", label: "Все" },
@@ -226,7 +227,8 @@ const SearchResults = () => {
           <div
             role="tablist"
             aria-label="Категории поиска"
-            className="flex items-center gap-1 overflow-x-auto no-scrollbar rounded-full bg-muted/65 p-1 border border-border/40"
+            onScroll={(e) => markElementScrolling(e.currentTarget)}
+            className="flex items-center gap-1 overflow-x-auto scrollbar-on-scroll rounded-full bg-muted p-1 border border-border/50"
           >
             {CATEGORY_TABS.map((tab) => {
               const active = activeCategory === tab.value;
@@ -334,7 +336,10 @@ const SearchResults = () => {
         ) : currentQuery.length < 2 ? (
           <div className="border-t border-border/40">
             {quickPeers.length > 0 && (
-              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar px-3.5 py-3 border-b border-border/30">
+              <div
+                onScroll={(e) => markElementScrolling(e.currentTarget)}
+                className="flex items-center gap-2 overflow-x-auto scrollbar-on-scroll px-3.5 py-3 border-b border-border/30"
+              >
                 {quickPeers.map((peer) => (
                   <SearchQuickPeerCircle
                     key={peer.key}

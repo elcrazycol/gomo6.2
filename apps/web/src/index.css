@@ -17,6 +17,33 @@
   display: none;
 }
 
+/* Minimal scrollbar that stays invisible at rest and only appears while
+   actively scrolling (`data-scrolling="true"`). */
+.scrollbar-on-scroll::-webkit-scrollbar {
+  width: 2.5px;
+  height: 2.5px;
+}
+.scrollbar-on-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.scrollbar-on-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 9999px;
+  transition: background-color 160ms ease-out;
+}
+.scrollbar-on-scroll[data-scrolling="true"]::-webkit-scrollbar-thumb {
+  background: oklch(var(--foreground) / 0.24);
+}
+@supports not selector(::-webkit-scrollbar) {
+  .scrollbar-on-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+  .scrollbar-on-scroll[data-scrolling="true"] {
+    scrollbar-color: oklch(var(--foreground) / 0.24) transparent;
+  }
+}
+
 /* Plyr theme overrides — token values come from theme.css (OKLCH components). */
 :root {
   --plyr-color-main: oklch(var(--primary));

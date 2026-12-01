@@ -63,6 +63,20 @@ export const SEARCH_CATEGORIES: ReadonlyArray<{
 
 type NormalisedItem = Omit<RecentSearchEntity, "key" | "visitedAt">;
 
+const scrollTimers = new WeakMap<HTMLElement, number>();
+
+export function markElementScrolling(element: HTMLElement | null) {
+  if (!element || typeof window === "undefined") return;
+  element.dataset.scrolling = "true";
+  const prev = scrollTimers.get(element);
+  if (prev !== undefined) window.clearTimeout(prev);
+  const timer = window.setTimeout(() => {
+    delete element.dataset.scrolling;
+    scrollTimers.delete(element);
+  }, 450);
+  scrollTimers.set(element, timer);
+}
+
 export function TelegramSearchPanel({
   query,
   loading,
@@ -209,7 +223,8 @@ export function TelegramSearchPanel({
     onNavigateHref(item.href, false);
   };
 
-  const handleScrollList = () => {
+  const handleScrollList = (event: React.UIEvent<HTMLDivElement>) => {
+    markElementScrolling(event.currentTarget);
     if (
       inputRef?.current &&
       typeof document !== "undefined" &&
@@ -241,7 +256,8 @@ export function TelegramSearchPanel({
         <div
           role="tablist"
           aria-label="Категории поиска"
-          className="flex items-center gap-1 overflow-x-auto no-scrollbar rounded-full bg-muted p-1 border border-border/50"
+          onScroll={(e) => markElementScrolling(e.currentTarget)}
+          className="flex items-center gap-1 overflow-x-auto scrollbar-on-scroll rounded-full bg-muted p-1 border border-border/50"
         >
           {SEARCH_CATEGORIES.map((tab) => {
             const isActive = activeCategory === tab.id;
@@ -291,7 +307,7 @@ export function TelegramSearchPanel({
       {/* Scrollable results body */}
       <div
         onScroll={handleScrollList}
-        className="flex-1 min-h-0 overflow-y-auto overscroll-contain"
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-on-scroll"
       >
         <motion.div
           key={activeCategory}
@@ -309,7 +325,8 @@ export function TelegramSearchPanel({
               {quickPeers.length > 0 && (
                 <div
                   data-testid="search-quick-peers"
-                  className="flex items-center gap-2 overflow-x-auto no-scrollbar px-3.5 py-3 border-b border-border/30"
+                  onScroll={(e) => markElementScrolling(e.currentTarget)}
+                  className="flex items-center gap-2 overflow-x-auto scrollbar-on-scroll px-3.5 py-3 border-b border-border/30"
                 >
                   {quickPeers.map((peer) => (
                     <SearchQuickPeerCircle
