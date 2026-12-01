@@ -246,7 +246,7 @@ const SearchResults = () => {
                     <motion.span
                       layoutId="search-page-category-pill"
                       transition={springFor("snappy", reduceMotion)}
-                      className="pointer-events-none absolute inset-0 rounded-full bg-primary/18 ring-1 ring-inset ring-primary/30"
+                      className="pointer-events-none absolute inset-0 rounded-full bg-primary/20 ring-1 ring-inset ring-primary/30"
                     />
                   )}
                   <span className="relative z-10 inline-flex items-center gap-1.5">

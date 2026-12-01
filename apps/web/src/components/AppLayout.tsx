@@ -1346,7 +1346,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
                 transition={SPRING.soft}
                 className="lg:hidden relative flex items-center min-h-[49px] py-1.5"
               >
-                <div className="flex flex-1 items-center gap-2.5 h-10 rounded-full bg-muted/75 border border-border/50 px-3.5">
+                <div className="flex flex-1 items-center gap-2.5 h-10 rounded-full bg-muted border border-border px-3.5">
                   <Search className="w-4 h-4 text-muted-foreground shrink-0" />
                   <Input
                     ref={mobileSearchInputRef}
@@ -1377,7 +1377,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
                   </button>
                 </div>
 
-                <div className="absolute top-full -left-4 -right-4 sm:left-0 sm:right-0 h-[calc(100dvh-52px)] sm:h-auto sm:max-h-[76vh] sm:mt-1.5 sm:rounded-2xl border-t sm:border border-border/60 bg-background/98 sm:bg-card/96 backdrop-blur-xl shadow-2xl z-50 overflow-hidden">
+                <div className="absolute top-full -left-4 -right-4 sm:left-0 sm:right-0 h-[calc(100dvh-52px)] sm:h-auto sm:max-h-[76vh] sm:mt-1.5 sm:rounded-2xl border-t sm:border border-border bg-background sm:bg-card text-foreground shadow-2xl z-50 overflow-hidden">
                   <TelegramSearchPanel
                     instanceId="mobile"
                     query={searchQuery}
@@ -1475,7 +1475,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
               </motion.form>
 
               {desktopSearchExpanded && (
-                <div className="absolute top-12 right-0 w-[520px] rounded-2xl border border-border/70 bg-card/96 backdrop-blur-xl shadow-2xl z-50 overflow-hidden">
+                <div className="absolute top-12 right-0 w-[520px] rounded-2xl border border-border bg-card text-card-foreground shadow-2xl z-50 overflow-hidden">
                   <TelegramSearchPanel
                     instanceId="desktop"
                     query={searchQuery}

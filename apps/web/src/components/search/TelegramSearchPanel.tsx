@@ -232,16 +232,16 @@ export function TelegramSearchPanel({
 
   return (
     <div
-      className={`flex flex-col overflow-hidden ${className}`}
+      className={`flex flex-col overflow-hidden bg-background sm:bg-card text-foreground ${className}`}
       onPointerDown={handlePointerDown}
       onPointerUp={handlePointerUp}
     >
       {/* Telegram capsule category bar */}
-      <div className="px-3 pt-2 pb-2 border-b border-border/35 bg-card/60">
+      <div className="px-3 pt-2 pb-2 border-b border-border/50 bg-card">
         <div
           role="tablist"
           aria-label="Категории поиска"
-          className="flex items-center gap-1 overflow-x-auto no-scrollbar rounded-full bg-muted/65 p-1 border border-border/40"
+          className="flex items-center gap-1 overflow-x-auto no-scrollbar rounded-full bg-muted p-1 border border-border/50"
         >
           {SEARCH_CATEGORIES.map((tab) => {
             const isActive = activeCategory === tab.id;
@@ -265,7 +265,7 @@ export function TelegramSearchPanel({
                   <motion.span
                     layoutId={`telegram-search-pill-${instanceId}`}
                     transition={springFor("snappy", reduceMotion)}
-                    className="pointer-events-none absolute inset-0 rounded-full bg-primary/18 ring-1 ring-inset ring-primary/30 shadow-xs"
+                    className="pointer-events-none absolute inset-0 rounded-full bg-primary/20 ring-1 ring-inset ring-primary/30 shadow-xs"
                   />
                 )}
                 <span className="relative z-10 inline-flex items-center gap-1.5">

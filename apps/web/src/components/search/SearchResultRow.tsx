@@ -61,7 +61,7 @@ function KindAvatar({
 
   if (kind === "thread") {
     return (
-      <span className="relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/12 text-primary ring-1 ring-inset ring-primary/20">
+      <span className="relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary ring-1 ring-inset ring-primary/20">
         <FileText className="h-5 w-5" />
       </span>
     );
@@ -79,14 +79,14 @@ function KindAvatar({
       );
     }
     return (
-      <span className="relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/12 text-primary ring-1 ring-inset ring-primary/20">
+      <span className="relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary ring-1 ring-inset ring-primary/20">
         <StickyNote className="h-5 w-5" />
       </span>
     );
   }
 
   return (
-    <span className="relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/12 text-primary ring-1 ring-inset ring-primary/20">
+    <span className="relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary ring-1 ring-inset ring-primary/20">
       <MessageSquare className="h-5 w-5" />
     </span>
   );
