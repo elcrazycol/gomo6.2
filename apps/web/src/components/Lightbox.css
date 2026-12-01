@@ -36,8 +36,7 @@
 /* Only for the first frame of a flight — the chrome then fades in on its own
    transition while the photo is still moving (see the note in Lightbox.tsx). */
 .msg-lightbox.is-chrome-hidden .msg-lightbox-topbar,
-.msg-lightbox.is-chrome-hidden .msg-lightbox-thumbnails,
-.msg-lightbox.is-chrome-hidden .msg-lightbox-arrow {
+.msg-lightbox.is-chrome-hidden .msg-lightbox-thumbnails {
   opacity: 0;
   pointer-events: none;
 }
@@ -62,8 +61,7 @@
 
 /* Chrome arrives WITH the photo rather than snapping on over it. */
 .msg-lightbox-topbar,
-.msg-lightbox-thumbnails,
-.msg-lightbox-arrow {
+.msg-lightbox-thumbnails {
   transition: opacity 260ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
@@ -73,12 +71,22 @@
   top: 0;
   left: 0;
   right: 0;
-  z-index: 3;
+  /* Above the edge zones: the back arrow must stay tappable. */
+  z-index: 4;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
   padding: 14px 16px;
   background: linear-gradient(to bottom, rgb(0 0 0 / 0.55), transparent);
+}
+
+/* Back arrow, then the counter right next to it (Telegram's header). */
+.msg-lightbox-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
 }
 
 .msg-lightbox-counter {
@@ -133,39 +141,31 @@
   cursor: default;
 }
 
-.msg-lightbox-arrow {
+/* ── Edge navigation zones ──
+   The chevron buttons are gone. Tapping anywhere along the left or right edge
+   of the screen — the full height, not a small circle in the middle — pages
+   the album, exactly like Telegram. The zones are invisible, sit above the
+   photo, and never swallow a drag: embla listens on the viewport and these are
+   its descendants, so a swipe started on an edge still slides the carousel. */
+.msg-lightbox-edge {
   position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
+  top: 0;
+  bottom: 0;
   z-index: 3;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
+  width: 16%;
+  max-width: 160px;
   padding: 0;
   border: 0;
-  border-radius: 50%;
-  background: rgb(255 255 255 / 0.1);
-  color: #fff;
+  background: transparent;
   cursor: pointer;
-  transition: background-color 0.15s ease, opacity 0.15s ease;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.msg-lightbox-arrow:hover:not(:disabled) {
-  background: rgb(255 255 255 / 0.22);
-}
+.msg-lightbox-edge.prev { left: 0; }
+.msg-lightbox-edge.next { right: 0; }
 
-.msg-lightbox-arrow:disabled {
-  opacity: 0;
-  pointer-events: none;
-}
-
-.msg-lightbox-arrow.prev {
-  left: 18px;
-}
-
-.msg-lightbox-arrow.next {
-  right: 18px;
+.msg-lightbox-edge:disabled {
+  cursor: default;
 }
 
 .msg-lightbox-viewport {
@@ -207,7 +207,9 @@
   object-fit: contain;
   object-position: center;
   will-change: transform;
-  cursor: zoom-in;
+  /* No magnifier-with-a-plus cursor: the photo is not a zoom button, zooming
+     happens with a double click / pinch / wheel. */
+  cursor: default;
 }
 
 .msg-lightbox-slide img.msg-lightbox-media {
@@ -265,9 +267,9 @@
 
 .msg-lightbox-thumbnail {
   position: relative;
-  flex: 0 0 54px;
-  width: 54px;
-  height: 54px;
+  flex: 0 0 46px;
+  width: 46px;
+  height: 46px;
   padding: 0;
   border: 0;
   border-radius: 5px;
@@ -275,14 +277,20 @@
   background: oklch(var(--muted) / 0.5);
   cursor: pointer;
   opacity: 0.5;
-  transition: opacity 0.16s ease, transform 0.16s ease;
+  transition: opacity 0.16s ease, width 0.18s ease, height 0.18s ease, flex-basis 0.18s ease;
 }
 
 .msg-lightbox-thumbnail:hover {
   opacity: 0.85;
 }
 
+/* The current photo's tile is visibly bigger than the rest, like Telegram's
+   filmstrip; the strip's `align-items: center` lets it grow in both
+   directions without shifting the others. */
 .msg-lightbox-thumbnail.is-active {
+  flex-basis: 58px;
+  width: 58px;
+  height: 58px;
   opacity: 1;
 }
 
@@ -300,32 +308,23 @@
   animation: media-shimmer 1.4s linear infinite;
 }
 
-/* ── Idle chrome (Telegram-style) ──
-   With autoHideControls the viewer fades its top bar, arrows and thumbnails
-   after a few idle seconds, leaving just the photo. Any pointer/key activity
-   restores them. */
+/* ── Toggleable chrome (Telegram-style) ──
+   A tap on the stage hides the top bar and the filmstrip, another tap brings
+   them back. Nothing disappears on a timer — the viewer shows exactly what the
+   reader asked for. */
 .msg-lightbox-topbar,
 .msg-lightbox-thumbnails {
   transition: opacity 0.28s ease;
 }
 
 .msg-lightbox-topbar.is-hidden,
-.msg-lightbox-arrow.is-hidden,
 .msg-lightbox-thumbnails.is-hidden {
   opacity: 0;
   pointer-events: none;
 }
 
-/* Hide the pointer as well while the chrome is idle so nothing distracts from
-   the photo (the media keeps its own zoom cursor, hence the explicit reset). */
-.msg-lightbox.is-idle,
-.msg-lightbox.is-idle .msg-lightbox-media {
-  cursor: none;
-}
-
-/* Autohide mode goes full Telegram: the photo owns the whole screen, the
-   filmstrip floats over its lower edge with no container or outlines, and the
-   arrows are bare chevrons instead of filled buttons. */
+/* Autohide mode goes full Telegram: the photo owns the whole screen and the
+   filmstrip floats over its lower edge with no container or outlines. */
 .msg-lightbox.is-autohide .msg-lightbox-viewport {
   height: 100%;
 }
@@ -345,9 +344,9 @@
 }
 
 .msg-lightbox.is-autohide .msg-lightbox-thumbnail {
-  flex-basis: 58px;
-  width: 58px;
-  height: 58px;
+  flex-basis: 50px;
+  width: 50px;
+  height: 50px;
   opacity: 0.45;
 }
 
@@ -356,18 +355,10 @@
 }
 
 .msg-lightbox.is-autohide .msg-lightbox-thumbnail.is-active {
+  flex-basis: 64px;
+  width: 64px;
+  height: 64px;
   opacity: 1;
-}
-
-.msg-lightbox.is-autohide .msg-lightbox-arrow {
-  width: 52px;
-  height: 52px;
-  background: none;
-  filter: drop-shadow(0 1px 5px rgb(0 0 0 / 0.7));
-}
-
-.msg-lightbox.is-autohide .msg-lightbox-arrow:hover:not(:disabled) {
-  background: rgb(255 255 255 / 0.12);
 }
 
 /* Bare icons with a drop shadow instead of filled buttons — Telegram's
@@ -404,14 +395,26 @@
   }
 
   .msg-lightbox-thumbnail {
-    flex-basis: 46px;
-    width: 46px;
-    height: 46px;
+    flex-basis: 40px;
+    width: 40px;
+    height: 40px;
+  }
+
+  .msg-lightbox-thumbnail.is-active {
+    flex-basis: 52px;
+    width: 52px;
+    height: 52px;
   }
 
   .msg-lightbox.is-autohide .msg-lightbox-thumbnail {
-    flex-basis: 50px;
-    width: 50px;
-    height: 50px;
+    flex-basis: 42px;
+    width: 42px;
+    height: 42px;
+  }
+
+  .msg-lightbox.is-autohide .msg-lightbox-thumbnail.is-active {
+    flex-basis: 54px;
+    width: 54px;
+    height: 54px;
   }
 }

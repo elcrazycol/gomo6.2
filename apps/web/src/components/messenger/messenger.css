@@ -3746,30 +3746,29 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   border-radius: 0;
 }
 
-/* ── Telegram-style media album mosaic (1–6 items) ── */
+/* ── Telegram-style media album mosaic (1–10 items) ──
+   Geometry (container aspect-ratio + each tile's absolute rect) is computed in
+   albumLayout.ts and applied inline, so there are no per-count grid templates
+   here: a tile keeps its photo's own proportions instead of being cropped into
+   a square. */
 
 .msg-media-mosaic {
   position: relative;
-  display: grid;
   width: 640px;
   max-width: 100%;
-  min-height: 160px;
   aspect-ratio: var(--mosaic-ratio, 4 / 3);
-  gap: 2px;
   overflow: hidden;
   border-radius: 0;
-  background: oklch(var(--muted) / 0.28);
+  background: transparent;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
 
 .msg-media-mosaic-tile {
-  position: relative;
+  position: absolute;
   min-width: 0;
   min-height: 0;
-  width: 100%;
-  height: 100%;
   max-width: none;
   max-height: none;
   aspect-ratio: auto;
@@ -3778,40 +3777,6 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   overflow: hidden;
   background: oklch(var(--muted) / 0.35);
   cursor: pointer;
-}
-
-/* 2: side by side; 3: one large left + two stacked right; 4: 2x2;
-   5/6: two columns with a balanced three-row gallery. */
-.msg-media-mosaic.mosaic-count-1 { grid-template-columns: 1fr; }
-.msg-media-mosaic.mosaic-count-2 { grid-template-columns: repeat(2, 1fr); }
-.msg-media-mosaic.mosaic-count-3 {
-  grid-template-columns: 1.28fr 1fr;
-  grid-template-rows: repeat(2, 1fr);
-}
-.msg-media-mosaic.mosaic-count-3 .tile-1 { grid-row: 1 / -1; }
-.msg-media-mosaic.mosaic-count-4 {
-  grid-template-columns: 1.18fr 1fr;
-  grid-template-rows: repeat(3, 1fr);
-}
-.msg-media-mosaic.mosaic-count-4 .tile-1 { grid-row: 1 / -1; }
-/* 5/6: Telegram's two-row gallery. Six fills 3×2; five fills the top row
-   with three and the bottom with two wider tiles (fractional 6-track grid). */
-.msg-media-mosaic.mosaic-count-6 {
-  grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: repeat(2, 1fr);
-}
-.msg-media-mosaic.mosaic-count-5 {
-  grid-template-columns: repeat(6, 1fr);
-  grid-template-rows: repeat(2, 1fr);
-}
-.msg-media-mosaic.mosaic-count-5 .tile-1,
-.msg-media-mosaic.mosaic-count-5 .tile-2,
-.msg-media-mosaic.mosaic-count-5 .tile-3 {
-  grid-column: span 2;
-}
-.msg-media-mosaic.mosaic-count-5 .tile-4,
-.msg-media-mosaic.mosaic-count-5 .tile-5 {
-  grid-column: span 3;
 }
 
 .msg-media-mosaic-tile .msg-media-mosaic-image,

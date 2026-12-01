@@ -61,8 +61,15 @@ function query(selector: string): HTMLElement {
   return el as HTMLElement;
 }
 
-function resetButton(): HTMLButtonElement {
-  return query('[aria-label="Сбросить масштаб"]') as HTMLButtonElement;
+/** Scale currently applied to the active slide's photo. */
+function zoomScale(): number {
+  const img = query(".msg-lightbox-slide[data-active] img") as HTMLImageElement;
+  const match = /scale\(([\d.]+)\)/.exec(img.style.transform);
+  return match ? Number(match[1]) : 1;
+}
+
+function topbar(): HTMLElement {
+  return query(".msg-lightbox-topbar");
 }
 
 function counterText(): string {
@@ -72,16 +79,24 @@ function counterText(): string {
 describe("Lightbox", () => {
   const items = [makeItem("a.jpg"), makeItem("b.jpg"), makeItem("c.jpg")];
 
-  it("renders a fullscreen dialog with counter and controls", () => {
+  it("renders a fullscreen dialog with a back arrow, the counter and the actions", () => {
     render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} />);
     const dialog = document.body.querySelector(".msg-lightbox");
     expect(dialog).toBeInTheDocument();
     expect(document.body.querySelector(".msg-lightbox-counter")).toHaveTextContent("/ 3");
-    expect(document.body.querySelector('[aria-label="Закрыть"]')).toBeInTheDocument();
+    // The close button is a back arrow in the top-left corner, with the counter
+    // right next to it.
+    const left = query(".msg-lightbox-topbar-left");
+    expect(left.querySelector('[aria-label="Закрыть"]')).toBeInTheDocument();
+    expect(left.querySelector(".msg-lightbox-counter")).toBeInTheDocument();
     expect(document.body.querySelector('[aria-label="Скачать"]')).toBeInTheDocument();
-    expect(document.body.querySelector('[aria-label="Сбросить масштаб"]')).toBeInTheDocument();
     expect(document.body.querySelectorAll(".msg-lightbox-slide")).toHaveLength(3);
     expect(document.body.querySelectorAll(".msg-lightbox-thumbnail")).toHaveLength(3);
+  });
+
+  it("has no zoom control in the top bar (the magnifier is gone)", () => {
+    render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} />);
+    expect(document.body.querySelector('[aria-label="Сбросить масштаб"]')).not.toBeInTheDocument();
   });
 
   it("selects a photo from the thumbnail strip", () => {
@@ -105,11 +120,18 @@ describe("Lightbox", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("closes when clicking the stage outside slides and controls", () => {
+  it("toggles the chrome with a tap on the stage instead of closing", () => {
     const onClose = vi.fn();
     render(<Lightbox items={items} initialIndex={0} onClose={onClose} />);
-    fireEvent.mouseDown(document.body.querySelector(".msg-lightbox")!);
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(topbar().className).not.toContain("is-hidden");
+
+    fireEvent.click(document.body.querySelector(".msg-lightbox")!);
+    expect(topbar().className).toContain("is-hidden");
+
+    fireEvent.click(document.body.querySelector(".msg-lightbox")!);
+    expect(topbar().className).not.toContain("is-hidden");
+
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("does not close when clicking a slide", () => {
@@ -119,19 +141,29 @@ describe("Lightbox", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("does not close when clicking the topbar, arrows or thumbnails", () => {
+  it("does not close when tapping the top bar, the filmstrip or an edge zone", () => {
     const onClose = vi.fn();
     render(<Lightbox items={items} initialIndex={0} onClose={onClose} />);
-    fireEvent.mouseDown(document.body.querySelector(".msg-lightbox-topbar")!);
-    fireEvent.mouseDown(document.body.querySelector(".msg-lightbox-arrow.prev")!);
-    fireEvent.mouseDown(document.body.querySelector(".msg-lightbox-arrow.next")!);
-    fireEvent.mouseDown(document.body.querySelector(".msg-lightbox-thumbnails")!);
+    fireEvent.click(document.body.querySelector(".msg-lightbox-topbar")!);
+    fireEvent.click(document.body.querySelector(".msg-lightbox-thumbnails")!);
+    fireEvent.click(document.body.querySelector(".msg-lightbox-edge.next")!);
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("keeps the zoom reset disabled at scale 1", () => {
+  it("pages with the full-height edge zones instead of chevron buttons", () => {
     render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} />);
-    expect(resetButton().disabled).toBe(true);
+    // No chevrons at all…
+    expect(document.body.querySelector(".msg-lightbox-arrow")).toBeNull();
+    // …but the whole left/right edge of the screen navigates.
+    expect(counterText()).toBe("1 / 3");
+    fireEvent.click(document.body.querySelector(".msg-lightbox-edge.next")!);
+    expect(counterText()).toBe("2 / 3");
+    fireEvent.click(document.body.querySelector(".msg-lightbox-edge.next")!);
+    expect(counterText()).toBe("3 / 3");
+    // The last photo has nowhere further to go.
+    expect((document.body.querySelector(".msg-lightbox-edge.next") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(document.body.querySelector(".msg-lightbox-edge.prev")!);
+    expect(counterText()).toBe("2 / 3");
   });
 
   it("locks body scroll while open and restores it on unmount", () => {
@@ -159,13 +191,13 @@ describe("Lightbox", () => {
   it("zooms in and out with the keyboard and resets with 0", () => {
     render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} />);
     fireEvent.keyDown(window, { key: "+" });
-    expect(resetButton().disabled).toBe(false);
+    expect(zoomScale()).toBeCloseTo(1.4, 5);
     fireEvent.keyDown(window, { key: "0" });
-    expect(resetButton().disabled).toBe(true);
+    expect(zoomScale()).toBe(1);
     fireEvent.keyDown(window, { key: "=" });
-    expect(resetButton().disabled).toBe(false);
+    expect(zoomScale()).toBeCloseTo(1.4, 5);
     fireEvent.keyDown(window, { key: "-" });
-    expect(resetButton().disabled).toBe(true);
+    expect(zoomScale()).toBe(1);
   });
 
   it("ignores arrow navigation while zoomed", () => {
@@ -179,10 +211,8 @@ describe("Lightbox", () => {
     render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} />);
     const img = query(".msg-lightbox-slide img");
     fireEvent.doubleClick(img, { clientX: 50, clientY: 50 });
-    expect(resetButton().disabled).toBe(false);
     expect((img as HTMLImageElement).style.transform).toContain("scale(2.5)");
     fireEvent.doubleClick(img, { clientX: 50, clientY: 50 });
-    expect(resetButton().disabled).toBe(true);
     expect((img as HTMLImageElement).style.transform).toContain("scale(1)");
   });
 
@@ -190,9 +220,9 @@ describe("Lightbox", () => {
     render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} />);
     const img = query(".msg-lightbox-slide img");
     fireEvent.wheel(img, { deltaY: -100 });
-    expect(resetButton().disabled).toBe(false);
+    expect(zoomScale()).toBeGreaterThan(1);
     fireEvent.wheel(img, { deltaY: 100 });
-    expect(resetButton().disabled).toBe(true);
+    expect(zoomScale()).toBe(1);
   });
 
   it("pans a zoomed image with pointer drag", () => {
@@ -258,49 +288,61 @@ describe("Lightbox", () => {
   });
 });
 
-// ─── Telegram-style idle chrome ─────────────────────────────────────────────
+// ─── Toggleable chrome (tap to hide, tap to show) ──────────────────────────
 
-describe("Lightbox idle chrome", () => {
+describe("Lightbox chrome toggling", () => {
   const items = [makeItem("a.jpg"), makeItem("b.jpg"), makeItem("c.jpg")];
 
   function topbarClass(): string {
     return (document.body.querySelector(".msg-lightbox-topbar") as HTMLElement).className;
   }
 
-  it("fades the chrome after the idle delay and restores it on interaction", () => {
+  it("never hides the chrome on a timer", () => {
     vi.useFakeTimers();
     try {
-      render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} autoHideControls controlsHideDelay={2000} />);
+      render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} />);
+      act(() => { vi.advanceTimersByTime(60000); });
       expect(topbarClass()).not.toContain("is-hidden");
-
-      act(() => { vi.advanceTimersByTime(2000); });
-      expect(topbarClass()).toContain("is-hidden");
-
-      fireEvent.pointerMove(document.body.querySelector(".msg-lightbox")!);
-      expect(topbarClass()).not.toContain("is-hidden");
-
-      act(() => { vi.advanceTimersByTime(2000); });
-      expect(topbarClass()).toContain("is-hidden");
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("enables the idle chrome by default", () => {
+  it("hides and restores the chrome on taps, and only on taps", () => {
     render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} />);
-    expect(document.body.querySelector(".msg-lightbox")!.className).toContain("is-autohide");
+    const stage = document.body.querySelector(".msg-lightbox")!;
+
+    fireEvent.click(stage);
+    expect(topbarClass()).toContain("is-hidden");
+    expect(document.body.querySelector(".msg-lightbox-thumbnails")!.className).toContain("is-hidden");
+
+    // Hovering/moving the pointer must not bring it back — that was the old
+    // timer-driven behaviour.
+    fireEvent.pointerMove(stage);
+    expect(topbarClass()).toContain("is-hidden");
+
+    fireEvent.click(stage);
+    expect(topbarClass()).not.toContain("is-hidden");
+  });
+
+  it("ignores the second click of a double-click (it belongs to the zoom)", () => {
+    render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} />);
+    const stage = document.body.querySelector(".msg-lightbox")!;
+    fireEvent.click(stage, { detail: 2 });
+    expect(topbarClass()).not.toContain("is-hidden");
   });
 
   it("keeps the chrome permanently visible when autoHideControls is disabled", () => {
-    vi.useFakeTimers();
-    try {
-      render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} autoHideControls={false} />);
-      act(() => { vi.advanceTimersByTime(10000); });
-      expect(topbarClass()).not.toContain("is-hidden");
-      expect(document.body.querySelector(".msg-lightbox")!.className).not.toContain("is-autohide");
-    } finally {
-      vi.useRealTimers();
-    }
+    render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} autoHideControls={false} />);
+    fireEvent.click(document.body.querySelector(".msg-lightbox")!);
+    expect(topbarClass()).not.toContain("is-hidden");
+    expect(document.body.querySelector(".msg-lightbox")!.className).not.toContain("is-autohide");
+  });
+
+  it("hides the chrome when the photo editor opens", () => {
+    render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} onEditImage={vi.fn()} />);
+    fireEvent.click(document.body.querySelector('[aria-label="Редактировать"]')!);
+    expect(topbarClass()).toContain("is-hidden");
   });
 });
 
@@ -398,12 +440,16 @@ describe("Lightbox editor", () => {
     expect(document.body.querySelector(".pe-hub")).not.toBeInTheDocument();
   });
 
-  it("cancels the editor back to the viewer", () => {
+  it("cancels the editor back to the viewer and restores the chrome", () => {
     openEditor(vi.fn());
+    // The editor owns the screen: the viewer chrome steps aside.
+    expect(document.body.querySelector(".msg-lightbox-topbar")!.className).toContain("is-hidden");
+
     fireEvent.click(document.body.querySelector('[aria-label="Назад"]')!);
     expect(document.body.querySelector(".pe-hub")).not.toBeInTheDocument();
     expect(document.body.querySelectorAll(".msg-lightbox-thumbnail")).toHaveLength(3);
     expect(document.body.querySelector('[aria-label="Редактировать"]')).toBeInTheDocument();
+    expect(document.body.querySelector(".msg-lightbox-topbar")!.className).not.toContain("is-hidden");
   });
 
   it("applies an edit and reports the baked data URL", async () => {

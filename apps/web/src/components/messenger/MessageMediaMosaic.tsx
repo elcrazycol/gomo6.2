@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useCallback, useMemo, useState, type CSSProperties } from "react";
 import { Play } from "lucide-react";
 import type { Attachment } from "./types";
 import {
@@ -12,15 +12,41 @@ import {
   useLazyVisible,
   videoPosterKey,
 } from "./attachmentMedia";
+import { calculateAlbumLayout, type AlbumTileRect } from "./albumLayout";
 import { AttachmentProgressRing } from "./AttachmentProgressRing";
 import { formatClipDuration } from "./mediaStaging";
+
+/** Telegram's album gutter: 2px between tiles, flush at the outer edges. */
+const TILE_GAP = 2;
 
 export type MessageMediaMosaicProps = {
   attachments: Attachment[];
   onOpen: (index: number) => void;
 };
 
-function MosaicTile({ attachment, index, onOpen }: { attachment: Attachment; index: number; onOpen: (index: number) => void }) {
+function tileStyle(rect: AlbumTileRect): CSSProperties {
+  // Gaps are carved out of the tile box, but never at the album's outer edge —
+  // otherwise every album would show a 2px sliver of bubble on the right and
+  // at the bottom.
+  const touchesRight = rect.left + rect.width >= 0.999;
+  const touchesBottom = rect.top + rect.height >= 0.999;
+  return {
+    left: `${rect.left * 100}%`,
+    top: `${rect.top * 100}%`,
+    width: touchesRight ? `${rect.width * 100}%` : `calc(${rect.width * 100}% - ${TILE_GAP}px)`,
+    height: touchesBottom ? `${rect.height * 100}%` : `calc(${rect.height * 100}% - ${TILE_GAP}px)`,
+  };
+}
+
+type MosaicTileProps = {
+  attachment: Attachment;
+  index: number;
+  rect: AlbumTileRect;
+  onOpen: (index: number) => void;
+  onMeasured: (url: string, ratio: number) => void;
+};
+
+function MosaicTile({ attachment, index, rect, onOpen, onMeasured }: MosaicTileProps) {
   const meta = useMemo(() => parseImageMeta(attachment), [attachment]);
   const isVideo = attachment.type === "video";
   const animated = isAnimatedAttachment(attachment);
@@ -52,20 +78,22 @@ function MosaicTile({ attachment, index, onOpen }: { attachment: Attachment; ind
 
   const handleImageLoad = (event: React.SyntheticEvent<HTMLImageElement>) => {
     const { naturalWidth, naturalHeight } = event.currentTarget;
-    if (naturalWidth > 0 && naturalHeight > 0 && !attachment.meta) {
-      rememberMeasuredAttachmentRatio(attachment, naturalWidth / naturalHeight);
-    }
-  };
-
-  const setRefs = (node: HTMLButtonElement | null) => {
-    nearRef.current = node;
+    if (naturalWidth <= 0 || naturalHeight <= 0) return;
+    const ratio = naturalWidth / naturalHeight;
+    rememberMeasuredAttachmentRatio(attachment, ratio);
+    // A legacy photo carries no width/height, so the album was laid out from a
+    // guessed 4:3 box. Report the real ratio once and let the grid re-flow.
+    if (!attachment.meta) onMeasured(attachment.url, ratio);
   };
 
   return (
     <button
-      ref={setRefs}
+      ref={(node) => {
+        nearRef.current = node;
+      }}
       type="button"
-      className={`msg-media-mosaic-tile msg-attachment-image tile-${index + 1}${isLoaded ? " is-loaded" : " is-loading"}${source.instant ? " is-instant" : ""}`}
+      style={tileStyle(rect)}
+      className={`msg-media-mosaic-tile msg-attachment-image${isLoaded ? " is-loaded" : " is-loading"}${source.instant ? " is-instant" : ""}`}
       onClick={() => onOpen(index)}
       aria-label={`Открыть ${attachment.name}`}
     >
@@ -105,29 +133,43 @@ function MosaicTile({ attachment, index, onOpen }: { attachment: Attachment; ind
   );
 }
 
-// Telegram's album geometry, simplified: 2 side-by-side squares, 3 = one
-// large left + two stacked right, 4 = 2×2, 5/6 = 3 across in two rows. The
-// container ratio is fixed per count so the grid never depends on the photos'
-// own ratios (cover crops each tile, like Telegram).
-function mosaicRatio(count: number): number {
-  if (count === 2) return 2;
-  if (count === 3) return 4 / 3;
-  if (count === 4) return 1;
-  return 4 / 3;
-}
-
+/**
+ * Telegram-style photo album: every row is justified to the full width, so a
+ * tile keeps the photo's own aspect ratio instead of being squeezed into a
+ * square. Two vertical photos therefore sit side by side in a taller box and
+ * are shown whole, where the old fixed 2-column square grid cut half of each
+ * away. Geometry comes from `calculateAlbumLayout` (see albumLayout.ts).
+ */
 export function MessageMediaMosaic({ attachments, onOpen }: MessageMediaMosaicProps) {
-  const count = Math.min(Math.max(attachments.length, 1), 6);
-  const ratio = count === 1 ? getAttachmentAspectRatio(attachments[0]) : mosaicRatio(count);
+  // Legacy photos (no `meta.width/height`) report their real ratio after the
+  // preview decodes; the album re-flows once instead of keeping the guess.
+  const [measuredRatios, setMeasuredRatios] = useState<Record<string, number>>({});
+  const handleMeasured = useCallback((url: string, ratio: number) => {
+    setMeasuredRatios((prev) => (prev[url] ? prev : { ...prev, [url]: ratio }));
+  }, []);
+
+  const layout = useMemo(
+    () => calculateAlbumLayout(
+      attachments.map((attachment) => measuredRatios[attachment.url] ?? getAttachmentAspectRatio(attachment)),
+    ),
+    [attachments, measuredRatios],
+  );
 
   return (
     <div
-      className={`msg-media-mosaic mosaic-count-${count}`}
-      style={{ "--mosaic-ratio": ratio } as React.CSSProperties}
-      data-count={count}
+      className={`msg-media-mosaic mosaic-count-${attachments.length}`}
+      style={{ aspectRatio: layout.aspectRatio }}
+      data-count={attachments.length}
     >
-      {attachments.slice(0, 6).map((attachment, index) => (
-        <MosaicTile key={attachment.id || `${attachment.url}-${index}`} attachment={attachment} index={index} onOpen={onOpen} />
+      {attachments.map((attachment, index) => (
+        <MosaicTile
+          key={attachment.id || `${attachment.url}-${index}`}
+          attachment={attachment}
+          index={index}
+          rect={layout.tiles[index]}
+          onOpen={onOpen}
+          onMeasured={handleMeasured}
+        />
       ))}
     </div>
   );

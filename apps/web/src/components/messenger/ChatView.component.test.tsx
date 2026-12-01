@@ -180,7 +180,7 @@ vi.mock("./MessageBubble", () => ({
 
 vi.mock("./attachmentAlbum", () => ({
   chunkAttachments: (attachments: any[]) => [attachments],
-  MAX_ALBUM_ATTACHMENTS: 6,
+  MAX_ALBUM_ATTACHMENTS: 10,
 }));
 
 vi.mock("./attachmentUpload", () => ({

@@ -51,6 +51,43 @@ Server side (`internal/media`):
   that starts at `opacity: 0`, which is exactly how a photo used to stay
   blurred until the list was scrolled.
 
+## Albums: justified rows, never squares
+
+An album (2–10 visual attachments, `MAX_ALBUM_ATTACHMENTS`) is laid out by
+`albumLayout.ts` → `calculateAlbumLayout(ratios)`, which returns the container's
+`aspectRatio` plus one absolute rect per tile (fractions of the box). The
+renderer applies them inline; `messenger.css` has no per-count grid templates.
+
+The rule is Telegram's: **every row is justified to the full width**, so a tile's
+on-screen ratio is exactly the photo's (`w = r · rowHeight`). Nothing is cropped
+unless the container had to be clamped.
+
+- **2 photos** — side by side at equal height (`r1 + r2` wide) unless both are
+  landscape (> 1.4), in which case they stack. Two vertical photos therefore
+  render whole in a taller box; the old fixed 2×1 grid cut half of each away.
+- **3 / 4 photos** — a hero tile plus the rest: a portrait first photo gets
+  `hero-left` (rest stacked on the right), a landscape one gets a full-width hero
+  row above/below the others; four near-square photos become a 2×2 grid.
+- **5–10 photos** — a DP picks the row sizes: cost = total height + a small
+  per-row penalty (and a big one for a lonely photo in a row), so ten photos
+  become 4 + 3 + 3, not five rows of two.
+- Photos without `meta.width/height` (legacy) are laid out from a guess and
+  re-flow once their preview decodes and reports the real ratio.
+- Gaps are 2 px, carved out of the tiles' boxes, never at the album's outer edge.
+
+## Lightbox chrome
+
+`Lightbox.tsx` is shared by the whole site. Its chrome follows Telegram mobile:
+
+- a tap anywhere on the stage **toggles** the top bar and the filmstrip — there
+  is no idle timer, and a tap on the backdrop no longer closes the viewer;
+- closing is the **back arrow** in the top-left corner (the counter sits right
+  next to it) or `Escape`;
+- the left/right **edges of the screen** (full height, 16 %) page the album —
+  there are no chevron buttons and no magnifier/zoom-reset button;
+- the photo's cursor is `default` (zooming is a double click, wheel or pinch);
+- the current thumbnail is visibly larger than the others.
+
 ## Rules for future work
 
 1. **Never** put `loading="lazy"` on a `blob:` preview we fetched ourselves.

@@ -201,8 +201,7 @@ describe('MessageContent download ring', () => {
 });
 
 describe('MessageContent media mosaic', () => {
-
-  it('renders every photo in a six-item album mosaic', () => {
+  it('renders every photo of a two-photo album', () => {
     const { container } = render(
       <MessageContent
         content=""
@@ -216,11 +215,12 @@ describe('MessageContent media mosaic', () => {
     expect(container.querySelector('.is-media-grid')).not.toBeInTheDocument();
   });
 
-  it('renders a six-photo mosaic without hiding any tile', () => {
-    const attachments = Array.from({ length: 6 }, (_, index) => makeImageAttachment(`${index}.jpg`, `${index}`));
+  it('renders a ten-photo mosaic without hiding any tile', () => {
+    // Telegram's album cap: ten photos live in one message and one mosaic.
+    const attachments = Array.from({ length: 10 }, (_, index) => makeImageAttachment(`${index}.jpg`, `${index}`));
     const { container } = render(<MessageContent content="" attachments={attachments} />);
-    expect(container.querySelector('.msg-media-mosaic')).toHaveClass('mosaic-count-6');
-    expect(container.querySelectorAll('.msg-media-mosaic-tile')).toHaveLength(6);
+    expect(container.querySelector('.msg-media-mosaic')).toHaveClass('mosaic-count-10');
+    expect(container.querySelectorAll('.msg-media-mosaic-tile')).toHaveLength(10);
   });
 
   it('keeps a single photo in the stable single-attachment renderer', () => {

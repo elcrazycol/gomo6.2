@@ -414,6 +414,16 @@ npx tsc --noEmit -p apps/docs/tsconfig.json
   tiles are `<img>`s. New derivative types must be added to `tierOf()` and
   `isImmutableDerivative()`. See
   [docs/wiki/MESSENGER_MEDIA_PIPELINE.md](docs/wiki/MESSENGER_MEDIA_PIPELINE.md).
+- **Albums are justified rows, never squares.** `albumLayout.ts` computes the
+  mosaic geometry (container aspect-ratio + one absolute rect per tile) from the
+  photos' own ratios, Telegram-style: every row is justified to the full width,
+  so a tile keeps its photo's proportions. Two vertical photos therefore sit side
+  by side in a taller box (the old fixed 2×1 grid cropped half of each). 5–10
+  photos are split by a DP (ten → 4+3+3); `MAX_ALBUM_ATTACHMENTS = 10` and the
+  backend rejects more than ten. `messenger.css` must not grow per-count grid
+  templates again. The shared `Lightbox` chrome is tap-toggled (no idle timer),
+  closes with a back arrow (not a backdrop tap) and pages with full-height edge
+  zones instead of chevrons.
 - **Channel switching**: `channelSlug` must be in the `loadBoard` effect deps in
   `apps/web/src/pages/Board.tsx`. Missing it = stale threads on channel nav.
 - **Releases**: do NOT bump `VERSION`, edit `CHANGELOG.md` or tag by hand — release-please

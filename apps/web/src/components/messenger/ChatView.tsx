@@ -35,6 +35,7 @@ import { attachmentMetaOf, uploadStagedAttachment } from "./attachmentUpload";
 import { cacheAttachmentUrl } from "./attachmentBlobCache";
 import { MediaSendPreview } from "./MediaSendPreview";
 import { releaseStaged, stageFile, stageFiles, validatePickedFiles, type StagedAttachment } from "./mediaStaging";
+import { MAX_ALBUM_ATTACHMENTS } from "./attachmentAlbum";
 import {
   forgetStagedBatch,
   rememberStagedBatch,
@@ -528,9 +529,10 @@ export const ChatView = memo(function ChatView({
     const conversationId = conversation?.id;
     if (!conversationId || items.length === 0) return;
 
-    // Telegram's album limit, same as the renderer's mosaic. A retry owns one
+    // Telegram's album limit, shared with the renderer's mosaic (and the
+    // backend, which rejects more than ten attachments). A retry owns one
     // stored chunk, so it is always a single message.
-    const chunkSize = 6;
+    const chunkSize = MAX_ALBUM_ATTACHMENTS;
     const chunks: StagedAttachment[][] = reuseClientId
       ? [items]
       : [];

@@ -24,7 +24,6 @@ describe("MessengerLightbox", () => {
     expect(document.body.querySelector(".msg-lightbox-counter")).toHaveTextContent("/ 3");
     expect(document.body.querySelector('[aria-label="Закрыть"]')).toBeInTheDocument();
     expect(document.body.querySelector('[aria-label="Скачать"]')).toBeInTheDocument();
-    expect(document.body.querySelector('[aria-label="Сбросить масштаб"]')).toBeInTheDocument();
     expect(document.body.querySelectorAll(".msg-lightbox-slide")).toHaveLength(3);
     expect(document.body.querySelectorAll(".msg-lightbox-thumbnail")).toHaveLength(3);
   });
@@ -50,11 +49,17 @@ describe("MessengerLightbox", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("closes when clicking the stage outside slides and controls", () => {
+  it("toggles the chrome on a stage tap instead of closing", () => {
     const onClose = vi.fn();
     render(<MessengerLightbox attachments={attachments} initialIndex={0} onClose={onClose} />);
-    fireEvent.mouseDown(document.body.querySelector(".msg-lightbox")!);
-    expect(onClose).toHaveBeenCalledTimes(1);
+    const stage = document.body.querySelector(".msg-lightbox")!;
+    const topbar = () => document.body.querySelector(".msg-lightbox-topbar")!;
+
+    fireEvent.click(stage);
+    expect(topbar().className).toContain("is-hidden");
+    fireEvent.click(stage);
+    expect(topbar().className).not.toContain("is-hidden");
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("does not close when clicking a slide", () => {
@@ -64,9 +69,13 @@ describe("MessengerLightbox", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("keeps the zoom reset disabled at scale 1", () => {
+  it("offers full-height edge zones instead of chevron buttons", () => {
+    // Navigation itself is covered by Lightbox.test.tsx (embla is stubbed
+    // there); this suite runs the real carousel, which never initialises in
+    // jsdom. What matters here is the messenger wiring: no chevrons, edges on.
     render(<MessengerLightbox attachments={attachments} initialIndex={0} onClose={vi.fn()} />);
-    const reset = document.body.querySelector('[aria-label="Сбросить масштаб"]') as HTMLButtonElement;
-    expect(reset.disabled).toBe(true);
+    expect(document.body.querySelector(".msg-lightbox-arrow")).toBeNull();
+    expect(document.body.querySelector(".msg-lightbox-edge.prev")).toBeInTheDocument();
+    expect(document.body.querySelector(".msg-lightbox-edge.next")).toBeInTheDocument();
   });
 });
