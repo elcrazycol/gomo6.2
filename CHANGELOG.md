@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.46.0](https://github.com/elcrazycol/gomo6.2/compare/v2.45.0...v2.46.0) (2026-12-01)
+
+
+### Features
+
+* **messenger:** редизайн мессенджера. медиа, альбомы и лайтбокс([#619](https://github.com/elcrazycol/gomo6.2/issues/619)) ([4d23fb6](https://github.com/elcrazycol/gomo6.2/commit/4d23fb678dd1974bfaab3e44e05ae80bbd4c2936))
+
 ## [2.45.0](https://github.com/elcrazycol/gomo6.2/compare/v2.44.0...v2.45.0) (2026-11-29)
 
 
