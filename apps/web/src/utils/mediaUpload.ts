@@ -1,6 +1,7 @@
 import { api } from "@/integrations/api/compat";
 import { apiClient } from "@/integrations/api/client";
 import { storageUrl, uploadFile } from "@/utils/storage";
+import { dataUrlToBlob } from "@/utils/dataUrl";
 import { prepareMessengerImage } from "@/lib/imageProcessing";
 import { openVideoEditor } from "@/stores/videoEditorStore";
 import type { VideoEdit } from "@/components/videoEditor/types";
@@ -361,15 +362,6 @@ export const uploadAttachments = async (
   }
 
   return results;
-};
-
-const dataUrlToBlob = (dataUrl: string): Blob => {
-  const [header, base64] = dataUrl.split(",");
-  const mime = header.match(/^data:([^;]+)/)?.[1] || "application/octet-stream";
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-  return new Blob([bytes], { type: mime });
 };
 
 /**

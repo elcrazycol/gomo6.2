@@ -49,6 +49,7 @@ import { isMessengerTextEmpty, messengerPlainPreview, messengerTextToCopy, messe
 import type { Attachment, MessageView } from "./types";
 import { indexById } from "./core/messageModel";
 import { flushDrafts, readDraft, writeDraft } from "./core/drafts";
+import { dataUrlExtension, dataUrlToBlob } from "@/utils/dataUrl";
 
 /**
  * The optimistic attachment of a staged file: a `local:` placeholder URL (never
@@ -500,9 +501,12 @@ export const ChatView = memo(function ChatView({
     dataUrl: string,
   ): Promise<StagedAttachment[]> => {
     try {
-      const blob = await (await fetch(dataUrl)).blob();
-      const name = `${item.file.name.replace(/\.[^.]+$/, "")}.png`;
-      const staged = await stageFile(new File([blob], name, { type: "image/png" }));
+      // Decode in memory, never `fetch(dataUrl)`: the production CSP sets
+      // `connect-src 'self' wss: …` without `data:`, so fetching the canvas
+      // output was blocked and every edit failed with «Не удалось сохранить фото».
+      const blob = dataUrlToBlob(dataUrl);
+      const name = `${item.file.name.replace(/\.[^.]+$/, "")}.${dataUrlExtension(dataUrl)}`;
+      const staged = await stageFile(new File([blob], name, { type: blob.type || "image/png" }));
       const next = stagedItems.map((candidate) => {
         if (candidate.id !== item.id) return candidate;
         releaseStaged(candidate);
