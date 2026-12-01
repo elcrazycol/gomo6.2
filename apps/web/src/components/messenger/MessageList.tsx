@@ -89,6 +89,12 @@ import {
  */
 const FOLLOW_SLACK = 100;
 /**
+ * How many commits the open placement may wait for the window to become
+ * scrollable (a warm cache or an in-flight page mounts fewer rows than the
+ * viewport). Past this, the placement settles where it is.
+ */
+const INITIAL_PLACEMENT_ATTEMPTS = 5;
+/**
  * The band around the bottom trigger in which native scroll snapping is armed
  * (Telegram's `BOTTOM_SNAP_THRESHOLD`). Outside it the reader is exploring
  * history and snapping must not pull them back.
@@ -463,13 +469,22 @@ export const MessageList = memo(
       if (unreadKey) {
         const at = messages.findIndex((message) => messageKey(message) === unreadKey);
         if (at >= 0) {
+          // The marker almost always sits inside the window the chat would open
+          // with anyway, so follow the tail there: whatever page lands later
+          // simply extends the window, instead of the first key pinning it to a
+          // handful of rows from a thin warm cache.
+          const tailStart = Math.max(0, messages.length - INITIAL_WINDOW);
           return {
-            window: windowFromSlice(
-              messages,
-              at,
-              Math.min(messages.length, at + INITIAL_WINDOW),
-              false,
-            ),
+            window:
+              at >= tailStart
+                ? { first: null, last: null }
+                : {
+                    // A long unread backlog: mount history above the divider too,
+                    // so the chat opens on the first unread with context behind
+                    // it, not on a bare edge.
+                    first: messageKey(messages[Math.max(0, at - ANCHOR_BEFORE)]),
+                    last: null,
+                  },
             restore: null as MessageScrollAnchor | null,
             unreadKey,
           };
@@ -490,6 +505,16 @@ export const MessageList = memo(
     const followingRef = useRef(initial.restore === null);
     const [following, setFollowing] = useState(initial.restore === null);
     const [unread, setUnread] = useState(0);
+    /**
+     * Whether the "to the newest message" pill is offered. It follows the
+     * gesture: it slides in when the reader moves DOWN the history away from the
+     * bottom and steps aside as soon as they scroll back up, so it never sits
+     * there as a permanent decoration. Opening a chat away from the bottom (a
+     * restored position or the unread marker) counts as "you are down here".
+     */
+    const [bottomHint, setBottomHint] = useState(initial.restore !== null);
+    const bottomHintRef = useRef(initial.restore !== null);
+    const lastScrollTopRef = useRef<number | null>(null);
     const [flashId, setFlashId] = useState<string | null>(null);
     const [jumpNonce, setJumpNonce] = useState(0);
 
@@ -549,6 +574,8 @@ export const MessageList = memo(
     } | null>(null);
 
     const didInitialPositionRef = useRef(false);
+    /** Commits spent waiting for a mountable window before the open placement settles. */
+    const initialPlacementAttemptsRef = useRef(0);
     const pendingJumpRef = useRef<{ id: string; attempts: number } | null>(null);
     /** A "take me to the newest message" request the commit has to serve. */
     const pendingBottomGlideRef = useRef(false);
@@ -866,11 +893,22 @@ export const MessageList = memo(
      * own geometry. Only the transition is applied, so an ordinary scroll pass
      * costs one read pair and no React work.
      */
+    const showBottomHint = useCallback((value: boolean) => {
+      if (bottomHintRef.current === value) return;
+      bottomHintRef.current = value;
+      setBottomHint(value);
+    }, []);
+
     const updateFollowing = useCallback(() => {
       const scroller = scrollerRef.current;
       if (!scroller) return;
       const isFollowing =
         scroller.scrollHeight - readContainerScrollTop(scroller) - scroller.clientHeight <= FOLLOW_SLACK;
+      // At the newest message there is nothing to jump to — hide the pill even
+      // when the follow state itself does not change. (Scrolling down inside the
+      // bottom band, or the browser snapping to the bottom, otherwise leaves the
+      // hint set and the button pops up exactly where it must not.)
+      if (isFollowing) showBottomHint(false);
       if (isFollowing === followingRef.current) return;
       // An arrival in flight: the reader is following, the position is briefly
       // further from the bottom than the slack. Leaving the follow state here is
@@ -899,7 +937,7 @@ export const MessageList = memo(
           last: newest ? messageKey(newest) : current.last,
         }));
       }
-    }, []);
+    }, [showBottomHint]);
 
     /**
      * The reader is scrolling: publishes Telegram's `is-scrolling-messages` on
@@ -984,7 +1022,16 @@ export const MessageList = memo(
         perfMark(PERF_SCROLL_PASS_START);
         const scroller = scrollerRef.current;
         if (!scroller) return;
-        bestPositionRef.current = readContainerScrollTop(scroller);
+        const position = readContainerScrollTop(scroller);
+        bestPositionRef.current = position;
+        // The pill follows the gesture: down the history it slides in, back up
+        // it steps aside. One comparison per pass, and React only hears about a
+        // flip, never about the individual frames.
+        const previous = lastScrollTopRef.current;
+        lastScrollTopRef.current = position;
+        if (previous !== null && Math.abs(position - previous) > 1) {
+          showBottomHint(position > previous);
+        }
         updateFollowing();
         syncBottomSnap();
         markScrolling();
@@ -992,7 +1039,7 @@ export const MessageList = memo(
         prefetchOlder();
         perfMeasure("gomo6:scroll-pass-ms", PERF_SCROLL_PASS_START);
       });
-    }, [armRest, updateFollowing, syncBottomSnap, markScrolling, updateStickyDate, prefetchOlder]);
+    }, [armRest, updateFollowing, syncBottomSnap, markScrolling, updateStickyDate, prefetchOlder, showBottomHint]);
 
     // ── Pointer/touch gate ─────────────────────────────────────────────
     // A release can happen outside the list (a flick that ends off-screen), so
@@ -1086,8 +1133,11 @@ export const MessageList = memo(
       // would read the ref after it has already been advanced.
       if (prevTail !== null && tailKey !== prevTail && messages.length > prevLen && !followingRef.current) {
         setUnread((count) => count + (messages.length - prevLen));
+        // New arrivals are exactly what the pill is for: offer it even if the
+        // reader last moved up (it hides again on their next upward gesture).
+        showBottomHint(true);
       }
-    }, [messages, tailKey]);
+    }, [messages, tailKey, showBottomHint]);
 
     // ── The single writer ──────────────────────────────────────────────
     // One commit, one decision, one `scrollTop` write — inside one forced reflow
@@ -1169,7 +1219,22 @@ export const MessageList = memo(
         let glideDirection: ScrollDirection | undefined;
 
         if (isFirstCommit) {
-          didInitialPositionRef.current = true;
+          // The first commit can land on a window that is still mounting — the
+          // warm cache (a handful of rows) or a page that is in flight. Such a
+          // list is shorter than the viewport, so the write below clamps to 0
+          // and the reader is left at the very top once the rest of the page
+          // arrives. Keep the placement pending until there is something to
+          // scroll, with a small budget so a genuinely short chat settles too.
+          const canScroll = scroller.scrollHeight > scroller.clientHeight + 1;
+          const settlePlacement = () => {
+            if (canScroll) {
+              didInitialPositionRef.current = true;
+              return;
+            }
+            initialPlacementAttemptsRef.current += 1;
+            didInitialPositionRef.current =
+              initialPlacementAttemptsRef.current >= INITIAL_PLACEMENT_ATTEMPTS;
+          };
           const row = restore ? findRowByKey(rows, restore.key) : null;
           if (row && restore) {
             nextScrollTop = Math.max(0, row.offsetTop - restore.offset);
@@ -1178,17 +1243,37 @@ export const MessageList = memo(
             // scrolls (which is exactly the state they are already in).
             followingRef.current = false;
             setFollowing(false);
+            showBottomHint(true);
+            settlePlacement();
           } else {
             // Where the unread messages begin is a better place to open than the
             // bottom: the reader sees what is new, and the newest messages are
             // one FAB press away (Telegram opens at the first unread).
             const divider = scroller.querySelector<HTMLElement>(".chat-unread-divider");
             if (divider) {
-              nextScrollTop = Math.max(0, divider.offsetTop - UNREAD_DIVIDER_TOP);
-              followingRef.current = false;
-              setFollowing(false);
+              const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+              nextScrollTop = Math.min(
+                Math.max(0, divider.offsetTop - UNREAD_DIVIDER_TOP),
+                maxScroll,
+              );
+              if (nextScrollTop >= maxScroll - AT_BOTTOM_THRESHOLD) {
+                // The unread block is shorter than the viewport, so placing the
+                // marker lands on the bottom: the reader is following the tail,
+                // and the "to the newest" pill must not be offered.
+                followingRef.current = true;
+                setFollowing(true);
+                showBottomHint(false);
+              } else {
+                followingRef.current = false;
+                setFollowing(false);
+                showBottomHint(true);
+              }
+              settlePlacement();
             } else {
+              // Nothing to place against: pinning to the bottom is exact even in
+              // a short list, so this one is always final.
               pin = true;
+              didInitialPositionRef.current = true;
             }
           }
         } else if (pendingJump) {
@@ -1363,6 +1448,7 @@ export const MessageList = memo(
       syncBottomSnap,
       updateStickyDate,
       armRest,
+      showBottomHint,
     ]);
 
     // ── Jump to a message (pinned banner, quoted reply) ────────────────
@@ -1513,6 +1599,7 @@ export const MessageList = memo(
         followingRef.current = true;
         setFollowing(true);
         setUnread(0);
+        showBottomHint(false);
         pendingJumpRef.current = null;
         return;
       }
@@ -1521,18 +1608,21 @@ export const MessageList = memo(
       followingRef.current = true;
       setFollowing(true);
       setUnread(0);
+      showBottomHint(false);
       pendingJumpRef.current = null;
       pinnedTailRef.current = null;
       pendingBottomGlideRef.current = true;
       // A glide across thousands of pixels reads as a hang: the window is
       // re-seeded to the newest rows and the position lands in one frame.
       setWindow(tailKeyWindow(list, RESET_WINDOW));
-    }, []);
+    }, [showBottomHint]);
 
     const jumpToMessage = useCallback((messageId: string) => {
       const list = messagesRef.current;
       followingRef.current = false;
       setFollowing(false);
+      // A jump is a downward move in spirit: the way back is offered.
+      showBottomHint(true);
       pinnedTailRef.current = null;
       const at = list.findIndex((message) => message.id === messageId);
       if (at >= 0) {
@@ -1547,7 +1637,7 @@ export const MessageList = memo(
         void loadMoreMessages(conversationIdRef.current);
       }
       setJumpNonce((nonce) => nonce + 1);
-    }, [loadMoreMessages]);
+    }, [loadMoreMessages, showBottomHint]);
 
     useImperativeHandle(
       ref,
@@ -1642,7 +1732,7 @@ export const MessageList = memo(
           </div>
         </div>
 
-        {!following && (
+        {bottomHint && (
           <button
             type="button"
             className={`scroll-to-bottom-btn${unread > 0 ? " has-new" : ""}`}

@@ -89,20 +89,30 @@ describe("UserInfoPanel", () => {
     expect(screen.getByText("Алиса")).toBeInTheDocument();
     expect(screen.getByText("@alice")).toBeInTheDocument();
     expect(screen.getByText("в сети")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Профиль" })).toBeInTheDocument();
-    // The notification switch is on by default.
-    expect(screen.getByRole("button", { name: /Уведомления/ })).toHaveAttribute("aria-pressed", "false");
+    // The @username is the only way into the profile — no duplicate wide button.
+    expect(screen.queryByRole("link", { name: "Профиль" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /@alice/ })).toHaveAttribute("href", "/profile/user-1");
+    // The switches moved behind the three dots: closed, nothing is on the page.
+    expect(screen.getByRole("button", { name: "Ещё" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /уведомления/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Заблокировать/ })).not.toBeInTheDocument();
   });
+
+  const openMenu = async () => {
+    fireEvent.keyDown(screen.getByRole("button", { name: "Ещё" }), { key: "Enter" });
+    return screen.findByRole("menuitem", { name: /уведомления/i });
+  };
 
   it("mutes optimistically and persists the choice", async () => {
     render(<UserInfoPanel {...baseProps} />);
 
-    fireEvent.click(screen.getByRole("button", { name: /Уведомления/ }));
+    fireEvent.click(await openMenu());
 
     await waitFor(() => expect(api.setMuted).toHaveBeenCalledWith("conv-1", true));
     expect(store.setConversationMuted).toHaveBeenCalledWith("conv-1", true);
-    expect(screen.getByRole("button", { name: /Уведомления/ })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText("Выключены")).toBeInTheDocument();
+    // The item now offers the way back (the menu closes on select, so reopen it).
+    await openMenu();
+    expect(screen.getByRole("menuitem", { name: /Включить уведомления/ })).toBeInTheDocument();
   });
 
   it("shows shared media and jumps to the message it came from", async () => {
@@ -145,8 +155,9 @@ describe("UserInfoPanel", () => {
     render(<UserInfoPanel {...baseProps} />);
     await waitFor(() => expect(api.listBlocks).toHaveBeenCalled());
 
-    fireEvent.click(screen.getByRole("button", { name: /^Заблокировать/ }));
-    // The destructive row opens a confirmation, it does not block immediately.
+    await openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: /Заблокировать/ }));
+    // The destructive item opens a confirmation, it does not block immediately.
     expect(api.blockUser).not.toHaveBeenCalled();
     expect(screen.getByText("Заблокировать @alice?")).toBeInTheDocument();
 
@@ -162,10 +173,81 @@ describe("UserInfoPanel", () => {
     ]);
     render(<UserInfoPanel {...baseProps} />);
 
-    await waitFor(() => expect(screen.getByRole("button", { name: /Разблокировать/ })).toBeInTheDocument());
-    fireEvent.click(screen.getByRole("button", { name: /Разблокировать/ }));
+    await waitFor(() => expect(api.listBlocks).toHaveBeenCalled());
+    await openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: /Разблокировать/ }));
     await waitFor(() => expect(api.unblockUser).toHaveBeenCalledWith("user-1"));
     expect(store.setConversationBlockedByMe).toHaveBeenCalledWith("conv-1", false);
     expect(store.loadConversations).toHaveBeenCalledWith({ force: true });
+  });
+
+  it("closes from the mobile page back arrow", () => {
+    const onClose = vi.fn();
+    render(<UserInfoPanel {...baseProps} onClose={onClose} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Назад" }));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  // jsdom has no PointerEvent, so the gesture is driven with plain events that
+  // carry the coordinates React reads.
+  function firePointer(
+    element: Element,
+    type: "pointerdown" | "pointermove" | "pointerup",
+    init: { clientX: number; clientY?: number },
+  ) {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.assign(event, {
+      pointerId: 1,
+      pointerType: "touch",
+      button: 0,
+      clientY: 200,
+      ...init,
+    });
+    fireEvent(element, event);
+  }
+
+  function mockPageMode() {
+    return vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({
+          matches: query === "(max-width: 980px)",
+          media: query,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        }) as unknown as MediaQueryList,
+    );
+  }
+
+  it("closes when the page is dragged back past the threshold", () => {
+    const onClose = vi.fn();
+    const matchMedia = mockPageMode();
+    render(<UserInfoPanel {...baseProps} onClose={onClose} />);
+
+    const panel = screen.getByLabelText("Информация о чате");
+    firePointer(panel, "pointerdown", { clientX: 20 });
+    firePointer(panel, "pointermove", { clientX: 340 });
+    firePointer(panel, "pointerup", { clientX: 340 });
+
+    expect(onClose).toHaveBeenCalled();
+    matchMedia.mockRestore();
+  });
+
+  it("snaps back when the drag is too short", () => {
+    const onClose = vi.fn();
+    const matchMedia = mockPageMode();
+    render(<UserInfoPanel {...baseProps} onClose={onClose} />);
+
+    const panel = screen.getByLabelText("Информация о чате");
+    firePointer(panel, "pointerdown", { clientX: 20 });
+    firePointer(panel, "pointermove", { clientX: 50 });
+    firePointer(panel, "pointerup", { clientX: 50 });
+
+    expect(onClose).not.toHaveBeenCalled();
+    matchMedia.mockRestore();
   });
 });

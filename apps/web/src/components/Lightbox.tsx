@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import useEmblaCarousel from "embla-carousel-react";
-import { X, Download, ZoomOut, ChevronLeft, ChevronRight, Scissors, Trash2 } from "lucide-react";
+import { ArrowLeft, Download, Scissors, Trash2 } from "lucide-react";
 import { storageUrl } from "@/utils/storage";
 import { parseImageMeta, useAuthenticatedAttachmentUrl } from "@/components/messenger/attachmentMedia";
 import type { Attachment } from "@/components/messenger/types";
@@ -51,12 +51,10 @@ export type LightboxProps = {
   onDeleteItem?: (index: number) => void;
   /** Accessible label / tooltip for the delete action. */
   deleteLabel?: string;
-  /** Telegram-style idle chrome: hide the top bar, arrows and thumbnails after
-      a few seconds without interaction; any pointer/key activity brings them
-      back. On by default across the app — opt out with `false`. */
+  /** Telegram-style chrome: a tap on the stage hides the top bar and the
+      thumbnail strip, another tap brings them back. On by default across the
+      app — opt out with `false`, which pins the chrome in place. */
   autoHideControls?: boolean;
-  /** Idle delay before the chrome fades, in milliseconds. */
-  controlsHideDelay?: number;
   /** An avatar morph is in flight (components/profile/AvatarMorph). "open" hides
       the photo and the chrome so the flying image is the only thing on screen;
       "close" additionally fades the whole viewer out, so the page comes back
@@ -116,19 +114,29 @@ type LightboxSlideProps = {
 };
 
 function LightboxSlide({ item, bucket, index, active, enabled, zoom, pan, onZoom, onPan, onOriginalLoaded }: LightboxSlideProps) {
-  const url = useLightboxItemUrl(item, bucket, item.url, enabled);
+  const isImage = item.type === "image";
+  const meta = useMemo(() => parseImageMeta(toAttachment(item)), [item]);
+  // Progressive load, like Telegram: the sharp feed preview is already in
+  // memory, so the viewer opens on it immediately while the full-size original
+  // downloads in the background and silently replaces it.
+  const previewKey = isImage && meta.preview_key && meta.preview_key !== item.url ? meta.preview_key : null;
+  const previewUrl = useLightboxItemUrl(item, bucket, previewKey ?? item.url, enabled && Boolean(previewKey));
+  const originalUrl = useLightboxItemUrl(item, bucket, item.url, enabled);
+  const url = originalUrl ?? previewUrl;
+  // A clip shows its poster until its own bytes arrive.
+  const posterKey = !isImage && meta.preview_key ? meta.preview_key : null;
+  const posterUrl = useLightboxItemUrl(item, bucket, posterKey ?? item.url, enabled && Boolean(posterKey));
   const mediaRef = useRef<HTMLImageElement | HTMLVideoElement | null>(null);
   const dragRef = useRef<{ pointerId: number; lastX: number; lastY: number } | null>(null);
   const panRef = useRef(pan);
   const [isAnimating, setIsAnimating] = useState(false);
   panRef.current = pan;
 
-  const isImage = item.type === "image";
   const isZoomed = zoom > MIN_ZOOM;
 
   useEffect(() => {
-    if (url) onOriginalLoaded(index, url);
-  }, [index, url, onOriginalLoaded]);
+    if (originalUrl) onOriginalLoaded(index, originalUrl);
+  }, [index, originalUrl, onOriginalLoaded]);
 
   useEffect(() => {
     const el = mediaRef.current;
@@ -217,7 +225,7 @@ function LightboxSlide({ item, bucket, index, active, enabled, zoom, pan, onZoom
           <video
             ref={mediaRef as React.RefObject<HTMLVideoElement>}
             src={url}
-            poster={item.poster}
+            poster={item.poster ?? posterUrl ?? undefined}
             controls={!item.animated}
             muted={item.animated}
             loop={item.animated}
@@ -252,7 +260,7 @@ function LightboxThumbnail({ item, bucket, index, active, onSelect }: { item: Li
 
 // ─── Unified Lightbox ────────────────────────────────────────────────────────
 
-export function Lightbox({ items, initialIndex = 0, onClose, onEditImage, startInEditMode = false, bucket = "content", onDeleteItem, deleteLabel = "Удалить", autoHideControls = true, controlsHideDelay = 3000, morph = null }: LightboxProps) {
+export function Lightbox({ items, initialIndex = 0, onClose, onEditImage, startInEditMode = false, bucket = "content", onDeleteItem, deleteLabel = "Удалить", autoHideControls = true, morph = null }: LightboxProps) {
   // A morph is a one-way door for the entrance animation: once the photo has
   // flown in, the slide must never play its own fade/scale again. Dropping
   // `is-morphing` at the end of the flight used to restart it, which is exactly
@@ -361,56 +369,40 @@ export function Lightbox({ items, initialIndex = 0, onClose, onEditImage, startI
     setPan(next.pan);
   }, [zoom, pan]);
 
-  // ── Telegram-style idle chrome ────────────────────────────────────────────
-  // The top bar, arrows, thumbnails and hint fade out after a few idle seconds
-  // so only the photo remains; any pointer/key activity brings them back.
+  // ── Telegram-style chrome ────────────────────────────────────────────────
+  // A tap on the photo (or anywhere on the stage) hides the top bar and the
+  // thumbnail strip; another tap brings them back. Nothing hides on a timer —
+  // the viewer only ever shows what the reader asked for.
   const [controlsVisible, setControlsVisible] = useState(true);
-  const controlsTimerRef = useRef<number | null>(null);
-  const isEditingRef = useRef(isEditing);
-  isEditingRef.current = isEditing;
-
-  const clearControlsTimer = useCallback(() => {
-    if (controlsTimerRef.current !== null) {
-      window.clearTimeout(controlsTimerRef.current);
-      controlsTimerRef.current = null;
-    }
-  }, []);
-
-  const revealControls = useCallback(() => {
-    if (!autoHideControls) return;
-    setControlsVisible(true);
-    clearControlsTimer();
-    controlsTimerRef.current = window.setTimeout(() => {
-      controlsTimerRef.current = null;
-      if (!isEditingRef.current) setControlsVisible(false);
-    }, controlsHideDelay);
-  }, [autoHideControls, clearControlsTimer, controlsHideDelay]);
+  const toggleControls = useCallback(() => setControlsVisible((visible) => !visible), []);
 
   useEffect(() => {
-    // Keep the chrome on screen while editing — the editor owns the screen.
-    if (!autoHideControls || isEditing) {
-      clearControlsTimer();
-      setControlsVisible(true);
-      return clearControlsTimer;
-    }
-    revealControls();
-    return clearControlsTimer;
-  }, [autoHideControls, isEditing, revealControls, clearControlsTimer]);
+    // The editor owns the screen: keep the chrome out of its way, and never
+    // toggle it from a tap meant for a brush stroke.
+    if (isEditing) setControlsVisible(false);
+  }, [isEditing]);
 
   const chromeHidden = autoHideControls && !controlsVisible;
+
+  // Leaving the editor always brings the viewer chrome back: it was hidden on
+  // purpose while the editor owned the screen.
+  const closeEditor = useCallback(() => {
+    setIsEditing(false);
+    setControlsVisible(true);
+  }, []);
 
   const handleApplyEdit = useCallback((dataUrl: string) => {
     setLocalItems((prev) => prev.map((item, i) => (i === selectedIndex ? { ...item, url: dataUrl, meta: null } : item)));
     onEditImage?.(selectedIndex, dataUrl);
-    setIsEditing(false);
-  }, [onEditImage, selectedIndex]);
+    closeEditor();
+  }, [onEditImage, selectedIndex, closeEditor]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       // Let a higher layer (e.g. a confirm dialog stacked over the lightbox)
       // own the key first — Radix marks it handled via preventDefault.
       if (event.defaultPrevented) return;
-      revealControls();
+      setControlsVisible(true);
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.key === "Escape") return onClose();
       if (isEditing) return;
@@ -422,16 +414,25 @@ export function Lightbox({ items, initialIndex = 0, onClose, onEditImage, startI
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose, zoom, isImage, scrollTo, selectedIndex, localItems.length, zoomAroundCenter, resetZoom, isEditing, revealControls]);
+  }, [onClose, zoom, isImage, scrollTo, selectedIndex, localItems.length, zoomAroundCenter, resetZoom, isEditing]);
 
-  const handleRootMouseDown = (event: React.MouseEvent<HTMLDivElement>) => {
+  // A tap on the stage toggles the chrome (Telegram's model). Closing is the
+  // back arrow or Escape — clicking the dark backdrop must not dismiss the
+  // viewer, or the same gesture would fight the hide/show toggle.
+  const handleStageClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (isEditing || !autoHideControls) return;
+    // The second click of a double-click belongs to the zoom gesture.
+    if (event.detail > 1) return;
     const target = event.target as HTMLElement | null;
-    if (!target || target.closest(".msg-lightbox-slide,.msg-lightbox-topbar,.msg-lightbox-arrow,.msg-lightbox-thumbnails")) return;
-    if (isEditing) return;
-    onClose();
+    if (target?.closest(".msg-lightbox-topbar,.msg-lightbox-thumbnails,.msg-lightbox-edge")) return;
+    toggleControls();
   };
   const currentOriginal = originalUrls[selectedIndex];
-  const showArrows = localItems.length > 1;
+  // The chevrons are gone: the whole left/right edge of the screen is a tap
+  // zone, exactly like Telegram's full-height navigation strips.
+  const showEdges = localItems.length > 1 && !isEditing && zoom === MIN_ZOOM;
+  const goPrev = () => scrollTo(Math.max(0, selectedIndex - 1));
+  const goNext = () => scrollTo(Math.min(localItems.length - 1, selectedIndex + 1));
   // Hook is called unconditionally (rules of hooks); only resolved while editing.
   // The editor is gated off the messenger auth bucket, so skipping the fetch
   // there avoids a duplicate authenticated original-blob request.
@@ -443,13 +444,15 @@ export function Lightbox({ items, initialIndex = 0, onClose, onEditImage, startI
       role="dialog"
       aria-modal="true"
       aria-label="Просмотр медиа"
-      onMouseDown={handleRootMouseDown}
-      onPointerMove={autoHideControls ? revealControls : undefined}
-      onPointerDown={autoHideControls ? revealControls : undefined}
-      onWheel={autoHideControls ? revealControls : undefined}
+      onClick={handleStageClick}
     >
       <div className={`msg-lightbox-topbar${chromeHidden ? " is-hidden" : ""}`}>
-        <span className="msg-lightbox-counter">{selectedIndex + 1} / {localItems.length}</span>
+        <div className="msg-lightbox-topbar-left">
+          <button type="button" className="msg-lightbox-action" onClick={onClose} aria-label="Закрыть" title="Назад (Esc)">
+            <ArrowLeft size={20} />
+          </button>
+          <span className="msg-lightbox-counter">{selectedIndex + 1} / {localItems.length}</span>
+        </div>
         <div className="msg-lightbox-actions">
           {onDeleteItem && (
             <button type="button" className="msg-lightbox-action is-danger" onClick={() => onDeleteItem(selectedIndex)} aria-label={deleteLabel} title={deleteLabel}>
@@ -462,14 +465,26 @@ export function Lightbox({ items, initialIndex = 0, onClose, onEditImage, startI
             </button>
           )}
           <a className={`msg-lightbox-action${currentOriginal ? "" : " is-disabled"}`} href={currentOriginal ?? undefined} download={current?.name} aria-label="Скачать" onClick={(event) => { if (!currentOriginal) event.preventDefault(); }}><Download size={18} /></a>
-          <button type="button" className="msg-lightbox-action" onClick={resetZoom} disabled={zoom === MIN_ZOOM} aria-label="Сбросить масштаб" title="Сбросить масштаб (0)"><ZoomOut size={18} /></button>
-          <button type="button" className="msg-lightbox-action" onClick={onClose} aria-label="Закрыть" title="Закрыть (Esc)"><X size={18} /></button>
         </div>
       </div>
-      {showArrows && !isEditing && <>
-        <button type="button" className={`msg-lightbox-arrow prev${chromeHidden ? " is-hidden" : ""}`} onClick={() => scrollTo(Math.max(0, selectedIndex - 1))} aria-label="Предыдущее фото" disabled={zoom > MIN_ZOOM}><ChevronLeft size={26} /></button>
-        <button type="button" className={`msg-lightbox-arrow next${chromeHidden ? " is-hidden" : ""}`} onClick={() => scrollTo(Math.min(localItems.length - 1, selectedIndex + 1))} aria-label="Следующее фото" disabled={zoom > MIN_ZOOM}><ChevronRight size={26} /></button>
-      </>}
+      {showEdges && (
+        <>
+          <button
+            type="button"
+            className="msg-lightbox-edge prev"
+            onClick={(event) => { event.stopPropagation(); goPrev(); }}
+            aria-label="Предыдущее фото"
+            disabled={selectedIndex === 0}
+          />
+          <button
+            type="button"
+            className="msg-lightbox-edge next"
+            onClick={(event) => { event.stopPropagation(); goNext(); }}
+            aria-label="Следующее фото"
+            disabled={selectedIndex === localItems.length - 1}
+          />
+        </>
+      )}
       <div className="msg-lightbox-viewport" ref={emblaRef} style={isEditing ? { display: "none" } : undefined}>
         <div className="msg-lightbox-track">
           {localItems.map((item, index) => <LightboxSlide key={item.id || item.url + index} item={item} bucket={bucket} index={index} active={index === selectedIndex} enabled={Math.abs(index - selectedIndex) <= 1} zoom={index === selectedIndex ? zoom : MIN_ZOOM} pan={index === selectedIndex ? pan : IDENTITY_PAN} onZoom={handleZoom} onPan={handlePan} onOriginalLoaded={handleOriginalLoaded} />)}
@@ -478,7 +493,7 @@ export function Lightbox({ items, initialIndex = 0, onClose, onEditImage, startI
       {isEditing && current && (
         <div className="absolute inset-0 z-2">
           {currentEditSrc ? (
-            <PhotoEditor src={currentEditSrc} onApply={handleApplyEdit} onCancel={() => setIsEditing(false)} />
+            <PhotoEditor src={currentEditSrc} onApply={handleApplyEdit} onCancel={closeEditor} />
           ) : (
             <span className="msg-attachment-loading-shimmer" aria-label="Загрузка оригинала" />
           )}

@@ -14,17 +14,17 @@ function attachment(index: number): Attachment {
 }
 
 describe("chunkAttachments", () => {
-  it("keeps six attachments in one album", () => {
-    const result = chunkAttachments(Array.from({ length: 6 }, (_, index) => attachment(index)));
+  it("keeps a full Telegram album in one message", () => {
+    const result = chunkAttachments(Array.from({ length: 10 }, (_, index) => attachment(index)));
     expect(result).toHaveLength(1);
     expect(result[0]).toHaveLength(MAX_ALBUM_ATTACHMENTS);
   });
 
-  it("splits seven attachments into 6 + 1 in order", () => {
-    const result = chunkAttachments(Array.from({ length: 7 }, (_, index) => attachment(index)));
+  it("splits eleven attachments into 10 + 1 in order", () => {
+    const result = chunkAttachments(Array.from({ length: 11 }, (_, index) => attachment(index)));
     expect(result.map((chunk) => chunk.map((item) => item.id))).toEqual([
-      ["a-0", "a-1", "a-2", "a-3", "a-4", "a-5"],
-      ["a-6"],
+      ["a-0", "a-1", "a-2", "a-3", "a-4", "a-5", "a-6", "a-7", "a-8", "a-9"],
+      ["a-10"],
     ]);
   });
 

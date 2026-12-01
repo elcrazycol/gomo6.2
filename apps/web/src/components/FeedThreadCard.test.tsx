@@ -85,8 +85,8 @@ vi.mock("@/utils/mediaPlayback", () => ({
 
 vi.mock("react-router-dom", () => ({
   useNavigate: () => mockNavigateFn,
-  Link: ({ children, to, onClick }: any) => (
-    <a href={to} onClick={onClick}>
+  Link: ({ children, to, onClick, ...rest }: any) => (
+    <a href={to} onClick={onClick} {...rest}>
       {children}
     </a>
   ),
@@ -157,7 +157,7 @@ describe("FeedThreadCard", () => {
     expect(screen.getByText("This is the thread content.")).toBeInTheDocument();
     expect(screen.getByTestId("user-badge")).toHaveTextContent("testuser");
     expect(screen.getByText("2д")).toBeInTheDocument();
-    expect(screen.getByText(/test-board/)).toBeInTheDocument();
+    expect(screen.getByLabelText("в /test-board/")).toBeInTheDocument();
   });
 
   it("renders tag pills from thread tags", async () => {

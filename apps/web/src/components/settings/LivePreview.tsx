@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Heart, MessageCircle, Repeat2, Share2 } from "lucide-react";
+import { Heart, LayoutGrid, MessageCircle, Repeat2, Share2 } from "lucide-react";
 import { PublishButton } from "@/components/PublishButton";
 import { UserAvatar } from "@/components/UserAvatar";
 import { ActionButton } from "@/components/WallActionButton";
@@ -78,7 +78,7 @@ export const LivePreview = ({ publishStyle, headerBehavior, className }: LivePre
               </span>
             </div>
             <div className="flex items-center gap-2.5">
-              <PostSourceChip label="Стена" />
+              <PostSourceChip icon={<LayoutGrid className="shrink-0 text-primary" />} label="Стена" />
               <time className="text-sm font-medium tabular-nums text-muted-foreground">
                 {formatShortRelativeTime(new Date(SAMPLE_CREATED_AT), i18n.language)}
               </time>

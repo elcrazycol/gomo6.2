@@ -48,6 +48,9 @@ type imageVariantResponse struct {
 type videoVariantResponse struct {
 	PosterKey   string `json:"poster_key"`
 	ContentType string `json:"content_type"`
+	// ThumbHash is the poster's ~30-byte placeholder, so a clip's tile paints
+	// instantly like a photo instead of a flat grey box.
+	ThumbHash string `json:"thumb_hash,omitempty"`
 	// Animated marks a soundless clip (the editor's "GIF" mode) so clients can
 	// treat it like an animated image.
 	Animated bool `json:"animated,omitempty"`
@@ -55,6 +58,9 @@ type videoVariantResponse struct {
 	// does not jump while the clip loads.
 	Width  int `json:"width,omitempty"`
 	Height int `json:"height,omitempty"`
+	// Duration is the finished clip's length in seconds, so a media grid can
+	// label a video thumbnail (0:20) without downloading it again.
+	Duration float64 `json:"duration,omitempty"`
 }
 
 type StorageHandler struct {
@@ -95,6 +101,34 @@ func (h *StorageHandler) isAdmin(userID string) bool {
 	return ok
 }
 
+// allowedUploadExtensions is the server-side allow-list for every upload
+// endpoint. It is deliberately an allow-list: the client's declared MIME type
+// is never trusted, and anything outside this set is rejected before a byte is
+// stored. Types that are not safe to render inline are served as
+// `application/octet-stream; attachment` (see safeContentHeaders), so a
+// document or archive can be downloaded but never executed in the app origin.
+var allowedUploadExtensions = map[string]bool{
+	// Images
+	".jpg": true, ".jpeg": true, ".png": true, ".gif": true,
+	".webp": true,
+	// Video inputs are normalized to H.264/AAC MP4 before storing.
+	".mp4": true, ".webm": true, ".mov": true, ".m4v": true,
+	// Audio
+	".mp3": true, ".ogg": true, ".wav": true, ".flac": true,
+	".m4a": true, ".aac": true,
+	// Audio-only WebM (a voice note recorded by Chromium). Deliberately not
+	// ".webm": that extension is the video pipeline's, and an audio-only
+	// file cannot be transcoded as a video.
+	".weba": true,
+	// Documents
+	".pdf": true, ".txt": true, ".md": true,
+	// Office documents, data and archives.
+	".doc": true, ".docx": true, ".xls": true, ".xlsx": true,
+	".ppt": true, ".pptx": true, ".odt": true, ".ods": true, ".odp": true,
+	".csv": true, ".json": true, ".rtf": true, ".epub": true,
+	".zip": true, ".rar": true, ".7z": true, ".tar": true, ".gz": true,
+}
+
 // readUploadFile reads and validates a single file from multipart form.
 // Returns file data, original header, and any error.
 func (h *StorageHandler) readUploadFile(c *gin.Context) (data []byte, header *multipart.FileHeader, err error) {
@@ -109,23 +143,7 @@ func (h *StorageHandler) readUploadFile(c *gin.Context) (data []byte, header *mu
 	}
 
 	ext := strings.ToLower(filepath.Ext(header.Filename))
-	allowedTypes := map[string]bool{
-		// Images
-		".jpg": true, ".jpeg": true, ".png": true, ".gif": true,
-		".webp": true,
-		// Video inputs are normalized to H.264/AAC MP4 before storing.
-		".mp4": true, ".webm": true, ".mov": true, ".m4v": true,
-		// Audio
-		".mp3": true, ".ogg": true, ".wav": true, ".flac": true,
-		".m4a": true, ".aac": true,
-		// Audio-only WebM (a voice note recorded by Chromium). Deliberately not
-		// ".webm": that extension is the video pipeline's, and an audio-only
-		// file cannot be transcoded as a video.
-		".weba": true,
-		// Documents
-		".pdf": true, ".txt": true, ".md": true,
-	}
-	if !allowedTypes[ext] {
+	if !allowedUploadExtensions[ext] {
 		return nil, nil, fmt.Errorf("file type not allowed: %s", ext)
 	}
 
@@ -359,11 +377,13 @@ func (h *StorageHandler) UploadFileWithKey(c *gin.Context) {
 		videoVariants = &videoVariantResponse{
 			PosterKey:   key + ".poster.jpg",
 			ContentType: "video/mp4",
+			ThumbHash:   generatedVideo.PosterThumbHash,
 			// Derived from the finished file (soundless + short, or a converted
 			// .gif), never from the client's edit flag.
 			Animated: generatedVideo.IsAnimated(),
 			Width:    generatedVideo.Width,
 			Height:   generatedVideo.Height,
+			Duration: generatedVideo.Duration.Seconds(),
 		}
 	}
 
@@ -449,6 +469,15 @@ func isPreviewKey(key string) bool {
 	return strings.HasSuffix(strings.ToLower(key), ".preview.jpg")
 }
 
+// isImmutableDerivative reports whether a private uploads key is a derivative
+// that never changes after it is written (a photo preview or a video poster).
+// Those are safe to cache forever — including in the browser's HTTP cache, which
+// is what stops a re-scrolled photo from being downloaded again.
+func isImmutableDerivative(key string) bool {
+	lower := strings.ToLower(key)
+	return strings.HasSuffix(lower, ".preview.jpg") || strings.HasSuffix(lower, ".poster.jpg")
+}
+
 // isImmutableMediaKey reports whether a public object is safe to cache forever:
 // an image/video under a unique upload key. Admin-managed buckets and emoji
 // pack icons are excluded because their objects are replaced in place (the
@@ -470,6 +499,12 @@ func isImmutableMediaKey(bucket, key string) bool {
 }
 
 func attachmentKeyForLookup(key string) string {
+	// A rendered preview belongs to the attachment it was derived from: the
+	// grid asks for `<video>.poster.jpg` and the image path for
+	// `<image>.preview.jpg`, while `message_attachments.url` stores the
+	// original. Stripping the suffix is what lets the membership check find the
+	// row instead of 403ing the owner's own poster.
+	key = strings.TrimSuffix(key, ".poster.jpg")
 	return strings.TrimSuffix(key, ".preview.jpg")
 }
 
@@ -669,7 +704,7 @@ func (h *StorageHandler) ServeObject(c *gin.Context) {
 		// H2.1: legacy objects may carry a client-forged type — force unsafe
 		// types to an opaque attachment so they can never run as a document.
 		ctype, disp := safeContentHeaders(contentType)
-		if strings.HasSuffix(strings.ToLower(key), ".preview.jpg") {
+		if isImmutableDerivative(key) {
 			c.Header("Cache-Control", "private, max-age=31536000, immutable")
 		} else {
 			c.Header("Cache-Control", "private, no-store")
@@ -747,7 +782,7 @@ func (h *StorageHandler) ServeObject(c *gin.Context) {
 	}
 	c.Header("Accept-Ranges", "bytes")
 	if bucket == "uploads" {
-		if strings.HasSuffix(strings.ToLower(key), ".preview.jpg") {
+		if isImmutableDerivative(key) {
 			c.Header("Cache-Control", "private, max-age=31536000, immutable")
 		} else {
 			c.Header("Cache-Control", "private, no-store")

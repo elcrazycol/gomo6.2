@@ -113,7 +113,6 @@ interface Props {
    */
   onJumpToMessage?: (messageId: string) => void;
   peerReadAt?: string | null;
-  peerDeliveredAt?: string | null;
   /** The reader's user id — reaction labels say "Вы" for their own chip. */
   viewerId?: string;
   /** An incoming voice note started playing (drops its unheard dot). */
@@ -141,7 +140,6 @@ export const MessageBubble = memo(function MessageBubble({
   quotedMessage,
   onJumpToMessage,
   peerReadAt,
-  peerDeliveredAt,
   viewerId = "",
   onVoiceListen,
   voiceUnheard = false,
@@ -512,9 +510,11 @@ export const MessageBubble = memo(function MessageBubble({
     if (message.localStatus === "failed") {
       return <span className="status-failed" aria-label="Не отправлено">!</span>;
     }
-    if (peerReadAt) return <span className="status-double-check is-read">✓✓</span>;
-    if (peerDeliveredAt) return <span className="status-double-check">✓✓</span>;
-    return <span className="status-check">✓</span>;
+    // Two states only: one grey tick (not read yet) and two ticks in the accent
+    // colour (read). The "delivered to the device" step is deliberately gone —
+    // it read as a third, unexplained state.
+    if (peerReadAt) return <span className="status-double-check is-read" aria-label="Прочитано">✓✓</span>;
+    return <span className="status-check" aria-label="Не прочитано">✓</span>;
   };
 
   void language;

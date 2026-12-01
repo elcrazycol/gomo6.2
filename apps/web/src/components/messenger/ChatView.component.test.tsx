@@ -31,6 +31,9 @@ const { mockStore } = vi.hoisted(() => {
       error: null,
       setError: vi.fn(),
       sendMessage: vi.fn().mockResolvedValue("msg-1"),
+      insertPendingMessage: vi.fn(),
+      updateAttachmentProgress: vi.fn(),
+      failPendingMessage: vi.fn(),
       editMessage: vi.fn().mockResolvedValue(undefined),
       deleteMessage: vi.fn().mockResolvedValue(undefined),
       togglePin: vi.fn().mockResolvedValue(undefined),
@@ -177,11 +180,20 @@ vi.mock("./MessageBubble", () => ({
 
 vi.mock("./attachmentAlbum", () => ({
   chunkAttachments: (attachments: any[]) => [attachments],
-  MAX_ALBUM_ATTACHMENTS: 6,
+  MAX_ALBUM_ATTACHMENTS: 10,
 }));
 
 vi.mock("./attachmentUpload", () => ({
-  uploadFilesAsAttachments: vi.fn().mockResolvedValue([]),
+  uploadStagedAttachment: vi.fn().mockResolvedValue({ url: "u/a.jpg", type: "image", name: "a.jpg", size: 1, mime: "image/jpeg" }),
+  attachmentMetaOf: () => ({}),
+}));
+
+vi.mock("./mediaStaging", () => ({
+  validatePickedFiles: (files: File[]) => files,
+  stageFiles: vi.fn().mockResolvedValue([]),
+  stageFile: vi.fn().mockResolvedValue({}),
+  releaseStaged: vi.fn(),
+  STAGE_ACCEPT: "",
 }));
 
 function mockConversation(overrides: Record<string, unknown> = {}) {
@@ -571,7 +583,6 @@ describe("ChatView", () => {
       expect(mockStore.sendMessage).toHaveBeenCalledWith(
         "hello",
         expect.any(String),
-        undefined,
         undefined
       );
     });

@@ -101,36 +101,47 @@ export const PostCardShell = forwardRef<HTMLDivElement, PostCardShellProps>(
 );
 PostCardShell.displayName = "PostCardShell";
 
-/** Source chip ("стена", a section, a board) shown at the card's top-right. */
+/**
+ * Source marker (a section, a board, "стена") shown at the card's top-right.
+ *
+ * It is a bare icon on purpose: the header already carries the author and the
+ * timestamp, so the source only has to be recognisable at a glance — no pill,
+ * no outline. The name stays available as the hover tooltip and as the
+ * accessible label.
+ */
 interface PostSourceChipProps {
-  icon?: ReactNode;
-  label: ReactNode;
-  /** When set the chip links to that route. */
+  icon: ReactNode;
+  /** Accessible name and hover tooltip; the marker itself renders no text. */
+  label: string;
+  /** When set the marker links to that route. */
   to?: string;
   className?: string;
 }
 
 export const PostSourceChip = ({ icon, label, to, className }: PostSourceChipProps) => {
   const classes = cn(
-    "inline-flex max-w-[45vw] items-center gap-1 rounded-full border border-border bg-muted px-1.5 py-1 text-[13px] font-medium leading-none text-foreground/85 [&_svg]:text-muted-foreground/40",
+    "inline-flex h-6 w-6 shrink-0 items-center justify-center text-foreground/85 [&_svg]:h-3.5 [&_svg]:w-3.5",
     to && "transition-colors hover:text-primary",
     className,
   );
-  const inner = (
-    <>
-      {icon}
-      <span className="truncate">{label}</span>
-    </>
-  );
-
   if (to) {
     return (
-      <Link to={to} className={classes} onClick={(event) => event.stopPropagation()}>
-        {inner}
+      <Link
+        to={to}
+        className={classes}
+        title={label}
+        aria-label={label}
+        onClick={(event) => event.stopPropagation()}
+      >
+        {icon}
       </Link>
     );
   }
-  return <span className={classes}>{inner}</span>;
+  return (
+    <span className={classes} title={label} role="img" aria-label={label}>
+      {icon}
+    </span>
+  );
 };
 
 interface PostCardHeaderProps {

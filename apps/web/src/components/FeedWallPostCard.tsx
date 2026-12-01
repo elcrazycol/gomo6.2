@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Heart, MessageCircle, Repeat2, Share2 } from "lucide-react";
+import { Heart, LayoutGrid, MessageCircle, Repeat2, Share2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { api } from "@/integrations/api/compat";
@@ -132,7 +132,7 @@ export const FeedWallPostCard = ({
         isAnonymous={post.author.is_anonymous}
         avatarUrl={post.author.avatar_url}
         createdAt={post.created_at}
-        chips={<PostSourceChip label="Стена" />}
+        chips={<PostSourceChip icon={<LayoutGrid className="shrink-0 text-primary" />} label="Стена" />}
       />
 
       <MediaAttachmentsProvider

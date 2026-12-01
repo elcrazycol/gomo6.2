@@ -400,6 +400,30 @@ npx tsc --noEmit -p apps/docs/tsconfig.json
   row, one `height` transition, scroll-witness compensation, reduced-motion = instant).
   Any new UI path that deletes must keep that handshake (`deleteMessage` /
   `removeMessage` → `finalizeDeletedMessage`), never splice the row out itself.
+- **Feed media is a three-tier pipeline — never regress it.** A photo/clip shows a
+  ThumbHash placeholder, then a ≤1280px `.preview.jpg`/`.poster.jpg` derivative
+  (byte-progress ring if slower than 140 ms), then the original/clip only on
+  demand. `attachmentBlobCache` is a two-tier LRU (previews 240/48 MB and never
+  transient, heavy 32/64 MB) with single-flight loads, a 4/2-slot download
+  scheduler and progress subscribers; `useAttachmentSource` reads a cached URL
+  **synchronously on mount** and **never drops a URL while mounted**, and
+  `useLazyVisible` is a one-way latch (leaving the viewport must not abort a
+  download). Do not put `loading="lazy"` on our own `blob:` previews (it withheld
+  `onLoad` at `opacity: 0` and left photos blurred until the list was nudged), and
+  never hand a JPEG poster or an `.mp4` to a `<video>` for a still frame — album
+  tiles are `<img>`s. New derivative types must be added to `tierOf()` and
+  `isImmutableDerivative()`. See
+  [docs/wiki/MESSENGER_MEDIA_PIPELINE.md](docs/wiki/MESSENGER_MEDIA_PIPELINE.md).
+- **Albums are justified rows, never squares.** `albumLayout.ts` computes the
+  mosaic geometry (container aspect-ratio + one absolute rect per tile) from the
+  photos' own ratios, Telegram-style: every row is justified to the full width,
+  so a tile keeps its photo's proportions. Two vertical photos therefore sit side
+  by side in a taller box (the old fixed 2×1 grid cropped half of each). 5–10
+  photos are split by a DP (ten → 4+3+3); `MAX_ALBUM_ATTACHMENTS = 10` and the
+  backend rejects more than ten. `messenger.css` must not grow per-count grid
+  templates again. The shared `Lightbox` chrome is tap-toggled (no idle timer),
+  closes with a back arrow (not a backdrop tap) and pages with full-height edge
+  zones instead of chevrons.
 - **Channel switching**: `channelSlug` must be in the `loadBoard` effect deps in
   `apps/web/src/pages/Board.tsx`. Missing it = stale threads on channel nav.
 - **Releases**: do NOT bump `VERSION`, edit `CHANGELOG.md` or tag by hand — release-please
@@ -417,6 +441,7 @@ npx tsc --noEmit -p apps/docs/tsconfig.json
 [PUBLIC_IDS](docs/wiki/PUBLIC_IDS.md) · [BOT_SYSTEM_ARCHITECTURE](docs/wiki/BOT_SYSTEM_ARCHITECTURE.md) ·
 [MESSENGER_CHAT_SCROLL](docs/wiki/MESSENGER_CHAT_SCROLL.md) ·
 [MESSENGER_OUTBOX](docs/wiki/MESSENGER_OUTBOX.md) ·
+[MESSENGER_MEDIA_PIPELINE](docs/wiki/MESSENGER_MEDIA_PIPELINE.md) ·
 [REALTIME_WEBSOCKET_PATTERN](docs/wiki/REALTIME_WEBSOCKET_PATTERN.md) ·
 [PRESENCE_SYSTEM_DESIGN](docs/wiki/PRESENCE_SYSTEM_DESIGN.md) ·
 [THREAD_ATTACHMENTS_GUIDE](docs/wiki/THREAD_ATTACHMENTS_GUIDE.md) ·

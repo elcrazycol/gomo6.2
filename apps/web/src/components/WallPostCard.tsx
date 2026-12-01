@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { api } from "@/integrations/api/compat";
 import { toast } from "sonner";
 import {
-  Edit3, Heart, Loader2, MessageCircle, Pin, PinOff,
+  Edit3, Heart, LayoutGrid, Loader2, MessageCircle, Pin, PinOff,
   Repeat2, Share2, Trash2,
 } from "lucide-react";
 
@@ -365,7 +365,7 @@ export const WallPostCard = ({
           createdAt={post.created_at}
           chips={
             <>
-              <PostSourceChip label="Стена" />
+              <PostSourceChip icon={<LayoutGrid className="shrink-0 text-primary" />} label="Стена" />
               {post.is_pinned && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-primary/20 bg-primary/5 px-2.5 py-1 text-[11px] font-medium leading-none text-primary">
                   <Pin className="h-3 w-3" />

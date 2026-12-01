@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { formatFileSize, getAttachmentIcon } from "./core/display";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -11,11 +11,14 @@ import {
   parseImageMeta,
   rememberMeasuredAttachmentRatio,
   thumbHashToPlaceholderDataUrl,
-  useAuthenticatedAttachmentUrl,
+  useAttachmentSource,
+  useDelayedFlag,
+  useLazyVisible,
 } from "./attachmentMedia";
-import { AnimatedVideo } from "@/components/AnimatedVideo";
 import { MessengerLightbox } from "./MessengerLightbox";
 import { MessageMediaMosaic } from "./MessageMediaMosaic";
+import { AttachmentProgressRing } from "./AttachmentProgressRing";
+import { AnimatedBubble, VideoBubble } from "./VideoBubble";
 import { chunkAttachments } from "./attachmentAlbum";
 import { GiftDetailPanel } from "@/components/GiftDetailPanel";
 import { MessengerRichText } from "./MessengerRichText";
@@ -152,25 +155,41 @@ function AttachmentView({
 }) {
   const meta = useMemo(() => parseImageMeta(attachment), [attachment.meta]);
   const [lightboxOpen, setLightboxOpen] = useState(false);
-  const [isPreviewReady, setIsPreviewReady] = useState(false);
-  const [isNearViewport, setIsNearViewport] = useState(() => typeof IntersectionObserver === "undefined");
-  const imageRef = useRef<HTMLDivElement | null>(null);
+  const [mediaReady, setMediaReady] = useState(false);
   // A legacy image may have no derivative metadata. Keep its original out of
   // the message feed; it is fetched only after the lightbox is opened below.
   // Non-image attachments retain their existing direct-preview behavior.
-  const previewKey = meta.preview_key || (attachment.type === "image" ? "" : attachment.url);
   const shouldLazyLoadPreview = Boolean(meta.preview_key && (fitToViewport || attachment.type === "image"));
-  const previewEnabled = attachment.type === "image"
-    ? Boolean(meta.preview_key) && (isNearViewport || !shouldLazyLoadPreview)
-    : true;
-  const url = useAuthenticatedAttachmentUrl(attachment, previewKey, previewEnabled);
+  // The optimistic bubble carries the picked file's local object URL: paint it
+  // straight away and never ask storage for a row that does not exist yet.
+  const localPreviewUrl = attachment.localPreviewUrl ?? null;
+  // `local:<id>` is the placeholder URL of a not-yet-uploaded document: there
+  // is nothing to fetch, so the authenticated loader stays off.
+  const isUnuploadedFile = attachment.url.startsWith("local:");
+  // One-way latch: the download starts as the row approaches the viewport and
+  // is never aborted when it leaves again — a half-loaded photo the reader is
+  // still scrolling toward must not start over.
+  const { ref: nearRef, near } = useLazyVisible(Boolean(meta.preview_key) || attachment.type === "video");
+  const imageKey = attachment.type === "image" ? meta.preview_key || "" : "";
+  const imageEnabled = attachment.type === "image"
+    && Boolean(meta.preview_key)
+    && (near || !shouldLazyLoadPreview)
+    && !localPreviewUrl
+    && !isUnuploadedFile;
+  const source = useAttachmentSource(attachment, imageKey || attachment.url, imageEnabled);
+  const url = attachment.type === "image" ? localPreviewUrl ?? source.url : localPreviewUrl;
+  const progress = typeof attachment.uploadProgress === "number" ? attachment.uploadProgress : null;
+  const isUploading = progress !== null && progress < 100;
   const [aspectRatio, setAspectRatio] = useState(() => getAttachmentAspectRatio(attachment));
   // Placeholder: instant ThumbHash for new attachments, inline LQIP data URL
   // for legacy ones, nothing otherwise (legacy placeholder box covers it).
-  const placeholder = useMemo(
+  const computedPlaceholder = useMemo(
     () => thumbHashToPlaceholderDataUrl(meta.thumb_hash) ?? meta.lqip ?? null,
     [meta.thumb_hash, meta.lqip],
   );
+  // The local object URL is already the picture: a placeholder would only
+  // flash over it.
+  const placeholder = localPreviewUrl ? null : computedPlaceholder;
   // Reserved box: sized once from the ratio — never reflows when the keyboard
   // or URL bar changes the visual viewport (the old width formula depended on
   // viewportHeight and resized every photo on mobile while typing).
@@ -180,14 +199,14 @@ function AttachmentView({
   );
   const isVisual = attachment.type === "image" || attachment.type === "video";
   const animated = isAnimatedAttachment(attachment);
-
-  useEffect(() => {
-    const observer = meta.preview_key && typeof IntersectionObserver !== "undefined"
-      ? new IntersectionObserver(([entry]) => setIsNearViewport(entry.isIntersecting), { rootMargin: "320px" })
-      : null;
-    if (imageRef.current && observer) observer.observe(imageRef.current);
-    return () => observer?.disconnect();
-  }, [meta.preview_key]);
+  // A download ring only appears if the bytes really take a moment: a cached
+  // photo must not flash a spinner for one frame.
+  const showDownloadRing = useDelayedFlag(source.loading && !source.ready);
+  const handleVideoReady = useCallback(() => setMediaReady(true), []);
+  // `source.ready` means "bytes downloaded AND decoded" — the preview can be
+  // painted sharp on the spot, no waiting for an onLoad that a lazy, fully
+  // transparent <img> may never fire (that was the stuck-blur bug).
+  const isReady = attachment.type === "image" ? source.ready || mediaReady : mediaReady;
 
   const rememberMeasuredRatio = (ratio: number) => {
     if (ratio <= 0 || !Number.isFinite(ratio)) return;
@@ -196,51 +215,50 @@ function AttachmentView({
   };
 
   const handleImageLoad = (event: React.SyntheticEvent<HTMLImageElement>) => {
+    setMediaReady(true);
     const { naturalWidth, naturalHeight } = event.currentTarget;
     if (naturalWidth > 0 && naturalHeight > 0) {
       rememberMeasuredRatio(naturalWidth / naturalHeight);
     }
   };
 
-  const handleVideoMetadata = (event: React.SyntheticEvent<HTMLVideoElement>) => {
-    const { videoWidth, videoHeight } = event.currentTarget;
-    if (videoWidth > 0 && videoHeight > 0) {
-      rememberMeasuredRatio(videoWidth / videoHeight);
-    }
-  };
-
-  useEffect(() => {
-    setIsPreviewReady(false);
-  }, [url]);
-
   if (isVisual) {
     return (
       <div
-        ref={imageRef}
-        className={`msg-attachment-image${isPreviewReady ? " is-loaded" : " is-loading"}`}
+        ref={nearRef as React.RefObject<HTMLDivElement>}
+        className={`msg-attachment-image${isReady ? " is-loaded" : " is-loading"}${source.instant ? " is-instant" : ""}`}
         style={displayStyle}
-        aria-busy={!url}
+        aria-busy={isUploading || !isReady}
       >
         {attachment.type === "image" ? (
           <button type="button" className="msg-attachment-open" onClick={() => setLightboxOpen(true)} aria-label={`Открыть ${attachment.name}`}>
             {placeholder && <img className="msg-attachment-lqip" src={placeholder} alt="" aria-hidden="true" />}
-            {url && <img className="msg-attachment-preview" src={url} alt={attachment.name} loading="lazy" decoding="async" fetchPriority="low" onLoad={(event) => { setIsPreviewReady(true); handleImageLoad(event); }} style={{ objectFit: "contain" }} />}
+            {url && (
+              // Deliberately NOT `loading="lazy"`: these are already-decoded blob
+              // URLs we fetched ourselves, and the native hint could withhold
+              // `onLoad` for an element that starts at opacity 0.
+              <img
+                className="msg-attachment-preview"
+                src={url}
+                alt={attachment.name}
+                decoding="async"
+                onLoad={handleImageLoad}
+                style={{ objectFit: "contain" }}
+              />
+            )}
             {!url && placeholder && <span className="msg-attachment-loading-shimmer" aria-hidden="true" />}
             {!url && !placeholder && <span className="msg-attachment-legacy-placeholder" aria-hidden="true">Открыть фото</span>}
+            {showDownloadRing && <AttachmentProgressRing percent={source.progress} />}
           </button>
+        ) : localPreviewUrl ? (
+          // Optimistic upload of a clip: the picked file is already on device.
+          <video src={localPreviewUrl} muted playsInline preload="metadata" />
         ) : animated ? (
-          url && (
-            <AnimatedVideo
-              src={url}
-              aspectRatio={aspectRatio}
-              ariaLabel={attachment.name}
-              onOpen={() => setLightboxOpen(true)}
-              onReady={() => setIsPreviewReady(true)}
-            />
-          )
+          <AnimatedBubble attachment={attachment} onReady={handleVideoReady} />
         ) : (
-          url && <video src={url} controls preload="metadata" onLoadedMetadata={(event) => { setIsPreviewReady(true); handleVideoMetadata(event); }} style={{ objectFit: "contain" }} />
+          <VideoBubble attachment={attachment} onReady={handleVideoReady} />
         )}
+        {isUploading && <AttachmentProgressRing percent={progress} />}
         {lightboxOpen && (
           <MessengerLightbox attachments={[attachment]} initialIndex={0} onClose={() => setLightboxOpen(false)} />
         )}
@@ -268,12 +286,22 @@ function AttachmentView({
   }
 
   return (
-    <a href={url || "#"} target="_blank" rel="noopener noreferrer" className="msg-attachment-file">
+    <a
+      href={url || "#"}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="msg-attachment-file"
+      aria-busy={isUploading}
+      onClick={(event) => {
+        if (!url || isUploading) event.preventDefault();
+      }}
+    >
       <span className="msg-attachment-file-icon">{getAttachmentIcon(attachment.type)}</span>
       <div className="msg-attachment-file-info">
         <div className="msg-attachment-file-name">{attachment.name}</div>
         <div className="msg-attachment-file-size">{formatFileSize(attachment.size)}</div>
       </div>
+      {isUploading && <AttachmentProgressRing percent={progress} size={30} inline />}
     </a>
   );
 }

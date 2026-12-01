@@ -1479,7 +1479,10 @@ func (h *MessengerHandler) validateAttachments(c *gin.Context, userID string, at
 		return fmt.Errorf("attachment storage unavailable")
 	}
 	for _, att := range attachments {
-		if att.Size <= 0 || att.Size > 10*1024*1024 {
+		// The upload endpoint caps a stored object at 50 MB; the message row
+		// must accept exactly what could be uploaded, otherwise a large PDF or
+		// archive uploads successfully and then fails to send.
+		if att.Size <= 0 || att.Size > 50*1024*1024 {
 			return fmt.Errorf("invalid attachment size")
 		}
 		if att.Type == "image" {

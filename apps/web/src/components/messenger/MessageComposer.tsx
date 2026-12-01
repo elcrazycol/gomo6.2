@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { SendHorizontal, X, Pencil, CornerDownRight, Paperclip, Image as ImageIcon, FileText, Smile, Camera } from "lucide-react";
+import { SendHorizontal, X, Pencil, CornerDownRight, Paperclip, Image as ImageIcon, FileText, Smile, Camera, ChevronRight } from "lucide-react";
 import { GomoRichEditor, type GomoRichEditorHandle } from "@/components/GomoRichEditor";
 import { EmojiPicker } from "@/components/EmojiPicker";
 
@@ -22,6 +22,18 @@ import { formatFileSize, getAttachmentIcon } from "./core/display";
 
 const MAX_LENGTH = 4000;
 const TYPING_DEBOUNCE_MS = 1000;
+// The document picker's allow-list, mirroring the backend's upload allow-list.
+// Images/videos are deliberately absent: a native picker can only include
+// types, never exclude them, so the "Файл" source biases towards documents
+// instead of reopening the gallery with every photo in it.
+const DOCUMENT_ACCEPT = [
+  ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+  ".odt", ".ods", ".odp", ".csv", ".json", ".txt", ".md", ".rtf", ".epub",
+  ".zip", ".rar", ".7z", ".tar", ".gz",
+  // Audio files are files too: the gallery tile only covers photos and
+  // videos, so this is the only way to send a track from the phone.
+  ".mp3", ".ogg", ".wav", ".flac", ".m4a", ".aac",
+].join(",");
 // Duration of the emoji sheet's own exit slide (EmojiPicker: emoji-sheet-down
 // 240ms). The attach sheet reuses it for its delayed unmount.
 const EMOJI_EXIT_MS = 240;
@@ -335,19 +347,22 @@ export const MessageComposer = memo(function MessageComposer({
     fileInputRef.current?.click();
   }, []);
 
-  const handleAttachOption = useCallback((option: "camera" | "photo" | "file") => {
+  const handleAttachOption = useCallback((option: "camera" | "gallery" | "file") => {
     const input = fileInputRef.current;
     if (!input) return;
     // One hidden input serves all three sources — reconfigure it per pick.
+    // The gallery takes photos AND videos in one pass (the phone's own grid),
+    // the camera is a single photo, and "Файл" is documents only.
+    input.removeAttribute("capture");
+    input.setAttribute("multiple", "");
     if (option === "camera") {
       input.setAttribute("accept", "image/*");
       input.setAttribute("capture", "environment");
-    } else if (option === "photo") {
-      input.setAttribute("accept", "image/*");
-      input.removeAttribute("capture");
+      input.removeAttribute("multiple");
+    } else if (option === "gallery") {
+      input.setAttribute("accept", "image/*,video/*");
     } else {
-      input.setAttribute("accept", "image/*,video/*,audio/*,.pdf,.txt,.md");
-      input.removeAttribute("capture");
+      input.setAttribute("accept", DOCUMENT_ACCEPT);
     }
     // The native picker takes over; regaining window focus ends the attach
     // session and returns the keyboard (see endAttachSession).
@@ -540,9 +555,31 @@ export const MessageComposer = memo(function MessageComposer({
     };
   }, [swap.open, swap.height]);
 
+  // The composer floats over the message list (like the header), so the list
+  // reserves its height as bottom padding — measured here because the composer
+  // grows: reply/edit banners, attachment previews, the editor itself, the
+  // safe-area pad. Published on the chat root so the scroller and the
+  // "to the newest message" button can read it from CSS.
+  useEffect(() => {
+    const el = rootRef.current;
+    const host = el?.closest<HTMLElement>(".chat-view-dnd-root");
+    if (!el || !host) return;
+    const publish = () => {
+      host.style.setProperty("--chat-composer-height", `${el.offsetHeight}px`);
+    };
+    publish();
+    const observer = new ResizeObserver(publish);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      host.style.removeProperty("--chat-composer-height");
+    };
+  }, []);
+
   // Keyboard-geometry diagnostics strip: live numbers pinned to the screen
   // (visualViewport vs state vs the composer's sheet slot). The whole
   // sheet↔keyboard choreography depends on values that cannot be reproduced in
+
   // jsdom — on-device recordings with these numbers show exactly what the engine
   // reports at the moment of a jump.
   //
@@ -725,7 +762,7 @@ useEffect(() => {
       ref={fileInputRef}
       type="file"
       multiple
-      accept="image/*,video/*,audio/*,.pdf,.txt,.md"
+      accept={`image/*,video/*,audio/*,${DOCUMENT_ACCEPT}`}
       onChange={handleFileSelect}
       style={{ display: "none" }}
     />
@@ -849,18 +886,40 @@ useEffect(() => {
           aria-label="Закрыть меню"
           onClick={handleSheetClose}
         />
-        <div className="composer-attach-options">
-          <button type="button" className="composer-attach-option" onClick={() => handleAttachOption("camera")}>
-            <Camera size={22} />
-            <span>Камера</span>
+        <div className="composer-attach-panel">
+          <div className="composer-attach-head">
+            <span className="composer-attach-heading">Отправить</span>
+            {/* The camera is the rare path: a small chip, not a full tile. */}
+            <button type="button" className="composer-attach-camera" onClick={() => handleAttachOption("camera")}>
+              <Camera size={14} />
+              <span>Камера</span>
+            </button>
+          </div>
+          {/* The 80% path gets the big tile: one tap opens the phone's own grid
+              with photos AND videos in it. */}
+          <button
+            type="button"
+            className="composer-attach-action is-primary"
+            onClick={() => handleAttachOption("gallery")}
+          >
+            <span className="composer-attach-icon"><ImageIcon size={20} /></span>
+            <span className="composer-attach-copy">
+              <span className="composer-attach-title">Фото и видео</span>
+              <span className="composer-attach-hint">Из галереи</span>
+            </span>
+            <ChevronRight size={16} className="composer-attach-chevron" aria-hidden="true" />
           </button>
-          <button type="button" className="composer-attach-option" onClick={() => handleAttachOption("photo")}>
-            <ImageIcon size={22} />
-            <span>Фото</span>
-          </button>
-          <button type="button" className="composer-attach-option" onClick={() => handleAttachOption("file")}>
-            <FileText size={22} />
-            <span>Файлы</span>
+          <button
+            type="button"
+            className="composer-attach-action"
+            onClick={() => handleAttachOption("file")}
+          >
+            <span className="composer-attach-icon"><FileText size={20} /></span>
+            <span className="composer-attach-copy">
+              <span className="composer-attach-title">Файл</span>
+              <span className="composer-attach-hint">Документ, архив или аудио</span>
+            </span>
+            <ChevronRight size={16} className="composer-attach-chevron" aria-hidden="true" />
           </button>
         </div>
       </div>,

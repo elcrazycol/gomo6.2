@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { NavigationLink } from "@/components/NavigationLink";
 import { useTranslation } from "react-i18next";
-import { ArrowUpRight, Heart, MessageCircle, Share2 } from "lucide-react";
+import { ArrowUpRight, Hash, Heart, MessageCircle, Share2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { api } from "@/integrations/api/compat";
@@ -178,6 +178,7 @@ export const GomoThreadCard = ({
               hideSourceChip ? undefined : (
                 <PostSourceChip
                   to={boardPath}
+                  icon={<Hash className="shrink-0 text-primary" />}
                   label={sourceLabel ? `в ${sourceLabel}` : `в ${fallbackSource}/`}
                 />
               )

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Heart, MessageCircle, Share2 } from "lucide-react";
+import { Hash, Heart, MessageCircle, Share2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { api } from "@/integrations/api/compat";
@@ -172,11 +172,15 @@ export const FeedThreadCard = ({
   // the wall post's "стена".
   const sourceChip = thread.section ? (
     <PostSourceChip
-      icon={<SectionIcon name={thread.section.icon} className="h-3.5 w-3.5 shrink-0 text-primary" />}
+      icon={<SectionIcon name={thread.section.icon} className="shrink-0 text-primary" />}
       label={thread.subsection ? `${thread.section.name} · ${thread.subsection.name}` : thread.section.name}
     />
   ) : boardSlug ? (
-    <PostSourceChip to={`${boardPrefix}/${boardSlug}`} label={`в ${boardPrefix || ""}/${boardSlug}/`} />
+    <PostSourceChip
+      to={`${boardPrefix}/${boardSlug}`}
+      icon={<Hash className="shrink-0 text-primary" />}
+      label={`в ${boardPrefix || ""}/${boardSlug}/`}
+    />
   ) : null;
 
   return (

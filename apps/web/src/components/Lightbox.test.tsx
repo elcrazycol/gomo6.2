@@ -61,8 +61,15 @@ function query(selector: string): HTMLElement {
   return el as HTMLElement;
 }
 
-function resetButton(): HTMLButtonElement {
-  return query('[aria-label="Сбросить масштаб"]') as HTMLButtonElement;
+/** Scale currently applied to the active slide's photo. */
+function zoomScale(): number {
+  const img = query(".msg-lightbox-slide[data-active] img") as HTMLImageElement;
+  const match = /scale\(([\d.]+)\)/.exec(img.style.transform);
+  return match ? Number(match[1]) : 1;
+}
+
+function topbar(): HTMLElement {
+  return query(".msg-lightbox-topbar");
 }
 
 function counterText(): string {
@@ -72,16 +79,24 @@ function counterText(): string {
 describe("Lightbox", () => {
   const items = [makeItem("a.jpg"), makeItem("b.jpg"), makeItem("c.jpg")];
 
-  it("renders a fullscreen dialog with counter and controls", () => {
+  it("renders a fullscreen dialog with a back arrow, the counter and the actions", () => {
     render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} />);
     const dialog = document.body.querySelector(".msg-lightbox");
     expect(dialog).toBeInTheDocument();
     expect(document.body.querySelector(".msg-lightbox-counter")).toHaveTextContent("/ 3");
-    expect(document.body.querySelector('[aria-label="Закрыть"]')).toBeInTheDocument();
+    // The close button is a back arrow in the top-left corner, with the counter
+    // right next to it.
+    const left = query(".msg-lightbox-topbar-left");
+    expect(left.querySelector('[aria-label="Закрыть"]')).toBeInTheDocument();
+    expect(left.querySelector(".msg-lightbox-counter")).toBeInTheDocument();
     expect(document.body.querySelector('[aria-label="Скачать"]')).toBeInTheDocument();
-    expect(document.body.querySelector('[aria-label="Сбросить масштаб"]')).toBeInTheDocument();
     expect(document.body.querySelectorAll(".msg-lightbox-slide")).toHaveLength(3);
     expect(document.body.querySelectorAll(".msg-lightbox-thumbnail")).toHaveLength(3);
+  });
+
+  it("has no zoom control in the top bar (the magnifier is gone)", () => {
+    render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} />);
+    expect(document.body.querySelector('[aria-label="Сбросить масштаб"]')).not.toBeInTheDocument();
   });
 
   it("selects a photo from the thumbnail strip", () => {
@@ -105,11 +120,18 @@ describe("Lightbox", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("closes when clicking the stage outside slides and controls", () => {
+  it("toggles the chrome with a tap on the stage instead of closing", () => {
     const onClose = vi.fn();
     render(<Lightbox items={items} initialIndex={0} onClose={onClose} />);
-    fireEvent.mouseDown(document.body.querySelector(".msg-lightbox")!);
-    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(topbar().className).not.toContain("is-hidden");
+
+    fireEvent.click(document.body.querySelector(".msg-lightbox")!);
+    expect(topbar().className).toContain("is-hidden");
+
+    fireEvent.click(document.body.querySelector(".msg-lightbox")!);
+    expect(topbar().className).not.toContain("is-hidden");
+
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("does not close when clicking a slide", () => {
@@ -119,19 +141,29 @@ describe("Lightbox", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("does not close when clicking the topbar, arrows or thumbnails", () => {
+  it("does not close when tapping the top bar, the filmstrip or an edge zone", () => {
     const onClose = vi.fn();
     render(<Lightbox items={items} initialIndex={0} onClose={onClose} />);
-    fireEvent.mouseDown(document.body.querySelector(".msg-lightbox-topbar")!);
-    fireEvent.mouseDown(document.body.querySelector(".msg-lightbox-arrow.prev")!);
-    fireEvent.mouseDown(document.body.querySelector(".msg-lightbox-arrow.next")!);
-    fireEvent.mouseDown(document.body.querySelector(".msg-lightbox-thumbnails")!);
+    fireEvent.click(document.body.querySelector(".msg-lightbox-topbar")!);
+    fireEvent.click(document.body.querySelector(".msg-lightbox-thumbnails")!);
+    fireEvent.click(document.body.querySelector(".msg-lightbox-edge.next")!);
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it("keeps the zoom reset disabled at scale 1", () => {
+  it("pages with the full-height edge zones instead of chevron buttons", () => {
     render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} />);
-    expect(resetButton().disabled).toBe(true);
+    // No chevrons at all…
+    expect(document.body.querySelector(".msg-lightbox-arrow")).toBeNull();
+    // …but the whole left/right edge of the screen navigates.
+    expect(counterText()).toBe("1 / 3");
+    fireEvent.click(document.body.querySelector(".msg-lightbox-edge.next")!);
+    expect(counterText()).toBe("2 / 3");
+    fireEvent.click(document.body.querySelector(".msg-lightbox-edge.next")!);
+    expect(counterText()).toBe("3 / 3");
+    // The last photo has nowhere further to go.
+    expect((document.body.querySelector(".msg-lightbox-edge.next") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(document.body.querySelector(".msg-lightbox-edge.prev")!);
+    expect(counterText()).toBe("2 / 3");
   });
 
   it("locks body scroll while open and restores it on unmount", () => {
@@ -159,13 +191,13 @@ describe("Lightbox", () => {
   it("zooms in and out with the keyboard and resets with 0", () => {
     render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} />);
     fireEvent.keyDown(window, { key: "+" });
-    expect(resetButton().disabled).toBe(false);
+    expect(zoomScale()).toBeCloseTo(1.4, 5);
     fireEvent.keyDown(window, { key: "0" });
-    expect(resetButton().disabled).toBe(true);
+    expect(zoomScale()).toBe(1);
     fireEvent.keyDown(window, { key: "=" });
-    expect(resetButton().disabled).toBe(false);
+    expect(zoomScale()).toBeCloseTo(1.4, 5);
     fireEvent.keyDown(window, { key: "-" });
-    expect(resetButton().disabled).toBe(true);
+    expect(zoomScale()).toBe(1);
   });
 
   it("ignores arrow navigation while zoomed", () => {
@@ -179,10 +211,8 @@ describe("Lightbox", () => {
     render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} />);
     const img = query(".msg-lightbox-slide img");
     fireEvent.doubleClick(img, { clientX: 50, clientY: 50 });
-    expect(resetButton().disabled).toBe(false);
     expect((img as HTMLImageElement).style.transform).toContain("scale(2.5)");
     fireEvent.doubleClick(img, { clientX: 50, clientY: 50 });
-    expect(resetButton().disabled).toBe(true);
     expect((img as HTMLImageElement).style.transform).toContain("scale(1)");
   });
 
@@ -190,9 +220,9 @@ describe("Lightbox", () => {
     render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} />);
     const img = query(".msg-lightbox-slide img");
     fireEvent.wheel(img, { deltaY: -100 });
-    expect(resetButton().disabled).toBe(false);
+    expect(zoomScale()).toBeGreaterThan(1);
     fireEvent.wheel(img, { deltaY: 100 });
-    expect(resetButton().disabled).toBe(true);
+    expect(zoomScale()).toBe(1);
   });
 
   it("pans a zoomed image with pointer drag", () => {
@@ -258,84 +288,101 @@ describe("Lightbox", () => {
   });
 });
 
-// ─── Telegram-style idle chrome ─────────────────────────────────────────────
+// ─── Toggleable chrome (tap to hide, tap to show) ──────────────────────────
 
-describe("Lightbox idle chrome", () => {
+describe("Lightbox chrome toggling", () => {
   const items = [makeItem("a.jpg"), makeItem("b.jpg"), makeItem("c.jpg")];
 
   function topbarClass(): string {
     return (document.body.querySelector(".msg-lightbox-topbar") as HTMLElement).className;
   }
 
-  it("fades the chrome after the idle delay and restores it on interaction", () => {
+  it("never hides the chrome on a timer", () => {
     vi.useFakeTimers();
     try {
-      render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} autoHideControls controlsHideDelay={2000} />);
+      render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} />);
+      act(() => { vi.advanceTimersByTime(60000); });
       expect(topbarClass()).not.toContain("is-hidden");
-
-      act(() => { vi.advanceTimersByTime(2000); });
-      expect(topbarClass()).toContain("is-hidden");
-
-      fireEvent.pointerMove(document.body.querySelector(".msg-lightbox")!);
-      expect(topbarClass()).not.toContain("is-hidden");
-
-      act(() => { vi.advanceTimersByTime(2000); });
-      expect(topbarClass()).toContain("is-hidden");
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("enables the idle chrome by default", () => {
+  it("hides and restores the chrome on taps, and only on taps", () => {
     render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} />);
-    expect(document.body.querySelector(".msg-lightbox")!.className).toContain("is-autohide");
+    const stage = document.body.querySelector(".msg-lightbox")!;
+
+    fireEvent.click(stage);
+    expect(topbarClass()).toContain("is-hidden");
+    expect(document.body.querySelector(".msg-lightbox-thumbnails")!.className).toContain("is-hidden");
+
+    // Hovering/moving the pointer must not bring it back — that was the old
+    // timer-driven behaviour.
+    fireEvent.pointerMove(stage);
+    expect(topbarClass()).toContain("is-hidden");
+
+    fireEvent.click(stage);
+    expect(topbarClass()).not.toContain("is-hidden");
+  });
+
+  it("ignores the second click of a double-click (it belongs to the zoom)", () => {
+    render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} />);
+    const stage = document.body.querySelector(".msg-lightbox")!;
+    fireEvent.click(stage, { detail: 2 });
+    expect(topbarClass()).not.toContain("is-hidden");
   });
 
   it("keeps the chrome permanently visible when autoHideControls is disabled", () => {
-    vi.useFakeTimers();
-    try {
-      render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} autoHideControls={false} />);
-      act(() => { vi.advanceTimersByTime(10000); });
-      expect(topbarClass()).not.toContain("is-hidden");
-      expect(document.body.querySelector(".msg-lightbox")!.className).not.toContain("is-autohide");
-    } finally {
-      vi.useRealTimers();
-    }
+    render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} autoHideControls={false} />);
+    fireEvent.click(document.body.querySelector(".msg-lightbox")!);
+    expect(topbarClass()).not.toContain("is-hidden");
+    expect(document.body.querySelector(".msg-lightbox")!.className).not.toContain("is-autohide");
+  });
+
+  it("hides the chrome when the photo editor opens", () => {
+    render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} onEditImage={vi.fn()} />);
+    fireEvent.click(document.body.querySelector('[aria-label="Редактировать"]')!);
+    expect(topbarClass()).toContain("is-hidden");
   });
 });
 
-// ─── Editor (crop / brush / blur) ───────────────────────────────────────────
-// jsdom has no canvas implementation: stub getContext/toDataURL and the image
-// loading flags the editor reads (complete, naturalWidth/Height, decode).
+// ─── Editor ─────────────────────────────────────────────────────────────────
+// The photo editor has its own suite (PhotoEditor.test.tsx); here we only check
+// that the Lightbox wires it up, keeps it closed on cancel and reports the
+// baked data URL back.
 
 describe("Lightbox editor", () => {
   const items = [makeItem("a.jpg"), makeItem("b.jpg"), makeItem("c.jpg")];
 
-  // Shared spy: the mocked canvas context is one object for every getContext
-  // call, so tests can assert on the drawImage arguments (e.g. the crop box).
-  let drawImageSpy: ReturnType<typeof vi.fn>;
-
   beforeEach(() => {
-    drawImageSpy = vi.fn();
     const ctx = {
       setTransform: vi.fn(),
       clearRect: vi.fn(),
-      drawImage: drawImageSpy,
+      drawImage: vi.fn(),
       fillRect: vi.fn(),
       save: vi.fn(),
+      restore: vi.fn(),
       beginPath: vi.fn(),
+      closePath: vi.fn(),
       rect: vi.fn(),
       clip: vi.fn(),
-      restore: vi.fn(),
       strokeRect: vi.fn(),
       fill: vi.fn(),
       stroke: vi.fn(),
       arc: vi.fn(),
+      arcTo: vi.fn(),
       moveTo: vi.fn(),
       lineTo: vi.fn(),
+      quadraticCurveTo: vi.fn(),
+      translate: vi.fn(),
+      rotate: vi.fn(),
+      scale: vi.fn(),
+      fillText: vi.fn(),
+      strokeText: vi.fn(),
+      measureText: (text: string) => ({ width: text.length * 10 }),
+      getImageData: () => ({ data: new Uint8ClampedArray(4) }),
       imageSmoothingEnabled: true,
       imageSmoothingQuality: "high",
-      filter: "none",
       lineCap: "round",
       lineJoin: "round",
       strokeStyle: "#000",
@@ -344,6 +391,9 @@ describe("Lightbox editor", () => {
     } as unknown as CanvasRenderingContext2D;
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx);
     vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/png;base64,FAKE");
+    // jsdom's toBlob exists but never calls back; drop it so the export takes
+    // the toDataURL path the spy above covers.
+    Object.defineProperty(HTMLCanvasElement.prototype, "toBlob", { configurable: true, value: undefined });
     Object.defineProperty(HTMLImageElement.prototype, "decode", {
       configurable: true,
       value: vi.fn().mockResolvedValue(undefined),
@@ -357,12 +407,13 @@ describe("Lightbox editor", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
-    delete (HTMLImageElement.prototype as unknown as Record<string, unknown>).decode;
-    delete (HTMLImageElement.prototype as unknown as Record<string, unknown>).complete;
-    delete (HTMLImageElement.prototype as unknown as Record<string, unknown>).naturalWidth;
-    delete (HTMLImageElement.prototype as unknown as Record<string, unknown>).naturalHeight;
-    delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientWidth;
-    delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientHeight;
+    for (const key of ["decode", "complete", "naturalWidth", "naturalHeight"]) {
+      delete (HTMLImageElement.prototype as unknown as Record<string, unknown>)[key];
+    }
+    for (const key of ["clientWidth", "clientHeight"]) {
+      delete (HTMLElement.prototype as unknown as Record<string, unknown>)[key];
+    }
+    delete (HTMLCanvasElement.prototype as unknown as Record<string, unknown>).toBlob;
   });
 
   function openEditor(onEditImage: (i: number, dataUrl: string) => void) {
@@ -370,349 +421,52 @@ describe("Lightbox editor", () => {
     fireEvent.click(document.body.querySelector('[aria-label="Редактировать"]')!);
   }
 
-  // The photo loads asynchronously (decode → draw → setReady), so tests that
-  // depend on the working canvas state (fit, crop window, undo) must wait for
-  // it: the main canvas gets its real size only once init has finished.
-  async function openEditorReady(onEditImage: (i: number, dataUrl: string) => void) {
-    openEditor(onEditImage);
-    await waitFor(() => {
-      const main = document.body.querySelector(".pe-canvas:not(.pe-overlay)") as HTMLCanvasElement | null;
-      expect(main?.width).toBe(800);
-    });
-  }
-
-  function stubCanvasPointer(canvas: HTMLCanvasElement) {
-    // Screen coordinates are read from the full-stage overlay; image
-    // coordinates are mapped through the zoomed photo canvas. Stub both.
-    const main = document.body.querySelector(".pe-canvas:not(.pe-overlay)") as HTMLCanvasElement;
-    const rect = {
-      left: 0, top: 0, width: 800, height: 600, right: 800, bottom: 600, x: 0, y: 0, toJSON: () => ({}),
-    } as DOMRect;
-    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue(rect);
-    if (main && main !== canvas) vi.spyOn(main, "getBoundingClientRect").mockReturnValue(rect);
-    (canvas as unknown as Record<string, unknown>).setPointerCapture = vi.fn();
-    (canvas as unknown as Record<string, unknown>).releasePointerCapture = vi.fn();
-  }
-
-  it("opens the editor when onEditImage is provided", () => {
+  it("opens the photo hub when onEditImage is provided", () => {
     openEditor(vi.fn());
-    expect(document.body.querySelector('[aria-label="Кадрировать"]')).toBeInTheDocument();
-    expect(document.body.querySelector('[aria-label="Кисть"]')).toBeInTheDocument();
-    expect(document.body.querySelector('[aria-label="Размытие"]')).toBeInTheDocument();
-    expect(document.body.querySelector('[aria-label="Отменить"]')).toBeInTheDocument();
-    expect(document.body.querySelector('[aria-label="Повторить"]')).toBeInTheDocument();
+    expect(document.body.querySelector(".pe-hub")).toBeInTheDocument();
+    expect(document.body.querySelector('[aria-label="Кадрировать и повернуть"]')).toBeInTheDocument();
+    expect(document.body.querySelector('[aria-label="Рисунок и текст"]')).toBeInTheDocument();
     expect(document.body.querySelectorAll(".msg-lightbox-thumbnail")).toHaveLength(0);
   });
 
   it("opens straight into the editor with startInEditMode", () => {
-    render(
-      <Lightbox items={items} initialIndex={0} onClose={vi.fn()} onEditImage={vi.fn()} startInEditMode />,
-    );
-    expect(document.body.querySelector('[aria-label="Кадрировать"]')).toBeInTheDocument();
+    render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} onEditImage={vi.fn()} startInEditMode />);
+    expect(document.body.querySelector(".pe-hub")).toBeInTheDocument();
     expect(document.body.querySelector('[aria-label="Редактировать"]')).not.toBeInTheDocument();
   });
 
   it("ignores startInEditMode when onEditImage is missing", () => {
     render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} startInEditMode />);
-    expect(document.body.querySelector('[aria-label="Кадрировать"]')).not.toBeInTheDocument();
+    expect(document.body.querySelector(".pe-hub")).not.toBeInTheDocument();
   });
 
-  it("cancels the editor back to the viewer", () => {
+  it("cancels the editor back to the viewer and restores the chrome", () => {
     openEditor(vi.fn());
-    fireEvent.click(document.body.querySelector('[aria-label="Отмена"]')!);
-    expect(document.body.querySelector('[aria-label="Кадрировать"]')).not.toBeInTheDocument();
+    // The editor owns the screen: the viewer chrome steps aside.
+    expect(document.body.querySelector(".msg-lightbox-topbar")!.className).toContain("is-hidden");
+
+    fireEvent.click(document.body.querySelector('[aria-label="Назад"]')!);
+    expect(document.body.querySelector(".pe-hub")).not.toBeInTheDocument();
     expect(document.body.querySelectorAll(".msg-lightbox-thumbnail")).toHaveLength(3);
     expect(document.body.querySelector('[aria-label="Редактировать"]')).toBeInTheDocument();
+    expect(document.body.querySelector(".msg-lightbox-topbar")!.className).not.toContain("is-hidden");
   });
 
-  it("switches between the crop, brush and blur tools", () => {
-    openEditor(vi.fn());
-    const crop = document.body.querySelector('[aria-label="Кадрировать"]')!;
-    const brush = document.body.querySelector('[aria-label="Кисть"]')!;
-    const blur = document.body.querySelector('[aria-label="Размытие"]')!;
-    expect(crop.className).toContain("is-active");
-    expect(brush.className).not.toContain("is-active");
-    fireEvent.click(brush);
-    expect(brush.className).toContain("is-active");
-    expect(crop.className).not.toContain("is-active");
-    fireEvent.click(blur);
-    expect(blur.className).toContain("is-active");
-    expect(brush.className).not.toContain("is-active");
-  });
-
-  it("applies the edit and reports the edited data URL", async () => {
-    const onEditImage = vi.fn();
-    // Готово stays disabled until the photo has loaded, so wait for ready.
-    await openEditorReady(onEditImage);
-    fireEvent.click(document.body.querySelector('[aria-label="Готово"]')!);
-    await waitFor(() => expect(onEditImage).toHaveBeenCalledTimes(1));
-    expect(onEditImage).toHaveBeenCalledWith(0, "data:image/png;base64,FAKE");
-    // Editor closes back to the viewer after applying.
-    expect(document.body.querySelectorAll(".msg-lightbox-thumbnail")).toHaveLength(3);
-  });
-
-  it("resizes the crop box by dragging the south-east handle", async () => {
-    const onEditImage = vi.fn();
-    await openEditorReady(onEditImage);
-    const canvas = document.body.querySelector(".pe-overlay") as HTMLCanvasElement;
-    expect(canvas).not.toBeNull();
-    stubCanvasPointer(canvas);
-    fireEvent.pointerDown(canvas, { clientX: 796, clientY: 596, pointerId: 1 });
-    fireEvent.pointerMove(canvas, { clientX: 600, clientY: 450, pointerId: 1 });
-    fireEvent.pointerUp(canvas, { clientX: 600, clientY: 450, pointerId: 1 });
-    fireEvent.click(document.body.querySelector('[aria-label="Готово"]')!);
-    await waitFor(() => expect(onEditImage).toHaveBeenCalledTimes(1));
-    expect(onEditImage).toHaveBeenCalledWith(0, "data:image/png;base64,FAKE");
-  });
-
-  it("grabs a mid-edge handle from outside the photo (letterbox side of the grip)", async () => {
-    const onEditImage = vi.fn();
-    await openEditorReady(onEditImage);
-    const overlay = document.body.querySelector(".pe-overlay") as HTMLCanvasElement;
-    stubCanvasPointer(overlay);
-    // The photo is letterboxed inside the stage: its rect ends at x=700,
-    // while the crop window edge (the east grip) is at x=800. A press at
-    // x=810 is on the outer half of the grip — outside the photo — and must
-    // still start a resize.
-    const main = document.body.querySelector(".pe-canvas:not(.pe-overlay)") as HTMLCanvasElement;
-    vi.spyOn(main, "getBoundingClientRect").mockReturnValue({
-      left: 100, top: 100, width: 600, height: 400, right: 700, bottom: 500, x: 100, y: 100, toJSON: () => ({}),
-    } as DOMRect);
-
-    fireEvent.pointerDown(overlay, { clientX: 810, clientY: 300, pointerId: 1 });
-    fireEvent.pointerMove(overlay, { clientX: 700, clientY: 300, pointerId: 1 });
-    fireEvent.pointerUp(overlay, { clientX: 700, clientY: 300, pointerId: 1 });
-    fireEvent.click(document.body.querySelector('[aria-label="Готово"]')!);
-    await waitFor(() => expect(onEditImage).toHaveBeenCalledTimes(1));
-    // The east edge moved from 800 to 700; the crop box is now 700×600.
-    expect(drawImageSpy).toHaveBeenCalledWith(expect.anything(), 0, 0, 700, 600, 0, 0, 700, 600);
-  });
-
-  it("draws with the brush tool and reports the edited data URL", async () => {
-    const onEditImage = vi.fn();
-    await openEditorReady(onEditImage);
-    fireEvent.click(document.body.querySelector('[aria-label="Кисть"]')!);
-    const canvas = document.body.querySelector(".pe-overlay") as HTMLCanvasElement;
-    stubCanvasPointer(canvas);
-    fireEvent.pointerDown(canvas, { clientX: 100, clientY: 100, pointerId: 1 });
-    fireEvent.pointerMove(canvas, { clientX: 300, clientY: 200, pointerId: 1 });
-    fireEvent.pointerUp(canvas, { clientX: 300, clientY: 200, pointerId: 1 });
-    fireEvent.click(document.body.querySelector('[aria-label="Готово"]')!);
-    await waitFor(() => expect(onEditImage).toHaveBeenCalledTimes(1));
-    expect(onEditImage).toHaveBeenCalledWith(0, "data:image/png;base64,FAKE");
-  });
-
-  it("enables undo after a brush stroke and redo after undo", async () => {
-    const onEditImage = vi.fn();
-    openEditor(onEditImage);
-    const undo = document.body.querySelector('[aria-label="Отменить"]') as HTMLButtonElement;
-    const redo = document.body.querySelector('[aria-label="Повторить"]') as HTMLButtonElement;
-    expect(undo.disabled).toBe(true);
-    expect(redo.disabled).toBe(true);
-
-    // Draw a stroke: undo becomes available.
-    fireEvent.click(document.body.querySelector('[aria-label="Кисть"]')!);
-    const canvas = document.body.querySelector(".pe-overlay") as HTMLCanvasElement;
-    stubCanvasPointer(canvas);
-    fireEvent.pointerDown(canvas, { clientX: 100, clientY: 100, pointerId: 1 });
-    fireEvent.pointerMove(canvas, { clientX: 200, clientY: 150, pointerId: 1 });
-    fireEvent.pointerUp(canvas, { clientX: 200, clientY: 150, pointerId: 1 });
-    expect(undo.disabled).toBe(false);
-
-    fireEvent.click(undo);
-    expect(undo.disabled).toBe(true);
-    expect(redo.disabled).toBe(false);
-
-    fireEvent.click(redo);
-    expect(redo.disabled).toBe(true);
-    expect(undo.disabled).toBe(false);
-  });
-
-  it("zooms in and out with the mouse wheel around the cursor", async () => {
-    openEditor(vi.fn());
-    const canvas = document.body.querySelector(".pe-overlay") as HTMLCanvasElement;
-    stubCanvasPointer(canvas);
-    const frame = document.body.querySelector(".pe-frame") as HTMLElement;
-    expect(frame.style.transform).toContain("scale(1)");
-
-    // Wheel up (deltaY < 0) zooms in.
-    fireEvent.wheel(canvas, { clientX: 400, clientY: 300, deltaY: -100 });
-    expect(frame.style.transform).toContain("scale(1.15)");
-
-    // Wheel down zooms back out to exactly scale 1.
-    fireEvent.wheel(canvas, { clientX: 400, clientY: 300, deltaY: 100 });
-    expect(frame.style.transform).toContain("scale(1)");
-  });
-
-  it("pinches with two fingers to zoom the canvas", () => {
-    openEditor(vi.fn());
-    const canvas = document.body.querySelector(".pe-overlay") as HTMLCanvasElement;
-    const frame = document.body.querySelector(".pe-frame") as HTMLElement;
-    stubCanvasPointer(canvas);
-
-    // First finger down, then second finger: pinch starts.
-    fireEvent.pointerDown(canvas, { clientX: 300, clientY: 300, pointerId: 1 });
-    fireEvent.pointerDown(canvas, { clientX: 500, clientY: 300, pointerId: 2 });
-    expect(frame.style.transform).toContain("scale(1)");
-
-    // Spread the fingers: distance doubles → zoom doubles.
-    fireEvent.pointerMove(canvas, { clientX: 200, clientY: 300, pointerId: 1 });
-    fireEvent.pointerMove(canvas, { clientX: 600, clientY: 300, pointerId: 2 });
-    expect(frame.style.transform).toContain("scale(2)");
-
-    // Bring them back together → back to scale 1.
-    fireEvent.pointerMove(canvas, { clientX: 300, clientY: 300, pointerId: 1 });
-    fireEvent.pointerMove(canvas, { clientX: 500, clientY: 300, pointerId: 2 });
-    expect(frame.style.transform).toContain("scale(1)");
-
-    fireEvent.pointerUp(canvas, { clientX: 300, clientY: 300, pointerId: 1 });
-    fireEvent.pointerUp(canvas, { clientX: 500, clientY: 300, pointerId: 2 });
-  });
-
-  it("pans the photo with a two-finger drag after zooming in", async () => {
-    await openEditorReady(vi.fn());
-    const canvas = document.body.querySelector(".pe-overlay") as HTMLCanvasElement;
-    const pan = document.body.querySelector(".pe-frame-pan") as HTMLElement;
-    stubCanvasPointer(canvas);
-
-    // Zoom in first: pan is clamped to zero at scale 1.
-    fireEvent.wheel(canvas, { clientX: 400, clientY: 300, deltaY: -100 });
-
-    // Two fingers moving together shift the midpoint → the photo pans.
-    fireEvent.pointerDown(canvas, { clientX: 300, clientY: 300, pointerId: 1 });
-    fireEvent.pointerDown(canvas, { clientX: 500, clientY: 300, pointerId: 2 });
-    fireEvent.pointerMove(canvas, { clientX: 330, clientY: 300, pointerId: 1 });
-    fireEvent.pointerMove(canvas, { clientX: 530, clientY: 300, pointerId: 2 });
-    expect(pan.style.transform).toContain("translate3d(30px, 0px, 0)");
-    fireEvent.pointerUp(canvas, { clientX: 330, clientY: 300, pointerId: 1 });
-    fireEvent.pointerUp(canvas, { clientX: 530, clientY: 300, pointerId: 2 });
-  });
-
-  it("draws with the blur brush and reports the edited data URL", async () => {
-    const onEditImage = vi.fn();
-    await openEditorReady(onEditImage);
-    fireEvent.click(document.body.querySelector('[aria-label="Размытие"]')!);
-    const canvas = document.body.querySelector(".pe-overlay") as HTMLCanvasElement;
-    stubCanvasPointer(canvas);
-    fireEvent.pointerDown(canvas, { clientX: 100, clientY: 100, pointerId: 1 });
-    fireEvent.pointerMove(canvas, { clientX: 300, clientY: 200, pointerId: 1 });
-    fireEvent.pointerUp(canvas, { clientX: 300, clientY: 200, pointerId: 1 });
-    fireEvent.click(document.body.querySelector('[aria-label="Готово"]')!);
-    await waitFor(() => expect(onEditImage).toHaveBeenCalledTimes(1));
-    expect(onEditImage).toHaveBeenCalledWith(0, "data:image/png;base64,FAKE");
-  });
-
-  it("exports the pending crop from Готово without applying it first", async () => {
-    const onEditImage = vi.fn();
-    await openEditorReady(onEditImage);
-    const canvas = document.body.querySelector(".pe-overlay") as HTMLCanvasElement;
-    stubCanvasPointer(canvas);
-    fireEvent.pointerDown(canvas, { clientX: 796, clientY: 596, pointerId: 1 });
-    fireEvent.pointerMove(canvas, { clientX: 600, clientY: 450, pointerId: 1 });
-    fireEvent.pointerUp(canvas, { clientX: 600, clientY: 450, pointerId: 1 });
-    fireEvent.click(document.body.querySelector('[aria-label="Готово"]')!);
-    await waitFor(() => expect(onEditImage).toHaveBeenCalledTimes(1));
-    // The pending crop goes through cropCanvas: drawImage receives the crop
-    // box as (source, sx, sy, sw, sh, dx, dy, dw, dh).
-    expect(drawImageSpy).toHaveBeenCalledWith(expect.anything(), 0, 0, 600, 450, 0, 0, 600, 450);
-  });
-
-  it("bakes the crop into the canvas with Применить кадр and exports it", async () => {
-    const onEditImage = vi.fn();
-    await openEditorReady(onEditImage);
-    const canvas = document.body.querySelector(".pe-overlay") as HTMLCanvasElement;
-    stubCanvasPointer(canvas);
-    fireEvent.pointerDown(canvas, { clientX: 796, clientY: 596, pointerId: 1 });
-    fireEvent.pointerMove(canvas, { clientX: 600, clientY: 450, pointerId: 1 });
-    fireEvent.pointerUp(canvas, { clientX: 600, clientY: 450, pointerId: 1 });
-    fireEvent.click(document.body.querySelector(".pe-apply-crop")!);
-
-    // The working canvas is now the cropped size and the crop is undoable.
-    const main = document.body.querySelector(".pe-canvas:not(.pe-overlay)") as HTMLCanvasElement;
-    expect(main.width).toBe(600);
-    expect(main.height).toBe(450);
-    expect((document.body.querySelector('[aria-label="Отменить"]') as HTMLButtonElement).disabled).toBe(false);
-
-    fireEvent.click(document.body.querySelector('[aria-label="Готово"]')!);
-    await waitFor(() => expect(onEditImage).toHaveBeenCalledTimes(1));
-    expect(onEditImage).toHaveBeenCalledWith(0, "data:image/png;base64,FAKE");
-  });
-
-  it("downscales sources bigger than the mobile texture limit instead of drawing black", async () => {
-    // jsdom's shared default is 800×600; simulate a photo exceeding the 4096
-    // GPU max texture size on mobile (9000×6000). One drawImage of such a
-    // source paints black on Android/iOS.
-    Object.defineProperty(HTMLImageElement.prototype, "naturalWidth", { configurable: true, get: () => 9000 });
-    Object.defineProperty(HTMLImageElement.prototype, "naturalHeight", { configurable: true, get: () => 6000 });
-
+  it("applies an edit and reports the baked data URL", async () => {
     const onEditImage = vi.fn();
     openEditor(onEditImage);
 
-    // The working canvas is capped at MAX_IMAGE_DIMENSION=2560: 2560×1707.
-    await waitFor(() => {
-      const main = document.body.querySelector(".pe-canvas:not(.pe-overlay)") as HTMLCanvasElement | null;
-      expect(main?.width).toBe(2560);
-      expect(main?.height).toBe(1707);
-    });
+    fireEvent.click(document.body.querySelector('[aria-label="Кадрировать и повернуть"]')!);
+    fireEvent.click(document.body.querySelector('[aria-label="Повернуть на 90 градусов"]')!);
 
-    // drawImageScaled halves the source twice before the final draw, so every
-    // step stays under the texture cap: 9000×6000 → 4500×3000 → 2250×1500 →
-    // 2560×1707.
-    expect(drawImageSpy).toHaveBeenCalledWith(expect.anything(), 0, 0, 4500, 3000);
-    expect(drawImageSpy).toHaveBeenCalledWith(expect.anything(), 0, 0, 2250, 1500);
-    expect(drawImageSpy).toHaveBeenCalledWith(expect.anything(), 0, 0, 2560, 1707);
+    const apply = document.body.querySelector(".pc-apply") as HTMLButtonElement;
+    await waitFor(() => expect(apply).toBeEnabled());
+    fireEvent.click(apply);
 
-    fireEvent.click(document.body.querySelector('[aria-label="Готово"]')!);
+    // Back on the hub with the edited photo; leaving reports it once.
+    await waitFor(() => expect(document.body.querySelector(".pe-hub")).toBeInTheDocument());
+    fireEvent.click(document.body.querySelector('[aria-label="Назад"]')!);
     await waitFor(() => expect(onEditImage).toHaveBeenCalledTimes(1));
-  });
-
-  it("keeps the crop square when a 1:1 aspect preset is applied", async () => {
-    const onEditImage = vi.fn();
-    await openEditorReady(onEditImage);
-
-    // Pick the 1:1 preset from the dropdown.
-    fireEvent.click(document.body.querySelector(".pe-aspect-trigger")!);
-    const option = Array.from(document.body.querySelectorAll(".pe-aspect-option")).find(
-      (el) => el.textContent === "1:1"
-    ) as HTMLElement;
-    fireEvent.click(option);
-    // The menu closes on selection; the trigger now shows the chosen preset.
-    expect(document.body.querySelector(".pe-aspect-trigger-label")).toHaveTextContent("1:1");
-
-    // Drag the south-east corner of the now-square window.
-    const canvas = document.body.querySelector(".pe-overlay") as HTMLCanvasElement;
-    stubCanvasPointer(canvas);
-    fireEvent.pointerDown(canvas, { clientX: 700, clientY: 600, pointerId: 1 });
-    fireEvent.pointerMove(canvas, { clientX: 500, clientY: 450, pointerId: 1 });
-    fireEvent.pointerUp(canvas, { clientX: 500, clientY: 450, pointerId: 1 });
-    fireEvent.click(document.body.querySelector('[aria-label="Готово"]')!);
-    await waitFor(() => expect(onEditImage).toHaveBeenCalledTimes(1));
-    // Exported box {100, 0, 400, 400} — width equals height.
-    expect(drawImageSpy).toHaveBeenCalledWith(expect.anything(), 100, 0, 400, 400, 0, 0, 400, 400);
-  });
-
-  it("nudges the crop window with the arrow keys and switches tools with 1/2/3", () => {
-    openEditor(vi.fn());
-    // Arrow keys only move the window in crop mode; the toolbar stays on crop.
-    fireEvent.keyDown(document, { key: "ArrowRight" });
-    fireEvent.keyDown(document, { key: "ArrowRight" });
-    fireEvent.keyDown(document, { key: "2" });
-    expect(document.body.querySelector('[aria-label="Кисть"]')!.className).toContain("is-active");
-    fireEvent.keyDown(document, { key: "ArrowRight" });
-    fireEvent.keyDown(document, { key: "1" });
-    expect(document.body.querySelector('[aria-label="Кадрировать"]')!.className).toContain("is-active");
-  });
-
-  it("shows a retry button when the photo fails to load and recovers on retry", async () => {
-    // First decode attempt fails, subsequent ones succeed.
-    Object.defineProperty(HTMLImageElement.prototype, "decode", {
-      configurable: true,
-      value: vi.fn().mockRejectedValueOnce(new Error("decode failed")).mockResolvedValue(undefined),
-    });
-    openEditor(vi.fn());
-    await waitFor(() => expect(document.body.querySelector(".pe-error")).toBeInTheDocument());
-    fireEvent.click(document.body.querySelector(".pe-error button")!);
-    await waitFor(() => expect(document.body.querySelector(".pe-error")).not.toBeInTheDocument());
-    expect(document.body.querySelector(".pe-overlay")).toBeInTheDocument();
+    expect(onEditImage).toHaveBeenCalledWith(0, "data:image/png;base64,FAKE");
   });
 });

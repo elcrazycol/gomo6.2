@@ -532,14 +532,43 @@ describe("MessageList — bottom stickiness", () => {
     expect(scroller.classList.contains("with-bottom-snap")).toBe(true);
   });
 
-  it("shows the badge and the FAB once the reader leaves the bottom", async () => {
+  it("offers the FAB on a downward gesture and hides it on the way up", async () => {
     setStore({ messages: longList(200) });
     const { container } = await mountList();
     expect(container.querySelector(".scroll-to-bottom-btn")).toBeNull();
 
+    // Up into the history: the reader is looking back, so nothing is offered.
     await scrollTo(container, 0);
+    expect(container.querySelector(".scroll-to-bottom-btn")).toBeNull();
 
+    // Down again, still far from the bottom: now the way back is offered.
+    await scrollTo(container, 400);
     expect(container.querySelector(".scroll-to-bottom-btn")).not.toBeNull();
+
+    // Up once more: it steps aside again.
+    await scrollTo(container, 200);
+    expect(container.querySelector(".scroll-to-bottom-btn")).toBeNull();
+  });
+
+  it("never offers the FAB at the very bottom, even on a downward gesture", async () => {
+    setStore({ messages: longList(200) });
+    const { container } = await mountList();
+    const bottom = bottomOf(container);
+
+    // Up into history, then down: the way back is offered.
+    await scrollTo(container, bottom - 600);
+    await scrollTo(container, bottom - 400);
+    expect(container.querySelector(".scroll-to-bottom-btn")).not.toBeNull();
+
+    // Reaching the bottom retires it…
+    await scrollTo(container, bottom);
+    expect(container.querySelector(".scroll-to-bottom-btn")).toBeNull();
+
+    // …and a downward nudge inside the bottom band must not bring it back
+    // (that was the stray flash right at the newest message).
+    await scrollTo(container, bottom - 20);
+    await scrollTo(container, bottom);
+    expect(container.querySelector(".scroll-to-bottom-btn")).toBeNull();
   });
 
   it("pins to the new bottom when a message arrives while following", async () => {
@@ -906,15 +935,43 @@ describe("MessageList — unread marker", () => {
     expect(divider).not.toBeNull();
     expect(divider?.textContent).toContain("Непрочитанные");
 
-    // The mounted window starts at the marker, so the unread messages are the
-    // first thing on screen — and the marker sits right before them.
+    // The window mounts history above the marker too, so the chat opens with
+    // context behind the unread block instead of on a bare edge. The scroller
+    // lands on the marker as far as the content allows — with a short unread
+    // block that is the bottom.
     const firstUnread = container.querySelector<HTMLElement>('.message-item[data-message-id="new0"]');
-    expect(rowIds(container)[0]).toBe("new0");
     expect(firstUnread?.previousElementSibling).toBe(divider);
-    expect(scrollerOf(container).scrollTop).toBe(0);
+    expect(rowIds(container)).toContain("old0");
+    expect(rowIds(container).indexOf("new0")).toBeGreaterThan(0);
+    const scroller = scrollerOf(container);
+    expect(scroller.scrollTop).toBeGreaterThan(0);
+    expect(scroller.scrollTop).toBe(Math.min(divider!.offsetTop - 12, bottomOf(container)));
 
     // Away from the bottom: the "to the newest" button is offered.
     expect(container.querySelector(".scroll-to-bottom-btn")).not.toBeNull();
+  });
+
+  it("re-places on the marker when the full page lands after mount", async () => {
+    // A warm cache (or the first page in flight) can be shorter than the
+    // viewport: the open placement would clamp to the top and, once the rest of
+    // the page arrived, leave the reader there — the chat "opened at the very
+    // top". The placement is retried until there is something to scroll.
+    const short = [
+      ...longList(2, "old"),
+      ...longList(3, "new").map((message) => ({ ...message, sent_at: "2026-08-09T09:00:00.000Z" })),
+    ];
+    setStore({ messages: short });
+    const { container } = await mountList({ unreadBoundaryAt: "2026-08-08T12:00:00.000Z" });
+    const scroller = scrollerOf(container);
+    expect(scroller.scrollTop).toBe(0);
+
+    setStore({ messages: unreadChat() });
+    await flushCommit();
+
+    const divider = container.querySelector<HTMLElement>(".chat-unread-divider")!;
+    expect(divider).not.toBeNull();
+    expect(scroller.scrollTop).toBeGreaterThan(0);
+    expect(scroller.scrollTop).toBe(Math.min(divider.offsetTop - 12, bottomOf(container)));
   });
 
   it("does not render (or open on) a marker when everything is read", async () => {
@@ -1053,11 +1110,11 @@ describe("MessageList — the engine's own discipline", () => {
     await scrollTo(container, 0);
     expect(container.querySelector(".scroll-to-bottom-btn")).toBeNull();
 
-    // Past the window the button is offered as usual.
+    // Past the window the button is offered as usual (a downward gesture).
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 400));
     });
-    await scrollTo(container, 0);
+    await scrollTo(container, 200);
     expect(container.querySelector(".scroll-to-bottom-btn")).not.toBeNull();
   });
 });

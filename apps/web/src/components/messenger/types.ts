@@ -136,6 +136,18 @@ export type Attachment = {
   /** JSON metadata: width, height, preview_key, thumb_hash (and lqip for legacy). */
   meta?: string | null;
   sort_order?: number;
+  /**
+   * Local `blob:` URL of a file that has not been uploaded yet. The optimistic
+   * bubble paints it immediately instead of fetching from storage; it is never
+   * sent to the server and disappears when the real attachment replaces it.
+   */
+  localPreviewUrl?: string | null;
+  /**
+   * 0–100 upload progress of this file while the optimistic bubble is in
+   * flight. `undefined` means "not uploading" (a server attachment or a failed
+   * one) and hides the progress ring.
+   */
+  uploadProgress?: number;
 };
 
 /** One entry of the caller's direct-message block list (blocker-only view). */

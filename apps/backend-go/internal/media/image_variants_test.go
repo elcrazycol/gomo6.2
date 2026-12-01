@@ -61,6 +61,36 @@ func TestGenerateImageVariants(t *testing.T) {
 	}
 }
 
+// TestGenerateImageVariants_PreviewIsFeedSharp guards the size of the chat
+// derivative: a 640px bubble on a 2× screen needs 1280 physical pixels, so a
+// 720px preview (the old value) read as visibly soft in the feed.
+func TestGenerateImageVariants_PreviewIsFeedSharp(t *testing.T) {
+	source := image.NewRGBA(image.Rect(0, 0, 1600, 900))
+	var input bytes.Buffer
+	if err := png.Encode(&input, source); err != nil {
+		t.Fatalf("encode test image: %v", err)
+	}
+
+	variants, err := GenerateImageVariants(input.Bytes())
+	if err != nil {
+		t.Fatalf("GenerateImageVariants: %v", err)
+	}
+	preview, _, err := image.Decode(bytes.NewReader(variants.Preview))
+	if err != nil {
+		t.Fatalf("preview does not decode: %v", err)
+	}
+	if got := preview.Bounds().Dx(); got != previewMaxWidth {
+		t.Fatalf("preview width = %d, want %d", got, previewMaxWidth)
+	}
+	if got := preview.Bounds().Dy(); got != previewMaxWidth*900/1600 {
+		t.Fatalf("preview height = %d, want %d", got, previewMaxWidth*900/1600)
+	}
+	// Still a feed-sized payload, not a second original.
+	if len(variants.Preview) > 400*1024 {
+		t.Fatalf("preview is too heavy: %d bytes", len(variants.Preview))
+	}
+}
+
 // TestGenerateImageVariants_StripsMetadataFromOriginal guards the upload hot
 // path: upload.go persists generated.Original INSTEAD of the raw upload bytes,
 // so the returned Original must be free of EXIF/GPS metadata.

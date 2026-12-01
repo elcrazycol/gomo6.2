@@ -346,6 +346,47 @@ describe("MessageComposer", () => {
     expect(mockEmojiSwap.closePanel).toHaveBeenCalledWith(true);
   });
 
+  it("touch: the gallery source takes photos AND videos, multiple", () => {
+    mockMobileKeyboard.isTouch = true;
+    const { container } = setup();
+    mockEmojiSwap.open = true;
+    fireEvent.click(screen.getByRole("button", { name: "Прикрепить файл" }));
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.click(screen.getByRole("button", { name: /Фото и видео/ }));
+    // One picker for the whole gallery: the phone's own grid decides what a
+    // "photo or video" is, so no `capture` (which would open the camera app).
+    expect(input.getAttribute("accept")).toBe("image/*,video/*");
+    expect(input.hasAttribute("capture")).toBe(false);
+    expect(input.hasAttribute("multiple")).toBe(true);
+  });
+
+  it("touch: the file source offers documents and archives, never images", () => {
+    mockMobileKeyboard.isTouch = true;
+    const { container } = setup();
+    mockEmojiSwap.open = true;
+    fireEvent.click(screen.getByRole("button", { name: "Прикрепить файл" }));
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.click(screen.getByRole("button", { name: /^Файл/ }));
+    const accept = input.getAttribute("accept") || "";
+    expect(accept).toContain(".docx");
+    expect(accept).toContain(".zip");
+    expect(accept).toContain(".epub");
+    // A native picker cannot exclude types, so the document source simply does
+    // not mention them.
+    expect(accept).not.toContain("image/");
+    expect(accept).not.toContain("video/");
+  });
+
+  it("touch: the camera source is a single photo", () => {
+    mockMobileKeyboard.isTouch = true;
+    const { container } = setup();
+    mockEmojiSwap.open = true;
+    fireEvent.click(screen.getByRole("button", { name: "Прикрепить файл" }));
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.click(screen.getByRole("button", { name: "Камера" }));
+    expect(input.hasAttribute("multiple")).toBe(false);
+  });
+
   it("touch: re-tapping the paperclip closes the sheet and returns the keyboard", () => {
     mockMobileKeyboard.isTouch = true;
     setup();

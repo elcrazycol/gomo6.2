@@ -1,6 +1,11 @@
 package media
 
 import (
+	"bytes"
+	"encoding/base64"
+	"image"
+	"image/color"
+	"image/jpeg"
 	"testing"
 	"time"
 )
@@ -57,5 +62,35 @@ func TestCanStreamCopy(t *testing.T) {
 				t.Fatalf("canStreamCopy = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestThumbHashOfJPEG guards the poster placeholder: a clip's grid tile paints
+// the same instant colour blur a photo does instead of a flat grey box.
+func TestThumbHashOfJPEG(t *testing.T) {
+	var buf bytes.Buffer
+	source := image.NewRGBA(image.Rect(0, 0, 96, 64))
+	for y := 0; y < 64; y++ {
+		for x := 0; x < 96; x++ {
+			source.Set(x, y, color.RGBA{R: uint8(x * 2), G: uint8(y * 3), B: 90, A: 255})
+		}
+	}
+	if err := jpeg.Encode(&buf, source, &jpeg.Options{Quality: 80}); err != nil {
+		t.Fatalf("encode poster: %v", err)
+	}
+
+	hash := thumbHashOfJPEG(buf.Bytes())
+	if hash == "" {
+		t.Fatal("poster produced no ThumbHash")
+	}
+	raw, err := base64.StdEncoding.DecodeString(hash)
+	if err != nil {
+		t.Fatalf("ThumbHash is not base64: %v", err)
+	}
+	if len(raw) == 0 || len(raw) > 64 {
+		t.Fatalf("ThumbHash should be a tiny payload, got %d bytes", len(raw))
+	}
+	if thumbHashOfJPEG([]byte("not a jpeg")) != "" {
+		t.Fatal("garbage bytes must yield no ThumbHash")
 	}
 }

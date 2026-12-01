@@ -1,15 +1,21 @@
 package media
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image"
+	_ "image/jpeg"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"go.n16f.net/thumbhash"
 )
 
 const (
@@ -38,6 +44,10 @@ const (
 type VideoVariants struct {
 	Video  []byte
 	Poster []byte
+	// PosterThumbHash is the ~30-byte perceptual placeholder of the poster, the
+	// same one photos carry. Without it a clip's tile had nothing to paint
+	// before its poster arrived, so the grid showed a flat grey box.
+	PosterThumbHash string
 	// HasAudio, Duration and Width/Height describe the *output*, so callers can
 	// derive media facts (the animated flag, the reserved layout box) without
 	// trusting the client.
@@ -337,7 +347,7 @@ func GenerateVideoVariants(parent context.Context, data []byte, ext string, edit
 	posterArgs := func(seek float64) []string {
 		return []string{"-nostdin", "-hide_banner", "-loglevel", "error", "-y",
 			"-ss", fmt.Sprintf("%.3f", seek), "-i", output,
-			"-frames:v", "1", "-vf", "scale=w='min(640,iw)':h=-2", "-q:v", "5", poster}
+			"-frames:v", "1", "-vf", "scale=w='min(1280,iw)':h=-2", "-q:v", "4", poster}
 	}
 	if _, err := exec.CommandContext(ctx, "ffmpeg", posterArgs(posterOffset)...).CombinedOutput(); err != nil {
 		// A pick that still lands past the end must never fail the upload:
@@ -355,12 +365,24 @@ func GenerateVideoVariants(parent context.Context, data []byte, ext string, edit
 		return nil, fmt.Errorf("read video preview")
 	}
 	return &VideoVariants{
-		Video:    videoBytes,
-		Poster:   preview,
-		HasAudio: hasAudio,
-		Duration: outDuration,
-		Width:    outWidth,
-		Height:   outHeight,
-		FromGif:  fromGif,
+		Video:           videoBytes,
+		Poster:          preview,
+		PosterThumbHash: thumbHashOfJPEG(preview),
+		HasAudio:        hasAudio,
+		Duration:        outDuration,
+		Width:           outWidth,
+		Height:          outHeight,
+		FromGif:         fromGif,
 	}, nil
+}
+
+// thumbHashOfJPEG derives the instant placeholder from an already-encoded
+// poster. The poster is small, so the extra decode is a few milliseconds and
+// keeps the upload path single-pass (no second ffmpeg call).
+func thumbHashOfJPEG(data []byte) string {
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return ""
+	}
+	return base64.StdEncoding.EncodeToString(thumbhash.EncodeImage(img))
 }

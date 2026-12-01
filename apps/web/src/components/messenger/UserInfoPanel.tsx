@@ -1,13 +1,20 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Ban, Bell, BellOff, ExternalLink, FileText, Gift, Image as ImageIcon, Play, Search, Unlock, UserPlus, X } from "lucide-react";
+import { Ban, Bell, BellOff, ChevronLeft, ExternalLink, FileText, Gift, Image as ImageIcon, MoreHorizontal, Play, Search, Unlock, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { DropsBalance } from "@/components/DropsBalance";
 import { NicknameEmoji } from "@/components/NicknameEmoji";
 import { UserAvatar } from "@/components/UserAvatar";
 import { storageUrl, giftImageUrl } from "@/utils/storage";
+import { GESTURE_OWNING_SELECTOR } from "@/utils/overlaySwipeGesture";
 import { formatPresence, getGroupInitials, getInitials } from "./utils";
 import type { GiftCatalogItem } from "@/components/GiftCard";
 import { formatDropsLabel } from "@/utils/formatDropsLabel";
@@ -28,6 +35,8 @@ interface Props {
   avatarUrl?: string | null;
   isOnline?: boolean | null;
   lastSeenAt?: string | null;
+  /** The peer blocked the viewer: presence is hidden, the label is «давно». */
+  presenceHidden?: boolean;
   isMuted?: boolean;
   /** Jump to the message a shared attachment belongs to. */
   onJumpToMessage?: (messageId: string) => void;
@@ -41,13 +50,37 @@ interface Props {
 const SHARED_MEDIA_LIMIT = 9;
 const SHARED_FILE_LIMIT = 4;
 
+/** Horizontal travel that commits the gesture to the axis (px). */
+const SWIPE_START_PX = 8;
+/** Share of the page width dragged back that closes it. */
+const CLOSE_FRACTION = 0.28;
+/** Rightward flick speed that closes it regardless of distance (px/ms). */
+const CLOSE_VELOCITY = 0.45;
+
+/** `user-info-panel` becomes a full page below this width (see messenger.css). */
+const PAGE_MODE_QUERY = "(max-width: 980px)";
+
+interface DragState {
+  pointerId: number;
+  startX: number;
+  startY: number;
+  /** Chosen on the first few pixels: `x` drags the page, `y` is a scroll. */
+  axis: "x" | "y" | null;
+  lastX: number;
+  lastAt: number;
+}
+
 /**
  * Telegram-style chat profile panel.
  *
- * A quiet card: who this is, two primary actions (profile / gift), the two
- * switches people actually change here (notifications, block), and the media
- * already exchanged in the conversation. Everything is loaded when the panel
- * opens — the message history is never touched.
+ * Desktop: a quiet sidebar card — who this is, the two switches people actually
+ * change here (notifications, block), and the media already exchanged in the
+ * conversation.
+ *
+ * Mobile: the same content as a full page, pushed in from the right the way
+ * Telegram opens a chat profile, closed by a back-swipe (drag to the right) or
+ * the floating arrow. Everything is loaded when the panel opens — the message
+ * history is never touched.
  */
 export function UserInfoPanel({
   open,
@@ -59,6 +92,7 @@ export function UserInfoPanel({
   avatarUrl,
   isOnline,
   lastSeenAt,
+  presenceHidden = false,
   isMuted = false,
   onJumpToMessage,
   isGroup,
@@ -250,17 +284,144 @@ export function UserInfoPanel({
 
   const avatarSrc = avatarUrl ? storageUrl("post-images", avatarUrl) || undefined : undefined;
 
+  // ── Back-swipe (mobile page mode) ──────────────────────────────────────
+  // The page enters from the right, so dragging it back to the right is the
+  // reverse gesture. The offset lives in a CSS variable (`--panel-drag`) that
+  // is part of both transforms, which lets the release animation continue from
+  // the dropped position instead of jumping back to 0 first.
+  const panelRef = useRef<HTMLElement | null>(null);
+  const dragRef = useRef<DragState | null>(null);
+  const [dragging, setDragging] = useState(false);
+
+  const writeDragOffset = useCallback((px: number) => {
+    panelRef.current?.style.setProperty("--panel-drag", `${px.toFixed(1)}px`);
+  }, []);
+
+  const handlePointerDown = useCallback((event: React.PointerEvent<HTMLElement>) => {
+    if (!open) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    if (!window.matchMedia(PAGE_MODE_QUERY).matches) return;
+    // A control that owns the horizontal axis (button, link, input, media with
+    // native controls) keeps it. This is deliberately narrower than
+    // `canStartOverlayDrag`: the page body is a scroll container, and that
+    // helper treats any scrollable ancestor as an owner of the gesture — which
+    // would make the swipe work nowhere on the page itself.
+    if (!(event.target instanceof Element)) return;
+    if (event.target.closest(GESTURE_OWNING_SELECTOR)) return;
+    dragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      axis: null,
+      lastX: event.clientX,
+      lastAt: event.timeStamp,
+    };
+  }, [open]);
+
+  const handlePointerMove = useCallback((event: React.PointerEvent<HTMLElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+
+    if (!drag.axis) {
+      if (Math.abs(dx) < SWIPE_START_PX && Math.abs(dy) < SWIPE_START_PX) return;
+      if (Math.abs(dy) > Math.abs(dx)) {
+        // This is a scroll, not a swipe: let the page have it.
+        dragRef.current = null;
+        return;
+      }
+      drag.axis = "x";
+      setDragging(true);
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    }
+
+    drag.lastX = event.clientX;
+    drag.lastAt = event.timeStamp;
+
+    const width = event.currentTarget.getBoundingClientRect().width || window.innerWidth;
+    // Rightwards only: the page entered from the right, so that is "back".
+    writeDragOffset(Math.min(width, Math.max(0, dx)));
+  }, [writeDragOffset]);
+
+  const finishDrag = useCallback(
+    (event: React.PointerEvent<HTMLElement>, cancelled: boolean) => {
+      const drag = dragRef.current;
+      dragRef.current = null;
+      if (!drag || drag.axis !== "x") return;
+
+      const width = event.currentTarget.getBoundingClientRect().width || window.innerWidth;
+      const dx = Math.min(width, Math.max(0, event.clientX - drag.startX));
+      const elapsed = event.timeStamp - drag.lastAt;
+      const velocity = elapsed > 0 ? (event.clientX - drag.lastX) / elapsed : 0;
+
+      const close = !cancelled && (dx > width * CLOSE_FRACTION || velocity > CLOSE_VELOCITY);
+
+      // Reset the finger offset in the same commit that drops `is-dragging`, so
+      // the transform animates from where it was released (0 → exit when
+      // closing, back to 0 when snap-back is the answer).
+      setDragging(false);
+      writeDragOffset(0);
+      if (close) onClose();
+    },
+    [onClose, writeDragOffset],
+  );
+
   return (
     <>
       {open && <div className="user-info-panel-backdrop" onClick={onClose} />}
 
-      <aside className={`user-info-panel ${open ? "is-open" : ""}`} aria-label="Информация о чате">
-        <div className="user-info-panel-header">
-          <span>{isGroup ? "О группе" : "Профиль"}</span>
-          <button type="button" className="user-info-panel-close" onClick={onClose} aria-label="Закрыть">
-            <X size={18} />
-          </button>
-        </div>
+      <aside
+        ref={panelRef}
+        className={`user-info-panel ${open ? "is-open" : ""}${dragging ? " is-dragging" : ""}`}
+        aria-label="Информация о чате"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={(event) => finishDrag(event, false)}
+        onPointerCancel={(event) => finishDrag(event, true)}
+      >
+        {/* No title bar: the page is just the profile, and the way out floats
+            below the status bar (Telegram's back button) instead of sitting in
+            a strip that ate 47px of a phone screen. The actions that used to be
+            a row of switches in the body live behind the three dots on the
+            other side — same circle, same glass. */}
+        <button type="button" className="user-info-panel-back" onClick={onClose} aria-label="Назад">
+          <ChevronLeft size={22} />
+        </button>
+
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <button type="button" className="user-info-panel-more" aria-label="Ещё">
+              <MoreHorizontal size={20} />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="min-w-[13.5rem]">
+            <DropdownMenuItem
+              onClick={() => void handleToggleMute()}
+              disabled={muteBusy}
+              title={muted ? "Включить уведомления" : "Отключить уведомления"}
+            >
+              {muted ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
+              {muted ? "Включить уведомления" : "Отключить уведомления"}
+            </DropdownMenuItem>
+            {userId && (
+              <DropdownMenuItem
+                onClick={() => (blocked ? void handleToggleBlock() : setConfirmBlock(true))}
+                disabled={blockBusy}
+                className={
+                  blocked
+                    ? "text-green-600 focus:bg-green-500/15 focus:text-green-600"
+                    : "text-destructive focus:bg-destructive/15 focus:text-destructive"
+                }
+                title={blocked ? "Разблокировать" : "Заблокировать"}
+              >
+                {blocked ? <Unlock className="h-4 w-4" /> : <Ban className="h-4 w-4" />}
+                {blocked ? "Разблокировать" : "Заблокировать"}
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
 
         <div className="user-info-panel-body">
           {isGroup ? (
@@ -360,60 +521,19 @@ export function UserInfoPanel({
                     <ExternalLink size={11} />
                   </Link>
                 )}
-                <p className="user-info-presence">{formatPresence(isOnline ?? null, lastSeenAt ?? null)}</p>
+                <p className="user-info-presence">{formatPresence(isOnline ?? null, lastSeenAt ?? null, presenceHidden)}</p>
               </div>
 
-              <div className="user-info-actions">
-                {userId && (
-                  <Link to={`/profile/${userId}`} className="user-info-action-btn" onClick={onClose}>
-                    Профиль
-                  </Link>
-                )}
-                {giftCatalog.length > 0 && (
+              {/* No "Профиль" button: the @username above is already the link
+                  to the profile, so the wide button only repeated it. */}
+              {giftCatalog.length > 0 && (
+                <div className="user-info-actions">
                   <button type="button" className="user-info-action-btn primary" onClick={() => setShowCatalog(true)}>
                     <Gift size={14} />
                     Подарить
                   </button>
-                )}
-              </div>
-
-              <div className="user-info-switches">
-                <button
-                  type="button"
-                  className="user-info-switch-row"
-                  onClick={() => void handleToggleMute()}
-                  aria-pressed={muted}
-                  disabled={muteBusy}
-                >
-                  <span className="user-info-switch-icon">
-                    {muted ? <BellOff size={16} /> : <Bell size={16} />}
-                  </span>
-                  <span className="user-info-switch-copy">
-                    <span>Уведомления</span>
-                    <small>{muted ? "Выключены" : "Включены"}</small>
-                  </span>
-                  <span className={`user-info-switch${muted ? " is-on" : ""}`} aria-hidden="true">
-                    <span />
-                  </span>
-                </button>
-
-                {userId && (
-                  <button
-                    type="button"
-                    className={`user-info-switch-row user-info-block-row${blocked ? " is-blocked" : ""}`}
-                    onClick={() => (blocked ? void handleToggleBlock() : setConfirmBlock(true))}
-                    disabled={blockBusy}
-                  >
-                    <span className="user-info-switch-icon">
-                      {blocked ? <Unlock size={16} /> : <Ban size={16} />}
-                    </span>
-                    <span className="user-info-switch-copy">
-                      <span>{blocked ? "Разблокировать" : "Заблокировать"}</span>
-                      <small>{blocked ? "Сообщения и звонки запрещены" : "Скрыть переписку и звонки"}</small>
-                    </span>
-                  </button>
-                )}
-              </div>
+                </div>
+              )}
 
               <div className="user-info-section">
                 <div className="user-info-section-head">
@@ -591,11 +711,25 @@ export function UserInfoPanel({
  * attachment cache (the storage bucket is private), and the tile itself links
  * back to the message it came from instead of opening a separate viewer.
  */
+/**
+ * Clip lengths probed from the video itself, by attachment id. Uploads carry
+ * their duration in the meta (the server measured the finished file), but
+ * anything older than that field has to be asked once — and a media grid must
+ * not pay for the same probe twice per session.
+ */
+const probedVideoDurations = new Map<string, number>();
+
+/** `0:20` / `1:05` — the tile badge, not a player clock. */
+const formatClipLength = (seconds: number): string => {
+  const total = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
+};
+
 function SharedMediaTile({ item, onOpen }: { item: SharedAttachment; onOpen: () => void }) {
   const meta = useMemo(() => {
-    if (!item.meta) return {} as { preview_key?: string; thumb_hash?: string; lqip?: string };
+    if (!item.meta) return {} as { preview_key?: string; thumb_hash?: string; lqip?: string; duration?: number };
     try {
-      return JSON.parse(item.meta) as { preview_key?: string; thumb_hash?: string; lqip?: string };
+      return JSON.parse(item.meta) as { preview_key?: string; thumb_hash?: string; lqip?: string; duration?: number };
     } catch {
       return {};
     }
@@ -611,7 +745,51 @@ function SharedMediaTile({ item, onOpen }: { item: SharedAttachment; onOpen: () 
     meta: item.meta,
   }), [item]);
 
-  const src = useAuthenticatedAttachmentUrl(attachment, meta.preview_key || item.url, true);
+  const isVideo = item.type === "video";
+  const metaDuration = typeof meta.duration === "number" && meta.duration > 0 ? meta.duration : null;
+  const [probedDuration, setProbedDuration] = useState<number | null>(
+    () => probedVideoDurations.get(item.id) ?? null,
+  );
+  const needsProbe = isVideo && metaDuration === null && probedDuration === null;
+
+  // The thumbnail is always a still frame: the stored poster for a video, the
+  // image itself otherwise. (Old uploads predate `preview_key` in the meta, but
+  // every processed clip got a `<key>.poster.jpg` next to it.)
+  const posterKey = meta.preview_key || (isVideo ? `${item.url}.poster.jpg` : item.url);
+  const src = useAuthenticatedAttachmentUrl(attachment, posterKey, true);
+  // Reading the length off the clip needs the clip itself — only fetched when
+  // the meta has no duration and the session has not probed it yet.
+  const videoSrc = useAuthenticatedAttachmentUrl(attachment, item.url, needsProbe);
+
+  // Older uploads predate the meta field: read the length off the clip's own
+  // metadata (a small range request, once per attachment per session).
+  useEffect(() => {
+    if (!needsProbe || !videoSrc) return;
+    let cancelled = false;
+    const video = document.createElement("video");
+    video.preload = "metadata";
+    video.muted = true;
+    const settle = (seconds: number) => {
+      video.onloadedmetadata = null;
+      video.onerror = null;
+      video.removeAttribute("src");
+      if (cancelled) return;
+      const value = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+      probedVideoDurations.set(item.id, value);
+      setProbedDuration(value);
+    };
+    video.onloadedmetadata = () => settle(video.duration);
+    video.onerror = () => settle(0);
+    video.src = videoSrc;
+    return () => {
+      cancelled = true;
+      video.onloadedmetadata = null;
+      video.onerror = null;
+      video.removeAttribute("src");
+    };
+  }, [needsProbe, videoSrc, item.id]);
+
+  const clipLength = metaDuration ?? (probedDuration && probedDuration > 0 ? probedDuration : null);
 
   return (
     <button type="button" className="user-info-media-tile" onClick={onOpen} title={item.name}>
@@ -620,8 +798,13 @@ function SharedMediaTile({ item, onOpen }: { item: SharedAttachment; onOpen: () 
       ) : (
         <span className="user-info-media-placeholder" aria-hidden="true" />
       )}
-      {item.type === "video" && (
-        <span className="user-info-media-play" aria-hidden="true"><Play size={12} /></span>
+      {isVideo && (
+        // Same thumbnail as a photo, with the clip's badge in the bottom-left
+        // corner: a filled triangle and how long it runs.
+        <span className="user-info-media-badge" aria-hidden="true">
+          <Play size={9} fill="currentColor" strokeWidth={0} />
+          {clipLength !== null && <span>{formatClipLength(clipLength)}</span>}
+        </span>
       )}
     </button>
   );
