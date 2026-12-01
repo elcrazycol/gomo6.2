@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, useRef, useCallback, type FormEvent } from "react";
+import { useEffect, useLayoutEffect, useState, useRef, useCallback, type FormEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useLocation } from "react-router-dom";
 import { NavigationLink } from "@/components/NavigationLink";
@@ -150,12 +150,106 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
   const [desktopSearchExpanded, setDesktopSearchExpanded] = useState(false);
   const [searchResults, setSearchResults] = useState<GlobalSearchResult>({ users: [], boards: [], threads: [], posts: [], wall_posts: [] });
   const [hideMessengerChrome, setHideMessengerChrome] = useState(false);
-  const searchRef = useRef<HTMLElement | null>(null);
+  // Two wrappers, two refs — a single shared ref was zeroed by whichever one
+  // unmounted (React calls the stale callback with null), so the "outside?"
+  // test silently broke whenever both had been mounted once (resize).
+  const mobileSearchRef = useRef<HTMLFormElement | null>(null);
+  const desktopSearchRef = useRef<HTMLDivElement | null>(null);
   const desktopSearchInputRef = useRef<HTMLInputElement | null>(null);
   const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
+  // Timestamp of the last pointerdown inside the quick-search UI. A touch blurs
+  // the field with `relatedTarget === null`, so blur alone cannot tell "tapped
+  // a result" from "tapped the page" — without this, a tap on a result closed
+  // the panel before the click landed and the tap fell through.
+  const searchPointerInsideRef = useRef(0);
+  // A touch tap on a result navigates on pointerup (see the handlers below), so
+  // the gesture has to be told apart from a drag that scrolls the list.
+  const searchTapRef = useRef<{ x: number; y: number; at: number; id: number } | null>(null);
   const lastPlayEventRef = useRef<string | null>(null);
   const isBackgroundResumeRef = useRef(false);
   const { scrollY } = useScroll();
+
+  // ── Quick search: taps, blur and closing ─────────────────────────────────
+  const isInsideSearch = useCallback(
+    (node: Node | null | undefined) =>
+      !!node &&
+      (!!mobileSearchRef.current?.contains(node) || !!desktopSearchRef.current?.contains(node)),
+    [],
+  );
+
+  const closeSearch = useCallback(() => {
+    setSearchOpen(false);
+    setMobileSearchOpen(false);
+    setDesktopSearchExpanded(false);
+  }, []);
+
+  // Blur must not collapse the panel when the blur is a side effect of tapping
+  // inside it (focus moves to nothing on a touch, so `relatedTarget` is null on
+  // mobile). Closing is left to the click/tap itself, an outside tap, or the
+  // route change.
+  const handleSearchBlur = (relatedTarget: EventTarget | null) => {
+    if (isInsideSearch(relatedTarget as Node | null)) return;
+    if (Date.now() - searchPointerInsideRef.current < 1200) return;
+    closeSearch();
+  };
+
+  const handleSearchResultsPointerDown = (event: ReactPointerEvent) => {
+    if (event.pointerType === "mouse") return;
+    searchTapRef.current = { x: event.clientX, y: event.clientY, at: Date.now(), id: event.pointerId };
+  };
+
+  // One click, at most, is dropped right after a tap we already navigated on —
+  // otherwise that click lands wherever the vanished row used to be, which on a
+  // feed is another card's link.
+  const swallowClickRef = useRef<((event: MouseEvent) => void) | null>(null);
+  const swallowTimerRef = useRef<number | null>(null);
+
+  const stopSwallowingSearchClick = useCallback(() => {
+    if (swallowClickRef.current) {
+      window.removeEventListener("click", swallowClickRef.current, true);
+      swallowClickRef.current = null;
+    }
+    if (swallowTimerRef.current !== null) {
+      window.clearTimeout(swallowTimerRef.current);
+      swallowTimerRef.current = null;
+    }
+  }, []);
+
+  const swallowNextSearchClick = useCallback(() => {
+    stopSwallowingSearchClick();
+    const handler = (nativeEvent: MouseEvent) => {
+      nativeEvent.preventDefault();
+      nativeEvent.stopPropagation();
+      stopSwallowingSearchClick();
+    };
+    swallowClickRef.current = handler;
+    window.addEventListener("click", handler, true);
+    // iOS/WebKit really swallows the click: drop the guard when it never comes.
+    swallowTimerRef.current = window.setTimeout(stopSwallowingSearchClick, 600);
+  }, [stopSwallowingSearchClick]);
+
+  useEffect(() => stopSwallowingSearchClick, [stopSwallowingSearchClick]);
+
+  // A touch tap on a result navigates here, not through the synthetic click:
+  // on iOS the tap that dismisses the keyboard — and the blur-triggered exit
+  // animation that re-anchors the panel — swallow that click, so the row did
+  // nothing and the whole dropdown just vanished. Closing the panel here means
+  // the click that may still follow (Android does fire it) has nothing left to
+  // hit, and swallowNextSearchClick keeps it away from the page underneath.
+  // A drag is a scroll of the results list, not a tap, so it is left alone.
+  const handleSearchResultsPointerUp = (event: ReactPointerEvent) => {
+    const start = searchTapRef.current;
+    searchTapRef.current = null;
+    if (event.pointerType === "mouse" || !start || start.id !== event.pointerId) return;
+    const moved = Math.hypot(event.clientX - start.x, event.clientY - start.y);
+    if (moved > 12 || Date.now() - start.at > 900) return;
+    const anchor = (event.target as HTMLElement | null)?.closest?.("a[href]");
+    const href = anchor?.getAttribute("href");
+    if (!anchor || !href || !href.startsWith("/")) return;
+    closeSearch();
+    swallowNextSearchClick();
+    navigate(href);
+  };
 
   // ── Header hide/show animation ─────────────────────────────────────────────
   // The header is position:fixed, so the content below it is padded to
@@ -1036,20 +1130,18 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
 
   useEffect(() => {
     const onClickOutside = (event: MouseEvent) => {
-      if (!searchRef.current) return;
-      if (searchRef.current.contains(event.target as Node)) return;
-      setSearchOpen(false);
-      setDesktopSearchExpanded(false);
+      // Covers both widgets (mobile form and desktop pill) whether or not the
+      // other one is mounted.
+      if (isInsideSearch(event.target as Node | null)) return;
+      closeSearch();
     };
     document.addEventListener("mousedown", onClickOutside);
     return () => document.removeEventListener("mousedown", onClickOutside);
-  }, []);
+  }, [isInsideSearch, closeSearch]);
 
   useEffect(() => {
-    setSearchOpen(false);
-    setMobileSearchOpen(false);
-    setDesktopSearchExpanded(false);
-  }, [location.pathname]);
+    closeSearch();
+  }, [location.pathname, closeSearch]);
 
   useEffect(() => {
     if (!desktopSearchExpanded) return;
@@ -1078,15 +1170,22 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
     const term = searchQuery.trim();
     if (term.length < 2) return;
     navigate(`/search?q=${encodeURIComponent(term)}`);
-    setSearchOpen(false);
+    closeSearch();
   };
 
   // Shared content for the desktop and mobile quick-search dropdowns: EVERY
   // category that has hits, so a post or wall-post match is never hidden behind
   // a panel that only knew about users/boards/threads (and never says "nothing
   // found" while a category actually matched).
+  //
+  // The pointer handlers live on this wrapper so a touch tap navigates by
+  // itself — see handleSearchResultsPointerUp.
   const quickResultsContent = (
-    <>
+    <div
+      className="space-y-3"
+      onPointerDown={handleSearchResultsPointerDown}
+      onPointerUp={handleSearchResultsPointerUp}
+    >
       {searchResults.users.length > 0 && (
         <div className="space-y-1">
           <div className="text-xs uppercase tracking-wide text-muted-foreground">{t('nav.users')}</div>
@@ -1175,7 +1274,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
       <Button className="w-full" variant="outline" onClick={() => submitSearch()}>
         {t('nav.showAllResults')}
       </Button>
-    </>
+    </div>
   );
 
   // Global auth:expired handler — redirect to login when refresh token fails
@@ -1329,8 +1428,9 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
             {mobileSearchOpen ? (
               <motion.form
                 key="mobile-search"
-                ref={(el: HTMLFormElement | null) => { searchRef.current = el; }}
+                ref={(el: HTMLFormElement | null) => { mobileSearchRef.current = el; }}
                 onSubmit={submitSearch}
+                onPointerDownCapture={() => { searchPointerInsideRef.current = Date.now(); }}
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 8 }}
@@ -1343,12 +1443,10 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   // Focus = open; blurred (clicked/tapped anywhere outside,
-                  // tabbed away, native "done") = collapsed. relatedTarget
-                  // guard keeps result clicks (inside the wrapper) alive.
-                  onBlur={(e) => {
-                    if (searchRef.current?.contains(e.relatedTarget as Node | null)) return;
-                    setMobileSearchOpen(false);
-                  }}
+                  // tabbed away, native "done") = collapsed. Blur keeps the
+                  // panel alive when the gesture started inside it (a tap on a
+                  // result), so it is never torn down under the finger.
+                  onBlur={(e) => handleSearchBlur(e.relatedTarget)}
                   placeholder={t('nav.searchPlaceholder')}
                   className="h-9 flex-1 pl-0 pr-3 border-0 bg-transparent shadow-none rounded-none focus-visible:ring-0 focus-visible:ring-offset-0"
                   onFocus={() => {
@@ -1388,7 +1486,11 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
                 with a spring (width via framer, colors via CSS transition).
                 Enter submits; Esc / outside click / navigation collapses it
                 back into the lens. */}
-            <div ref={(el: HTMLDivElement | null) => { searchRef.current = el; }} className="hidden lg:block relative">
+            <div
+              ref={(el: HTMLDivElement | null) => { desktopSearchRef.current = el; }}
+              onPointerDownCapture={() => { searchPointerInsideRef.current = Date.now(); }}
+              className="hidden lg:block relative"
+            >
               <motion.form
                 onSubmit={submitSearch}
                 initial={false}
@@ -1413,13 +1515,10 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
                     onChange={(e) => setSearchQuery(e.target.value)}
                     // Focus is the source of truth: blurred = collapsed. No
                     // separate Esc ritual on desktop/mobile — click anywhere
-                    // outside (or tab away) just closes. relatedTarget guard
-                    // keeps a click inside the pill/results from collapsing
-                    // before the click lands (e.g. the lens toggle, a result).
-                    onBlur={(e) => {
-                      if (searchRef.current?.contains(e.relatedTarget as Node | null)) return;
-                      setDesktopSearchExpanded(false);
-                    }}
+                    // outside (or tab away) just closes. Blur does not collapse
+                    // while a gesture inside the pill/results is in progress
+                    // (a tap on a result), so the row survives the click.
+                    onBlur={(e) => handleSearchBlur(e.relatedTarget)}
                     placeholder={t('nav.searchPlaceholder')}
                     className="h-9 w-full pl-0 pr-2 py-0 border-0 bg-transparent shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
                     onFocus={() => {

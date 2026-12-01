@@ -358,6 +358,100 @@ describe("AppLayout", () => {
       expect(screen.queryByText((_, el) => el?.tagName === "A" && el.textContent === "@alice")).not.toBeInTheDocument();
       expect(screen.queryByText("Ничего не найдено")).not.toBeInTheDocument();
     });
+
+    // jsdom has no PointerEvent; the handlers only read these fields, so a plain
+    // event with them assigned is exactly what the component sees on a phone.
+    const fireTouchPointer = (
+      el: Element,
+      type: "pointerdown" | "pointerup",
+      init: Record<string, unknown> = {},
+    ) => {
+      const event = new Event(type, { bubbles: true, cancelable: true }) as any;
+      Object.assign(
+        event,
+        { pointerId: 1, pointerType: "touch", isPrimary: true, clientX: 0, clientY: 0 },
+        init,
+      );
+      act(() => {
+        el.dispatchEvent(event);
+      });
+    };
+
+    const renderMobileSearchWithHit = async () => {
+      mockSearchGlobal.mockResolvedValue({
+        users: [{ id: "u1", username: "alice" }],
+        boards: [],
+        threads: [],
+        posts: [],
+        wall_posts: [],
+      });
+      renderLayout();
+
+      fireEvent.click(screen.getByTestId("mobile-search-toggle"));
+      const inputs = await screen.findAllByPlaceholderText("Поиск: юзер, g-саб, запись...");
+      // The mobile field mounts above the header row, so it comes first.
+      const input = inputs[0];
+      fireEvent.change(input, { target: { value: "ali" } });
+
+      const row = await waitFor(() =>
+        screen.getByText((_, el) => el?.tagName === "A" && el.textContent === "@alice"),
+      );
+      return { input, row };
+    };
+
+    it("navigates from a touch tap on a mobile result instead of collapsing", async () => {
+      const { input, row } = await renderMobileSearchWithHit();
+
+      // Real iOS order: the finger lands on the row (pointerdown inside the
+      // panel), the field blurs with relatedTarget === null because a touch
+      // focuses nothing, then pointerup — the synthetic click never arrives.
+      fireTouchPointer(row, "pointerdown", { clientX: 10, clientY: 60 });
+      fireEvent.blur(input);
+
+      // The blur must not tear the panel down under the finger.
+      expect(screen.getByText((_, el) => el?.tagName === "A" && el.textContent === "@alice")).toBeInTheDocument();
+
+      fireTouchPointer(row, "pointerup", { clientX: 12, clientY: 62 });
+
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/profile/u1"));
+    });
+
+    it("closes the quick-search after a touch tap and eats the click that follows", async () => {
+      const { row } = await renderMobileSearchWithHit();
+
+      fireTouchPointer(row, "pointerdown", { clientX: 10, clientY: 60 });
+      fireTouchPointer(row, "pointerup", { clientX: 10, clientY: 60 });
+
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalledTimes(1));
+      expect(screen.queryByText((_, el) => el?.tagName === "A" && el.textContent === "@alice")).not.toBeInTheDocument();
+
+      // Android still fires the click, now over whatever moved under the finger.
+      const strayClick = new MouseEvent("click", { bubbles: true, cancelable: true });
+      act(() => {
+        document.body.dispatchEvent(strayClick);
+      });
+      expect(strayClick.defaultPrevented).toBe(true);
+      expect(mockNavigate).toHaveBeenCalledTimes(1);
+    });
+
+    it("treats a drag across a result as a scroll, not a tap", async () => {
+      const { row } = await renderMobileSearchWithHit();
+
+      fireTouchPointer(row, "pointerdown", { clientX: 10, clientY: 60 });
+      fireTouchPointer(row, "pointerup", { clientX: 10, clientY: 260 });
+
+      expect(mockNavigate).not.toHaveBeenCalled();
+    });
+
+    it("still collapses the mobile panel when the blur comes from outside", async () => {
+      const { input } = await renderMobileSearchWithHit();
+
+      fireEvent.blur(input);
+
+      await waitFor(() => {
+        expect(screen.queryByText((_, el) => el?.tagName === "A" && el.textContent === "@alice")).not.toBeInTheDocument();
+      });
+    });
   });
 
   describe("audio player", () => {
