@@ -104,6 +104,7 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       has_work: ${{ steps.plan.outputs.has_work }}
       caddy: ${{ steps.plan.outputs.caddy }}
+      reindex_required: ${{ steps.plan.outputs.reindex_required }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -122,6 +123,7 @@ jobs:
           DIFF=""
           ALL=false
           CADDY=false
+          REINDEX=false
 
           if [ "$EVENT" = "workflow_dispatch" ]; then
             ALL=true
@@ -135,6 +137,17 @@ jobs:
               ALL=true
             else
               DIFF="$(git diff --name-only "$BEFORE" "$SHA")"
+            fi
+          fi
+
+          # A full rebuild is required when a migration rewrites indexed data
+          # (e.g. public_id renumbering), when the search index contract changes,
+          # or when frontend URL construction changes. Write-path sync cannot
+          # repair documents for bulk migration updates.
+          if [ "$EVENT" = "push" ]; then
+            if [ "$ALL" = true ] || echo "$DIFF" | grep -qE \
+              '^(apps/backend-go/migrations/|apps/backend-go/internal/search/|apps/backend-go/internal/api/handlers/search\.go$|apps/web/src/utils/(globalSearch|entityUrl|searchHistory)\.ts$|apps/web/src/components/search/|apps/web/src/components/AppLayout\.tsx$|apps/web/src/pages/SearchResults\.tsx$)'; then
+              REINDEX=true
             fi
           fi
 
@@ -212,8 +225,9 @@ jobs:
             echo "matrix=$MATRIX"
             echo "has_work=$HAS_WORK"
             echo "caddy=$CADDY"
+            echo "reindex_required=$REINDEX"
           } >> "$GITHUB_OUTPUT"
-          echo "Итог: has_work=$HAS_WORK caddy=$CADDY matrix=$MATRIX"
+          echo "Итог: has_work=$HAS_WORK caddy=$CADDY reindex_required=$REINDEX matrix=$MATRIX"
 
   # ---------------------------------------------------------------------------
   # Сборка образов. Набор сервисов приезжает матрицей из plan: одна нога на
@@ -347,13 +361,19 @@ jobs:
               "REG=ghcr.io/${{ github.repository_owner }} COMPOSE_NAMESPACE=ghcr.io/${{ github.repository_owner }} CADDY_CHANGED=${{ needs.plan.outputs.caddy }} bash /tmp/gomo6-restart-service.sh ${{ matrix.service }}"
 
   # ---------------------------------------------------------------------------
-  # Перестройка индексов Meilisearch. Нужна после смены схемы/настроек индекса
-  # или после восстановления БД. Только вручную (галка при запуске).
+  # Перестройка индексов Meilisearch после деплоя. Автоматически запускается
+  # при изменениях миграций, search-контракта или сборки поисковых URL; также
+  # доступна вручную для восстановления индекса.
   # ---------------------------------------------------------------------------
   reindex:
     name: Reindex Meilisearch
-    needs: deploy
-    if: github.event_name == 'workflow_dispatch' && inputs.reindex && vars.PRIMARY_FORGE == 'github'
+    needs: [plan, deploy]
+    if: >-
+      vars.PRIMARY_FORGE == 'github' &&
+      (
+        (github.event_name == 'workflow_dispatch' && inputs.reindex) ||
+        (github.event_name == 'push' && needs.plan.outputs.reindex_required == 'true')
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Run reindex on VPS
