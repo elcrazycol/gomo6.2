@@ -202,7 +202,10 @@
   display: block;
   width: auto;
   height: auto;
-  max-width: min(92vw, 1440px);
+  /* A photo sits in the middle of the screen at a readable size. The 1080px
+     ceiling only applies to wide screens: on a phone 92vw is far smaller, so
+     the picture still uses the whole column. */
+  max-width: min(92vw, 1080px);
   max-height: 100%;
   object-fit: contain;
   object-position: center;
@@ -220,7 +223,7 @@
 .msg-lightbox-slide video.msg-lightbox-media {
   width: auto;
   height: auto;
-  max-width: min(92vw, 1440px);
+  max-width: min(92vw, 1080px);
   max-height: 100%;
 }
 
@@ -329,10 +332,6 @@
   height: 100%;
 }
 
-.msg-lightbox.is-autohide .msg-lightbox-media {
-  max-width: min(94vw, 1680px);
-}
-
 .msg-lightbox.is-autohide .msg-lightbox-thumbnails {
   bottom: 20px;
   gap: 3px;
@@ -386,6 +385,17 @@
 
 @keyframes media-shimmer {
   to { background-position: -200% 0; }
+}
+
+/* Desktop: a photo is a picture in a viewer, not a wallpaper. Both axes get a
+   hard cap, so it always sits centred with visible margins instead of spanning
+   the window. (The percentage max-height inside the grid slide is unreliable
+   across engines, so the desktop cap uses viewport units.) */
+@media (min-width: 768px) {
+  .msg-lightbox-media,
+  .msg-lightbox-slide video.msg-lightbox-media {
+    max-height: 88vh;
+  }
 }
 
 @media (max-width: 767px) {
