@@ -1911,9 +1911,9 @@ func TestGetThreadLikesBatch_WithUser(t *testing.T) {
 		WithArgs(t1, t2).
 		WillReturnRows(sqlmock.NewRows([]string{"thread_id", "count"}).AddRow(t1, 3).AddRow(t2, 0))
 
-	mock.ExpectQuery(`(?s)SELECT tl\.thread_id FROM thread_likes tl LEFT JOIN threads t ON tl\.thread_id = t\.id.*WHERE tl\.user_id = \$1 AND tl\.thread_id IN \(\$2,\$3\) AND \(COALESCE\(b\.visibility, 'public'\) != 'private'.*`).
+	mock.ExpectQuery(`(?s)SELECT tl\.thread_id, tl\.reaction_emoji, tl\.custom_emoji_id::text FROM thread_likes tl LEFT JOIN threads t ON tl\.thread_id = t\.id.*WHERE tl\.user_id = \$1 AND tl\.thread_id IN \(\$2,\$3\) AND \(COALESCE\(b\.visibility, 'public'\) != 'private'.*`).
 		WithArgs(uid, t1, t2).
-		WillReturnRows(sqlmock.NewRows([]string{"thread_id"}).AddRow(t1))
+		WillReturnRows(sqlmock.NewRows([]string{"thread_id", "reaction_emoji", "custom_emoji_id"}).AddRow(t1, "❤️", nil))
 
 	c, w := testutil.NewRPCGETContext(map[string]string{
 		"thread_ids": t1 + "," + t2,
@@ -1987,9 +1987,9 @@ func TestGetPostLikesBatch_WithUser(t *testing.T) {
 		WithArgs(p1, p2).
 		WillReturnRows(sqlmock.NewRows([]string{"post_id", "count"}).AddRow(p1, 3).AddRow(p2, 0))
 
-	mock.ExpectQuery(`(?s)SELECT pl\.post_id FROM post_likes pl LEFT JOIN posts p ON pl\.post_id = p\.id.*WHERE pl\.user_id = \$1 AND pl\.post_id IN \(\$2,\$3\) AND \(COALESCE\(b\.visibility, 'public'\) != 'private'.*`).
+	mock.ExpectQuery(`(?s)SELECT pl\.post_id, pl\.reaction_emoji, pl\.custom_emoji_id::text FROM post_likes pl LEFT JOIN posts p ON pl\.post_id = p\.id.*WHERE pl\.user_id = \$1 AND pl\.post_id IN \(\$2,\$3\) AND \(COALESCE\(b\.visibility, 'public'\) != 'private'.*`).
 		WithArgs(uid, p1, p2).
-		WillReturnRows(sqlmock.NewRows([]string{"post_id"}).AddRow(p1))
+		WillReturnRows(sqlmock.NewRows([]string{"post_id", "reaction_emoji", "custom_emoji_id"}).AddRow(p1, "🔥", nil))
 
 	c, w := testutil.NewRPCGETContext(map[string]string{
 		"post_ids":  p1 + "," + p2,
@@ -2034,9 +2034,9 @@ func TestGetPostLikesBatch_MemberSeesPrivateBoard(t *testing.T) {
 		WithArgs(p1, viewer, viewer).
 		WillReturnRows(sqlmock.NewRows([]string{"post_id", "count"}).AddRow(p1, 5))
 
-	mock.ExpectQuery(`(?s)SELECT pl\.post_id FROM post_likes pl LEFT JOIN posts p ON pl\.post_id = p\.id.*WHERE pl\.user_id = \$1 AND pl\.post_id IN \(\$2\) AND \(COALESCE\(b\.visibility, 'public'\) != 'private' OR b\.owner_id::text = \$3.*`).
+	mock.ExpectQuery(`(?s)SELECT pl\.post_id, pl\.reaction_emoji, pl\.custom_emoji_id::text FROM post_likes pl LEFT JOIN posts p ON pl\.post_id = p\.id.*WHERE pl\.user_id = \$1 AND pl\.post_id IN \(\$2\) AND \(COALESCE\(b\.visibility, 'public'\) != 'private' OR b\.owner_id::text = \$3.*`).
 		WithArgs(uid, p1, viewer, viewer).
-		WillReturnRows(sqlmock.NewRows([]string{"post_id"}).AddRow(p1))
+		WillReturnRows(sqlmock.NewRows([]string{"post_id", "reaction_emoji", "custom_emoji_id"}).AddRow(p1, "❤️", nil))
 
 	c, w := testutil.NewRPCGETContext(map[string]string{
 		"post_ids":  p1,

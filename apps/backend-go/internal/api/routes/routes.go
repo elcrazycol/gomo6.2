@@ -650,6 +650,14 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			protected.DELETE("/posts/:id/like", likesHandler.UnlikePost)
 			protected.DELETE("/posts/:id", postsHandler.DeletePost)
 			protected.GET("/threads/:id/likes", likesHandler.GetThreadLikes)
+			protected.PUT("/threads/:id/reaction", rpcHandler.SetThreadReaction)
+			protected.DELETE("/threads/:id/reaction", rpcHandler.DeleteThreadReaction)
+			protected.GET("/threads/:id/reactions", rpcHandler.GetThreadReactionDetails)
+			protected.PUT("/posts/:id/reaction", rpcHandler.SetPostReaction)
+			protected.DELETE("/posts/:id/reaction", rpcHandler.DeletePostReaction)
+			protected.GET("/posts/:id/reactions", rpcHandler.GetPostReactionDetails)
+			protected.GET("/user/reaction-settings", rpcHandler.GetReactionSettings)
+			protected.PUT("/user/reaction-settings", rpcHandler.UpdateReactionSettings)
 
 			// Viewing history («История») — record an opened item, list it,
 			// or clear the whole history.
