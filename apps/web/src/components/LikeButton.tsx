@@ -603,9 +603,9 @@ export const LikeButton = memo(({
                   openPicker(event.currentTarget, false);
                 }
               }}
-              disabled={isLoading}
               aria-label={isLiked ? t("reactionSettings.removeReaction") : t("reactionSettings.pressToReact")}
               aria-pressed={isLiked}
+              aria-busy={isLoading}
               aria-haspopup="dialog"
               aria-expanded={pickerOpen}
               className={cn(
@@ -615,8 +615,8 @@ export const LikeButton = memo(({
               style={{ touchAction: "pan-y", WebkitTouchCallout: "none" }}
             >
               <motion.span
-                key={`${isLiked ? "active" : "idle"}:${choiceKey(visibleChoice)}`}
-                initial={mountedRef.current && !reduceMotion ? { scale: 0.6 } : false}
+                key={`${isLiked ? "active" : "rest"}:${choiceKey(visibleChoice)}`}
+                initial={mountedRef.current && !reduceMotion ? { scale: 0.55 } : false}
                 animate={{ scale: 1 }}
                 transition={springFor("bouncy", reduceMotion)}
                 className="inline-flex h-5 min-w-5 items-center justify-center"
@@ -626,8 +626,8 @@ export const LikeButton = memo(({
               {likesCount > 0 && (
                 <motion.span
                   key={`count-${likesCount}`}
-                  initial={mountedRef.current && !reduceMotion ? { scale: 1.2 } : false}
-                  animate={{ scale: 1 }}
+                  initial={mountedRef.current && !reduceMotion ? { scale: 1.35, opacity: 0.4 } : false}
+                  animate={{ scale: 1, opacity: 1 }}
                   transition={springFor("bouncy", reduceMotion)}
                   className={cn(
                     "text-sm font-medium tabular-nums",

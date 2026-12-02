@@ -375,20 +375,21 @@ describe("LikeButton", () => {
     expect(mockRpc).not.toHaveBeenCalledWith("get_recent_post_likers", expect.anything());
   });
 
-  it("disables button while loading", async () => {
+  it("ignores extra taps while a reaction write is in flight", async () => {
     mockSetReaction.mockImplementationOnce(() => new Promise(() => undefined));
 
     const user = userEvent.setup();
     render(<LikeButton postId="post-1" currentUserId="user-1" />);
 
-    await waitFor(() => {
-      expect(screen.getByRole("button")).not.toBeDisabled();
-    });
-
-    await user.click(screen.getByRole("button"));
+    const button = screen.getByRole("button");
+    await user.click(button);
 
     await waitFor(() => {
-      expect(screen.getByRole("button")).toBeDisabled();
+      expect(mockSetReaction).toHaveBeenCalledTimes(1);
+      expect(button).toHaveAttribute("aria-busy", "true");
     });
+
+    await user.click(button);
+    expect(mockSetReaction).toHaveBeenCalledTimes(1);
   });
 });
