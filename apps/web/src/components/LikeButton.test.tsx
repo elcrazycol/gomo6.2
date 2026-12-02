@@ -1,10 +1,27 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { LikeButton } from "./LikeButton";
 
 const mockFrom = vi.fn();
 const mockRpc = vi.fn();
+const { mockSetReaction, mockRemoveReaction, mockUpdateReactionSettings, mockReactionDetails, mockReactionState, mockEmojiState } = vi.hoisted(() => ({
+  mockSetReaction: vi.fn().mockResolvedValue(undefined),
+  mockRemoveReaction: vi.fn().mockResolvedValue(undefined),
+  mockReactionDetails: vi.fn(),
+  mockReactionState: {
+    settings: { base_emoji: "❤️", quick_custom_emoji_ids: [] } as {
+      base_emoji: string;
+      base_custom_emoji_id?: string;
+      quick_custom_emoji_ids: string[];
+    },
+  },
+  mockEmojiState: { subscribedPacks: [] as any[], ownedPacks: [] as any[] },
+  mockUpdateReactionSettings: vi.fn().mockResolvedValue({
+    base_emoji: "❤️",
+    quick_custom_emoji_ids: [],
+  }),
+}));
 
 vi.mock("@/integrations/api/compat", () => ({
   api: {
@@ -13,7 +30,7 @@ vi.mock("@/integrations/api/compat", () => ({
   },
 }));
 
-const mockLoadLikeData = vi.fn(async () => ({ count: 0, isLiked: false, timestamp: Date.now() }));
+const mockLoadLikeData = vi.fn(async (): Promise<any> => ({ count: 0, isLiked: false, timestamp: Date.now() }));
 vi.mock("@/contexts/LikesCacheContext", () => ({
   useLikesCache: () => ({
     getLikeData: vi.fn(() => null),
@@ -21,6 +38,39 @@ vi.mock("@/contexts/LikesCacheContext", () => ({
     updateLikeData: vi.fn(),
     clearCache: vi.fn(),
   }),
+}));
+
+vi.mock("@/contexts/EmojiDataContext", () => ({
+  useEmojiData: () => mockEmojiState,
+}));
+
+vi.mock("@/hooks/useReactionSettings", () => ({
+  useReactionSettings: () => ({
+    settings: mockReactionState.settings,
+    save: mockUpdateReactionSettings,
+  }),
+}));
+
+vi.mock("@/services/reactionsApi", () => ({
+  reactionsApi: {
+    set: mockSetReaction,
+    remove: mockRemoveReaction,
+    details: mockReactionDetails,
+    updateSettings: mockUpdateReactionSettings,
+    getSettings: vi.fn(),
+  },
+}));
+
+vi.mock("@/components/EmojiInline", () => ({
+  EmojiInline: ({ emojiId }: any) => <span data-testid="custom-emoji">{emojiId}</span>,
+}));
+
+vi.mock("@/components/UserAvatar", () => ({
+  UserAvatar: ({ src }: any) => <span data-testid="reaction-avatar" data-src={src ?? ""} />,
+}));
+
+vi.mock("react-router-dom", () => ({
+  Link: ({ children, to, ...rest }: any) => <a href={typeof to === "string" ? to : "/"} {...rest}>{children}</a>,
 }));
 
 vi.mock("@/components/UserBadge", () => ({
@@ -61,6 +111,14 @@ function makeChain<T>(resolveValue: T): any {
 describe("LikeButton", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockSetReaction.mockResolvedValue(undefined);
+    mockRemoveReaction.mockResolvedValue(undefined);
+    mockReactionDetails.mockResolvedValue({ reactions: [], users: [], count: 0, has_more: false });
+    mockReactionState.settings = { base_emoji: "❤️", quick_custom_emoji_ids: [] };
+    mockEmojiState.subscribedPacks = [];
+    mockEmojiState.ownedPacks = [];
+    mockLoadLikeData.mockReset();
+    mockLoadLikeData.mockResolvedValue({ count: 0, isLiked: false, timestamp: Date.now() });
     mockRpc.mockImplementation((fn: string) => {
       if (fn === "get_post_likes_count") return Promise.resolve({ data: 0, error: null });
       if (fn === "has_user_liked_post") return Promise.resolve({ data: false, error: null });
@@ -107,11 +165,11 @@ describe("LikeButton", () => {
     await user.click(screen.getByRole("button"));
 
     await waitFor(() => {
-      expect(mockFrom).toHaveBeenCalledWith("post_likes");
+      expect(mockSetReaction).toHaveBeenCalledWith(false, "post-1", { emoji: "❤️" });
     });
   });
 
-  it("prevents liking own post", async () => {
+  it("allows reacting to own post from the feed", async () => {
     const user = userEvent.setup();
     render(
       <LikeButton
@@ -127,7 +185,136 @@ describe("LikeButton", () => {
 
     await user.click(screen.getByRole("button"));
 
-    expect(mockFrom).not.toHaveBeenCalledWith("post_likes");
+    await waitFor(() => {
+      expect(mockSetReaction).toHaveBeenCalledWith(false, "post-1", { emoji: "❤️" });
+    });
+  });
+
+  it("opens the reaction pill on a press-and-hold and picks the base heart", async () => {
+    render(<LikeButton postId="post-hold" currentUserId="user-1" />);
+    const button = screen.getByRole("button", { name: "Поставить реакцию" });
+
+    fireEvent.pointerDown(button, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+    await act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 400));
+    });
+    fireEvent.pointerUp(button, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+
+    const dialog = screen.getByRole("dialog", { name: "Выбрать реакцию" });
+    expect(dialog).toBeInTheDocument();
+    // No standard unicode set — only the heart and the "+" affordance.
+    expect(screen.queryByRole("button", { name: "emoji:🔥" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Сердечко" }));
+    await waitFor(() => {
+      expect(mockSetReaction).toHaveBeenCalledWith(false, "post-hold", { emoji: "❤️" });
+    });
+  });
+
+  it("renders pinned custom emojis in the picker and reacts with them", async () => {
+    mockEmojiState.subscribedPacks = [{
+      id: "pack-1",
+      emojis: [{ id: "emoji-fox", pack_id: "pack-1", name: "fox", image_url: "fox.webp" }],
+    }];
+    mockReactionState.settings = { base_emoji: "❤️", quick_custom_emoji_ids: ["emoji-fox"] };
+    render(<LikeButton postId="post-custom" currentUserId="user-1" />);
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "Поставить реакцию" }), { key: "ArrowDown" });
+    expect(screen.getByRole("dialog", { name: "Выбрать реакцию" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "custom:emoji-fox" }));
+    await waitFor(() => {
+      expect(mockSetReaction).toHaveBeenCalledWith(false, "post-custom", { custom_emoji_id: "emoji-fox" });
+    });
+  });
+
+  it("shows reaction audiences when the author holds the button on a thread page", async () => {
+    mockReactionDetails.mockResolvedValue({
+      reactions: [{ emoji: "🔥", count: 2 }],
+      users: [
+        { id: "user-2", username: "alice", avatar_url: "alice.webp" },
+        { id: "user-3", username: "bob", avatar_url: null },
+      ],
+      count: 2,
+      has_more: false,
+    });
+    render(
+      <LikeButton
+        postId="thread-author"
+        currentUserId="author"
+        postAuthorId="author"
+        isThread
+        isDetailPage
+      />,
+    );
+    const button = screen.getByRole("button", { name: "Поставить реакцию" });
+    fireEvent.pointerDown(button, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+    await act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 400));
+    });
+    fireEvent.pointerUp(button, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+
+    expect(await screen.findByRole("dialog", { name: "Реакции и участники" })).toBeInTheDocument();
+    expect(await screen.findByText("alice")).toBeInTheDocument();
+    expect(screen.getAllByTestId("reaction-avatar")[0]).toHaveAttribute("data-src", "alice.webp");
+    // No loading labels in the stable panel.
+    expect(screen.queryByText(/Загружаем/)).not.toBeInTheDocument();
+    expect(mockReactionDetails).toHaveBeenCalledWith(true, "thread-author", { emoji: "🔥" });
+  });
+
+  it("removes an already-set custom reaction on a second regular tap", async () => {
+    mockLoadLikeData.mockResolvedValue({
+      count: 2,
+      isLiked: true,
+      reactionEmoji: null,
+      customEmojiId: "emoji-fox",
+      timestamp: Date.now(),
+    });
+    const user = userEvent.setup();
+    render(<LikeButton postId="post-custom-liked" currentUserId="user-1" />);
+
+    const button = await screen.findByRole("button", { name: "Снять реакцию" });
+    await user.click(button);
+
+    await waitFor(() => {
+      expect(mockRemoveReaction).toHaveBeenCalledWith(false, "post-custom-liked");
+    });
+    expect(mockSetReaction).not.toHaveBeenCalled();
+  });
+
+  it("keeps the unreacted button as a plain heart even with a custom base reaction", async () => {
+    mockEmojiState.subscribedPacks = [{
+      id: "pack-1",
+      emojis: [{ id: "emoji-base", pack_id: "pack-1", name: "base", image_url: "base.webp" }],
+    }];
+    mockReactionState.settings = {
+      base_emoji: "",
+      base_custom_emoji_id: "emoji-base",
+      quick_custom_emoji_ids: [],
+    };
+    render(<LikeButton postId="post-heart" currentUserId="user-1" />);
+
+    const button = await screen.findByRole("button", { name: "Поставить реакцию" });
+    expect(button.querySelector("svg")).toBeTruthy();
+    expect(button.querySelector('[data-testid="custom-emoji"]')).toBeNull();
+  });
+
+  it("sets the configured custom base reaction when tapping an unreacted post", async () => {
+    mockEmojiState.subscribedPacks = [{
+      id: "pack-1",
+      emojis: [{ id: "emoji-base", pack_id: "pack-1", name: "base", image_url: "base.webp" }],
+    }];
+    mockReactionState.settings = {
+      base_emoji: "",
+      base_custom_emoji_id: "emoji-base",
+      quick_custom_emoji_ids: [],
+    };
+    const user = userEvent.setup();
+    render(<LikeButton postId="post-base" currentUserId="user-1" />);
+
+    await user.click(screen.getByRole("button", { name: "Поставить реакцию" }));
+
+    await waitFor(() => {
+      expect(mockSetReaction).toHaveBeenCalledWith(false, "post-base", { custom_emoji_id: "emoji-base" });
+    });
   });
 
   it("calls onLikeChange callback after toggling", async () => {
@@ -161,7 +348,7 @@ describe("LikeButton", () => {
     await user.click(screen.getByRole("button"));
 
     await waitFor(() => {
-      expect(mockFrom).toHaveBeenCalledWith("thread_likes");
+      expect(mockSetReaction).toHaveBeenCalledWith(true, "thread-1", { emoji: "❤️" });
     });
   });
 
@@ -174,17 +361,8 @@ describe("LikeButton", () => {
     });
   });
 
-  it("shows tooltip with liker info on hover", async () => {
+  it("renders no hover audience panel — the author opens the hold panel instead", async () => {
     mockLoadLikeData.mockResolvedValueOnce({ count: 3, isLiked: false, timestamp: Date.now() });
-    mockRpc.mockImplementation((fn: string) => {
-      if (fn === "get_recent_post_likers") {
-        return Promise.resolve({
-          data: [{ username: "liker1", id: "l1" }, { username: "liker2", id: "l2" }],
-          error: null,
-        });
-      }
-      return Promise.resolve({ data: null, error: null });
-    });
 
     render(<LikeButton postId="post-1" currentUserId="user-1" />);
     await waitFor(() => {
@@ -193,24 +371,12 @@ describe("LikeButton", () => {
 
     await userEvent.hover(screen.getByRole("button"));
 
-    await waitFor(() => {
-      expect(screen.getByTestId("tooltip-content")).toBeInTheDocument();
-    });
+    expect(screen.queryByTestId("tooltip-content")).not.toBeInTheDocument();
+    expect(mockRpc).not.toHaveBeenCalledWith("get_recent_post_likers", expect.anything());
   });
 
   it("disables button while loading", async () => {
-    let resolveInsert: (v: any) => void;
-    mockFrom.mockImplementation((table: string) => {
-      if (table === "post_likes") {
-        const p = new Promise((resolve) => { resolveInsert = resolve; }) as any;
-        p.select = () => p;
-        p.insert = () => p;
-        p.delete = () => { p.eq = () => p; return p; };
-        p.eq = () => p;
-        return p;
-      }
-      return makeChain({ data: null, error: null });
-    });
+    mockSetReaction.mockImplementationOnce(() => new Promise(() => undefined));
 
     const user = userEvent.setup();
     render(<LikeButton postId="post-1" currentUserId="user-1" />);

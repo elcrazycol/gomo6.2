@@ -5,13 +5,22 @@ interface LikeData {
   count: number;
   isLiked: boolean;
   timestamp: number;
+  reactionEmoji?: string | null;
+  customEmojiId?: string | null;
 }
 
 interface LikesCacheContextType {
   getLikeData: (postId: string, isThread: boolean) => LikeData | null;
   loadLikeData: (postId: string, userId: string | null, isThread: boolean) => Promise<LikeData>;
   loadLikeDataBatch: (postIds: string[], userId: string | null, isThread: boolean) => Promise<void>;
-  updateLikeData: (postId: string, isThread: boolean, isLiked: boolean, count: number) => void;
+  updateLikeData: (
+    postId: string,
+    isThread: boolean,
+    isLiked: boolean,
+    count: number,
+    reactionEmoji?: string | null,
+    customEmojiId?: string | null,
+  ) => void;
   clearCache: () => void;
 }
 
@@ -25,7 +34,13 @@ export const LikesCacheProvider = ({ children }: { children: ReactNode }) => {
   const pendingRequests = useRef(new Map<string, Promise<LikeData>>());
   // Batch requests need their own pending map — the per-item map is typed
   // Promise<LikeData>. Batch promises resolve to the fetched per-id data.
-  const pendingBatchRequests = useRef(new Map<string, Promise<Array<{ id: string; count: number; isLiked: boolean }>>>());
+  const pendingBatchRequests = useRef(new Map<string, Promise<Array<{
+    id: string;
+    count: number;
+    isLiked: boolean;
+    reactionEmoji?: string | null;
+    customEmojiId?: string | null;
+  }>>>());
   // Coalescing queue: per-item loadLikeData calls made within the same tick
   // are collected here and flushed as ONE batch RPC. This covers the very
   // first render of a page — LikeButton effects (children) run before any
@@ -65,17 +80,35 @@ export const LikesCacheProvider = ({ children }: { children: ReactNode }) => {
     postIds: string[],
     userId: string | null,
     isThread: boolean
-  ): Promise<Array<{ id: string; count: number; isLiked: boolean }>> => {
+  ): Promise<Array<{
+    id: string;
+    count: number;
+    isLiked: boolean;
+    reactionEmoji?: string | null;
+    customEmojiId?: string | null;
+  }>> => {
     // Deduplicate. Ids already present in the cache are still returned (from
     // the cache) so coalescing waiters always resolve with real data instead
     // of zeros — e.g. if updateLikeData ran between queueing and the flush.
     const uniqueIds = [...new Set(postIds)];
     const ids: string[] = [];
-    const cachedFetched: Array<{ id: string; count: number; isLiked: boolean }> = [];
+    const cachedFetched: Array<{
+      id: string;
+      count: number;
+      isLiked: boolean;
+      reactionEmoji?: string | null;
+      customEmojiId?: string | null;
+    }> = [];
     for (const id of uniqueIds) {
       const cached = getLikeData(id, isThread);
       if (cached) {
-        cachedFetched.push({ id, count: cached.count, isLiked: cached.isLiked });
+        cachedFetched.push({
+          id,
+          count: cached.count,
+          isLiked: cached.isLiked,
+          reactionEmoji: cached.reactionEmoji,
+          customEmojiId: cached.customEmojiId,
+        });
       } else {
         ids.push(id);
       }
@@ -89,16 +122,37 @@ export const LikesCacheProvider = ({ children }: { children: ReactNode }) => {
       return [];
     }
 
-    const request = (async (): Promise<Array<{ id: string; count: number; isLiked: boolean }>> => {
+    const request = (async (): Promise<Array<{
+      id: string;
+      count: number;
+      isLiked: boolean;
+      reactionEmoji?: string | null;
+      customEmojiId?: string | null;
+    }>> => {
       try {
         const batchFunction = isThread ? 'get_thread_likes_batch' : 'get_post_likes_batch';
         const { data: items } = await api.rpc(batchFunction, {
           [isThread ? 'thread_ids' : 'post_ids']: ids.join(','),
           user_uuid: userId || ''
-        }) as { data?: Array<{ thread_id?: string; post_id?: string; count?: number; is_liked?: boolean }> };
+        }) as {
+          data?: Array<{
+            thread_id?: string;
+            post_id?: string;
+            count?: number;
+            is_liked?: boolean;
+            reaction_emoji?: string | null;
+            custom_emoji_id?: string | null;
+          }>;
+        };
 
         const now = Date.now();
-        const fetched: Array<{ id: string; count: number; isLiked: boolean }> = [...cachedFetched];
+        const fetched: Array<{
+          id: string;
+          count: number;
+          isLiked: boolean;
+          reactionEmoji?: string | null;
+          customEmojiId?: string | null;
+        }> = [...cachedFetched];
         setCache(prev => {
           const next = new Map(prev);
           for (const item of items || []) {
@@ -113,7 +167,12 @@ export const LikesCacheProvider = ({ children }: { children: ReactNode }) => {
               const firstKey = next.keys().next().value;
               if (firstKey) next.delete(firstKey);
             }
-            const likeData = { count: item.count ?? 0, isLiked: !!item.is_liked };
+            const likeData = {
+              count: item.count ?? 0,
+              isLiked: !!item.is_liked,
+              reactionEmoji: item.reaction_emoji ?? null,
+              customEmojiId: item.custom_emoji_id ?? null,
+            };
             next.set(itemKey, { ...likeData, timestamp: now });
             fetched.push({ id, ...likeData });
           }
@@ -174,11 +233,21 @@ export const LikesCacheProvider = ({ children }: { children: ReactNode }) => {
     }
 
     // Fetch each group (batch errors are swallowed inside fetchBatchData).
-    const results: Record<string, { count: number; isLiked: boolean }> = {};
+    const results: Record<string, {
+      count: number;
+      isLiked: boolean;
+      reactionEmoji?: string | null;
+      customEmojiId?: string | null;
+    }> = {};
     for (const group of groups.values()) {
       const fetched = await fetchBatchData(group.ids, group.userId, group.isThread);
       for (const item of fetched) {
-        results[item.id] = { count: item.count, isLiked: item.isLiked };
+        results[item.id] = {
+          count: item.count,
+          isLiked: item.isLiked,
+          reactionEmoji: item.reactionEmoji,
+          customEmojiId: item.customEmojiId,
+        };
       }
     }
 
@@ -187,7 +256,7 @@ export const LikesCacheProvider = ({ children }: { children: ReactNode }) => {
     for (const [key, resolvers] of waitersMap) {
       const colonIdx = key.indexOf(':');
       const id = key.slice(colonIdx + 1);
-      const res = results[id] ?? { count: 0, isLiked: false };
+      const res = results[id] ?? { count: 0, isLiked: false, reactionEmoji: null, customEmojiId: null };
       const data: LikeData = { ...res, timestamp: now };
       for (const resolve of resolvers) resolve(data);
       pendingRequests.current.delete(key);
@@ -229,7 +298,9 @@ export const LikesCacheProvider = ({ children }: { children: ReactNode }) => {
     postId: string,
     isThread: boolean,
     isLiked: boolean,
-    count: number
+    count: number,
+    reactionEmoji?: string | null,
+    customEmojiId?: string | null,
   ) => {
     const key = getCacheKey(postId, isThread);
     setCache(prev => {
@@ -237,6 +308,8 @@ export const LikesCacheProvider = ({ children }: { children: ReactNode }) => {
       next.set(key, {
         count,
         isLiked,
+        reactionEmoji,
+        customEmojiId,
         timestamp: Date.now()
       });
       return next;

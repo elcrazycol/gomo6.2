@@ -920,6 +920,17 @@ html.perf-lite .profile-forum-bg-blur {
     backdrop-filter: blur(var(--surface-blur, 0px)) saturate(var(--surface-saturate, 100%));
   }
 
+  /* Reaction control + picker: a long press belongs to us, so suppress the
+     OS image sheet / text selection / drag that a long press on an <img> or
+     emoji glyph would otherwise trigger on mobile. */
+  .reaction-root,
+  .reaction-root * {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-user-drag: none;
+  }
+
   /* ── Native chat rows ──
      One mounted message in a normal-flow list: real layout, real height, and
      `overflow-anchor: auto` so the engine's own scroll anchoring holds the

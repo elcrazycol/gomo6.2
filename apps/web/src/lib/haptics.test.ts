@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { hapticTick, hapticSuccess } from "./haptics";
+import { hapticTick, hapticSuccess, hapticSelect } from "./haptics";
 
 describe("haptics", () => {
   afterEach(() => {
@@ -16,6 +16,9 @@ describe("haptics", () => {
 
     hapticSuccess();
     expect(vibrate).toHaveBeenCalledWith(4);
+
+    hapticSelect();
+    expect(vibrate).toHaveBeenCalledWith(6);
   });
 
   it("is a safe no-op without the Vibration API (jsdom / iOS Safari)", () => {
@@ -23,5 +26,6 @@ describe("haptics", () => {
 
     expect(() => hapticTick(8)).not.toThrow();
     expect(() => hapticSuccess()).not.toThrow();
+    expect(() => hapticSelect()).not.toThrow();
   });
 });

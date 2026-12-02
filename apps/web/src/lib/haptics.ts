@@ -78,3 +78,16 @@ export function hapticSuccess(): void {
   audioTick(1180, 40, 0.02);
   audioTick(980, 45, 0.02, 70);
 }
+
+/**
+ * One light confirmation for a discrete toggle (react, favourite). Shorter and
+ * quieter than the long-press "armed" tick so a frequently tapped button still
+ * reads as a tap, not a notification.
+ */
+export function hapticSelect(): void {
+  if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+    navigator.vibrate(6);
+    return;
+  }
+  audioTick(1100, 28, 0.05);
+}

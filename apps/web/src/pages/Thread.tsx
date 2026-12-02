@@ -643,6 +643,7 @@ const Thread = () => {
                 currentUserId={user?.id || null}
                 postAuthorId={thread.user_id}
                 isThread
+                isDetailPage
               />
               <ActionButton
                 icon={<MessageCircle className="h-4 w-4" />}
