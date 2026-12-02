@@ -31,6 +31,7 @@ import { renderPreviewContent } from "@/utils/emojiUtils.tsx";
 import { renderTags } from "@/components/ThreadCard";
 import { LikeButton } from "@/components/LikeButton";
 import { GomoThreadCard } from "@/components/GomoThreadCard";
+import { PostStream } from "@/components/post/PostCardChrome";
 import { Lightbox, type LightboxItem } from "@/components/Lightbox";
 import { ChannelChat } from "@/components/ChannelChat";
 import { wsService } from "@/services/websocket";
@@ -1735,7 +1736,7 @@ const Board = () => {
                 {pageLoading ? null : (
                   <>
                 {!isTextChannel && (
-                  <div className={isTextChannel ? undefined : "space-y-2"}>
+                  <PostStream bleed={false}>
                     {threads.map((thread, index) => {
                       const card = (
                         <GomoThreadCard
@@ -1772,7 +1773,7 @@ const Board = () => {
                       }
                       return <div key={thread.id}>{card}</div>;
                     })}
-                  </div>
+                  </PostStream>
                 )}
                   </>
                 )}

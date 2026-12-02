@@ -1,5 +1,7 @@
 import {
+  createContext,
   forwardRef,
+  useContext,
   type KeyboardEvent,
   type MouseEvent,
   type ReactNode,
@@ -21,28 +23,72 @@ import { profileUrl } from "@/utils/entityUrl";
 /**
  * Shared chrome for every post card (feed, profile wall, g-sub board, topics).
  *
- * The feed's wall-post card is the design reference: a flat, rounded frame, a
- * compact header (avatar + author badge + source chip + short relative time)
- * and one borderless row of icon-only actions. These pieces keep that frame
- * identical everywhere instead of each card re-declaring it.
+ * Two surfaces, one language:
+ *
+ *  - `row` — the stream surface. Posts sit in ONE panel and are separated by a
+ *    hairline, like a single continuous feed rather than a stack of floating
+ *    boxes. This is what the feed, sections, profile and favourites use.
+ *  - `card` — the stand-alone surface, for places that render a post outside a
+ *    list (embedded quotes, previews, skeletons without a stream parent).
+ *
+ * The post itself carries the identity: a two-line header (author + time, then
+ * the source it came from), a title that reads like a headline and a quiet row
+ * of actions. Nothing else is drawn around it.
  */
 
+type PostSurface = "card" | "row";
+
+const PostSurfaceContext = createContext<PostSurface>("card");
+
 /**
- * Flat frame shared by all post cards.
+ * The stream container: one surface, hairline dividers, no gaps.
  *
- * The surface is a translucent `--card` laid over the page background, so it
- * reads as a slightly lightened version of the canvas rather than a stark
- * white block — visible separation without shouting. Kept above `--muted`
- * (chips and action hovers use it) so those stay readable inside the card.
+ * Dividers come from the parent so a post never has to know whether it is the
+ * first or the last row. Children must be block-level (the cards are).
  */
-export const POST_CARD_CLASS =
-  "relative overflow-clip rounded-[var(--card-radius)] border-border/70 bg-surface transition-colors hover:border-border/80 " +
-  // Long feed / wall / board sessions accumulate hundreds of cards. Off-screen
-  // cards now skip layout and paint entirely, so scroll depth stays cheap.
-  // `auto <length>` makes the browser remember each card's real height after
-  // its first render, so the 300px figure is only a placeholder for cards that
-  // have never been on screen — which keeps the scrollbar from jumping.
-  "[content-visibility:auto] [contain-intrinsic-size:auto_300px]";
+export const PostStream = ({
+  children,
+  className,
+  bleed = true,
+}: {
+  children: ReactNode;
+  className?: string;
+  /** On phones the stream runs edge to edge; from `sm` up it is a panel again. */
+  bleed?: boolean;
+}) => (
+  <PostSurfaceContext.Provider value="row">
+    <div
+      data-testid="post-stream"
+      className={cn(
+        "divide-y divide-border/45 overflow-clip bg-surface",
+        bleed
+          ? "-mx-4 border-y border-border/45 sm:mx-0 sm:rounded-[var(--card-radius)] sm:border sm:border-border/60"
+          : "rounded-[var(--card-radius)] border border-border/60",
+        className,
+      )}
+    >
+      {children}
+    </div>
+  </PostSurfaceContext.Provider>
+);
+
+/**
+ * Base geometry shared by both surfaces.
+ *
+ * Long feed / wall / board sessions accumulate hundreds of cards. Off-screen
+ * cards skip layout and paint entirely, and `auto <length>` makes the browser
+ * remember each card's real height after its first render, so the 300px figure
+ * is only a placeholder for cards that have never been on screen — which keeps
+ * the scrollbar from jumping.
+ */
+const POST_CARD_BASE =
+  "relative overflow-clip [content-visibility:auto] [contain-intrinsic-size:auto_300px]";
+
+/** Stand-alone card surface (kept exported for the perf guard test). */
+export const POST_CARD_CLASS = cn(
+  POST_CARD_BASE,
+  "rounded-[var(--card-radius)] border border-border/60 bg-surface transition-colors hover:border-border/80",
+);
 
 interface PostCardShellProps {
   children: ReactNode;
@@ -55,12 +101,11 @@ interface PostCardShellProps {
   contentClassName?: string;
   /** Accessible name for the clickable card. */
   ariaLabel?: string;
-  /** Rendered in the card's bottom-right corner, revealed on hover/focus. */
-  cornerAction?: ReactNode;
 }
 
 export const PostCardShell = forwardRef<HTMLDivElement, PostCardShellProps>(
-  ({ children, onOpen, className, contentClassName, ariaLabel, cornerAction }, ref) => {
+  ({ children, onOpen, className, contentClassName, ariaLabel }, ref) => {
+    const surface = useContext(PostSurfaceContext);
     const interactive = Boolean(onOpen);
 
     const handleClick = (event: MouseEvent<HTMLDivElement>) => {
@@ -80,21 +125,35 @@ export const PostCardShell = forwardRef<HTMLDivElement, PostCardShellProps>(
     return (
       <Card
         ref={ref}
-        className={cn(POST_CARD_CLASS, "group/card", className)}
+        className={cn(
+          surface === "row"
+            ? cn(
+                POST_CARD_BASE,
+                "rounded-none border-0 bg-transparent transition-colors hover:bg-foreground/[0.025] active:bg-foreground/[0.045]",
+              )
+            : POST_CARD_CLASS,
+          "group/card",
+          interactive &&
+            "cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset",
+          className,
+        )}
         onClick={interactive ? handleClick : undefined}
         onKeyDown={interactive ? handleKeyDown : undefined}
         role={interactive ? "button" : undefined}
         tabIndex={interactive ? 0 : undefined}
         aria-label={ariaLabel}
       >
-        <CardContent className={cn("space-y-4 p-3 sm:p-4", contentClassName)}>
+        <CardContent
+          className={cn(
+            "space-y-3",
+            surface === "row"
+              ? "px-4 pb-1.5 pt-3.5 sm:px-5 sm:pb-2 sm:pt-4"
+              : "p-3 pb-2 sm:p-4 sm:pb-2.5",
+            contentClassName,
+          )}
+        >
           {children}
         </CardContent>
-        {cornerAction && (
-          <div className="pointer-events-none absolute bottom-2 right-2 z-10 opacity-0 transition-opacity duration-150 group-hover/card:pointer-events-auto group-hover/card:opacity-100 group-focus-within/card:pointer-events-auto group-focus-within/card:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 motion-reduce:transition-none">
-            {cornerAction}
-          </div>
-        )}
       </Card>
     );
   },
@@ -102,16 +161,15 @@ export const PostCardShell = forwardRef<HTMLDivElement, PostCardShellProps>(
 PostCardShell.displayName = "PostCardShell";
 
 /**
- * Source marker (a section, a board, "стена") shown at the card's top-right.
+ * Source marker: which section, board or wall a post came from.
  *
- * It is a bare icon on purpose: the header already carries the author and the
- * timestamp, so the source only has to be recognisable at a glance — no pill,
- * no outline. The name stays available as the hover tooltip and as the
- * accessible label.
+ * It renders as a small label next to the author, under the identity line —
+ * the readers' first question about a post in a mixed feed is "where is this
+ * from?", and a bare icon answered it only on hover.
  */
 interface PostSourceChipProps {
   icon: ReactNode;
-  /** Accessible name and hover tooltip; the marker itself renders no text. */
+  /** Visible text and accessible name. */
   label: string;
   /** When set the marker links to that route. */
   to?: string;
@@ -120,10 +178,19 @@ interface PostSourceChipProps {
 
 export const PostSourceChip = ({ icon, label, to, className }: PostSourceChipProps) => {
   const classes = cn(
-    "inline-flex h-6 w-6 shrink-0 items-center justify-center text-foreground/85 [&_svg]:h-3.5 [&_svg]:w-3.5",
-    to && "transition-colors hover:text-primary",
+    "inline-flex min-w-0 max-w-full shrink items-center gap-1 rounded-[6px] bg-foreground/[0.055] px-1.5 py-1",
+    "text-[11.5px] font-medium leading-none text-muted-foreground",
+    "[&_svg]:h-3 [&_svg]:w-3",
+    to && "transition-colors hover:bg-foreground/[0.1] hover:text-foreground",
     className,
   );
+  const body = (
+    <>
+      {icon}
+      <span className="truncate">{label}</span>
+    </>
+  );
+
   if (to) {
     return (
       <Link
@@ -133,13 +200,13 @@ export const PostSourceChip = ({ icon, label, to, className }: PostSourceChipPro
         aria-label={label}
         onClick={(event) => event.stopPropagation()}
       >
-        {icon}
+        {body}
       </Link>
     );
   }
   return (
-    <span className={classes} title={label} role="img" aria-label={label}>
-      {icon}
+    <span className={classes} title={label} aria-label={label}>
+      {body}
     </span>
   );
 };
@@ -160,16 +227,17 @@ interface PostCardHeaderProps {
   timeStyle?: "compact" | "relative";
   /** Hide the timestamp in the compact mobile layout. */
   hideTimestampOnCompactMobile?: boolean;
-  /** Chips rendered before the timestamp (source, pinned, …). */
+  /** Chips rendered on the meta line under the author (source, pinned, …). */
   chips?: ReactNode;
-  /** Trailing slot at the far right (management menu, …). */
+  /** Trailing slot at the far right of the identity line (management menu, …). */
   trailing?: ReactNode;
 }
 
 /**
- * Card header: avatar, author badge, and a right-aligned group of source
- * chips + relative time. Used by every post card so the top strip reads the
- * same whether the post lives in the feed, on a wall or in a topic.
+ * Card header: avatar on the left, then a two-line identity block —
+ * author + time on top, source chips underneath. The old single wrapped row
+ * broke into three ragged lines with a long nickname and pushed the source
+ * marker into the far corner; two fixed lines read the same for every post.
  */
 export const PostCardHeader = ({
   userId,
@@ -190,16 +258,14 @@ export const PostCardHeader = ({
   const { i18n } = useTranslation();
   const date = safeDate(createdAt);
   const name = displayName?.trim() || username || undefined;
-  const timeClass = hideTimestampOnCompactMobile
-    ? "compact-mobile-hide"
-    : undefined;
+  const timeClass = hideTimestampOnCompactMobile ? "compact-mobile-hide" : undefined;
 
   const avatar = (
     <UserAvatar
       src={isAnonymous ? null : avatarUrl}
       userId={isAnonymous ? null : userId}
       alt={name || ""}
-      className="h-8 w-8"
+      className="h-9 w-9"
     />
   );
   const linkId = profileId ?? userId;
@@ -210,7 +276,7 @@ export const PostCardHeader = ({
       <Link
         to={profileUrl({ id: linkId, public_id: userPublicId })}
         onClick={(event) => event.stopPropagation()}
-        className="flex shrink-0 items-center"
+        className="flex shrink-0 items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
       >
         {avatar}
       </Link>
@@ -220,7 +286,7 @@ export const PostCardHeader = ({
     timeStyle === "compact" ? (
       <time
         className={cn(
-          "text-sm font-medium tabular-nums text-muted-foreground",
+          "shrink-0 text-xs font-medium tabular-nums text-muted-foreground/80",
           timeClass,
         )}
         dateTime={date.toISOString()}
@@ -229,62 +295,72 @@ export const PostCardHeader = ({
         {formatShortRelativeTime(date, i18n.language)}
       </time>
     ) : (
-      <span className={cn("text-xs text-muted-foreground", timeClass)}>
+      <span className={cn("shrink-0 text-xs text-muted-foreground/80", timeClass)}>
         {formatDistanceToNow(date, { locale: dateLocale, addSuffix: true })}
       </span>
     );
 
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+    <div className="flex items-start gap-2.5">
       {avatarNode}
 
-      {/* `flex` (not a plain block) so the badge is centred as a flex item —
-          as an inline-flex inside a block it baseline-aligns against the line
-          box and drifts below the avatar's centre. */}
-      <div className="flex min-w-0 flex-1 items-center">
-        <UserBadge
-          userId={userId}
-          userPublicId={userPublicId}
-          username={username || "Аноним"}
-          displayName={displayName}
-          emojiId={emojiId}
-          isAnonymous={Boolean(isAnonymous)}
-          disableLink={false}
-          stopPropagationOnClick
-        />
-      </div>
-
-      <div className="flex items-center gap-2.5">
-        {chips}
-        {timeNode}
-        {trailing}
+      <div className="min-w-0 flex-1">
+        {/* `flex` (not a plain block) so the badge is centred as a flex item —
+            as an inline-flex inside a block it baseline-aligns against the line
+            box and drifts below the avatar's centre. The source chip rides on
+            the same line, pushed to the right, so the identity strip is one row
+            instead of two. */}
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center">
+            <UserBadge
+              userId={userId}
+              userPublicId={userPublicId}
+              username={username || "Аноним"}
+              displayName={displayName}
+              emojiId={emojiId}
+              isAnonymous={Boolean(isAnonymous)}
+              disableLink={false}
+              stopPropagationOnClick
+            />
+          </div>
+          {chips}
+          {timeNode}
+          {trailing}
+        </div>
       </div>
     </div>
   );
 };
 
-/** Borderless row of icon-only actions shared by every post card. */
+/** Quiet row of actions shared by every post card. */
 export const PostCardActions = ({
   children,
   className,
 }: {
   children: ReactNode;
   className?: string;
-}) => (
-  <div
-    data-testid="post-actions"
-    className={cn("flex flex-wrap items-center gap-1 border-t border-border/50 pt-2", className)}
-  >
-    {children}
-  </div>
-);
+}) => {
+  const surface = useContext(PostSurfaceContext);
+  return (
+    <div
+      data-testid="post-actions"
+      className={cn(
+        "flex flex-wrap items-center gap-1 px-2",
+        surface === "card" && "border-t border-border/50 pt-2",
+        className,
+      )}
+    >
+      {children}
+    </div>
+  );
+};
 
 /**
  * Grouped header + title block for cards that carry a title.
  *
- * The title sits right under the author row (a tighter gap than the card's
- * normal `space-y-4` rhythm) and a hairline separates this heading — title,
- * tags — from the post body below it.
+ * The title sits right under the author row; there is no rule under it any
+ * more — a headline plus its body already read as one block, and the extra
+ * hairline turned every post into a form.
  */
 export const PostCardHeading = ({
   children,
@@ -292,8 +368,4 @@ export const PostCardHeading = ({
 }: {
   children: ReactNode;
   className?: string;
-}) => (
-  <div className={cn("space-y-2 border-b border-border/50 pb-3", className)}>
-    {children}
-  </div>
-);
+}) => <div className={cn("space-y-1.5", className)}>{children}</div>;

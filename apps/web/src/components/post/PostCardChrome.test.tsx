@@ -33,22 +33,23 @@ describe("POST_CARD_CLASS content-visibility", () => {
   });
 });
 
-// The source badge is icon-only: the header already shows the author and the
-// time, so the section / board / wall only has to be recognisable at a glance.
-// The name survives as the hover tooltip and the accessible label.
+// The source badge names the section / board / wall a post came from. It used
+// to be an icon-only marker; in a mixed feed "where is this from?" was answered
+// only on hover, so the label is now visible and still doubles as the tooltip
+// and the accessible name.
 describe("PostSourceChip", () => {
   const icon = <svg data-testid="source-icon" />;
 
-  it("renders only the icon, keeping the name as the accessible label", () => {
+  it("renders the label next to the icon and keeps it as the accessible name", () => {
     render(<PostSourceChip icon={icon} label="Смешное" />);
 
     const chip = screen.getByLabelText("Смешное");
     expect(chip).toHaveAttribute("title", "Смешное");
-    expect(chip).toHaveTextContent("");
+    expect(chip).toHaveTextContent("Смешное");
     expect(screen.getByTestId("source-icon")).toBeInTheDocument();
   });
 
-  it("links to the route and keeps the label when clickable", () => {
+  it("links to the route with the same label", () => {
     render(
       <MemoryRouter>
         <PostSourceChip icon={icon} label="в /general/" to="/general" />
@@ -57,6 +58,6 @@ describe("PostSourceChip", () => {
 
     const link = screen.getByLabelText("в /general/");
     expect(link).toHaveAttribute("href", "/general");
-    expect(link).toHaveTextContent("");
+    expect(link).toHaveTextContent("в /general/");
   });
 });

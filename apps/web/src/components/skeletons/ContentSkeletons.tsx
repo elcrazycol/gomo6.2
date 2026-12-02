@@ -1,20 +1,20 @@
 import { Skeleton } from "@/components/ui/skeleton";
-import { PostCardActions, PostCardHeading, PostCardShell } from "@/components/post/PostCardChrome";
+import { PostCardShell, PostStream } from "@/components/post/PostCardChrome";
 
 export function StoriesRailSkeleton() {
-  // Exact geometry of the live rail (nav.mb-4 > scroll px-1.5 py-1.5 >
-  // w-[76px] items, md avatars + 11px labels) so the swap never shifts layout.
+  // Exact geometry of the live rail (nav.mb-3 > scroll px-0.5 py-1 >
+  // w-[68px] items, sm avatars + 10px labels) so the swap never shifts layout.
   return (
     <div
-      className="mb-4"
+      className="mb-2.5"
       aria-hidden="true"
       data-testid="stories-rail-skeleton"
     >
-      <div className="flex gap-4 overflow-hidden px-1.5 py-1.5">
+      <div className="flex gap-2 overflow-hidden px-0.5 py-[6px]">
         {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="flex w-[76px] shrink-0 flex-col items-center gap-1.5">
-            <Skeleton pulse={false} className="h-12 w-12 rounded-full" />
-            <Skeleton pulse={false} className="h-4 w-10" />
+          <div key={i} className="flex w-[68px] shrink-0 flex-col items-center gap-1">
+            <Skeleton pulse={false} className="h-10 w-10 rounded-full" />
+            <Skeleton pulse={false} className="h-3 w-9" />
           </div>
         ))}
       </div>
@@ -25,32 +25,32 @@ export function StoriesRailSkeleton() {
 export function ThreadCardSkeleton({ showMedia = false }: { showMedia?: boolean }) {
   return (
     <PostCardShell>
-      <PostCardHeading>
-        <div className="flex items-center gap-3">
-          <Skeleton pulse={false} className="h-8 w-8 shrink-0 rounded-full" />
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            <Skeleton pulse={false} className="h-3.5 w-24" />
-            <Skeleton pulse={false} className="h-3 w-14" />
+      <div className="flex items-start gap-2.5">
+        <Skeleton pulse={false} className="h-9 w-9 shrink-0 rounded-full" />
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex items-center gap-2">
+            <Skeleton pulse={false} className="h-3.5 w-28" />
+            <Skeleton pulse={false} className="ml-auto h-3 w-8" />
           </div>
-          <Skeleton pulse={false} className="h-6 w-16 shrink-0 rounded-full" />
+          <Skeleton pulse={false} className="h-4 w-24 rounded-[6px]" />
         </div>
-        <Skeleton pulse={false} className="h-5 w-3/4" />
-      </PostCardHeading>
+      </div>
 
       <div className="space-y-2">
+        <Skeleton pulse={false} className="h-4 w-3/4" />
         <Skeleton pulse={false} className="h-3.5 w-full" />
         <Skeleton pulse={false} className="h-3.5 w-5/6" />
       </div>
 
       {showMedia && (
-        <Skeleton pulse={false} className="aspect-[16/9] w-full rounded-lg" />
+        <Skeleton pulse={false} className="aspect-[16/9] w-full rounded-xl" />
       )}
 
-      <PostCardActions>
-        <Skeleton pulse={false} className="h-4 w-12 rounded-full" />
-        <Skeleton pulse={false} className="h-4 w-12 rounded-full" />
-        <Skeleton pulse={false} className="h-4 w-8 rounded-full" />
-      </PostCardActions>
+      <div className="flex items-center gap-2">
+        <Skeleton pulse={false} className="h-5 w-14 rounded-full" />
+        <Skeleton pulse={false} className="h-5 w-12 rounded-full" />
+        <Skeleton pulse={false} className="h-5 w-8 rounded-full" />
+      </div>
     </PostCardShell>
   );
 }
@@ -65,12 +65,14 @@ export function ThreadFeedSkeleton({ count = 2 }: { count?: number }) {
       data-testid="feed-skeleton"
     >
       <span className="sr-only">Загружаем ленту</span>
-      <div aria-hidden="true" className="space-y-4">
-        {Array.from({ length: count }).map((_, i) => (
-          <div key={i} data-testid="feed-post-skeleton">
-            <ThreadCardSkeleton showMedia={i === 1} />
-          </div>
-        ))}
+      <div aria-hidden="true">
+        <PostStream>
+          {Array.from({ length: count }).map((_, i) => (
+            <div key={i} data-testid="feed-post-skeleton">
+              <ThreadCardSkeleton showMedia={i === 1} />
+            </div>
+          ))}
+        </PostStream>
       </div>
     </div>
   );

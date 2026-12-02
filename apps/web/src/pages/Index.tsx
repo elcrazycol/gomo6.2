@@ -317,9 +317,9 @@ const Index = () => {
   if (loading) {
     return (
       <div className="bg-background min-h-screen">
-        <div className="max-w-6xl mx-auto px-4 py-6">
-          <div className="flex flex-col lg:grid lg:grid-cols-4 gap-6">
-            <div className="lg:col-span-3">
+        <div className="mx-auto w-full max-w-[1000px] px-4 pb-28 pt-5 sm:pt-7 lg:pb-8">
+          <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_272px] lg:gap-8">
+            <div className="min-w-0">
               {targetMode === "feed" ? (
                 <>
                   <StoriesRailSkeleton />
@@ -338,12 +338,12 @@ const Index = () => {
 
   return (
     <div className="bg-background min-h-screen">
-      <div className="max-w-6xl mx-auto px-4 py-6">
-        <div className="flex flex-col lg:grid lg:grid-cols-4 gap-6">
+      <div className="mx-auto w-full max-w-[1000px] px-4 pb-28 pt-5 sm:pt-7 lg:pb-8">
+        <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_272px] lg:gap-8">
           {/* Main Feed — recommendations only: the «Рекомендации / Подписки»
               toggle and the subscriptions view behind it were removed. */}
           <div
-            className="lg:col-span-3"
+            className="min-w-0"
           >
             {/* The feed is mounted only for feed-ish views — on a раздел path it
                 is not fetched at all. During the feed→раздел transition it stays
@@ -354,7 +354,7 @@ const Index = () => {
                 remains visible instead of a skeleton. */}
             {view.isRendered("feed") && (
               <PendingViewEnter shown={view.isShown("feed")}>
-                {/* Stories rail: only on the feed itself, above the cards. */}
+                {/* Stories rail: only on the feed itself, above the posts. */}
                 {view.isShown("feed") && <StoriesRail />}
                 <ThreadFeed
                   key={user?.id ?? "anon"}
@@ -419,9 +419,11 @@ const Index = () => {
             )}
           </div>
 
-          {/* Sidebar - Desktop. Outlined surface panels in the feed cards'
-              language: --card-radius, a leading icon, muted meta on the right. */}
-          <div className="hidden lg:block lg:col-span-1">
+          {/* Sidebar — one quiet column of panels that scrolls with the feed
+              until it sticks. Navigation, g-sub shortcuts and subscriptions
+              share a single surface; only «Разделы» gets its own, because the
+              list is long and collapsible. */}
+          <div className="hidden lg:sticky lg:top-[76px] lg:block lg:self-start">
             <div className="space-y-4">
               {/* Create topic — a compact accent pill, deliberately separate
                   from the neutral sidebar panels. */}
@@ -517,6 +519,44 @@ const Index = () => {
                     вкладка
                   </button>
                 </Spotlight>
+
+                <div className="mx-2.5 my-2 border-t border-border/50" />
+
+                <Spotlight className="block">
+                  <button
+                    type="button"
+                    onClick={() => navigate("/g")}
+                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-foreground/80 transition-colors hover:bg-muted/60 hover:text-foreground"
+                  >
+                    <Users className="h-4 w-4 shrink-0 text-muted-foreground/40" />
+                    G-сабы
+                    <ChevronRight className="ml-auto h-4 w-4 shrink-0 text-muted-foreground/50" />
+                  </button>
+                </Spotlight>
+
+                <div className="mx-2.5 my-2 border-t border-border/50" />
+
+                <div className="px-2.5 pb-0.5 pt-1">
+                  <h3 className="mb-1.5 text-[12px] font-semibold text-muted-foreground">Подписки</h3>
+                  {joinedGomoSubs.length === 0 ? (
+                    <p className="py-1 text-[13px] text-muted-foreground/80">Пока нет подписок</p>
+                  ) : (
+                    joinedGomoSubs.map((sub) => (
+                      <Spotlight key={sub.id} className="block">
+                        <PrefetchLink
+                          to={`/g/${sub.slug}`}
+                          className="flex items-center gap-2 rounded-md py-1.5 transition-colors hover:bg-muted/60"
+                        >
+                          <Hash className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50" />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[13px] font-medium leading-5 text-primary">g/{sub.slug}</span>
+                            <span className="block truncate text-[11px] leading-4 text-muted-foreground">{sub.name}</span>
+                          </span>
+                        </PrefetchLink>
+                      </Spotlight>
+                    ))
+                  )}
+                </div>
               </nav>
 
               {/* Разделы тредов — click loads the section's threads below; the
@@ -620,52 +660,6 @@ const Index = () => {
                   </div>
                 </div>
               )}
-
-              {/* G-сабы */}
-              <div className="overflow-clip rounded-[var(--card-radius)] border border-border/70 bg-surface">
-                <Spotlight className="block">
-                  <button
-                    type="button"
-                    onClick={() => navigate("/g")}
-                    className="flex w-full items-center gap-2.5 px-3 py-3 text-sm font-medium transition-colors hover:bg-muted/60 sm:px-4"
-                  >
-                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-muted">
-                      <Users className="h-4 w-4 text-primary" />
-                    </span>
-                    G-сабы
-                    <ChevronRight className="ml-auto h-4 w-4 shrink-0 text-muted-foreground" />
-                  </button>
-                </Spotlight>
-              </div>
-
-              {/* Подписки */}
-              <div className="overflow-clip rounded-[var(--card-radius)] border border-border/70 bg-surface">
-                <h3 className="px-3 pt-3 text-[13px] font-semibold text-muted-foreground sm:px-4 sm:pt-4">
-                  Подписки
-                </h3>
-                <div className="p-2 sm:p-2.5">
-                  {joinedGomoSubs.length === 0 ? (
-                    <p className="px-2.5 py-1.5 text-[13px] text-muted-foreground">Пока нет подписок</p>
-                  ) : (
-                    joinedGomoSubs.map((sub) => (
-                      <Spotlight key={sub.id} className="block">
-                        <PrefetchLink
-                          to={`/g/${sub.slug}`}
-                          className="flex items-center gap-2.5 rounded-md px-2.5 py-2 transition-colors hover:bg-muted/60"
-                        >
-                          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-muted">
-                            <Hash className="h-4 w-4 text-primary" />
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block text-[13px] font-semibold leading-5 text-primary">g/{sub.slug}</span>
-                            <span className="block text-[13px] leading-5 text-muted-foreground line-clamp-2">{sub.name}</span>
-                          </span>
-                        </PrefetchLink>
-                      </Spotlight>
-                    ))
-                  )}
-                </div>
-              </div>
 
               {/* Mr. рандомность — random thread / post / profile / comment / g-sub */}
               <MrRandom />

@@ -10,6 +10,7 @@ import type { SectionWithSubsections, ThreadSubsection } from "@/hooks/useThread
 import { useLoadingBarStore } from "@/stores/loadingBarStore";
 import { fetchThreadLikesBatch, toFeedThread, type ThreadApiRow } from "@/utils/threadFeedItem";
 import { ContentEnter } from "@/components/motion/ContentEnter";
+import { PostStream } from "@/components/post/PostCardChrome";
 
 const PAGE_SIZE = 20;
 
@@ -294,7 +295,7 @@ export const SectionThreads = ({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2
-            className="truncate text-lg font-semibold leading-tight"
+            className="truncate text-[22px] font-semibold leading-tight tracking-[-0.02em] sm:text-[26px]"
           >
             {headSection.name}
           </h2>
@@ -328,9 +329,9 @@ export const SectionThreads = ({
       {!displayed ? (
         <QuietLoading />
       ) : rows.length === 0 ? (
-        <div className="rounded-[var(--card-radius)] border border-dashed border-border/70 bg-muted/20 py-12 text-center">
-          <p className="text-lg font-medium">Здесь пока пусто</p>
-          <p className="mt-2 text-sm text-muted-foreground">Стань первым — создай тему в этом разделе</p>
+        <div className="rounded-[var(--card-radius)] border border-dashed border-border/70 bg-surface/40 px-6 py-14 text-center">
+          <p className="text-[17px] font-semibold">Здесь пока пусто</p>
+          <p className="mx-auto mt-1.5 max-w-sm text-sm leading-6 text-muted-foreground">Стань первым — создай тему в этом разделе</p>
         </div>
       ) : view === "compact" ? (
         <ContentEnter
@@ -347,27 +348,28 @@ export const SectionThreads = ({
       ) : (
         <ContentEnter
           key={cacheKey(displayed.section.id, displayed.subsection?.id)}
-          className="space-y-4"
         >
-          {rows.map((row) => {
-            const thread = toFeedThread(row);
-            const like = likes?.get(thread.id);
-            return (
-              <FeedThreadCard
-                key={thread.id}
-                thread={thread}
-                currentUserId={currentUserId}
-                currentUsername={currentUsername}
-                currentUserColor={currentUserColor}
-                initialLikesCount={like?.count ?? 0}
-                initialUserLiked={like?.isLiked ?? false}
-                onImageClick={(items, idx) => {
-                  setGalleryItems(items);
-                  setGalleryIndex(idx);
-                }}
-              />
-            );
-          })}
+          <PostStream>
+            {rows.map((row) => {
+              const thread = toFeedThread(row);
+              const like = likes?.get(thread.id);
+              return (
+                <FeedThreadCard
+                  key={thread.id}
+                  thread={thread}
+                  currentUserId={currentUserId}
+                  currentUsername={currentUsername}
+                  currentUserColor={currentUserColor}
+                  initialLikesCount={like?.count ?? 0}
+                  initialUserLiked={like?.isLiked ?? false}
+                  onImageClick={(items, idx) => {
+                    setGalleryItems(items);
+                    setGalleryIndex(idx);
+                  }}
+                />
+              );
+            })}
+          </PostStream>
 
           {loadMoreSentinel}
         </ContentEnter>

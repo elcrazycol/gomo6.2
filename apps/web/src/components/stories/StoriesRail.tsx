@@ -32,11 +32,11 @@ import {
 import type { StoryGroup } from "@/types/stories";
 
 /** One slot is `w-[76px]` plus the row's `gap-4`; used until the real step is measured. */
-const SLOT_STEP_FALLBACK = 92;
+const SLOT_STEP_FALLBACK = 76;
 /** Distance between circle centres once the circles are stacked in the header. */
 const STACKED_STEP = 18;
-/** Circle size at the end of the collapse — the header stack's `xxs` avatars (24 / 48). */
-const STACKED_SCALE = 0.5;
+/** Circle size at the end of the collapse — the header stack's `xxs` avatars (24 / 40). */
+const STACKED_SCALE = 0.6;
 /** The end of the collapse, in px of scroll; refined by measuring the rail. */
 const COLLAPSE_END_FALLBACK = 96;
 
@@ -157,15 +157,15 @@ export function StoriesRail() {
   );
 
   return (
-    <nav ref={navRef} aria-label={t("stories.railTitle")} className="mb-4">
-      <div className="flex gap-4 overflow-x-auto px-1.5 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <nav ref={navRef} aria-label={t("stories.railTitle")} className="mb-2.5">
+      <div className="flex gap-2 overflow-x-auto px-0.5 py-[6px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <RailSlot
           progress={storiesRailCollapse}
           index={0}
           stackRank={rankOf(ownGroup)}
           step={stepRef}
           reduce={reduce}
-          labelClassName="w-full truncate text-center text-[11px] text-foreground"
+          labelClassName="w-full truncate text-center text-[10px] leading-[13px] text-foreground"
           label={t("stories.yourStory")}
           avatar={
             <div className="relative">
@@ -177,6 +177,7 @@ export function StoriesRail() {
                 userId={user.id}
                 stories={ownGroup?.stories ?? []}
                 showAdd
+                size="sm"
                 origin="rail"
               />
               {/* With a live story the "+" moves to a sibling button: the ring
@@ -190,9 +191,9 @@ export function StoriesRail() {
                   }
                   aria-label={t("stories.addYourStory")}
                   title={t("stories.addYourStory")}
-                  className="absolute -bottom-0.5 -right-1 grid h-5 w-5 place-items-center rounded-full border-2 border-background bg-primary text-primary-foreground transition-transform hover:scale-105"
+                  className="absolute -bottom-0.5 -right-1 grid h-4 w-4 place-items-center rounded-full border-2 border-background bg-primary text-primary-foreground transition-transform hover:scale-105"
                 >
-                  <Plus className="h-3 w-3" strokeWidth={3} />
+                  <Plus className="h-2.5 w-2.5" strokeWidth={3} />
                 </button>
               )}
             </div>
@@ -208,7 +209,7 @@ export function StoriesRail() {
             stackRank={rankOf(group)}
             step={stepRef}
             reduce={reduce}
-            labelClassName={`w-full truncate text-center text-[11px] ${
+            labelClassName={`w-full truncate text-center text-[10px] leading-[13px] ${
               group.has_unread ? "font-semibold text-foreground" : "text-muted-foreground"
             }`}
             label={group.owner.name}
@@ -220,6 +221,7 @@ export function StoriesRail() {
                 avatarUrl={group.owner.avatar_url}
                 userId={group.owner.type === "user" ? group.owner.id : undefined}
                 stories={group.stories}
+                size="sm"
                 origin="rail"
               />
             }
@@ -265,9 +267,9 @@ function RailSlot({
     if (reduce || stackRank === null) return 0;
     return -stackRank * p * Math.max(0, step.current - STACKED_STEP);
   });
-  // A small lift sells the suction; kept within the row's 6px padding so the
+  // A small lift sells the suction; kept within the row's 2px padding so the
   // scroll container never clips the circle's top edge.
-  const y = useTransform(progress, (p) => (reduce ? 0 : -p * 6));
+  const y = useTransform(progress, (p) => (reduce ? 0 : -p * 2));
   // Slots that the header does not mirror are gone before the rail reaches it;
   // the three that are mirrored stay readable until the stack can take over.
   const opacity = useTransform(progress, (p) => railSlotOpacity(p, stackRank !== null));
@@ -278,7 +280,7 @@ function RailSlot({
       data-rail-slot={index}
       data-rail-mirrored={stackRank !== null ? "true" : "false"}
       style={{ scale, x, y, opacity }}
-      className="flex w-[76px] shrink-0 flex-col items-center gap-1.5"
+      className="flex w-[68px] shrink-0 flex-col items-center gap-1"
     >
       {avatar}
       <motion.span style={{ opacity: labelOpacity }} className={labelClassName}>
