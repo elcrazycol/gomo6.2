@@ -178,6 +178,15 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
     setMobileSearchOpen(false);
     setDesktopSearchExpanded(false);
     setSearchCategory("all");
+    // Leaving the search forgets the term. It used to survive every close, so
+    // the next tap on the lens reopened the panel with the old query and stale
+    // results already in it. Clearing here covers all exits at once: the lens
+    // toggle, the × button, an outside tap, Escape, a result tap and a route
+    // change. The /search page keeps its own draft in the URL, so nothing is
+    // lost when the user submitted the term.
+    setSearchQuery("");
+    setSearchResults({ users: [], boards: [], threads: [], posts: [], wall_posts: [] });
+    setSearchLoading(false);
   }, []);
 
   // Blur must not collapse the panel when the blur is a side effect of tapping
@@ -1465,7 +1474,12 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
                 </motion.div>
                 <HeaderIconButton
                   label={desktopSearchExpanded ? t('nav.closeSearch') : t('nav.openSearch')}
-                  onClick={() => setDesktopSearchExpanded((prev) => !prev)}
+                  // Collapsing goes through closeSearch so the pill never reopens
+                  // with the previous term still in it.
+                  onClick={() => {
+                    if (desktopSearchExpanded) closeSearch();
+                    else setDesktopSearchExpanded(true);
+                  }}
                   ink={false}
                   testId="desktop-search-toggle"
                   className="absolute right-0 top-0 h-9 w-9"
@@ -1493,7 +1507,10 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
             </div>
             <HeaderIconButton
               label={mobileSearchOpen ? t('nav.closeSearch') : t('nav.openSearch')}
-              onClick={() => setMobileSearchOpen((prev) => !prev)}
+              onClick={() => {
+                if (mobileSearchOpen) closeSearch();
+                else setMobileSearchOpen(true);
+              }}
               testId="mobile-search-toggle"
               className="lg:hidden"
             >

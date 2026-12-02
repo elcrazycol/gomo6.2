@@ -452,6 +452,43 @@ describe("AppLayout", () => {
         expect(screen.queryByText((_, el) => el?.tagName === "A" && el.textContent === "@alice")).not.toBeInTheDocument();
       });
     });
+
+    it("clears the query on close so a reopened search starts blank", async () => {
+      const { input } = await renderMobileSearchWithHit();
+      expect(input).toHaveValue("ali");
+
+      // The lens toggle is the exit a thumb uses on a phone.
+      fireEvent.click(screen.getByTestId("mobile-search-toggle"));
+      await waitFor(() =>
+        expect(screen.queryByText((_, el) => el?.tagName === "A" && el.textContent === "@alice")).not.toBeInTheDocument(),
+      );
+
+      fireEvent.click(screen.getByTestId("mobile-search-toggle"));
+      const reopened = (await screen.findAllByPlaceholderText("Поиск: юзер, g-саб, запись..."))[0];
+      expect(reopened).toHaveValue("");
+      expect(screen.queryByText((_, el) => el?.tagName === "A" && el.textContent === "@alice")).not.toBeInTheDocument();
+    });
+
+    it("clears the desktop query when the pill collapses", async () => {
+      mockSearchGlobal.mockResolvedValue({
+        users: [{ id: "u1", username: "alice" }],
+        boards: [],
+        threads: [],
+        posts: [],
+        wall_posts: [],
+      });
+      renderLayout();
+
+      fireEvent.click(screen.getByTestId("desktop-search-toggle"));
+      const input = screen.getByPlaceholderText("Поиск: юзер, g-саб, запись...");
+      fireEvent.change(input, { target: { value: "ali" } });
+      await waitFor(() =>
+        expect(screen.getByText((_, el) => el?.tagName === "A" && el.textContent === "@alice")).toBeInTheDocument(),
+      );
+
+      fireEvent.click(screen.getByTestId("desktop-search-toggle"));
+      expect(input).toHaveValue("");
+    });
   });
 
   describe("audio player", () => {
