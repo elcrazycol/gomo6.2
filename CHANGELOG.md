@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.47.0](https://github.com/elcrazycol/gomo6.2/compare/v2.46.0...v2.47.0) (2026-12-02)
+
+
+### Features
+
+* **web:** поиск в стиле Telegram, реакции, истории в шапке и единая поверхность постов ([#623](https://github.com/elcrazycol/gomo6.2/issues/623)) ([e1f3004](https://github.com/elcrazycol/gomo6.2/commit/e1f3004b9a0f9fffc2d6dba513ad3a046bccf6a6))
+
+
+### Bug Fixes
+
+* **messenger:** сохранение правки фото не блокируется CSP ([#621](https://github.com/elcrazycol/gomo6.2/issues/621)) ([d881bdd](https://github.com/elcrazycol/gomo6.2/commit/d881bdd1d9b517c588f84002c53e9604120eca2c))
+
 ## [2.46.0](https://github.com/elcrazycol/gomo6.2/compare/v2.45.0...v2.46.0) (2026-12-01)
 
 
