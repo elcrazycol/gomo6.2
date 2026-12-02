@@ -210,6 +210,14 @@ describe("LikeButton", () => {
     });
   });
 
+  it("sends the picker plus to the reaction settings page", () => {
+    render(<LikeButton postId="post-settings" currentUserId="user-1" />);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Поставить реакцию" }), { key: "ArrowDown" });
+
+    const link = screen.getByRole("link", { name: "Настроить быстрые реакции" });
+    expect(link).toHaveAttribute("href", "/settings/reactions");
+  });
+
   it("renders pinned custom emojis in the picker and reacts with them", async () => {
     mockEmojiState.subscribedPacks = [{
       id: "pack-1",

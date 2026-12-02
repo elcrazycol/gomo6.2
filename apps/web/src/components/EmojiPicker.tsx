@@ -35,6 +35,10 @@ interface EmojiPickerProps {
   onSwapToggle?: () => void;
   /** Close requested without returning the keyboard (outside tap / Escape). */
   onSwapClose?: () => void;
+  /** Extra classes for the trigger wrapper (styling the anchor, not the panel). */
+  triggerClassName?: string;
+  /** Accessible name for the trigger wrapper (it has role="button"). */
+  triggerAriaLabel?: string;
 }
 
 /**
@@ -59,6 +63,8 @@ export const EmojiPicker = ({
   swapHeight = 0,
   onSwapToggle,
   onSwapClose,
+  triggerClassName,
+  triggerAriaLabel,
 }: EmojiPickerProps) => {
   const { subscribedPacks, ownedPacks, isLoading } = useEmojiData();
   const { isTouch } = useMobileKeyboard();
@@ -475,6 +481,8 @@ export const EmojiPicker = ({
         role="button"
         tabIndex={0}
         data-testid="emoji-picker-trigger"
+        aria-label={triggerAriaLabel}
+        className={triggerClassName}
         onClick={handleTriggerClick}
         onKeyDown={handleTriggerKeyDown}
         ref={triggerRef as React.Ref<HTMLDivElement>}
