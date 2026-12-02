@@ -34,9 +34,9 @@ import type { StoryGroup } from "@/types/stories";
 /** One slot is `w-[76px]` plus the row's `gap-4`; used until the real step is measured. */
 const SLOT_STEP_FALLBACK = 92;
 /** Distance between circle centres once the circles are stacked in the header. */
-const STACKED_STEP = 20;
-/** Circle size at the end of the collapse — the header stack's `xs` avatars. */
-const STACKED_SCALE = 0.58;
+const STACKED_STEP = 18;
+/** Circle size at the end of the collapse — the header stack's `xxs` avatars (24 / 48). */
+const STACKED_SCALE = 0.5;
 /** The end of the collapse, in px of scroll; refined by measuring the rail. */
 const COLLAPSE_END_FALLBACK = 96;
 

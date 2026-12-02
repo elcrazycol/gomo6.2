@@ -68,7 +68,7 @@ export function HeaderStoriesCompact() {
             ...springFor("snappy", reduce),
             opacity: { duration: reduce ? 0 : 0.14, ease: EASE_OUT_EXPO },
           }}
-          className="flex shrink-0 items-center -space-x-2"
+          className="flex shrink-0 items-center -space-x-1.5"
         >
           {groups.map((group, index) => (
             // Earlier groups are the unread ones: keep them on top of the stack.
