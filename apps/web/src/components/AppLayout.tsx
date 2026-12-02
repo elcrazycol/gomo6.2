@@ -23,6 +23,7 @@ import { Footer } from "@/components/Footer";
 import { CookieBanner } from "@/components/CookieBanner";
 import { GuestSignupBanner } from "@/components/GuestSignupBanner";
 import { Gomo6Mark } from "@/components/Gomo6Mark";
+import { HeaderStoriesCompact } from "@/components/stories/HeaderStoriesCompact";
 import { Settings, SkipBack, SkipForward, Play, Pause, Volume2, X, Search, ScrollText } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { searchGlobal, type GlobalSearchResult } from "@/utils/globalSearch";
@@ -1406,16 +1407,24 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
           <motion.div
             className={`flex items-center justify-between gap-2 sm:gap-3 min-h-[49px]${mobileSearchOpen ? " hidden lg:flex" : ""}`}
           >
-          <NavigationLink to="/" aria-label="gomo6" className="shrink-0 inline-flex items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <motion.span
-              className="inline-flex"
-              whileHover={reduceMotion ? undefined : { scale: 1.06, rotate: -2 }}
-              whileTap={reduceMotion ? undefined : { scale: 0.94 }}
-              transition={springFor("snappy", reduceMotion)}
-            >
-              <Gomo6Mark className="app-header-logo h-11 w-11 text-primary" />
-            </motion.span>
-          </NavigationLink>
+          {/* Brand + the collapsed stories stack. Both live in one flex row so
+              the header's justify-between still has exactly two children and the
+              action cluster on the right never shifts when the stack appears. */}
+          <div className="flex shrink-0 items-center gap-2.5">
+            <NavigationLink to="/" aria-label="gomo6" className="inline-flex shrink-0 items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <motion.span
+                className="inline-flex"
+                whileHover={reduceMotion ? undefined : { scale: 1.06, rotate: -2 }}
+                whileTap={reduceMotion ? undefined : { scale: 0.94 }}
+                transition={springFor("snappy", reduceMotion)}
+              >
+                <Gomo6Mark className="app-header-logo h-11 w-11 text-primary" />
+              </motion.span>
+            </NavigationLink>
+            {/* Stories that the feed scrolled away come to rest here; while the
+                mobile search row owns the header there is no room for them. */}
+            {!mobileSearchOpen && <HeaderStoriesCompact />}
+          </div>
           <InkBar className="flex gap-1 sm:gap-2 items-center shrink-0">
             {/* Desktop search: one element that morphs — the lens button IS
                 the pill's right end, and the field unrolls leftward out of it

@@ -105,13 +105,22 @@ vi.mock("motion/react", () => ({
   useAnimationControls: () => ({ set: vi.fn(), start: vi.fn() }),
   useScroll: () => ({ scrollY: { getPrevious: () => (globalThis as any).__scrollPrevious ?? 0 } }),
   useMotionValueEvent: (_mv: any, _ev: any, cb: any) => {
-    // Only the scroll listener drives the header hide/show. The contentPad
-    // listener (useTransform mock returns the string "0px") only syncs a CSS
-    // var and is skipped here.
-    if (_mv === "0px") return;
+    // Only the window scroll MotionValue (the one from useScroll) drives the
+    // header hide/show. Everything else — the derived padding value and the
+    // stories-rail collapse MotionValue — must not steal the slot.
+    if (!_mv || typeof _mv.getPrevious !== "function") return;
     (globalThis as any).__scrollHandler = cb;
   },
   useMotionValue: (initial: any) => ({ get: () => initial, set: () => {} }),
+  // The stories rail ↔ header handoff shares one module-level MotionValue
+  // (`stories/storiesRailMotion.ts`): without this the module would explode on
+  // import under the mock.
+  motionValue: (initial: any) => ({
+    get: () => initial,
+    set: () => {},
+    on: () => () => {},
+    destroy: () => {},
+  }),
   useTransform: () => "0px",
   animate: mockAnimate,
   AnimatePresence: ({ children }: any) => <>{children}</>,
