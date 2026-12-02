@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Heart, LayoutGrid, MessageCircle, Repeat2, Share2 } from "lucide-react";
+import { Forward, Heart, LayoutGrid } from "lucide-react";
 import { toast } from "sonner";
 
 import { api } from "@/integrations/api/compat";
@@ -10,6 +10,7 @@ import { WallAttachments } from "@/components/WallAttachments";
 import { MediaAttachmentsProvider } from "@/components/editor/media/mediaViewContext";
 import { docHasMediaNodes, getDocCover } from "@/components/editor/media/mediaSchema";
 import { isFeatureEnabled } from "@/lib/featureFlags";
+import { hapticSelect } from "@/lib/haptics";
 import { ActionButton } from "@/components/WallActionButton";
 import { ShareSheet } from "@/components/share/ShareSheet";
 import { FavoriteButton } from "@/components/FavoriteButton";
@@ -89,6 +90,7 @@ export const FeedWallPostCard = ({
 
   const handleLikeToggle = async () => {
     if (!currentUserId || isLiking) return;
+    hapticSelect();
     setIsLiking(true);
     try {
       if (isLiked) {
@@ -121,7 +123,6 @@ export const FeedWallPostCard = ({
     <PostCardShell
       ref={viewTrackingRef}
       onOpen={handleOpenPost}
-      cornerAction={currentUserId ? <FavoriteButton itemType="wall_post" itemId={post.id} /> : undefined}
     >
       <PostCardHeader
         userPublicId={post.author.public_id}
@@ -150,7 +151,7 @@ export const FeedWallPostCard = ({
       ) : (
         <>
           {hasContent && (
-            <div className="break-words text-[14px] leading-6 sm:text-[15px] sm:leading-7">
+            <div className="break-words text-[15px] leading-[1.6]">
               <ProcessedContent
                 content={(post.content as string) || ""}
                 contentJson={post.content_json}
@@ -180,35 +181,25 @@ export const FeedWallPostCard = ({
       <PostCardActions>
         <ActionButton
           minimal
-          icon={<Heart className={`h-4 w-4 ${isLiked ? "fill-current" : ""}`} />}
-          label="Нравится"
-          count={likesCount}
-          active={isLiked}
-          disabled={!currentUserId}
-          loading={isLiking}
-          onClick={handleLikeToggle}
-        />
-        <ActionButton
-          minimal
-          icon={<MessageCircle className="h-4 w-4" />}
-          label="Комментарии"
-          count={post.comments_count ?? 0}
-          onClick={handleOpenPost}
-        />
-        <ActionButton
-          minimal
-          icon={<Repeat2 className="h-4 w-4" />}
-          label="Репосты"
-          count={post.reposts_count ?? 0}
-          onClick={handleOpenPost}
-        />
-        <ActionButton
-          minimal
-          icon={<Share2 className="h-4 w-4" />}
+          icon={<Forward className="h-4 w-4" />}
           label={t("share.title")}
           disabled={!currentUserId}
           onClick={() => setShareOpen(true)}
         />
+        {currentUserId && <FavoriteButton itemType="wall_post" itemId={post.id} />}
+        <div className="ml-auto">
+          <ActionButton
+            minimal
+            prominent
+            icon={<Heart className={`h-4 w-4 ${isLiked ? "fill-current" : ""}`} />}
+            label="Нравится"
+            count={likesCount}
+            active={isLiked}
+            disabled={!currentUserId}
+            loading={isLiking}
+            onClick={handleLikeToggle}
+          />
+        </div>
       </PostCardActions>
     </PostCardShell>
     {/* Rendered outside the Card so clicks inside the sheet can never bubble

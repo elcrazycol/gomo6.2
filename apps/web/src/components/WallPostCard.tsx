@@ -28,6 +28,7 @@ import { EmbeddedWallPost } from "@/components/WallEmbeddedPost";
 import { MediaAttachmentsProvider } from "@/components/editor/media/mediaViewContext";
 import { docHasMediaNodes, getDocCover } from "@/components/editor/media/mediaSchema";
 import { isFeatureEnabled } from "@/lib/featureFlags";
+import { hapticSelect } from "@/lib/haptics";
 import type { LightboxItem } from "@/components/Lightbox";
 import { WallCommentTree } from "@/components/wall/WallCommentTree";
 import { PostTeaser } from "@/components/wall/PostTeaser";
@@ -184,6 +185,7 @@ export const WallPostCard = ({
 
   const handleLikeToggle = async () => {
     if (!currentUserId || isLiking) return;
+    hapticSelect();
     setIsLiking(true);
     try {
       if (isLiked) {
@@ -352,7 +354,6 @@ export const WallPostCard = ({
       ref={viewTrackingRef}
       onOpen={postHref && !isEditing ? openPost : undefined}
       className={shellClassName}
-      cornerAction={currentUserId ? <FavoriteButton itemType="wall_post" itemId={post.id} /> : undefined}
     >
         <PostCardHeader
         userPublicId={post.author.public_id}
@@ -446,7 +447,7 @@ export const WallPostCard = ({
           ) : (
             <>
               {hasContent && (
-                <div className="break-words text-[14px] leading-6 sm:text-[15px] sm:leading-7">
+                <div className="break-words text-[15px] leading-[1.6]">
                   <ProcessedContent content={(post.content as string) || ""} contentJson={post.content_json} currentUserId={currentUserId} isAdmin={false} currentUsername={currentUsername} />
                 </div>
               )}
@@ -478,6 +479,11 @@ export const WallPostCard = ({
           <ActionButton minimal icon={<MessageCircle className="h-4 w-4" />} label="Комментировать" count={commentsCount} active={commentsOpen} loading={commentsOpen && !commentsReady} onClick={handleToggleComments} />
           <ActionButton minimal icon={<Repeat2 className="h-4 w-4" />} label={isReposted ? "Убрать" : "Репост"} count={repostsCount} active={isReposted} disabled={!currentUserId} loading={isReposting} onClick={handleRepostToggle} />
           <ActionButton minimal icon={<Share2 className="h-4 w-4" />} label={t("share.title")} onClick={handleSharePost} />
+          {currentUserId && (
+            <div className="ml-auto">
+              <FavoriteButton itemType="wall_post" itemId={post.id} />
+            </div>
+          )}
         </PostCardActions>
 
         {/*

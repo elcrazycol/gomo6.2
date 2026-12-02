@@ -37,9 +37,7 @@ function getAudioContext(): AudioContext | null {
   return audioCtx;
 }
 
-function audioTick(freqHz: number, durationMs: number, gain: number, delayMs = 0): void {
-  const ctx = getAudioContext();
-  if (!ctx || ctx.state !== "running") return;
+function playTick(ctx: AudioContext, freqHz: number, durationMs: number, gain: number, delayMs: number): void {
   const now = ctx.currentTime + delayMs / 1000;
   const osc = ctx.createOscillator();
   const amp = ctx.createGain();
@@ -52,6 +50,22 @@ function audioTick(freqHz: number, durationMs: number, gain: number, delayMs = 0
   amp.connect(ctx.destination);
   osc.start(now);
   osc.stop(now + durationMs / 1000 + 0.02);
+}
+
+function audioTick(freqHz: number, durationMs: number, gain: number, delayMs = 0): void {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  if (ctx.state === "running") {
+    playTick(ctx, freqHz, durationMs, gain, delayMs);
+    return;
+  }
+  // iOS can hand back a suspended context on the very first gesture. Resume it
+  // and play then, instead of dropping the first (and most important) cue.
+  void ctx.resume()
+    .then(() => {
+      if (ctx.state === "running") playTick(ctx, freqHz, durationMs, gain, delayMs);
+    })
+    .catch(() => undefined);
 }
 
 /** One short pulse — e.g. the long-press "context menu armed" cue. */
@@ -80,14 +94,13 @@ export function hapticSuccess(): void {
 }
 
 /**
- * One light confirmation for a discrete toggle (react, favourite). Shorter and
- * quieter than the long-press "armed" tick so a frequently tapped button still
- * reads as a tap, not a notification.
+ * One confirmation pulse for a discrete toggle (react, favourite, wall like):
+ * a clearly felt short tap on Android and a soft click on iOS Safari.
  */
 export function hapticSelect(): void {
   if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-    navigator.vibrate(6);
+    navigator.vibrate(14);
     return;
   }
-  audioTick(1100, 28, 0.05);
+  audioTick(900, 34, 0.16);
 }
