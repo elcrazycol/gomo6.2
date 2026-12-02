@@ -96,11 +96,18 @@ export function hapticSuccess(): void {
 /**
  * One confirmation pulse for a discrete toggle (react, favourite, wall like):
  * a clearly felt short tap on Android and a soft click on iOS Safari.
+ * Long enough for small Android motors to spin up; falls back to the click when
+ * the Vibration API is present but refuses to fire (system/site restriction).
  */
 export function hapticSelect(): void {
   if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-    navigator.vibrate(14);
-    return;
+    let accepted = false;
+    try {
+      accepted = navigator.vibrate(20) !== false;
+    } catch {
+      accepted = false;
+    }
+    if (accepted) return;
   }
   audioTick(900, 34, 0.16);
 }

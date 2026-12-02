@@ -185,7 +185,6 @@ export const WallPostCard = ({
 
   const handleLikeToggle = async () => {
     if (!currentUserId || isLiking) return;
-    hapticSelect();
     setIsLiking(true);
     try {
       if (isLiked) {
@@ -475,7 +474,7 @@ export const WallPostCard = ({
         </MediaAttachmentsProvider>
 
         <PostCardActions>
-          <ActionButton minimal icon={<Heart className={`h-4 w-4 ${isLiked ? "fill-current" : ""}`} />} label="Нравится" count={likesCount} active={isLiked} disabled={!currentUserId} loading={isLiking} onClick={handleLikeToggle} />
+          <ActionButton minimal icon={<Heart className={`h-4 w-4 ${isLiked ? "fill-current" : ""}`} />} label="Нравится" count={likesCount} active={isLiked} disabled={!currentUserId} loading={isLiking} onPointerDown={hapticSelect} onClick={handleLikeToggle} />
           <ActionButton minimal icon={<MessageCircle className="h-4 w-4" />} label="Комментировать" count={commentsCount} active={commentsOpen} loading={commentsOpen && !commentsReady} onClick={handleToggleComments} />
           <ActionButton minimal icon={<Repeat2 className="h-4 w-4" />} label={isReposted ? "Убрать" : "Репост"} count={repostsCount} active={isReposted} disabled={!currentUserId} loading={isReposting} onClick={handleRepostToggle} />
           <ActionButton minimal icon={<Share2 className="h-4 w-4" />} label={t("share.title")} onClick={handleSharePost} />

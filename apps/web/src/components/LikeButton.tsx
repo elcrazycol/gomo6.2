@@ -332,6 +332,7 @@ export const LikeButton = memo(({
   const suppressClick = useRef(false);
   const pointerStart = useRef<{ x: number; y: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const lastHapticAt = useRef(0);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -414,6 +415,15 @@ export const LikeButton = memo(({
     [settings.quick_custom_emoji_ids, baseKey],
   );
 
+  // Fire on pointerdown (the most reliable gesture moment on Android) and
+  // dedupe the follow-up click, so one tap is exactly one pulse.
+  const hapticTap = useCallback(() => {
+    const now = Date.now();
+    if (now - lastHapticAt.current < 180) return;
+    lastHapticAt.current = now;
+    hapticSelect();
+  }, []);
+
   const applyReaction = useCallback(async (choice: ReactionChoice, forceRemove = false) => {
     if (!currentUserId || isLoading) return;
     const wasLiked = isLiked;
@@ -441,7 +451,7 @@ export const LikeButton = memo(({
     onLikeChange?.(nextLiked, nextCount);
     // Instant tap confirmation, no matter where the reaction was picked
     // (button tap, hold panel, quick custom emoji).
-    hapticSelect();
+    hapticTap();
     setIsLoading(true);
     try {
       if (remove) await reactionsApi.remove(isThread, postId);
@@ -477,6 +487,7 @@ export const LikeButton = memo(({
     isThread,
     onLikeChange,
     t,
+    hapticTap,
   ]);
 
   const clearHoldTimer = () => {
@@ -498,6 +509,7 @@ export const LikeButton = memo(({
 
   const onPointerDown = (event: React.PointerEvent<HTMLButtonElement>) => {
     if (!currentUserId || event.button !== 0) return;
+    hapticTap();
     pointerStart.current = { x: event.clientX, y: event.clientY };
     suppressClick.current = false;
     const trigger = event.currentTarget;
@@ -531,7 +543,7 @@ export const LikeButton = memo(({
     const slots = settings.quick_custom_emoji_ids;
     const exists = slots.includes(emojiId);
     if (!exists && slots.length >= 3) return;
-    hapticSelect();
+    hapticTap();
     const next = exists ? slots.filter((id) => id !== emojiId) : [...slots, emojiId];
     void saveSettings({
       base_emoji: "❤️",

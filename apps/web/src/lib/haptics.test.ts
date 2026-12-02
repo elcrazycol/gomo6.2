@@ -18,7 +18,7 @@ describe("haptics", () => {
     expect(vibrate).toHaveBeenCalledWith(4);
 
     hapticSelect();
-    expect(vibrate).toHaveBeenCalledWith(14);
+    expect(vibrate).toHaveBeenCalledWith(20);
   });
 
   it("is a safe no-op without the Vibration API (jsdom / iOS Safari)", () => {

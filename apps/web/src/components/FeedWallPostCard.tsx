@@ -90,7 +90,6 @@ export const FeedWallPostCard = ({
 
   const handleLikeToggle = async () => {
     if (!currentUserId || isLiking) return;
-    hapticSelect();
     setIsLiking(true);
     try {
       if (isLiked) {
@@ -197,6 +196,7 @@ export const FeedWallPostCard = ({
             active={isLiked}
             disabled={!currentUserId}
             loading={isLiking}
+            onPointerDown={hapticSelect}
             onClick={handleLikeToggle}
           />
         </div>

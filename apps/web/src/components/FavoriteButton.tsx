@@ -29,9 +29,9 @@ export const FavoriteButton = ({ itemType, itemId }: FavoriteButtonProps) => {
       title={isFavorited ? "Убрать из избранного" : "В избранное"}
       {...pressFeedback(reduceMotion, 0.9)}
       transition={springFor("snappy", reduceMotion)}
+      onPointerDown={() => hapticSelect()}
       onClick={(event) => {
         event.stopPropagation();
-        hapticSelect();
         const wasFavorited = isFavorited;
         void toggle(itemType, itemId).then((nowFavorited) => {
           // A failed toggle rolls back to the pre-click state; skip note churn
