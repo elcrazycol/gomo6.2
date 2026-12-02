@@ -37,6 +37,22 @@ vi.mock("@/components/UserBadge", () => ({
   ),
 }));
 
+vi.mock("@/components/LikeButton", () => ({
+  LikeButton: ({ initialLikesCount = 0, initialUserLiked = false }: any) => (
+    <button
+      type="button"
+      aria-label="Нравится"
+      data-testid="reaction-button"
+      data-count={initialLikesCount}
+      data-liked={initialUserLiked}
+      onClick={(event) => event.stopPropagation()}
+    >
+      <svg aria-hidden="true" />
+      {initialLikesCount > 0 ? initialLikesCount : null}
+    </button>
+  ),
+}));
+
 vi.mock("@/components/ProcessedContent", () => ({
   ProcessedContent: ({ content }: any) => (
     <span data-testid="processed-content">{content}</span>
@@ -414,11 +430,12 @@ describe("ThreadCard", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("42")).toBeInTheDocument();
+      expect(screen.getByTestId("reaction-button")).toHaveAttribute("data-count", "42");
+      expect(screen.getByTestId("reaction-button")).toHaveAttribute("data-liked", "true");
     });
   });
 
-  it("renders inline like button with Heart icon", async () => {
+  it("renders the shared reaction button", async () => {
     render(
       <ThreadCardComponent
         thread={createMockThread()}
@@ -428,7 +445,7 @@ describe("ThreadCard", () => {
     );
 
     await waitFor(() => {
-      const likeBtn = screen.getByRole("button", { name: /Нравится/i });
+      const likeBtn = screen.getByTestId("reaction-button");
       expect(likeBtn).toBeInTheDocument();
       expect(likeBtn.querySelector("svg")).toBeTruthy();
     });

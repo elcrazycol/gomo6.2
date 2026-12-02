@@ -10,6 +10,7 @@ import { PrivacySection } from "@/components/settings/PrivacySection";
 import { SecuritySection } from "@/components/settings/SecuritySection";
 import { ProfileSection } from "@/components/settings/ProfileSection";
 import { IntegrationsSection } from "@/components/settings/IntegrationsSection";
+import { ReactionSettingsSection } from "@/components/settings/ReactionSettingsSection";
 import NotificationsSettings from "@/components/NotificationsSettings";
 import { LivePreview } from "@/components/settings/LivePreview";
 import { useAppearanceSettings } from "@/components/settings/useAppearanceSettings";
@@ -276,6 +277,8 @@ const Settings = () => {
             <ProfileSection userId={userId} userPublicId={userPublicId} />
           ) : activeSection?.id === "notifications" ? (
             <NotificationsSettings />
+          ) : activeSection?.id === "reactions" ? (
+            <ReactionSettingsSection userId={userId} />
           ) : activeSection?.id === "integrations" ? (
             <IntegrationsSection userId={userId} />
           ) : null}

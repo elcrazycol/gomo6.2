@@ -15,11 +15,18 @@ export interface ActionButtonProps {
    * Zero counts are omitted so the row stays clean.
    */
   minimal?: boolean;
+  /**
+   * Primary action inside a card's row: a touch taller, a touch larger icon.
+   * Used by the feed's like, which is the one action a reader reaches for.
+   */
+  prominent?: boolean;
   active?: boolean;
   disabled?: boolean;
   loading?: boolean;
   /** Accessible name for icon-only buttons (aria fallback). */
   title?: string;
+  /** Fired on pointerdown — used for immediate haptic feedback. */
+  onPointerDown?: () => void;
   onClick: () => void;
 }
 
@@ -29,10 +36,12 @@ export const ActionButton = ({
   count = null,
   showLabel = true,
   minimal = false,
+  prominent = false,
   active = false,
   disabled = false,
   loading = false,
   title,
+  onPointerDown,
   onClick,
 }: ActionButtonProps) => {
   // Icon-only variants (minimal / showLabel=false) must keep a spoken name.
@@ -76,18 +85,21 @@ export const ActionButton = ({
           size="sm"
           title={accessibleName}
           aria-label={accessibleName}
+          onPointerDown={onPointerDown}
           onClick={onClick}
           disabled={disabled || loading}
-          className={`group h-8 gap-1 rounded-full px-2 text-xs font-medium transition-colors ${
-            active
-              ? "bg-primary/12 text-primary hover:bg-primary/18 hover:text-primary"
-              : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+          className={`group gap-1.5 rounded-full font-medium tabular-nums transition-colors hover:bg-transparent ${
+            prominent ? "h-8 px-2 text-[12.5px]" : "h-[30px] px-1.5 text-[12px]"
+          } ${
+            active ? "text-primary hover:text-primary" : "text-muted-foreground hover:text-muted-foreground"
           }`}
         >
           <motion.span
             key={active ? "active" : "rest"}
             {...iconPop}
-            className="grid place-items-center transition-transform duration-200 group-hover:-translate-y-px group-hover:scale-110"
+            className={`grid place-items-center transition-colors duration-150 ${
+              prominent ? "[&_svg]:h-4 [&_svg]:w-4" : "[&_svg]:h-[15px] [&_svg]:w-[15px]"
+            } ${active ? "text-primary" : "group-hover:text-foreground"}`}
           >
             {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : icon}
           </motion.span>
@@ -104,6 +116,7 @@ export const ActionButton = ({
           size="sm"
           title={accessibleName}
           aria-label={accessibleName}
+          onPointerDown={onPointerDown}
           onClick={onClick}
           disabled={disabled || loading}
           className={`h-8 gap-1.5 px-1.5 text-xs transition-colors sm:h-9 sm:px-2 sm:text-sm ${

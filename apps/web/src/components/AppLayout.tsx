@@ -8,7 +8,6 @@ import { isFeedRoute } from "@/lib/viewTransitions";
 import { springFor, EASE_OUT_EXPO } from "@/lib/motion";
 import { useTransitionStyle } from "@/hooks/useTransitionStyle";
 import { useProfileCache } from "@/contexts/ProfileCacheContext";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NotificationBell } from "@/components/NotificationBell";
 import { ChatIcon } from "@/components/ChatIcon";
@@ -24,10 +23,12 @@ import { Footer } from "@/components/Footer";
 import { CookieBanner } from "@/components/CookieBanner";
 import { GuestSignupBanner } from "@/components/GuestSignupBanner";
 import { Gomo6Mark } from "@/components/Gomo6Mark";
+import { HeaderStoriesCompact } from "@/components/stories/HeaderStoriesCompact";
 import { Settings, SkipBack, SkipForward, Play, Pause, Volume2, X, Search, ScrollText } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { searchGlobal, type GlobalSearchResult } from "@/utils/globalSearch";
-import { HighlightText } from "@/components/search/HighlightText";
+import { TelegramSearchPanel } from "@/components/search/TelegramSearchPanel";
+import type { SearchCategory } from "@/utils/searchHistory";
 import { useAuth } from "@/hooks/useAuth";
 import { useProfileInvalidation } from "@/hooks/useProfileInvalidation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -37,7 +38,6 @@ import { useProfileRealtimeInvalidation } from "@/hooks/useProfileRealtimeInvali
 import { getHeaderBehavior, HEADER_BEHAVIOR_EVENT, type HeaderBehavior } from "@/lib/headerBehavior";
 import { useFavoritesStore } from "@/stores/favoritesStore";
 import { useSidebarTabsStore } from "@/stores/sidebarTabsStore";
-import { entityParam, profileUrl, wallPostUrl } from "@/utils/entityUrl";
 
 interface AppLayoutProps {
   children: React.ReactNode;
@@ -148,14 +148,100 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
   const [searchOpen, setSearchOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [desktopSearchExpanded, setDesktopSearchExpanded] = useState(false);
+  const [searchCategory, setSearchCategory] = useState<SearchCategory>("all");
   const [searchResults, setSearchResults] = useState<GlobalSearchResult>({ users: [], boards: [], threads: [], posts: [], wall_posts: [] });
   const [hideMessengerChrome, setHideMessengerChrome] = useState(false);
-  const searchRef = useRef<HTMLElement | null>(null);
+  // Two wrappers, two refs — a single shared ref was zeroed by whichever one
+  // unmounted (React calls the stale callback with null), so the "outside?"
+  // test silently broke whenever both had been mounted once (resize).
+  const mobileSearchRef = useRef<HTMLFormElement | null>(null);
+  const desktopSearchRef = useRef<HTMLDivElement | null>(null);
   const desktopSearchInputRef = useRef<HTMLInputElement | null>(null);
   const mobileSearchInputRef = useRef<HTMLInputElement | null>(null);
+  // Timestamp of the last pointerdown/scroll inside the quick-search UI. A touch
+  // blurs the field with `relatedTarget === null`, so blur alone cannot tell
+  // "tapped a result / scrolled the list" from "tapped the page".
+  const searchPointerInsideRef = useRef(0);
   const lastPlayEventRef = useRef<string | null>(null);
   const isBackgroundResumeRef = useRef(false);
   const { scrollY } = useScroll();
+
+  // ── Quick search: taps, blur and closing ─────────────────────────────────
+  const isInsideSearch = useCallback(
+    (node: Node | null | undefined) =>
+      !!node &&
+      (!!mobileSearchRef.current?.contains(node) || !!desktopSearchRef.current?.contains(node)),
+    [],
+  );
+
+  const closeSearch = useCallback(() => {
+    setSearchOpen(false);
+    setMobileSearchOpen(false);
+    setDesktopSearchExpanded(false);
+    setSearchCategory("all");
+    // Leaving the search forgets the term. It used to survive every close, so
+    // the next tap on the lens reopened the panel with the old query and stale
+    // results already in it. Clearing here covers all exits at once: the lens
+    // toggle, the × button, an outside tap, Escape, a result tap and a route
+    // change. The /search page keeps its own draft in the URL, so nothing is
+    // lost when the user submitted the term.
+    setSearchQuery("");
+    setSearchResults({ users: [], boards: [], threads: [], posts: [], wall_posts: [] });
+    setSearchLoading(false);
+  }, []);
+
+  // Blur must not collapse the panel when the blur is a side effect of tapping
+  // or scrolling inside it (focus moves to nothing on a touch, so
+  // `relatedTarget` is null on mobile). Closing is left to the click/tap
+  // itself, an outside tap, Escape, or the route change.
+  const handleSearchBlur = (relatedTarget: EventTarget | null) => {
+    if (isInsideSearch(relatedTarget as Node | null)) return;
+    if (Date.now() - searchPointerInsideRef.current < 1200) return;
+    closeSearch();
+  };
+
+  // One click, at most, is dropped right after a tap we already navigated on —
+  // otherwise that click lands wherever the vanished row used to be, which on a
+  // feed is another card's link.
+  const swallowClickRef = useRef<((event: MouseEvent) => void) | null>(null);
+  const swallowTimerRef = useRef<number | null>(null);
+
+  const stopSwallowingSearchClick = useCallback(() => {
+    if (swallowClickRef.current) {
+      window.removeEventListener("click", swallowClickRef.current, true);
+      swallowClickRef.current = null;
+    }
+    if (swallowTimerRef.current !== null) {
+      window.clearTimeout(swallowTimerRef.current);
+      swallowTimerRef.current = null;
+    }
+  }, []);
+
+  const swallowNextSearchClick = useCallback(() => {
+    stopSwallowingSearchClick();
+    const handler = (nativeEvent: MouseEvent) => {
+      nativeEvent.preventDefault();
+      nativeEvent.stopPropagation();
+      stopSwallowingSearchClick();
+    };
+    swallowClickRef.current = handler;
+    window.addEventListener("click", handler, true);
+    // iOS/WebKit really swallows the click: drop the guard when it never comes.
+    swallowTimerRef.current = window.setTimeout(stopSwallowingSearchClick, 600);
+  }, [stopSwallowingSearchClick]);
+
+  useEffect(() => stopSwallowingSearchClick, [stopSwallowingSearchClick]);
+
+  const handleSearchNavigateHref = useCallback(
+    (href: string, touchTriggered = false) => {
+      closeSearch();
+      if (touchTriggered) {
+        swallowNextSearchClick();
+        navigate(href);
+      }
+    },
+    [closeSearch, swallowNextSearchClick, navigate],
+  );
 
   // ── Header hide/show animation ─────────────────────────────────────────────
   // The header is position:fixed, so the content below it is padded to
@@ -1023,33 +1109,61 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
       return;
     }
 
+    let cancelled = false;
+    setSearchLoading(true);
     const timeoutId = window.setTimeout(async () => {
-      setSearchLoading(true);
-      const result = await searchGlobal(term, { users: 4, boards: 4, threads: 4, posts: 4, wall_posts: 4 });
+      const result = await searchGlobal(term, {
+        users: 12,
+        boards: 12,
+        threads: 16,
+        posts: 12,
+        wall_posts: 12,
+      });
+      if (cancelled) return;
       setSearchResults(result);
       setSearchOpen(true);
       setSearchLoading(false);
-    }, 220);
+    }, 160);
 
-    return () => window.clearTimeout(timeoutId);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timeoutId);
+    };
   }, [searchQuery]);
 
   useEffect(() => {
     const onClickOutside = (event: MouseEvent) => {
-      if (!searchRef.current) return;
-      if (searchRef.current.contains(event.target as Node)) return;
-      setSearchOpen(false);
-      setDesktopSearchExpanded(false);
+      // Covers both widgets (mobile form and desktop pill) whether or not the
+      // other one is mounted.
+      if (isInsideSearch(event.target as Node | null)) return;
+      closeSearch();
     };
     document.addEventListener("mousedown", onClickOutside);
     return () => document.removeEventListener("mousedown", onClickOutside);
-  }, []);
+  }, [isInsideSearch, closeSearch]);
 
   useEffect(() => {
-    setSearchOpen(false);
-    setMobileSearchOpen(false);
-    setDesktopSearchExpanded(false);
-  }, [location.pathname]);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        if (typeof window !== "undefined" && window.innerWidth < 1024) {
+          setMobileSearchOpen(true);
+        } else {
+          setDesktopSearchExpanded(true);
+        }
+        return;
+      }
+      if (event.key === "Escape" && (mobileSearchOpen || desktopSearchExpanded || searchOpen)) {
+        closeSearch();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileSearchOpen, desktopSearchExpanded, searchOpen, closeSearch]);
+
+  useEffect(() => {
+    closeSearch();
+  }, [location.pathname, closeSearch]);
 
   useEffect(() => {
     if (!desktopSearchExpanded) return;
@@ -1066,117 +1180,22 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
     return () => window.clearTimeout(id);
   }, [mobileSearchOpen]);
 
-  const totalSearchHits =
-    searchResults.users.length +
-    searchResults.boards.length +
-    searchResults.threads.length +
-    searchResults.posts.length +
-    searchResults.wall_posts.length;
+  const navigateToFullSearch = useCallback(
+    (categoryOverride?: SearchCategory) => {
+      const term = searchQuery.trim();
+      if (term.length < 2) return;
+      const cat = categoryOverride ?? searchCategory;
+      const typeSuffix = cat && cat !== "all" ? `&type=${encodeURIComponent(cat)}` : "";
+      navigate(`/search?q=${encodeURIComponent(term)}${typeSuffix}`);
+      closeSearch();
+    },
+    [searchQuery, searchCategory, navigate, closeSearch],
+  );
 
   const submitSearch = (event?: FormEvent) => {
     if (event) event.preventDefault();
-    const term = searchQuery.trim();
-    if (term.length < 2) return;
-    navigate(`/search?q=${encodeURIComponent(term)}`);
-    setSearchOpen(false);
+    navigateToFullSearch();
   };
-
-  // Shared content for the desktop and mobile quick-search dropdowns: EVERY
-  // category that has hits, so a post or wall-post match is never hidden behind
-  // a panel that only knew about users/boards/threads (and never says "nothing
-  // found" while a category actually matched).
-  const quickResultsContent = (
-    <>
-      {searchResults.users.length > 0 && (
-        <div className="space-y-1">
-          <div className="text-xs uppercase tracking-wide text-muted-foreground">{t('nav.users')}</div>
-          {searchResults.users.slice(0, 4).map((item) => (
-            <NavigationLink
-              key={item.id}
-              to={profileUrl(item)}
-              className="block px-2 py-1.5 rounded-md hover:bg-muted transition-colors text-sm"
-            >
-              @<HighlightText text={item.username} query={searchQuery} />
-            </NavigationLink>
-          ))}
-        </div>
-      )}
-      {searchResults.boards.length > 0 && (
-        <div className="space-y-1">
-          <div className="text-xs uppercase tracking-wide text-muted-foreground">{t('nav.boardsAndSubs')}</div>
-          {searchResults.boards.slice(0, 4).map((item) => (
-            <NavigationLink
-              key={item.id}
-              to={item.is_gomosub ? `/g/${item.slug}` : `/${item.slug}`}
-              className="block px-2 py-1.5 rounded-md hover:bg-muted transition-colors text-sm"
-            >
-              {item.is_gomosub ? "g/" : "/"}{item.slug} — <HighlightText text={item.name} query={searchQuery} />
-            </NavigationLink>
-          ))}
-        </div>
-      )}
-      {searchResults.threads.length > 0 && (
-        <div className="space-y-1">
-          <div className="text-xs uppercase tracking-wide text-muted-foreground">{t('nav.threads')}</div>
-          {searchResults.threads.slice(0, 4).map((item) => {
-            const isGomo = item.board_is_gomosub && item.board_slug;
-            const link = isGomo
-              ? `/g/${item.board_slug}/thread/${entityParam(item)}`
-              : `/thread/${entityParam(item)}`;
-            return (
-              <NavigationLink
-                key={item.id}
-                to={link}
-                className="block px-2 py-1.5 rounded-md hover:bg-muted transition-colors text-sm"
-              >
-                <HighlightText text={item.title} query={searchQuery} />
-              </NavigationLink>
-            );
-          })}
-        </div>
-      )}
-      {searchResults.posts.length > 0 && (
-        <div className="space-y-1">
-          <div className="text-xs uppercase tracking-wide text-muted-foreground">{t('nav.posts')}</div>
-          {searchResults.posts.slice(0, 4).map((item) => {
-            const isGomo = item.board_is_gomosub && item.board_slug;
-            const param = entityParam({ id: item.thread_id, public_id: item.thread_public_id });
-            const link = isGomo ? `/g/${item.board_slug}/thread/${param}` : `/thread/${param}`;
-            return (
-              <NavigationLink
-                key={item.id}
-                to={link}
-                className="block px-2 py-1.5 rounded-md hover:bg-muted transition-colors text-sm"
-              >
-                <span className="text-muted-foreground">{item.thread_title} — </span>
-                <HighlightText text={item.content} query={searchQuery} />
-              </NavigationLink>
-            );
-          })}
-        </div>
-      )}
-      {searchResults.wall_posts.length > 0 && (
-        <div className="space-y-1">
-          <div className="text-xs uppercase tracking-wide text-muted-foreground">{t('nav.wallPosts')}</div>
-          {searchResults.wall_posts.slice(0, 4).map((item) => (
-            <NavigationLink
-              key={item.id}
-              to={wallPostUrl({ id: item.wall_user_id }, { id: item.id, public_id: item.public_id })}
-              className="block px-2 py-1.5 rounded-md hover:bg-muted transition-colors text-sm"
-            >
-              {item.author_username && (
-                <span className="text-muted-foreground">@{item.author_username} — </span>
-              )}
-              <HighlightText text={item.content || item.title || ""} query={searchQuery} />
-            </NavigationLink>
-          ))}
-        </div>
-      )}
-      <Button className="w-full" variant="outline" onClick={() => submitSearch()}>
-        {t('nav.showAllResults')}
-      </Button>
-    </>
-  );
 
   // Global auth:expired handler — redirect to login when refresh token fails
   useEffect(() => {
@@ -1321,74 +1340,103 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
         style={{ y: headerY, willChange: "transform" }}
       >
         <div className="max-w-6xl mx-auto px-4">
-          {/* Mobile search: Telegram-style in-place swap — the header row
-              content dissolves and a single full-width field (one lens, Enter
-              submits) takes its place; no second row pushing the page down.
-              Esc = blur = collapse. */}
+          {/* Mobile search: Telegram-style capsule in the header + full-bleed
+              panel underneath with category pills, quick peers and recents. */}
           <AnimatePresence initial={false} mode="popLayout">
             {mobileSearchOpen ? (
               <motion.form
                 key="mobile-search"
-                ref={(el: HTMLFormElement | null) => { searchRef.current = el; }}
+                ref={(el: HTMLFormElement | null) => { mobileSearchRef.current = el; }}
                 onSubmit={submitSearch}
+                onPointerDownCapture={() => { searchPointerInsideRef.current = Date.now(); }}
+                onTouchMoveCapture={() => { searchPointerInsideRef.current = Date.now(); }}
                 initial={{ opacity: 0, y: 8 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 8 }}
                 transition={SPRING.soft}
-                className="lg:hidden relative flex items-center gap-2.5 min-h-[49px]"
+                className="lg:hidden relative flex items-center min-h-[49px] py-1.5"
               >
-                <Search className="w-4 h-4 text-muted-foreground shrink-0" />
-                <Input
-                  ref={mobileSearchInputRef}
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  // Focus = open; blurred (clicked/tapped anywhere outside,
-                  // tabbed away, native "done") = collapsed. relatedTarget
-                  // guard keeps result clicks (inside the wrapper) alive.
-                  onBlur={(e) => {
-                    if (searchRef.current?.contains(e.relatedTarget as Node | null)) return;
-                    setMobileSearchOpen(false);
-                  }}
-                  placeholder={t('nav.searchPlaceholder')}
-                  className="h-9 flex-1 pl-0 pr-3 border-0 bg-transparent shadow-none rounded-none focus-visible:ring-0 focus-visible:ring-offset-0"
-                  onFocus={() => {
-                    if (searchQuery.trim().length >= 2) setSearchOpen(true);
-                  }}
-                />
-                {searchOpen && (
-                  <div className="absolute top-[calc(100%-6px)] left-0 right-0 rounded-2xl border border-border bg-card/95 backdrop-blur shadow-lg p-3 z-50 space-y-3 max-h-[65vh] overflow-auto">
-                    {searchLoading ? (
-                      <div className="text-sm text-muted-foreground">{t('nav.searching')}</div>
-                    ) : totalSearchHits === 0 ? (
-                      <div className="text-sm text-muted-foreground">{t('nav.nothingFound')}</div>
-                    ) : (
-                      quickResultsContent
-                    )}
-                  </div>
-                )}
+                <div className="flex flex-1 items-center gap-2.5 h-10 rounded-full bg-muted border border-border px-3.5">
+                  <Search className="w-4 h-4 text-muted-foreground shrink-0" />
+                  <Input
+                    ref={mobileSearchInputRef}
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onBlur={(e) => handleSearchBlur(e.relatedTarget)}
+                    placeholder={t('nav.searchPlaceholder')}
+                    className="h-9 flex-1 pl-0 pr-1 border-0 bg-transparent shadow-none rounded-none focus-visible:ring-0 focus-visible:ring-offset-0 text-[15px]"
+                    onFocus={() => {
+                      if (searchQuery.trim().length >= 2) setSearchOpen(true);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    data-testid="mobile-search-clear"
+                    aria-label={searchQuery ? t("nav.clearQuery", "Очистить запрос") : t("nav.closeSearch")}
+                    onClick={() => {
+                      if (searchQuery) {
+                        setSearchQuery("");
+                        mobileSearchInputRef.current?.focus();
+                      } else {
+                        closeSearch();
+                      }
+                    }}
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="absolute top-full -left-4 -right-4 sm:left-0 sm:right-0 h-[calc(100dvh-52px)] sm:h-auto sm:max-h-[76vh] sm:mt-1.5 sm:rounded-2xl border-t sm:border border-border bg-background sm:bg-card text-foreground shadow-2xl z-50 overflow-hidden">
+                  <TelegramSearchPanel
+                    instanceId="mobile"
+                    query={searchQuery}
+                    loading={searchLoading}
+                    results={searchResults}
+                    category={searchCategory}
+                    onCategoryChange={setSearchCategory}
+                    onNavigateHref={handleSearchNavigateHref}
+                    onShowAllResults={navigateToFullSearch}
+                    inputRef={mobileSearchInputRef}
+                    className="h-full max-h-[calc(100dvh-52px)] sm:max-h-[76vh]"
+                  />
+                </div>
               </motion.form>
             ) : null}
           </AnimatePresence>
           <motion.div
             className={`flex items-center justify-between gap-2 sm:gap-3 min-h-[49px]${mobileSearchOpen ? " hidden lg:flex" : ""}`}
           >
-          <NavigationLink to="/" aria-label="gomo6" className="shrink-0 inline-flex items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <motion.span
-              className="inline-flex"
-              whileHover={reduceMotion ? undefined : { scale: 1.06, rotate: -2 }}
-              whileTap={reduceMotion ? undefined : { scale: 0.94 }}
-              transition={springFor("snappy", reduceMotion)}
-            >
-              <Gomo6Mark className="app-header-logo h-11 w-11 text-primary" />
-            </motion.span>
-          </NavigationLink>
+          {/* Brand + the collapsed stories stack. Both live in one flex row so
+              the header's justify-between still has exactly two children and the
+              action cluster on the right never shifts when the stack appears. */}
+          <div className="flex shrink-0 items-center gap-2.5">
+            <NavigationLink to="/" aria-label="gomo6" className="inline-flex shrink-0 items-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <motion.span
+                className="inline-flex"
+                whileHover={reduceMotion ? undefined : { scale: 1.06, rotate: -2 }}
+                whileTap={reduceMotion ? undefined : { scale: 0.94 }}
+                transition={springFor("snappy", reduceMotion)}
+              >
+                <Gomo6Mark className="app-header-logo h-11 w-11 text-primary" />
+              </motion.span>
+            </NavigationLink>
+            {/* Stories that the feed scrolled away come to rest here; while the
+                mobile search row owns the header there is no room for them. */}
+            {!mobileSearchOpen && <HeaderStoriesCompact />}
+          </div>
           <InkBar className="flex gap-1 sm:gap-2 items-center shrink-0">
             {/* Desktop search: one element that morphs — the lens button IS
                 the pill's right end, and the field unrolls leftward out of it
                 with a spring (width via framer, colors via CSS transition).
                 Enter submits; Esc / outside click / navigation collapses it
                 back into the lens. */}
-            <div ref={(el: HTMLDivElement | null) => { searchRef.current = el; }} className="hidden lg:block relative">
+            <div
+              ref={(el: HTMLDivElement | null) => { desktopSearchRef.current = el; }}
+              onPointerDownCapture={() => { searchPointerInsideRef.current = Date.now(); }}
+              onWheelCapture={() => { searchPointerInsideRef.current = Date.now(); }}
+              className="hidden lg:block relative"
+            >
               <motion.form
                 onSubmit={submitSearch}
                 initial={false}
@@ -1401,7 +1449,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
                 }`}
               >
                 <motion.div
-                  className="flex-1 min-w-0 pl-3 z-[1]"
+                  className="flex-1 min-w-0 pl-3.5 pr-9 z-[1] flex items-center gap-1"
                   initial={false}
                   animate={{ opacity: desktopSearchExpanded ? 1 : 0 }}
                   transition={{ duration: 0.18, ease: "easeOut" }}
@@ -1411,25 +1459,36 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
                     ref={desktopSearchInputRef}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    // Focus is the source of truth: blurred = collapsed. No
-                    // separate Esc ritual on desktop/mobile — click anywhere
-                    // outside (or tab away) just closes. relatedTarget guard
-                    // keeps a click inside the pill/results from collapsing
-                    // before the click lands (e.g. the lens toggle, a result).
-                    onBlur={(e) => {
-                      if (searchRef.current?.contains(e.relatedTarget as Node | null)) return;
-                      setDesktopSearchExpanded(false);
-                    }}
+                    onBlur={(e) => handleSearchBlur(e.relatedTarget)}
                     placeholder={t('nav.searchPlaceholder')}
-                    className="h-9 w-full pl-0 pr-2 py-0 border-0 bg-transparent shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
+                    className="h-9 w-full pl-0 pr-1 py-0 border-0 bg-transparent shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
                     onFocus={() => {
                       if (searchQuery.trim().length >= 2) setSearchOpen(true);
                     }}
                   />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      data-testid="desktop-search-clear"
+                      aria-label={t("nav.clearQuery", "Очистить запрос")}
+                      onClick={() => {
+                        setSearchQuery("");
+                        desktopSearchInputRef.current?.focus();
+                      }}
+                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </motion.div>
                 <HeaderIconButton
                   label={desktopSearchExpanded ? t('nav.closeSearch') : t('nav.openSearch')}
-                  onClick={() => setDesktopSearchExpanded((prev) => !prev)}
+                  // Collapsing goes through closeSearch so the pill never reopens
+                  // with the previous term still in it.
+                  onClick={() => {
+                    if (desktopSearchExpanded) closeSearch();
+                    else setDesktopSearchExpanded(true);
+                  }}
                   ink={false}
                   testId="desktop-search-toggle"
                   className="absolute right-0 top-0 h-9 w-9"
@@ -1438,21 +1497,29 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
                 </HeaderIconButton>
               </motion.form>
 
-              {searchOpen && desktopSearchExpanded && (
-                <div className="absolute top-12 right-0 w-[520px] rounded-2xl border border-border bg-card/95 backdrop-blur shadow-lg p-3 z-50 space-y-3">
-                  {searchLoading ? (
-                    <div className="text-sm text-muted-foreground">{t('nav.searching')}</div>
-                  ) : totalSearchHits === 0 ? (
-                    <div className="text-sm text-muted-foreground">{t('nav.nothingFound')}</div>
-                  ) : (
-                    quickResultsContent
-                  )}
+              {desktopSearchExpanded && (
+                <div className="absolute top-12 right-0 w-[520px] rounded-2xl border border-border bg-card text-card-foreground shadow-2xl z-50 overflow-hidden">
+                  <TelegramSearchPanel
+                    instanceId="desktop"
+                    query={searchQuery}
+                    loading={searchLoading}
+                    results={searchResults}
+                    category={searchCategory}
+                    onCategoryChange={setSearchCategory}
+                    onNavigateHref={handleSearchNavigateHref}
+                    onShowAllResults={navigateToFullSearch}
+                    inputRef={desktopSearchInputRef}
+                    className="max-h-[min(74vh,600px)]"
+                  />
                 </div>
               )}
             </div>
             <HeaderIconButton
               label={mobileSearchOpen ? t('nav.closeSearch') : t('nav.openSearch')}
-              onClick={() => setMobileSearchOpen((prev) => !prev)}
+              onClick={() => {
+                if (mobileSearchOpen) closeSearch();
+                else setMobileSearchOpen(true);
+              }}
               testId="mobile-search-toggle"
               className="lg:hidden"
             >
@@ -1697,7 +1764,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
       {/* Bottom nav: always mounted (mobile sizes), exits with its own slide
           — no unmount pop when the messenger chat opens/closes. */}
       {!isSpecialPage && (
-        <MobileBottomNav user={user} chromeHidden={hideMessengerChrome} />
+        <MobileBottomNav user={user} chromeHidden={hideMessengerChrome || mobileSearchOpen} />
       )}
 
       {!hideChrome && !isMessengerPage ? (

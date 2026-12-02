@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { describe, it, expect, beforeEach, vi, beforeAll } from "vitest";
@@ -9,21 +9,7 @@ vi.mock("date-fns", () => ({
   formatDistanceToNow: () => "2 дня назад",
 }));
 
-const mockFrom = vi.fn();
 const mockNavigateFn = vi.fn();
-const insertFn = vi.fn(() => Promise.resolve({ data: null, error: null }));
-const deleteFn = vi.fn(() => {
-  const chain = Promise.resolve({ data: null, error: null }) as any;
-  chain.eq = () => chain;
-  return chain;
-});
-
-vi.mock("@/integrations/api/compat", () => ({
-  api: {
-    from: (...args: any[]) => mockFrom(...args),
-    rpc: vi.fn(),
-  },
-}));
 
 vi.mock("react-router-dom", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-router-dom")>();
@@ -45,6 +31,19 @@ vi.mock("@/components/UserBadge", () => ({
   ),
 }));
 
+vi.mock("@/components/LikeButton", () => ({
+  LikeButton: () => (
+    <button
+      type="button"
+      aria-label="Нравится"
+      data-testid="reaction-button"
+      onClick={(event) => event.stopPropagation()}
+    >
+      <svg aria-hidden="true" />
+    </button>
+  ),
+}));
+
 vi.mock("@/components/ProcessedContent", () => ({
   ProcessedContent: ({ content }: any) => (
     <span data-testid="processed-content">{content}</span>
@@ -54,6 +53,7 @@ vi.mock("@/components/ProcessedContent", () => ({
 vi.mock("@/components/WallAttachments", () => ({
   WallAttachments: ({ attachments, onImageClick, onVideoOpen, autoPlayVideo }: any) => (
     <button
+      aria-label="Открыть вложения"
       data-testid="wall-attachments"
       data-count={attachments.length}
       data-on-video-open={onVideoOpen ? "true" : "false"}
@@ -178,15 +178,9 @@ describe("GomoThreadCard", () => {
     expect(screen.queryByText(/Последний ответ в записи/)).not.toBeInTheDocument();
   });
 
-  it("toggles a like via thread_likes", async () => {
-    const user = userEvent.setup();
-    const chain = { delete: deleteFn, insert: insertFn };
-    mockFrom.mockReturnValue(chain);
+  it("uses the shared reaction button for the thread", async () => {
     renderCard(baseThread());
-
-    await user.click(screen.getByRole("button", { name: /Нравится/i }));
-    expect(mockFrom).toHaveBeenCalledWith("thread_likes");
-    await waitFor(() => expect(screen.getByText("1")).toBeInTheDocument());
+    expect(screen.getByTestId("reaction-button")).toBeInTheDocument();
   });
 
   it("opens the share sheet", async () => {

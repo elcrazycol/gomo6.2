@@ -4,6 +4,7 @@ export type SearchUser = {
   id: string;
   public_id?: number | null;
   username: string;
+  display_name?: string | null;
   avatar_url?: string | null;
 };
 
@@ -41,6 +42,7 @@ export type SearchPost = {
   board_slug: string;
   board_name: string;
   board_is_gomosub?: boolean | null;
+  author_id?: string | null;
   username?: string | null;
   avatar_url?: string | null;
 };

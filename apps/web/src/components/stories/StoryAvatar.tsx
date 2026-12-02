@@ -13,6 +13,8 @@ import {
 import { StoryRing } from "./StoryRing";
 
 const SIZES = {
+  /** The header's collapsed stories stack — deliberately smaller than the rail. */
+  xxs: "h-6 w-6",
   xs: "h-8 w-8",
   sm: "h-10 w-10",
   md: "h-12 w-12",

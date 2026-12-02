@@ -424,6 +424,17 @@ npx tsc --noEmit -p apps/docs/tsconfig.json
   templates again. The shared `Lightbox` chrome is tap-toggled (no idle timer),
   closes with a back arrow (not a backdrop tap) and pages with full-height edge
   zones instead of chevrons.
+- **Stories collapse into the header, driven by scroll — not by a gesture.** The
+  rail (`components/stories/StoriesRail.tsx`, inside the feed) and the compact stack
+  in the header (`HeaderStoriesCompact`, mounted in `AppLayout` next to the logo)
+  are separate React trees sharing one `MotionValue` from `storiesRailMotion.ts`:
+  progress `0` = expanded above the feed, `1` = swallowed by the header. Never add
+  `setState` per scroll frame to this path (one boolean flip per direction change in
+  the header is the only allowed render), never move the rail out of the feed page,
+  and keep `STORIES_STACK_SHOW_AT` aligned with the measured geometry — the stack may
+  only appear once the rail's circles are already behind the header, otherwise the
+  same avatar is visible twice. Presence is a counter (`registerStoriesRail`), so the
+  stack never renders on pages without the rail.
 - **Channel switching**: `channelSlug` must be in the `loadBoard` effect deps in
   `apps/web/src/pages/Board.tsx`. Missing it = stale threads on channel nav.
 - **Releases**: do NOT bump `VERSION`, edit `CHANGELOG.md` or tag by hand — release-please

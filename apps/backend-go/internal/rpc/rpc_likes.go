@@ -700,9 +700,11 @@ func (h *RPCHandler) GetUserPostLikesReceivedTimestamps(c *gin.Context) {
 
 // PostLikeBatchItem is a single item in the batch post-likes response.
 type PostLikeBatchItem struct {
-	PostID  string `json:"post_id"`
-	Count   int    `json:"count"`
-	IsLiked bool   `json:"is_liked"`
+	PostID        string  `json:"post_id"`
+	Count         int     `json:"count"`
+	IsLiked       bool    `json:"is_liked"`
+	ReactionEmoji *string `json:"reaction_emoji,omitempty"`
+	CustomEmojiID *string `json:"custom_emoji_id,omitempty"`
 }
 
 // GetPostLikesBatch returns like counts and user-like status for multiple posts in one query.
@@ -790,6 +792,8 @@ func (h *RPCHandler) GetPostLikesBatch(c *gin.Context) {
 	// Bulk is_liked check (only if user is authenticated)
 	userID := c.Query("user_uuid")
 	likedMap := make(map[string]bool)
+	reactionMap := make(map[string]string)
+	customMap := make(map[string]string)
 	if userID != "" {
 		if _, err := uuid.Parse(userID); err == nil {
 			uArgs := make([]interface{}, 0, len(postIDs)+1)
@@ -802,7 +806,7 @@ func (h *RPCHandler) GetPostLikesBatch(c *gin.Context) {
 			uPh := strings.Join(uPlaceholders, ",")
 			lPred, lPredArgs := rpcLikesVisibilityPredicate(viewerID, len(postIDs)+2)
 			uArgs = append(uArgs, lPredArgs...)
-			likedQuery := `SELECT pl.post_id FROM post_likes pl` + postLikesVisibilityJoins +
+			likedQuery := `SELECT pl.post_id, pl.reaction_emoji, pl.custom_emoji_id::text FROM post_likes pl` + postLikesVisibilityJoins +
 				`
 				WHERE pl.user_id = $1 AND pl.post_id IN (` + uPh + `) AND ` + lPred
 			likedRows, err := h.db.Query(likedQuery, uArgs...)
@@ -810,8 +814,20 @@ func (h *RPCHandler) GetPostLikesBatch(c *gin.Context) {
 				defer likedRows.Close()
 				for likedRows.Next() {
 					var pid string
-					if err := likedRows.Scan(&pid); err == nil {
+					var reactionEmoji sql.NullString
+					var customEmojiID sql.NullString
+					if err := likedRows.Scan(&pid, &reactionEmoji, &customEmojiID); err == nil {
 						likedMap[pid] = true
+						// The RPC historically accepts a caller-supplied user_uuid
+						// for its is_liked bit. Only expose the selected reaction for
+						// the authenticated viewer; otherwise a public batch read
+						// could reveal another user's exact reaction.
+						if userID == viewerID && reactionEmoji.Valid {
+							reactionMap[pid] = reactionEmoji.String
+						}
+						if userID == viewerID && customEmojiID.Valid {
+							customMap[pid] = customEmojiID.String
+						}
 					}
 				}
 			}
@@ -821,9 +837,11 @@ func (h *RPCHandler) GetPostLikesBatch(c *gin.Context) {
 	result := make([]PostLikeBatchItem, 0, len(postIDs))
 	for _, pid := range postIDs {
 		result = append(result, PostLikeBatchItem{
-			PostID:  pid,
-			Count:   countMap[pid],
-			IsLiked: likedMap[pid],
+			PostID:        pid,
+			Count:         countMap[pid],
+			IsLiked:       likedMap[pid],
+			ReactionEmoji: stringPointer(reactionMap[pid]),
+			CustomEmojiID: stringPointer(customMap[pid]),
 		})
 	}
 
@@ -832,10 +850,12 @@ func (h *RPCHandler) GetPostLikesBatch(c *gin.Context) {
 
 // ThreadLikeBatchItem is a single item in the batch likes response.
 type ThreadLikeBatchItem struct {
-	ThreadID string `json:"thread_id"`
-	Count    int    `json:"count"`
-	IsLiked  bool   `json:"is_liked"`
-	IsRecent bool   `json:"is_recent"`
+	ThreadID      string  `json:"thread_id"`
+	Count         int     `json:"count"`
+	IsLiked       bool    `json:"is_liked"`
+	IsRecent      bool    `json:"is_recent"`
+	ReactionEmoji *string `json:"reaction_emoji,omitempty"`
+	CustomEmojiID *string `json:"custom_emoji_id,omitempty"`
 }
 
 // GetThreadLikesBatch returns like counts and user-like status for multiple threads in one query.
@@ -921,6 +941,8 @@ func (h *RPCHandler) GetThreadLikesBatch(c *gin.Context) {
 	// Bulk is_liked check (only if user is authenticated)
 	userID := c.Query("user_uuid")
 	likedMap := make(map[string]bool)
+	reactionMap := make(map[string]string)
+	customMap := make(map[string]string)
 	if userID != "" {
 		if _, err := uuid.Parse(userID); err == nil {
 			uArgs := make([]interface{}, 0, len(threadIDs)+1)
@@ -933,7 +955,7 @@ func (h *RPCHandler) GetThreadLikesBatch(c *gin.Context) {
 			uPh := strings.Join(uPlaceholders, ",")
 			lPred, lPredArgs := rpcLikesVisibilityPredicate(viewerID, len(threadIDs)+2)
 			uArgs = append(uArgs, lPredArgs...)
-			likedQuery := `SELECT tl.thread_id FROM thread_likes tl` + threadLikesVisibilityJoins +
+			likedQuery := `SELECT tl.thread_id, tl.reaction_emoji, tl.custom_emoji_id::text FROM thread_likes tl` + threadLikesVisibilityJoins +
 				`
 				WHERE tl.user_id = $1 AND tl.thread_id IN (` + uPh + `) AND ` + lPred
 			likedRows, err := h.db.Query(likedQuery, uArgs...)
@@ -941,8 +963,16 @@ func (h *RPCHandler) GetThreadLikesBatch(c *gin.Context) {
 				defer likedRows.Close()
 				for likedRows.Next() {
 					var tid string
-					if err := likedRows.Scan(&tid); err == nil {
+					var reactionEmoji sql.NullString
+					var customEmojiID sql.NullString
+					if err := likedRows.Scan(&tid, &reactionEmoji, &customEmojiID); err == nil {
 						likedMap[tid] = true
+						if userID == viewerID && reactionEmoji.Valid {
+							reactionMap[tid] = reactionEmoji.String
+						}
+						if userID == viewerID && customEmojiID.Valid {
+							customMap[tid] = customEmojiID.String
+						}
 					}
 				}
 			}
@@ -952,10 +982,12 @@ func (h *RPCHandler) GetThreadLikesBatch(c *gin.Context) {
 	result := make([]ThreadLikeBatchItem, 0, len(threadIDs))
 	for _, tid := range threadIDs {
 		result = append(result, ThreadLikeBatchItem{
-			ThreadID: tid,
-			Count:    countMap[tid],
-			IsLiked:  likedMap[tid],
-			IsRecent: false,
+			ThreadID:      tid,
+			Count:         countMap[tid],
+			IsLiked:       likedMap[tid],
+			IsRecent:      false,
+			ReactionEmoji: stringPointer(reactionMap[tid]),
+			CustomEmojiID: stringPointer(customMap[tid]),
 		})
 	}
 

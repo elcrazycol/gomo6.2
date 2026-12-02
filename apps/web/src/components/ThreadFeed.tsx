@@ -3,6 +3,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { useProfileInvalidation } from "@/hooks/useProfileInvalidation";
 import { FeedThreadCard, type FeedThread } from "@/components/FeedThreadCard";
 import { FeedWallPostCard } from "@/components/FeedWallPostCard";
+import { PostStream } from "@/components/post/PostCardChrome";
 import { PentagramLoader } from "@/components/PentagramLoader";
 import { Lightbox, type LightboxItem } from "@/components/Lightbox";
 import type { WallPost } from "@/utils/wallNormalizers";
@@ -507,7 +508,6 @@ export const ThreadFeed = ({
   return (
     <>
       <motion.div
-        className="space-y-4"
         variants={STREAM_CASCADE_VARIANTS}
         initial={runInitialCascade ? "hidden" : false}
         animate={runInitialCascade ? "show" : undefined}
@@ -531,61 +531,63 @@ export const ThreadFeed = ({
           <button
             type="button"
             onClick={showNew}
-            className="sticky top-16 z-10 mx-auto flex w-fit items-center gap-2 rounded-full border border-primary/40 bg-primary/95 px-4 py-2 text-sm font-medium text-primary-foreground shadow-lg backdrop-blur transition hover:bg-primary"
+            className="sticky top-16 z-10 mx-auto mb-3 flex w-fit items-center gap-2 rounded-full border border-primary/40 bg-primary px-4 py-2 text-[13px] font-semibold text-primary-foreground shadow-lg shadow-primary/20 backdrop-blur transition hover:brightness-110"
           >
             Показать {pendingNew.length} новых {pendingNew.length === 1 ? "пост" : "постов"}
           </button>
         )}
 
         {rows.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border/70 bg-muted/20 py-12 text-center">
-            <p className="text-lg font-medium">В ленте пока пусто</p>
-            <p className="mt-2 text-sm text-muted-foreground">
+          <div className="rounded-[var(--card-radius)] border border-dashed border-border/70 bg-surface/40 px-6 py-14 text-center">
+            <p className="text-[17px] font-semibold">В ленте пока пусто</p>
+            <p className="mx-auto mt-1.5 max-w-sm text-sm leading-6 text-muted-foreground">
               {currentUserId
                 ? "Лайкай записи и заходи в g-сабы — рекомендации подстроятся под тебя"
-                : "Здесь появятся свежие записи со стен"}
+                : "Здесь появятся свежие записи из разделов и со стен"}
             </p>
           </div>
         ) : (
-          rows.map((row, index) => {
-            const rowVariants = runInitialCascade && index < INITIAL_CASCADE_LIMIT
-              ? STREAM_ITEM_VARIANTS
-              : undefined;
-            if (row.kind === "thread") {
+          <PostStream>
+            {rows.map((row, index) => {
+              const rowVariants = runInitialCascade && index < INITIAL_CASCADE_LIMIT
+                ? STREAM_ITEM_VARIANTS
+                : undefined;
+              if (row.kind === "thread") {
+                return (
+                  <motion.div
+                    key={row.key}
+                    data-motion={rowVariants ? "cascade-row" : undefined}
+                    variants={rowVariants}
+                  >
+                    <FeedThreadCard
+                      thread={row.thread}
+                      currentUserId={currentUserId}
+                      currentUsername={currentUsername}
+                      currentUserColor={currentUserColor}
+                      initialLikesCount={row.likesCount}
+                      initialUserLiked={row.likedByViewer}
+                      onImageClick={handleImageClick}
+                    />
+                  </motion.div>
+                );
+              }
               return (
                 <motion.div
                   key={row.key}
                   data-motion={rowVariants ? "cascade-row" : undefined}
                   variants={rowVariants}
                 >
-                  <FeedThreadCard
-                    thread={row.thread}
+                  <FeedWallPostCard
+                    post={row.post}
                     currentUserId={currentUserId}
                     currentUsername={currentUsername}
                     currentUserColor={currentUserColor}
-                    initialLikesCount={row.likesCount}
-                    initialUserLiked={row.likedByViewer}
                     onImageClick={handleImageClick}
                   />
                 </motion.div>
               );
-            }
-            return (
-              <motion.div
-                key={row.key}
-                data-motion={rowVariants ? "cascade-row" : undefined}
-                variants={rowVariants}
-              >
-                <FeedWallPostCard
-                  post={row.post}
-                  currentUserId={currentUserId}
-                  currentUsername={currentUsername}
-                  currentUserColor={currentUserColor}
-                  onImageClick={handleImageClick}
-                />
-              </motion.div>
-            );
-          })
+            })}
+          </PostStream>
         )}
 
         <div ref={loadMoreRef} className="py-4">
@@ -595,7 +597,7 @@ export const ThreadFeed = ({
             </div>
           )}
           {!hasMore && items.length > 0 && (
-            <div className="text-center text-muted-foreground py-4">
+            <div className="py-4 text-center text-[13px] text-muted-foreground">
               Больше контента нет
             </div>
           )}

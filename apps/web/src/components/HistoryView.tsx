@@ -19,6 +19,7 @@ import {
 import { useLoadingBarStore } from "@/stores/loadingBarStore";
 import type { WallPost } from "@/utils/wallNormalizers";
 import { ContentEnter } from "@/components/motion/ContentEnter";
+import { PostStream } from "@/components/post/PostCardChrome";
 
 const PAGE_SIZE = 30;
 
@@ -183,7 +184,7 @@ export const HistoryView = ({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-xl font-bold leading-tight sm:text-2xl">История</h2>
+        <h2 className="text-[22px] font-semibold leading-tight tracking-[-0.02em] sm:text-[26px]">История</h2>
         {currentUserId && items && items.length > 0 && (
           <button
             type="button"
@@ -198,19 +199,19 @@ export const HistoryView = ({
       {!items ? (
         <QuietLoading />
       ) : items.length === 0 ? (
-        <div className="rounded-[var(--card-radius)] border border-dashed border-border/70 bg-muted/20 py-12 text-center">
-          <p className="text-lg font-medium">
+        <div className="rounded-[var(--card-radius)] border border-dashed border-border/70 bg-surface/40 px-6 py-14 text-center">
+          <p className="text-[17px] font-semibold">
             {currentUserId ? "История пуста" : "Войди, чтобы видеть историю"}
           </p>
-          <p className="mt-2 text-sm text-muted-foreground">
+          <p className="mx-auto mt-1.5 max-w-sm text-sm leading-6 text-muted-foreground">
             {currentUserId
               ? "Открытые темы и посты будут появляться здесь"
               : "История просмотров доступна только авторизованным"}
           </p>
         </div>
       ) : (
-        <ContentEnter className="space-y-4">
-          {body}
+        <ContentEnter>
+          <PostStream>{body}</PostStream>
 
           {hasMore && (
             <div className="flex justify-center pt-2">

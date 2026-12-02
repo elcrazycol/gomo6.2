@@ -11,6 +11,7 @@ import { useLoadingBarStore } from "@/stores/loadingBarStore";
 import { CASCADE_VARIANTS, morphOrigin, morphTransition, morphVariants } from "@/lib/motion";
 import { normalizeWallPostRecord, type WallPost } from "@/utils/wallNormalizers";
 import { fetchThreadLikesBatch, toFeedThread, type ThreadApiRow } from "@/utils/threadFeedItem";
+import { PostStream } from "@/components/post/PostCardChrome";
 
 /** Items per source per fetch. */
 const PAGE_SIZE = 20;
@@ -271,9 +272,8 @@ export const ProfileAllTab = ({
           initial={reduceMotion ? false : "hidden"}
           animate="show"
       variants={CASCADE_VARIANTS}
-          className="space-y-4"
         >
-          {body}
+          <PostStream>{body}</PostStream>
           {hasMore && <div ref={sentinelRef} className="h-px" aria-hidden="true" />}
           {loadingMore && (
             <div className="flex justify-center py-2">

@@ -1,19 +1,37 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
-import { NavigationLink } from "@/components/NavigationLink";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { motion, useReducedMotion } from "motion/react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { HighlightText } from "@/components/search/HighlightText";
 import { searchGlobal, type GlobalSearchResult, type SearchFilters } from "@/utils/globalSearch";
 import { Loader2, Search, X } from "lucide-react";
-import { entityParam, profileUrl, wallPostUrl } from "@/utils/entityUrl";
+import { springFor } from "@/lib/motion";
+import {
+  clearRecentSearchItems,
+  filterRecentSearchItems,
+  getQuickPeerItems,
+  recentFromBoard,
+  recentFromPost,
+  recentFromThread,
+  recentFromUser,
+  recentFromWallPost,
+  recordSearchVisit,
+  removeRecentSearchItem,
+  useRecentSearchItems,
+  type SearchCategory,
+} from "@/utils/searchHistory";
+import {
+  SearchQuickPeerCircle,
+  SearchResultRow,
+  SearchSectionBar,
+} from "@/components/search/SearchResultRow";
+import { markElementScrolling } from "@/components/search/TelegramSearchPanel";
 
-const TYPE_OPTIONS = [
+const CATEGORY_TABS: ReadonlyArray<{ value: SearchCategory; label: string }> = [
+  { value: "all", label: "Все" },
   { value: "users", label: "Люди" },
-  { value: "boards", label: "Доски" },
+  { value: "boards", label: "Доски и G-сабы" },
   { value: "threads", label: "Записи" },
   { value: "posts", label: "Посты" },
   { value: "wall_posts", label: "Стена" },
@@ -36,6 +54,9 @@ const EMPTY: GlobalSearchResult = { users: [], boards: [], threads: [], posts: [
 
 const SearchResults = () => {
   const [searchParams, setSearchParams] = useSearchParams();
+  const reduceMotion = useReducedMotion();
+  const recentItems = useRecentSearchItems();
+
   const currentQuery = (searchParams.get("q") || "").trim();
   const typeParam = searchParams.get("type") || "";
   const sortParam = searchParams.get("sort") || "";
@@ -49,8 +70,17 @@ const SearchResults = () => {
 
   const activeTypes = useMemo(
     () => typeParam.split(",").map((t) => t.trim()).filter(Boolean),
-    [typeParam]
+    [typeParam],
   );
+
+  const activeCategory: SearchCategory = useMemo(() => {
+    if (activeTypes.length === 1) {
+      const candidate = activeTypes[0] as SearchCategory;
+      if (CATEGORY_TABS.some((t) => t.value === candidate)) return candidate;
+    }
+    return "all";
+  }, [activeTypes]);
+
   const hasFilters = activeTypes.length > 0 || !!sortParam || !!sinceParam || !!authorParam;
 
   useEffect(() => {
@@ -64,9 +94,11 @@ const SearchResults = () => {
   // Filters live in the URL, so a link to a filtered search is shareable and the
   // query re-runs whenever any of them changes.
   useEffect(() => {
+    let cancelled = false;
     const run = async () => {
       if (currentQuery.length < 2) {
         setResults(EMPTY);
+        setLoading(false);
         return;
       }
       setLoading(true);
@@ -79,19 +111,43 @@ const SearchResults = () => {
       const data = await searchGlobal(
         currentQuery,
         { users: 24, boards: 24, threads: 60, posts: 30, wall_posts: 30 },
-        filters
+        filters,
       );
+      if (cancelled) return;
       setResults(data);
       setLoading(false);
     };
 
-    run();
+    void run();
+    return () => {
+      cancelled = true;
+    };
   }, [currentQuery, typeParam, sortParam, sinceParam, authorParam]);
 
-  const total = useMemo(
-    () => results.users.length + results.boards.length + results.threads.length + results.posts.length + results.wall_posts.length,
-    [results]
+  const userItems = useMemo(() => results.users.map(recentFromUser), [results.users]);
+  const boardItems = useMemo(() => results.boards.map(recentFromBoard), [results.boards]);
+  const threadItems = useMemo(() => results.threads.map(recentFromThread), [results.threads]);
+  const postItems = useMemo(() => results.posts.map(recentFromPost), [results.posts]);
+  const wallPostItems = useMemo(
+    () => results.wall_posts.map(recentFromWallPost),
+    [results.wall_posts],
   );
+
+  const total =
+    userItems.length +
+    boardItems.length +
+    threadItems.length +
+    postItems.length +
+    wallPostItems.length;
+
+  const countsByCategory: Record<SearchCategory, number> = {
+    all: total,
+    users: userItems.length,
+    boards: boardItems.length,
+    threads: threadItems.length,
+    posts: postItems.length,
+    wall_posts: wallPostItems.length,
+  };
 
   const updateParam = (key: string, value: string) => {
     const next = new URLSearchParams(searchParams);
@@ -100,11 +156,8 @@ const SearchResults = () => {
     setSearchParams(next);
   };
 
-  const toggleType = (value: string) => {
-    const set = new Set(activeTypes);
-    if (set.has(value)) set.delete(value);
-    else set.add(value);
-    updateParam("type", Array.from(set).join(","));
+  const selectCategory = (category: SearchCategory) => {
+    updateParam("type", category === "all" ? "" : category);
   };
 
   const submit = (event: FormEvent) => {
@@ -121,43 +174,109 @@ const SearchResults = () => {
     setSearchParams(next);
   };
 
+  const quickPeers = useMemo(() => getQuickPeerItems(recentItems), [recentItems]);
+  const filteredRecents = useMemo(
+    () => filterRecentSearchItems(recentItems, currentQuery, activeCategory),
+    [recentItems, currentQuery, activeCategory],
+  );
+
+  const visibleSections = useMemo(() => {
+    const all = [
+      { id: "users" as const, title: "Пользователи", items: userItems },
+      { id: "boards" as const, title: "Доски и G-сабы", items: boardItems },
+      { id: "threads" as const, title: "Записи", items: threadItems },
+      { id: "posts" as const, title: "Посты", items: postItems },
+      { id: "wall_posts" as const, title: "Записи на стене", items: wallPostItems },
+    ];
+    if (activeCategory === "all") return all.filter((s) => s.items.length > 0);
+    return all.filter((s) => s.id === activeCategory && s.items.length > 0);
+  }, [activeCategory, userItems, boardItems, threadItems, postItems, wallPostItems]);
+
   return (
-    <div className="max-w-5xl mx-auto p-3 sm:p-6 space-y-4 sm:space-y-6">
-      <Card>
-        <CardContent className="pt-6 space-y-4">
-          <form onSubmit={submit} className="relative flex gap-2">
-            <Search className="w-4 h-4 absolute left-3 top-3 text-muted-foreground" />
-            <Input
-              value={queryDraft}
-              onChange={(e) => setQueryDraft(e.target.value)}
-              placeholder="Поиск: пользователь, доска, g-саб, запись..."
-              className="pl-9"
-            />
-            <Button type="submit">Найти</Button>
+    <div className="max-w-3xl mx-auto p-3 sm:p-6 space-y-4">
+      {/* Telegram-style search header card */}
+      <div className="rounded-2xl border border-border/70 bg-card/95 backdrop-blur shadow-sm overflow-hidden">
+        <div className="p-3 sm:p-4 space-y-3">
+          {/* Capsule search input */}
+          <form onSubmit={submit} className="flex items-center gap-2">
+            <div className="relative flex flex-1 items-center rounded-full bg-muted/70 border border-border/50 px-3.5 h-10">
+              <Search className="w-4 h-4 text-muted-foreground shrink-0 mr-2.5" />
+              <Input
+                value={queryDraft}
+                onChange={(e) => setQueryDraft(e.target.value)}
+                placeholder="Поиск: пользователь, доска, g-саб, запись..."
+                className="h-9 flex-1 pl-0 pr-2 border-0 bg-transparent shadow-none focus-visible:ring-0 focus-visible:ring-offset-0 text-[15px]"
+              />
+              {queryDraft && (
+                <button
+                  type="button"
+                  aria-label="Очистить запрос"
+                  onClick={() => setQueryDraft("")}
+                  className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-foreground/10 hover:text-foreground transition-colors"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            <Button type="submit" className="rounded-full px-5 h-10">
+              Найти
+            </Button>
           </form>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {TYPE_OPTIONS.map((option) => {
-              const active = activeTypes.includes(option.value);
+          {/* Capsule category tabs */}
+          <div
+            role="tablist"
+            aria-label="Категории поиска"
+            onScroll={(e) => markElementScrolling(e.currentTarget)}
+            className="flex items-center gap-1 overflow-x-auto scrollbar-on-scroll rounded-full bg-muted p-1 border border-border/50"
+          >
+            {CATEGORY_TABS.map((tab) => {
+              const active = activeCategory === tab.value;
+              const count = currentQuery.length >= 2 ? countsByCategory[tab.value] : 0;
               return (
-                <Button
-                  key={option.value}
+                <button
+                  key={tab.value}
                   type="button"
-                  size="sm"
-                  variant={active ? "default" : "outline"}
-                  className="rounded-full"
-                  onClick={() => toggleType(option.value)}
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => selectCategory(tab.value)}
+                  className={`relative shrink-0 rounded-full px-3.5 py-1.5 text-[13px] font-semibold leading-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    active ? "text-primary" : "text-muted-foreground hover:text-foreground"
+                  }`}
                 >
-                  {option.label}
-                </Button>
+                  {active && (
+                    <motion.span
+                      layoutId="search-page-category-pill"
+                      transition={springFor("snappy", reduceMotion)}
+                      className="pointer-events-none absolute inset-0 rounded-full bg-primary/20 ring-1 ring-inset ring-primary/30"
+                    />
+                  )}
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    <span>{tab.label}</span>
+                    {currentQuery.length >= 2 && count > 0 && (
+                      <span
+                        className={`rounded-full px-1.5 text-[11px] font-medium ${
+                          active
+                            ? "bg-primary/20 text-primary"
+                            : "bg-foreground/10 text-muted-foreground"
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    )}
+                  </span>
+                </button>
               );
             })}
+          </div>
 
+          {/* Full-page filters: period, sort, author */}
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
             <Select
               value={sinceParam || "any"}
               onValueChange={(value) => updateParam("since", value === "any" ? "" : value)}
             >
-              <SelectTrigger className="h-8 w-[150px] rounded-full">
+              <SelectTrigger className="h-8 w-[145px] rounded-full text-xs bg-muted/40 border-border/50">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -173,7 +292,7 @@ const SearchResults = () => {
               value={sortParam || "relevance"}
               onValueChange={(value) => updateParam("sort", value === "relevance" ? "" : value)}
             >
-              <SelectTrigger className="h-8 w-[170px] rounded-full">
+              <SelectTrigger className="h-8 w-[165px] rounded-full text-xs bg-muted/40 border-border/50">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -189,7 +308,7 @@ const SearchResults = () => {
               value={authorDraft}
               onChange={(e) => setAuthorDraft(e.target.value)}
               placeholder="Автор (ник)"
-              className="h-8 w-[160px] rounded-full"
+              className="h-8 w-[155px] rounded-full text-xs bg-muted/40 border-border/50"
               aria-label="Фильтр по автору"
             />
 
@@ -198,7 +317,7 @@ const SearchResults = () => {
                 type="button"
                 size="sm"
                 variant="ghost"
-                className="rounded-full text-muted-foreground"
+                className="h-8 rounded-full text-xs text-muted-foreground"
                 onClick={() => setSearchParams(currentQuery ? { q: currentQuery } : {})}
               >
                 <X className="w-3 h-3 mr-1" />
@@ -206,194 +325,91 @@ const SearchResults = () => {
               </Button>
             )}
           </div>
-
-          <div className="text-sm text-muted-foreground">
-            {currentQuery.length >= 2 ? `Запрос: ${currentQuery}` : "Введи минимум 2 символа"}
-          </div>
-        </CardContent>
-      </Card>
-
-      {loading ? (
-        <div className="flex justify-center py-12">
-          <Loader2 className="w-6 h-6 animate-spin text-primary" />
         </div>
-      ) : currentQuery.length < 2 ? null : (
-        <>
-          <div className="flex items-center gap-2">
-            <Badge variant="outline">Результатов: {total}</Badge>
+
+        {/* Results stream inside the same unified surface */}
+        {loading ? (
+          <div className="flex items-center justify-center gap-2 py-12 border-t border-border/40 text-sm text-muted-foreground">
+            <Loader2 className="w-5 h-5 animate-spin text-primary" />
+            <span>Ищу...</span>
           </div>
+        ) : currentQuery.length < 2 ? (
+          <div className="border-t border-border/40">
+            {quickPeers.length > 0 && (
+              <div
+                onScroll={(e) => markElementScrolling(e.currentTarget)}
+                className="flex items-center gap-2 overflow-x-auto scrollbar-on-scroll px-3.5 py-3 border-b border-border/30"
+              >
+                {quickPeers.map((peer) => (
+                  <SearchQuickPeerCircle
+                    key={peer.key}
+                    item={peer}
+                    onSelect={(item) => recordSearchVisit(item)}
+                  />
+                ))}
+              </div>
+            )}
 
-          <div className="grid gap-4 md:grid-cols-2">
-            {/* Users */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-lg">Пользователи ({results.users.length})</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                {results.users.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">Ничего не найдено</p>
-                ) : (
-                  results.users.map((user) => (
-                    <NavigationLink
-                      key={user.id}
-                      to={profileUrl(user)}
-                      className="block p-2 rounded-md border border-border hover:bg-muted/50 transition-colors"
-                    >
-                      @<HighlightText text={user.username} query={currentQuery} />
-                    </NavigationLink>
-                  ))
-                )}
-              </CardContent>
-            </Card>
-
-            {/* Boards + GomoSubs */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-lg">Доски и G-сабы ({results.boards.length})</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-2">
-                {results.boards.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">Ничего не найдено</p>
-                ) : (
-                  results.boards.map((b) => {
-                    const isGomo = b.is_gomosub;
-                    const link = isGomo ? `/g/${b.slug}` : `/${b.slug}`;
-                    const prefix = isGomo ? "g/" : "/";
-                    return (
-                      <NavigationLink
-                        key={b.id}
-                        to={link}
-                        className="block p-2 rounded-md border border-border hover:bg-muted/50 transition-colors"
-                      >
-                        <div className="font-medium">{prefix}{b.slug}</div>
-                        <div className="text-sm text-muted-foreground">
-                          <HighlightText text={b.name} query={currentQuery} />
-                        </div>
-                      </NavigationLink>
-                    );
-                  })
-                )}
-              </CardContent>
-            </Card>
+            {filteredRecents.length > 0 ? (
+              <div>
+                <SearchSectionBar
+                  title="Недавние"
+                  actionLabel="Очистить все"
+                  onAction={clearRecentSearchItems}
+                />
+                <div className="divide-y divide-border/35">
+                  {filteredRecents.map((item) => (
+                    <SearchResultRow
+                      key={item.key}
+                      item={item}
+                      onSelect={(selected) => recordSearchVisit(selected)}
+                      onRemove={() => removeRecentSearchItem(item.key)}
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="py-10 px-4 text-center text-sm text-muted-foreground">
+                Введи минимум 2 символа
+              </div>
+            )}
           </div>
-
-          {/* Threads */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-lg">Записи ({results.threads.length})</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              {results.threads.length === 0 ? (
-                <p className="text-sm text-muted-foreground">Ничего не найдено</p>
-              ) : (
-                results.threads.map((thread) => {
-                  const isGomo = thread.board_is_gomosub && thread.board_slug;
-                  const link = isGomo
-                    ? `/g/${thread.board_slug}/thread/${entityParam(thread)}`
-                    : `/thread/${entityParam(thread)}`;
-                  return (
-                    <NavigationLink
-                      key={thread.id}
-                      to={link}
-                      className="block p-3 rounded-md border border-border hover:bg-muted/50 transition-colors"
-                    >
-                      {thread.board_slug && (
-                        <div className="text-sm text-muted-foreground mb-1">
-                          {isGomo ? "g/" : "/"}{thread.board_slug}/ — {thread.board_name}
-                        </div>
-                      )}
-                      <div className="font-medium">
-                        <HighlightText text={thread.title} query={currentQuery} />
-                      </div>
-                      <div className="text-sm text-muted-foreground line-clamp-2 mt-1">
-                        <HighlightText text={thread.content} query={currentQuery} />
-                      </div>
-                    </NavigationLink>
-                  );
-                })
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Posts */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-lg">Посты ({results.posts.length})</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              {results.posts.length === 0 ? (
-                <p className="text-sm text-muted-foreground">Ничего не найдено</p>
-              ) : (
-                results.posts.map((post) => {
-                  const isGomo = post.board_is_gomosub && post.board_slug;
-                  const link = isGomo
-                    ? `/g/${post.board_slug}/thread/${entityParam({ id: post.thread_id, public_id: post.thread_public_id })}`
-                    : `/thread/${entityParam({ id: post.thread_id, public_id: post.thread_public_id })}`;
-                  return (
-                    <NavigationLink
-                      key={post.id}
-                      to={link}
-                      className="block p-3 rounded-md border border-border hover:bg-muted/50 transition-colors"
-                    >
-                      <div className="text-sm text-muted-foreground mb-1">
-                        {post.board_slug ? `${isGomo ? "g/" : "/"}${post.board_slug}/` : ""}
-                        <HighlightText text={post.thread_title} query={currentQuery} />
-                        {post.username && <> — @<HighlightText text={post.username} query={currentQuery} /></>}
-                      </div>
-                      <div className="text-sm line-clamp-3">
-                        <HighlightText text={post.content} query={currentQuery} />
-                      </div>
-                    </NavigationLink>
-                  );
-                })
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Wall posts */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-lg">Записи на стене ({results.wall_posts.length})</CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-2">
-              {results.wall_posts.length === 0 ? (
-                <p className="text-sm text-muted-foreground">Ничего не найдено</p>
-              ) : (
-                results.wall_posts.map((post) => {
-                  const link = wallPostUrl(
-                    { id: post.wall_user_id },
-                    { id: post.id, public_id: post.public_id }
-                  );
-                  return (
-                    <NavigationLink
-                      key={post.id}
-                      to={link}
-                      className="block p-3 rounded-md border border-border hover:bg-muted/50 transition-colors"
-                    >
-                      <div className="text-sm text-muted-foreground mb-1">
-                        {post.author_username && (
-                          <>@<HighlightText text={post.author_username} query={currentQuery} /></>
-                        )}
-                        {post.wall_username && (
-                          <> на стене @<HighlightText text={post.wall_username} query={currentQuery} /></>
-                        )}
-                      </div>
-                      {post.title && (
-                        <div className="font-medium">
-                          <HighlightText text={post.title} query={currentQuery} />
-                        </div>
-                      )}
-                      <div className="text-sm line-clamp-3">
-                        <HighlightText text={post.content} query={currentQuery} />
-                      </div>
-                    </NavigationLink>
-                  );
-                })
-              )}
-            </CardContent>
-          </Card>
-        </>
-      )}
+        ) : total === 0 || visibleSections.length === 0 ? (
+          <div className="border-t border-border/40 py-12 px-4 text-center text-sm text-muted-foreground">
+            Ничего не найдено
+          </div>
+        ) : (
+          <div className="border-t border-border/40">
+            {visibleSections.map((section) => (
+              <div key={section.id}>
+                <SearchSectionBar
+                  title={`${section.title} (${section.items.length})`}
+                  actionLabel={
+                    activeCategory === "all" && section.items.length > 6
+                      ? "Только эта категория"
+                      : undefined
+                  }
+                  onAction={
+                    activeCategory === "all" && section.items.length > 6
+                      ? () => selectCategory(section.id)
+                      : undefined
+                  }
+                />
+                <div className="divide-y divide-border/35">
+                  {section.items.map((item) => (
+                    <SearchResultRow
+                      key={`${section.id}-${item.id}`}
+                      item={item}
+                      query={currentQuery}
+                      onSelect={(selected) => recordSearchVisit(selected)}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 };

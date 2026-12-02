@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import { ThreadCard } from "@/components/ThreadCard";
+import { PostStream } from "@/components/post/PostCardChrome";
 import { useLoadingBarStore } from "@/stores/loadingBarStore";
 import { ContentEnter } from "@/components/motion/ContentEnter";
 
@@ -186,7 +187,7 @@ export const ProfileThreadsTab = ({
       {threads.length === 0 ? (
         <p className="text-muted-foreground">{t("profile.noThreads")}</p>
       ) : (
-        <div className="space-y-4">
+        <PostStream>
           {threads.map((thread) => {
             const likes = likesMap.get(thread.id);
             return (
@@ -202,7 +203,7 @@ export const ProfileThreadsTab = ({
               />
             );
           })}
-        </div>
+        </PostStream>
       )}
 
       {/* Scroll sentinel — invisible; the observer watches it. */}

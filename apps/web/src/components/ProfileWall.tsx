@@ -12,6 +12,7 @@ import { CreateWallPost } from "@/components/CreateWallPost";
 import { CreateWallPostInline } from "@/components/CreateWallPostInline";
 import { isFeatureEnabled } from "@/lib/featureFlags";
 import { WallPostCard } from "@/components/WallPostCard";
+import { PostStream } from "@/components/post/PostCardChrome";
 import {
   type WallPost,
   normalizeWallPostRecord,
@@ -677,8 +678,8 @@ export const ProfileWall = ({
             initial={reduceMotion ? false : "hidden"}
             animate="show"
       variants={CASCADE_VARIANTS}
-            className="space-y-4"
           >
+            <PostStream>
             {posts
               .filter(post => post.id)
               .map((post, index) => (
@@ -712,6 +713,7 @@ export const ProfileWall = ({
               />
               </motion.div>
             ))}
+            </PostStream>
           </motion.div>
         )}
         {!focusedPostId && hasMore && (
