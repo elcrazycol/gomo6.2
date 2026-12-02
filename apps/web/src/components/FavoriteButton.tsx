@@ -4,6 +4,7 @@ import { Bookmark } from "lucide-react";
 import { favoriteKey, useFavoritesStore, type FavoriteItemType } from "@/stores/favoritesStore";
 import { syncFavoriteNote } from "@/utils/favoriteNotes";
 import { pressFeedback, springFor } from "@/lib/motion";
+import { hapticSelect } from "@/lib/haptics";
 
 interface FavoriteButtonProps {
   itemType: FavoriteItemType;
@@ -11,8 +12,9 @@ interface FavoriteButtonProps {
 }
 
 /**
- * Floating bookmark shown in a card's bottom-right corner on hover. Filled when
- * the item is favorited; clicking toggles it (optimistically, via the store).
+ * Bookmark toggle for a post. It lives in the card's action row next to the
+ * other actions (it used to float in the corner, revealed on hover, which hid
+ * it from anyone who did not hover the card). Filled and accented when saved.
  */
 export const FavoriteButton = ({ itemType, itemId }: FavoriteButtonProps) => {
   const isFavorited = useFavoritesStore((state) => state.ids.has(favoriteKey(itemType, itemId)));
@@ -29,6 +31,7 @@ export const FavoriteButton = ({ itemType, itemId }: FavoriteButtonProps) => {
       transition={springFor("snappy", reduceMotion)}
       onClick={(event) => {
         event.stopPropagation();
+        hapticSelect();
         const wasFavorited = isFavorited;
         void toggle(itemType, itemId).then((nowFavorited) => {
           // A failed toggle rolls back to the pre-click state; skip note churn
@@ -38,8 +41,8 @@ export const FavoriteButton = ({ itemType, itemId }: FavoriteButtonProps) => {
           void syncFavoriteNote({ itemType, itemId, nowFavorited });
         });
       }}
-      className={`grid h-8 w-8 place-items-center transition-colors ${
-        isFavorited ? "text-primary" : "text-muted-foreground hover:text-foreground"
+      className={`group/fav grid h-[30px] w-[30px] shrink-0 place-items-center rounded-full transition-colors ${
+        isFavorited ? "text-primary" : "text-muted-foreground"
       }`}
     >
       {/* Saved → the bookmark snaps in with a tiny rotation; unsaved → rest. */}
@@ -48,9 +51,11 @@ export const FavoriteButton = ({ itemType, itemId }: FavoriteButtonProps) => {
         initial={isFavorited && !reduceMotion ? { scale: 0.4, rotate: -14 } : false}
         animate={{ scale: 1, rotate: 0 }}
         transition={springFor("bouncy", reduceMotion)}
-        className="inline-flex"
+        className={`inline-flex transition-colors ${
+          isFavorited ? "text-primary" : "group-hover/fav:text-foreground"
+        }`}
       >
-        <Bookmark className={`h-4 w-4 ${isFavorited ? "fill-current" : ""}`} />
+        <Bookmark className={`h-[15px] w-[15px] ${isFavorited ? "fill-current" : ""}`} />
       </motion.span>
     </motion.button>
   );

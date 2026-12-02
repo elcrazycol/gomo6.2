@@ -2,10 +2,9 @@ import { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { NavigationLink } from "@/components/NavigationLink";
 import { useTranslation } from "react-i18next";
-import { ArrowUpRight, Hash, Heart, MessageCircle, Share2 } from "lucide-react";
-import { toast } from "sonner";
+import { ArrowUpRight, Hash, MessageCircle, Share2 } from "lucide-react";
 
-import { api } from "@/integrations/api/compat";
+import { LikeButton } from "@/components/LikeButton";
 import { ProcessedContent } from "@/components/ProcessedContent";
 import { WallAttachments } from "@/components/WallAttachments";
 import { MediaAttachmentsProvider } from "@/components/editor/media/mediaViewContext";
@@ -14,6 +13,7 @@ import { isFeatureEnabled } from "@/lib/featureFlags";
 import { PostCover } from "@/components/wall/PostCover";
 import { ActionButton } from "@/components/WallActionButton";
 import { ShareSheet } from "@/components/share/ShareSheet";
+import { FavoriteButton } from "@/components/FavoriteButton";
 import {
   PostCardShell,
   PostCardHeader,
@@ -115,9 +115,6 @@ export const GomoThreadCard = ({
     ? (thread.tags?.gomosub_tags as string[])
     : [];
 
-  const [likesCount, setLikesCount] = useState(0);
-  const [isLiked, setIsLiked] = useState(false);
-  const [isLiking, setIsLiking] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
 
   const handleOpenThread = useCallback(() => {
@@ -129,35 +126,6 @@ export const GomoThreadCard = ({
   const handleVideoOpen = useCallback(() => {
     navigate(threadPath, { state: { autoplayVideo: true } });
   }, [navigate, threadPath]);
-
-  const handleLikeToggle = async () => {
-    if (!currentUserId || isLiking) return;
-    setIsLiking(true);
-    try {
-      if (isLiked) {
-        const { error } = await api
-          .from("thread_likes")
-          .delete()
-          .eq("thread_id", thread.id)
-          .eq("user_id", currentUserId);
-        if (error) throw error;
-        setIsLiked(false);
-        setLikesCount((prev) => Math.max(0, prev - 1));
-      } else {
-        const { error } = await api
-          .from("thread_likes")
-          .insert({ thread_id: thread.id, user_id: currentUserId });
-        if (error) throw error;
-        setIsLiked(true);
-        setLikesCount((prev) => prev + 1);
-      }
-    } catch (err) {
-      console.error("Error toggling thread like:", err);
-      toast.error("Не удалось изменить лайк");
-    } finally {
-      setIsLiking(false);
-    }
-  };
 
   const fallbackSource = boardPath.replace(/^\/+/, "");
 
@@ -185,19 +153,19 @@ export const GomoThreadCard = ({
             }
           />
 
-          <NavigationLink to={threadPath} className="block group/title" onClick={(e) => e.stopPropagation()}>
-            <h3 className="break-words text-base font-semibold leading-6 transition-colors group-hover/title:text-primary sm:text-[17px] sm:leading-7">
+            <NavigationLink to={threadPath} className="block group/title" onClick={(e) => e.stopPropagation()}>
+            <h3 className="break-words text-[17px] font-semibold leading-[1.35] tracking-[-0.01em] [text-wrap:balance] transition-colors group-hover/title:text-primary sm:text-[19px]">
               {thread.title}
             </h3>
           </NavigationLink>
 
           {/* Sub tags */}
           {gomosubTags.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-1">
               {gomosubTags.map((tag) => (
                 <span
                   key={`${thread.id}-g-${tag}`}
-                  className="inline-block rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-xs text-primary"
+                  className="inline-flex items-center rounded-[6px] bg-foreground/[0.055] px-1.5 py-1 text-[11.5px] font-medium leading-none text-muted-foreground"
                 >
                   #{tag}
                 </span>
@@ -219,7 +187,7 @@ export const GomoThreadCard = ({
         >
           {coverId?.placements.includes("top") && <PostCover attachmentId={coverId.id} />}
           {hasContent && (
-            <div className="break-words text-[14px] leading-6 sm:text-[15px] sm:leading-7">
+            <div className="break-words text-[15px] leading-[1.6]">
               {hasVisibilityTags(thread.content) ? (
                 <span className="italic text-muted-foreground">
                   {t("board.openThreadToView")}
@@ -273,15 +241,11 @@ export const GomoThreadCard = ({
 
         {/* Actions */}
         <PostCardActions>
-          <ActionButton
-            minimal
-            icon={<Heart className={`h-4 w-4 ${isLiked ? "fill-current" : ""}`} />}
-            label="Нравится"
-            count={likesCount}
-            active={isLiked}
-            disabled={!currentUserId}
-            loading={isLiking}
-            onClick={handleLikeToggle}
+          <LikeButton
+            postId={thread.id}
+            currentUserId={currentUserId}
+            postAuthorId={thread.user_id}
+            isThread
           />
           <ActionButton
             minimal
@@ -297,6 +261,11 @@ export const GomoThreadCard = ({
             disabled={!currentUserId}
             onClick={() => setShareOpen(true)}
           />
+          {currentUserId && (
+            <div className="ml-auto">
+              <FavoriteButton itemType="thread" itemId={thread.id} />
+            </div>
+          )}
         </PostCardActions>
       </PostCardShell>
       {/* Outside the Card so clicks inside the sheet never bubble into the

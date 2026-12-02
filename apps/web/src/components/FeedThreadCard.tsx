@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Hash, Heart, MessageCircle, Share2 } from "lucide-react";
-import { toast } from "sonner";
+import { Forward, Hash } from "lucide-react";
 
-import { api } from "@/integrations/api/compat";
+import { LikeButton } from "@/components/LikeButton";
 import { ProcessedContent } from "@/components/ProcessedContent";
 import { WallAttachments } from "@/components/WallAttachments";
 import { MediaAttachmentsProvider } from "@/components/editor/media/mediaViewContext";
@@ -122,50 +121,13 @@ export const FeedThreadCard = ({
     ? `/thread/${entityParam(thread)}`
     : `${boardPrefix}/${boardSlug}/thread/${entityParam(thread)}`;
 
-  const [likesCount, setLikesCount] = useState(initialLikesCount);
-  const [isLiked, setIsLiked] = useState(initialUserLiked);
-  const [isLiking, setIsLiking] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
-
-  useEffect(() => {
-    setLikesCount(initialLikesCount);
-    setIsLiked(initialUserLiked);
-  }, [thread.id, initialLikesCount, initialUserLiked]);
 
   const handleOpenThread = useCallback(() => {
     // Stop any inline clip playing on the feed before leaving for the thread.
     pauseAllInlineMedia();
     navigate(threadPath);
   }, [navigate, threadPath]);
-
-  const handleLikeToggle = async () => {
-    if (!currentUserId || isLiking) return;
-    setIsLiking(true);
-    try {
-      if (isLiked) {
-        const { error } = await api
-          .from("thread_likes")
-          .delete()
-          .eq("thread_id", thread.id)
-          .eq("user_id", currentUserId);
-        if (error) throw error;
-        setIsLiked(false);
-        setLikesCount((prev) => Math.max(0, prev - 1));
-      } else {
-        const { error } = await api
-          .from("thread_likes")
-          .insert({ thread_id: thread.id, user_id: currentUserId });
-        if (error) throw error;
-        setIsLiked(true);
-        setLikesCount((prev) => prev + 1);
-      }
-    } catch (err) {
-      console.error("Error toggling thread like:", err);
-      toast.error("Не удалось изменить лайк");
-    } finally {
-      setIsLiking(false);
-    }
-  };
 
   // Source marker: a global topic shows its section (· subsection); a g-sub
   // thread shows a link to its board. Both render through the same chip as
@@ -185,10 +147,7 @@ export const FeedThreadCard = ({
 
   return (
     <>
-    <PostCardShell
-      onOpen={handleOpenThread}
-      cornerAction={currentUserId ? <FavoriteButton itemType="thread" itemId={thread.id} /> : undefined}
-    >
+    <PostCardShell onOpen={handleOpenThread}>
       <PostCardHeading>
         <PostCardHeader
           userId={thread.user_id}
@@ -202,7 +161,7 @@ export const FeedThreadCard = ({
           chips={sourceChip}
         />
 
-        <h3 className="break-words text-base font-semibold leading-6 sm:text-[17px] sm:leading-7">
+        <h3 className="break-words text-[17px] font-semibold leading-[1.35] tracking-[-0.01em] [text-wrap:balance] sm:text-[19px]">
           {thread.title}
         </h3>
 
@@ -221,7 +180,7 @@ export const FeedThreadCard = ({
       >
         {coverId?.placements.includes("top") && <PostCover attachmentId={coverId.id} />}
         {hasContent && (
-          <div className="break-words text-[14px] leading-6 sm:text-[15px] sm:leading-7">
+          <div className="break-words text-[15px] leading-[1.6]">
             <ProcessedContent
               content={thread.content || ""}
               contentJson={thread.content_json}
@@ -249,28 +208,22 @@ export const FeedThreadCard = ({
       <PostCardActions>
         <ActionButton
           minimal
-          icon={<Heart className={`h-4 w-4 ${isLiked ? "fill-current" : ""}`} />}
-          label="Нравится"
-          count={likesCount}
-          active={isLiked}
-          disabled={!currentUserId}
-          loading={isLiking}
-          onClick={handleLikeToggle}
-        />
-        <ActionButton
-          minimal
-          icon={<MessageCircle className="h-4 w-4" />}
-          label="Ответы"
-          count={thread.post_count ?? 0}
-          onClick={handleOpenThread}
-        />
-        <ActionButton
-          minimal
-          icon={<Share2 className="h-4 w-4" />}
+          icon={<Forward className="h-4 w-4" />}
           label={t("share.title")}
           disabled={!currentUserId}
           onClick={() => setShareOpen(true)}
         />
+        {currentUserId && <FavoriteButton itemType="thread" itemId={thread.id} />}
+        <div className="ml-auto">
+          <LikeButton
+            postId={thread.id}
+            currentUserId={currentUserId}
+            postAuthorId={thread.user_id}
+            isThread
+            initialLikesCount={initialLikesCount}
+            initialUserLiked={initialUserLiked}
+          />
+        </div>
       </PostCardActions>
     </PostCardShell>
     {/* Rendered outside the Card so clicks inside the sheet can never bubble

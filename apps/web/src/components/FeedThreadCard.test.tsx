@@ -42,6 +42,21 @@ vi.mock("@/components/UserBadge", () => ({
   ),
 }));
 
+vi.mock("@/components/LikeButton", () => ({
+  LikeButton: ({ initialLikesCount = 0, initialUserLiked = false }: any) => (
+    <button
+      type="button"
+      aria-label="Нравится"
+      data-testid="reaction-button"
+      data-count={initialLikesCount}
+      data-liked={initialUserLiked}
+      onClick={(event) => event.stopPropagation()}
+    >
+      {initialLikesCount > 0 ? initialLikesCount : null}
+    </button>
+  ),
+}));
+
 vi.mock("@/components/ProcessedContent", () => ({
   ProcessedContent: ({ content }: any) => (
     <span data-testid="processed-content">{content}</span>
@@ -169,12 +184,17 @@ describe("FeedThreadCard", () => {
     expect(screen.getByText("Вопрос")).toBeInTheDocument();
   });
 
-  it("renders replies count from post_count", async () => {
+  // The feed card is deliberately minimal: the whole card opens the thread, so
+  // a separate «Ответы» action (and its counter) was removed from the stream.
+  it("does not render a replies counter in the feed", async () => {
     renderCard();
 
     await waitFor(() => {
-      expect(screen.getByText("5")).toBeInTheDocument();
+      expect(screen.getByText("Test Thread Title")).toBeInTheDocument();
     });
+
+    expect(screen.queryByRole("button", { name: /Ответы/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("5")).not.toBeInTheDocument();
   });
 
   // ─── Attachments ────────────────────────────────────────────────────────────
@@ -249,37 +269,12 @@ describe("FeedThreadCard", () => {
 
   // ─── Likes ──────────────────────────────────────────────────────────────────
 
-  it("likes the thread via the live button and updates the count", async () => {
-    renderCard();
+  it("passes the feed's initial count and my reaction state to the shared reaction control", async () => {
+    renderCard(createMockThread(), { initialLikesCount: 7, initialUserLiked: true });
 
-    await waitFor(() => {
-      expect(screen.getByText("Test Thread Title")).toBeInTheDocument();
-    });
-
-    await userEvent.click(screen.getByRole("button", { name: /Нравится/i }));
-
-    await waitFor(() => {
-      expect(mockFrom).toHaveBeenCalledWith("thread_likes");
-      expect(insertFn).toHaveBeenCalledWith({ thread_id: "thread-1", user_id: "current-user" });
-    });
-    expect(screen.getByText("1")).toBeInTheDocument();
-    expect(mockNavigateFn).not.toHaveBeenCalled();
-  });
-
-  it("unlikes a thread that the viewer already liked", async () => {
-    renderCard(createMockThread(), { initialLikesCount: 1, initialUserLiked: true });
-
-    await waitFor(() => {
-      expect(screen.getByText("1")).toBeInTheDocument();
-    });
-
-    await userEvent.click(screen.getByRole("button", { name: /Нравится/i }));
-
-    await waitFor(() => {
-      expect(deleteFn).toHaveBeenCalled();
-    });
-    // A zero count is hidden by the minimal action button.
-    expect(screen.queryByText("1")).not.toBeInTheDocument();
+    const reaction = await screen.findByTestId("reaction-button");
+    expect(reaction).toHaveAttribute("data-count", "7");
+    expect(reaction).toHaveAttribute("data-liked", "true");
   });
 
   // ─── Navigation ─────────────────────────────────────────────────────────────
@@ -312,19 +307,7 @@ describe("FeedThreadCard", () => {
     expect(mockNavigateFn).toHaveBeenCalledWith("/g/gomo-board/thread/thread-1");
   });
 
-  it("opens the thread from the answers button", async () => {
-    renderCard();
-
-    await waitFor(() => {
-      expect(screen.getByText("5")).toBeInTheDocument();
-    });
-
-    await userEvent.click(screen.getByText("5"));
-
-    expect(mockNavigateFn).toHaveBeenCalledWith("/test-board/thread/thread-1");
-  });
-
-  it("has no dedicated «Открыть запись» action — the card itself opens the thread", async () => {
+  it("keeps the stream action row down to like, share and favourite", async () => {
     renderCard();
 
     await waitFor(() => {
@@ -332,9 +315,9 @@ describe("FeedThreadCard", () => {
     });
 
     expect(screen.queryByRole("button", { name: /Открыть запись/i })).not.toBeInTheDocument();
-    // The remaining actions stay.
-    expect(screen.getByRole("button", { name: /Нравится/i })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Ответы/i })).toBeInTheDocument();
+    expect(screen.getByTestId("reaction-button")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Поделиться/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /В избранное/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Ответы/i })).not.toBeInTheDocument();
   });
 });
