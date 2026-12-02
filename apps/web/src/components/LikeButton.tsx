@@ -333,12 +333,17 @@ export const LikeButton = memo(({
   const pointerStart = useRef<{ x: number; y: number } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const lastHapticAt = useRef(0);
+  // While a reaction write is in flight, background cache reads must not
+  // overwrite the optimistic state (a slow batch response used to flip the
+  // heart back to "unfilled" mid-flight, where it could look stuck).
+  const mutationInFlight = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
   }, []);
 
   useEffect(() => {
+    if (mutationInFlight.current) return;
     let active = true;
     const loadData = async () => {
       const cached = getLikeData(postId, isThread);
@@ -436,6 +441,7 @@ export const LikeButton = memo(({
     const nextCount = remove ? Math.max(0, previousCount - 1) : wasLiked ? previousCount : previousCount + 1;
     const nextChoice = remove ? null : choice;
 
+    mutationInFlight.current = true;
     setIsLiked(nextLiked);
     setLikesCount(nextCount);
     setReactionEmoji(nextChoice && "emoji" in nextChoice ? nextChoice.emoji : null);
@@ -473,6 +479,7 @@ export const LikeButton = memo(({
       console.error("Error setting reaction:", error);
       toast.error(t("reactionSettings.reactionError"));
     } finally {
+      mutationInFlight.current = false;
       setIsLoading(false);
     }
   }, [
@@ -619,8 +626,8 @@ export const LikeButton = memo(({
               {likesCount > 0 && (
                 <motion.span
                   key={`count-${likesCount}`}
-                  initial={mountedRef.current && !reduceMotion ? { scale: 1.2, opacity: 0.5 } : false}
-                  animate={{ scale: 1, opacity: 1 }}
+                  initial={mountedRef.current && !reduceMotion ? { scale: 1.2 } : false}
+                  animate={{ scale: 1 }}
                   transition={springFor("bouncy", reduceMotion)}
                   className={cn(
                     "text-sm font-medium tabular-nums",
