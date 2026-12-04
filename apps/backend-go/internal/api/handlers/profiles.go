@@ -9,6 +9,7 @@ import (
 
 	"github.com/gomo6/backend/internal/httpx"
 	"github.com/gomo6/backend/internal/logsafe"
+	"github.com/gomo6/backend/internal/mediaurl"
 	"github.com/gomo6/backend/internal/privacy"
 
 	"github.com/gin-gonic/gin"
@@ -167,8 +168,13 @@ func (h *ProfilesHandler) GetProfiles(c *gin.Context) {
 	var args []interface{}
 	var conditions []string
 
+	// Identity filters are the only ones that make a lookup safe; `domain` is a
+	// federation qualifier, not a selector (every local row shares it).
+	hasIdentityFilter := false
+
 	// Handle id filter
 	if id := c.Query("id"); id != "" {
+		hasIdentityFilter = true
 		// Support filters: eq.<uuid> and in.(uuid1,uuid2)
 		// The SELECT joins profile_customization (which also has an id column),
 		// so every filter must be qualified with the u. alias.
@@ -196,6 +202,7 @@ func (h *ProfilesHandler) GetProfiles(c *gin.Context) {
 	// An unparseable value is a 404, not a 500: numbers are user-visible, so
 	// typos must not reach PostgreSQL as a bigint cast error.
 	if pid := c.Query("public_id"); pid != "" {
+		hasIdentityFilter = true
 		if strings.HasPrefix(pid, "in.(") && strings.HasSuffix(pid, ")") {
 			raw := strings.TrimSuffix(strings.TrimPrefix(pid, "in.("), ")")
 			ids := strings.Split(raw, ",")
@@ -225,6 +232,7 @@ func (h *ProfilesHandler) GetProfiles(c *gin.Context) {
 
 	// Handle username filter
 	if username := c.Query("username"); username != "" {
+		hasIdentityFilter = true
 		username = strings.TrimPrefix(username, "eq.")
 		conditions = append(conditions, "u.username = $"+strconv.Itoa(len(args)+1))
 		args = append(args, username)
@@ -237,11 +245,19 @@ func (h *ProfilesHandler) GetProfiles(c *gin.Context) {
 		args = append(args, domain)
 	}
 
-	if len(conditions) > 0 {
-		query += " WHERE " + conditions[0]
-		for i := 1; i < len(conditions); i++ {
-			query += " AND " + conditions[i]
-		}
+	// An unfiltered list is a full user-directory dump: id, public_id,
+	// username, created_at, online state and counters for 100 users per
+	// request, anonymous and without a cursor limit. Require an identity
+	// selector (id/public_id/username) — `domain` alone matches every local
+	// row and is not a selector.
+	if !hasIdentityFilter {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("at least one identity filter is required (id, public_id or username)"))
+		return
+	}
+
+	query += " WHERE " + conditions[0]
+	for i := 1; i < len(conditions); i++ {
+		query += " AND " + conditions[i]
 	}
 
 	// Handle ordering
@@ -364,10 +380,15 @@ func (h *ProfilesHandler) GetProfiles(c *gin.Context) {
 			continue
 		}
 		if vis.Filter {
-			if vis.HideAvatar {
-				p.AvatarURL = nil
-				p.BackgroundURL = nil
-			}
+			// A private profile hides its whole appearance from non-friends,
+			// including the banner: the background is profile content, not a
+			// separate public asset. Theme tokens are part of the same
+			// customization payload and are stripped with it.
+			p.AvatarURL = nil
+			p.BackgroundURL = nil
+			p.BackgroundVariant = "banner"
+			p.ThemeEnabled = false
+			p.ThemeTokens = nil
 			p.Bio = nil
 			p.BioJSON = nil
 			p.Garma = nil
@@ -398,6 +419,13 @@ func (h *ProfilesHandler) GetProfiles(c *gin.Context) {
 			p.LikesReceivedCount = nil
 			p.LikesGivenCount = nil
 			p.ViewsReceivedCount = nil
+			p.IsOnline = false
+			p.LastSeen = nil
+		}
+		// show_online_status is a global presence toggle, not a profile-content
+		// flag: it must also erase the online state and last_seen from the
+		// profile payload (it was previously enforced only by /users/:id/status).
+		if vis.HidePresence {
 			p.IsOnline = false
 			p.LastSeen = nil
 		}
@@ -518,10 +546,13 @@ func (h *ProfilesHandler) GetProfile(c *gin.Context) {
 		// shape (identity only, «был(а) давно», no hint of the reason).
 		hideBlockedProfile(&profile)
 	} else if vis.Filter {
-		if vis.HideAvatar {
-			profile.AvatarURL = nil
-			profile.BackgroundURL = nil
-		}
+		// The whole appearance is profile content: a private profile must not
+		// leak its banner or theme tokens to non-friends.
+		profile.AvatarURL = nil
+		profile.BackgroundURL = nil
+		profile.BackgroundVariant = "banner"
+		profile.ThemeEnabled = false
+		profile.ThemeTokens = nil
 		profile.Bio = nil
 		profile.BioJSON = nil
 		profile.Garma = nil
@@ -553,6 +584,10 @@ func (h *ProfilesHandler) GetProfile(c *gin.Context) {
 			profile.IsOnline = false
 			profile.LastSeen = nil
 		}
+	}
+	if vis.HidePresence {
+		profile.IsOnline = false
+		profile.LastSeen = nil
 	}
 
 	c.JSON(http.StatusOK, models.SuccessResponse(profile))
@@ -609,6 +644,13 @@ func (h *ProfilesHandler) UpdateProfile(c *gin.Context) {
 	argIndex := 1
 
 	if updates.AvatarURL != nil {
+		// An avatar is loaded on every profile/feed/like/member surface. An
+		// absolute third-party URL here would turn every viewer into a tracking
+		// beacon for that server; only our own storage keys are accepted.
+		if !mediaurl.IsAllowed(*updates.AvatarURL) {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse(mediaurl.ErrExternalMedia.Error()))
+			return
+		}
 		query += ", avatar_url = $" + strconv.Itoa(argIndex)
 		args = append(args, *updates.AvatarURL)
 		argIndex++

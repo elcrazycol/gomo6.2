@@ -120,7 +120,10 @@ registerRoute(
 // Public storage buckets only (negative lookahead excludes the privacy-gated
 // uploads/wall buckets). CacheFirst keeps public avatars/post-images fast.
 registerRoute(
-  /^https?:\/\/.*\/storage\/v1\/object\/(?!uploads\/|wall\/)/,
+  // stories/ is as private as uploads/ and wall/: a story has a per-viewer
+  // audience, and CacheFirst would keep the bytes after the story is deleted
+  // or its audience changes.
+  /^https?:\/\/.*\/storage\/v1\/object\/(?!uploads\/|wall\/|stories\/)/,
   new CacheFirst({
     cacheName: "storage-objects-v2",
     plugins: [

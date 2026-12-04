@@ -5,6 +5,7 @@
 import { useState } from "react";
 import { Play } from "lucide-react";
 
+import { storageUrl } from "@/utils/storage";
 import { isYouTubeId, youtubeEmbedUrl, youtubeThumbnailUrl } from "./youtubeSchema";
 
 export const YouTubeEmbedView = ({ videoId }: { videoId: string }) => {
@@ -42,7 +43,8 @@ export const YouTubeEmbedView = ({ videoId }: { videoId: string }) => {
           className="group/ytfacade absolute inset-0 h-full w-full"
         >
           <img
-            src={youtubeThumbnailUrl(videoId)}
+            // Proxied: the facade must not tell i.ytimg.com who is reading.
+            src={storageUrl("link", youtubeThumbnailUrl(videoId)) ?? undefined}
             alt=""
             loading="lazy"
             decoding="async"

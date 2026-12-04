@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { api } from "@/integrations/api/compat";
 import { toast } from "sonner";
 import {
-  Edit3, Heart, LayoutGrid, Loader2, MessageCircle, Pin, PinOff,
+  Edit3, LayoutGrid, Loader2, MessageCircle, Pin, PinOff,
   Repeat2, Share2, Trash2,
 } from "lucide-react";
 
@@ -21,6 +21,7 @@ import {
 import { ProcessedContent } from "@/components/ProcessedContent";
 import { GomoRichEditor } from "@/components/GomoRichEditor";
 import { ActionButton } from "@/components/WallActionButton";
+import { LikeButton } from "@/components/LikeButton";
 import { ShareSheet } from "@/components/share/ShareSheet";
 import { FavoriteButton } from "@/components/FavoriteButton";
 import { WallAttachments } from "@/components/WallAttachments";
@@ -28,7 +29,6 @@ import { EmbeddedWallPost } from "@/components/WallEmbeddedPost";
 import { MediaAttachmentsProvider } from "@/components/editor/media/mediaViewContext";
 import { docHasMediaNodes, getDocCover } from "@/components/editor/media/mediaSchema";
 import { isFeatureEnabled } from "@/lib/featureFlags";
-import { hapticSelect } from "@/lib/haptics";
 import type { LightboxItem } from "@/components/Lightbox";
 import { WallCommentTree } from "@/components/wall/WallCommentTree";
 import { PostTeaser } from "@/components/wall/PostTeaser";
@@ -107,10 +107,8 @@ export const WallPostCard = ({
   // (server dedupes per unique visitor — see usePostViewTracking).
   const viewTrackingRef = usePostViewTracking(post.id);
   const canManage = currentUserId === post.author_id || currentUserId === post.user_id;
-  const [likesCount, setLikesCount] = useState(post.likes_count ?? 0);
   const [commentsCount, setCommentsCount] = useState(post.comments_count ?? 0);
   const [repostsCount, setRepostsCount] = useState(post.reposts_count ?? 0);
-  const [isLiked, setIsLiked] = useState(Boolean(post.liked_by_viewer));
   const [isReposted, setIsReposted] = useState(Boolean(post.my_repost_record_id));
   const [repostRecordId, setRepostRecordId] = useState<string | null>(post.my_repost_record_id ?? null);
   const [repostedWallPostId, setRepostedWallPostId] = useState<string | null>(post.my_reposted_wall_post_id ?? null);
@@ -161,7 +159,6 @@ export const WallPostCard = ({
       });
     }
   }, [commentsOpen, commentsReady]);
-  const [isLiking, setIsLiking] = useState(false);
   const [isReposting, setIsReposting] = useState(false);
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
   const [repostComposerOpen, setRepostComposerOpen] = useState(false);
@@ -181,35 +178,6 @@ export const WallPostCard = ({
 
   const handleToggleComments = () => {
     setCommentsOpen((prev) => !prev);
-  };
-
-  const handleLikeToggle = async () => {
-    if (!currentUserId || isLiking) return;
-    setIsLiking(true);
-    try {
-      if (isLiked) {
-        const { error } = await api
-          .from("profile_wall_post_likes")
-          .delete()
-          .eq("post_id", post.id)
-          .eq("user_id", currentUserId);
-        if (error) throw error;
-        setIsLiked(false);
-        setLikesCount((prev) => Math.max(0, prev - 1));
-      } else {
-        const { error } = await api
-          .from("profile_wall_post_likes")
-          .insert({ post_id: post.id, user_id: currentUserId });
-        if (error) throw error;
-        setIsLiked(true);
-        setLikesCount((prev) => prev + 1);
-      }
-    } catch (err) {
-      console.error("Error toggling wall like:", err);
-      toast.error("Не удалось изменить лайк");
-    } finally {
-      setIsLiking(false);
-    }
   };
 
   const handleRepostToggle = async () => {
@@ -474,7 +442,15 @@ export const WallPostCard = ({
         </MediaAttachmentsProvider>
 
         <PostCardActions>
-          <ActionButton minimal icon={<Heart className={`h-4 w-4 ${isLiked ? "fill-current" : ""}`} />} label="Нравится" count={likesCount} active={isLiked} disabled={!currentUserId} loading={isLiking} onPointerDown={hapticSelect} onClick={handleLikeToggle} />
+          <LikeButton
+            kind="wall"
+            postId={post.id}
+            currentUserId={currentUserId}
+            postAuthorId={post.author_id}
+            initialLikesCount={post.likes_count ?? 0}
+            initialUserLiked={Boolean(post.liked_by_viewer)}
+            isDetailPage={standalone}
+          />
           <ActionButton minimal icon={<MessageCircle className="h-4 w-4" />} label="Комментировать" count={commentsCount} active={commentsOpen} loading={commentsOpen && !commentsReady} onClick={handleToggleComments} />
           <ActionButton minimal icon={<Repeat2 className="h-4 w-4" />} label={isReposted ? "Убрать" : "Репост"} count={repostsCount} active={isReposted} disabled={!currentUserId} loading={isReposting} onClick={handleRepostToggle} />
           <ActionButton minimal icon={<Share2 className="h-4 w-4" />} label={t("share.title")} onClick={handleSharePost} />

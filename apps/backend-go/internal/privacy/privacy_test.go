@@ -250,7 +250,8 @@ func TestCanViewUserContent_PrivateNonFriend(t *testing.T) {
 	expectNotBlocked(mock, "target", "viewer")
 	mock.ExpectQuery(settingsQuery).
 		WithArgs("target").
-		WillReturnRows(settingsRow(true, false, false, false, false, false, false, false))
+		// private_profile + private_hide_threads: forum content is friends-only.
+		WillReturnRows(settingsRow(true, false, false, true, false, false, false, false))
 	mock.ExpectQuery(`SELECT EXISTS.*FROM friendships.*`).
 		WithArgs("viewer", "target").
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
@@ -261,6 +262,25 @@ func TestCanViewUserContent_PrivateNonFriend(t *testing.T) {
 	}
 	if can {
 		t.Fatal("expected private non-friend content to be hidden")
+	}
+}
+
+// A private profile that explicitly turned private_hide_threads off keeps its
+// forum content public. This is the sub-toggle's whole purpose: hide the
+// profile page without hiding every post.
+func TestCanViewUserContent_PrivateProfileWithThreadsShown(t *testing.T) {
+	db, mock := newMock(t)
+	expectNotBlocked(mock, "target", "viewer")
+	mock.ExpectQuery(settingsQuery).
+		WithArgs("target").
+		WillReturnRows(settingsRow(true, false, false, false, false, false, false, false))
+
+	can, err := CanViewUserContent(db, "viewer", "target")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !can {
+		t.Fatal("expected content to be visible when private_hide_threads is off")
 	}
 }
 
@@ -824,10 +844,11 @@ const (
 	batchFriendsRe  = `SELECT user1_id::text, user2_id::text FROM friendships`
 )
 
-// batchSettingsRows builds the 4-column result set of the batched
-// privacy_settings read.
+// batchSettingsRows builds the result set of the batched privacy_settings
+// read: id, private_profile, private_hide_avatar, private_hide_stats,
+// show_online_status, blocked, blocked_by_me.
 func batchSettingsRows() *sqlmock.Rows {
-	return sqlmock.NewRows([]string{"user_id", "private_profile", "private_hide_avatar", "private_hide_stats", "blocked", "blocked_by_me"})
+	return sqlmock.NewRows([]string{"user_id", "private_profile", "private_hide_avatar", "private_hide_stats", "show_online_status", "blocked", "blocked_by_me"})
 }
 
 func TestResolveProfileVisibilityBatch_AnonymousPublic(t *testing.T) {
@@ -851,7 +872,7 @@ func TestResolveProfileVisibilityBatch_PrivateNonFriend(t *testing.T) {
 	db, mock := newMock(t)
 	mock.ExpectQuery(batchSettingsRe).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnRows(batchSettingsRows().AddRow("target", true, true, false, false, false))
+		WillReturnRows(batchSettingsRows().AddRow("target", true, true, false, true, false, false))
 	mock.ExpectQuery(batchFriendsRe).
 		WithArgs("viewer", sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"user1_id", "user2_id"}))
@@ -872,7 +893,7 @@ func TestResolveProfileVisibilityBatch_PrivateFriend(t *testing.T) {
 	db, mock := newMock(t)
 	mock.ExpectQuery(batchSettingsRe).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnRows(batchSettingsRows().AddRow("target", true, true, true, false, false))
+		WillReturnRows(batchSettingsRows().AddRow("target", true, true, true, true, false, false))
 	mock.ExpectQuery(batchFriendsRe).
 		WithArgs("viewer", sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"user1_id", "user2_id"}).AddRow("target", "viewer"))
@@ -890,7 +911,7 @@ func TestResolveProfileVisibilityBatch_AnonymousPrivateHidesAvatar(t *testing.T)
 	db, mock := newMock(t)
 	mock.ExpectQuery(batchSettingsRe).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnRows(batchSettingsRows().AddRow("target", true, true, false, false, false))
+		WillReturnRows(batchSettingsRows().AddRow("target", true, true, false, true, false, false))
 	// An anonymous viewer is never a friend → no friendships read expected.
 
 	vis, err := ResolveProfileVisibilityBatch(db, "", []string{"target"})
@@ -906,7 +927,7 @@ func TestResolveProfileVisibilityBatch_PublicHideStats(t *testing.T) {
 	db, mock := newMock(t)
 	mock.ExpectQuery(batchSettingsRe).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnRows(batchSettingsRows().AddRow("t", false, false, true, false, false))
+		WillReturnRows(batchSettingsRows().AddRow("t", false, false, true, true, false, false))
 	mock.ExpectQuery(batchFriendsRe).
 		WithArgs("viewer", sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"user1_id", "user2_id"}))
@@ -927,7 +948,7 @@ func TestResolveProfileVisibilityBatch_PublicToggleExemptsFriend(t *testing.T) {
 	db, mock := newMock(t)
 	mock.ExpectQuery(batchSettingsRe).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnRows(batchSettingsRows().AddRow("t", false, false, true, false, false))
+		WillReturnRows(batchSettingsRows().AddRow("t", false, false, true, true, false, false))
 	mock.ExpectQuery(batchFriendsRe).
 		WithArgs("viewer", sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"user1_id", "user2_id"}).AddRow("t", "viewer"))
@@ -945,7 +966,7 @@ func TestResolveProfileVisibilityBatch_OwnerSkipsFriendQuery(t *testing.T) {
 	db, mock := newMock(t)
 	mock.ExpectQuery(batchSettingsRe).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnRows(batchSettingsRows().AddRow("u1", true, true, true, false, false))
+		WillReturnRows(batchSettingsRows().AddRow("u1", true, true, true, true, false, false))
 	// Owner → no friendships read expected.
 
 	vis, err := ResolveProfileVisibilityBatch(db, "u1", []string{"u1"})
@@ -1008,7 +1029,7 @@ func TestResolveProfileVisibilityBatch_FriendsError(t *testing.T) {
 	db, mock := newMock(t)
 	mock.ExpectQuery(batchSettingsRe).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnRows(batchSettingsRows().AddRow("t", true, false, false, false, false))
+		WillReturnRows(batchSettingsRows().AddRow("t", true, false, false, true, false, false))
 	mock.ExpectQuery(batchFriendsRe).
 		WithArgs("viewer", sqlmock.AnyArg()).
 		WillReturnError(errors.New("boom"))
@@ -1043,7 +1064,7 @@ func TestResolveProfileVisibilityBatch_BlockedByTarget(t *testing.T) {
 	mock.ExpectQuery(batchSettingsRe).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(batchSettingsRows().
-			AddRow("target", false, false, false, true, false))
+			AddRow("target", false, false, false, true, true, false))
 	// Blocked viewers never trigger the friendship read.
 
 	vis, err := ResolveProfileVisibilityBatch(db, "viewer", []string{"target"})
@@ -1064,7 +1085,7 @@ func TestResolveProfileVisibilityBatch_ViewerBlockedTarget(t *testing.T) {
 	mock.ExpectQuery(batchSettingsRe).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(batchSettingsRows().
-			AddRow("target", false, false, false, false, true))
+			AddRow("target", false, false, false, true, false, true))
 
 	vis, err := ResolveProfileVisibilityBatch(db, "viewer", []string{"target"})
 	if err != nil {
@@ -1103,5 +1124,71 @@ func TestWallVisibilityClause_ExcludesBlockerWall(t *testing.T) {
 	clause := WallVisibilityClause("p.user_id", "ps", "$2")
 	if !strings.Contains(clause, "NOT EXISTS (SELECT 1 FROM user_blocks b") {
 		t.Fatalf("wall clause must exclude a blocker's wall, got: %s", clause)
+	}
+}
+
+// ─────────────────── Content/privacy batch helpers ───────────────────
+
+func TestContentHiddenIDs_PublicPrivateAndBlocked(t *testing.T) {
+	db, mock := newMock(t)
+	mock.ExpectQuery(`SELECT u\.id::text,\s*COALESCE\(ps\.private_profile, false\),\s*COALESCE\(ps\.private_hide_threads, true\)`).
+		WithArgs(sqlmock.AnyArg(), "viewer").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "private_profile", "private_hide_threads", "blocked"}).
+			AddRow("pub", false, true, false).
+			AddRow("priv", true, true, false).
+			AddRow("blocked", false, true, true))
+	mock.ExpectQuery(`SELECT user1_id::text, user2_id::text FROM friendships`).
+		WithArgs("viewer", sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"user1_id", "user2_id"}))
+
+	hidden, err := ContentHiddenIDs(db, "viewer", []string{"pub", "priv", "blocked"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if hidden["pub"] {
+		t.Error("public author must stay visible")
+	}
+	if !hidden["priv"] {
+		t.Error("private profile + private_hide_threads must be hidden from a non-friend")
+	}
+	if !hidden["blocked"] {
+		t.Error("an author who blocked the viewer must be hidden")
+	}
+}
+
+func TestContentHiddenIDs_OwnerAlwaysVisible(t *testing.T) {
+	db, mock := newMock(t)
+	mock.ExpectQuery(`SELECT u\.id::text,\s*COALESCE\(ps\.private_profile, false\),\s*COALESCE\(ps\.private_hide_threads, true\)`).
+		WithArgs(sqlmock.AnyArg(), "u1").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "private_profile", "private_hide_threads", "blocked"}).
+			AddRow("u1", true, true, false))
+	// Owner → no friendship query.
+
+	hidden, err := ContentHiddenIDs(db, "u1", []string{"u1"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if hidden["u1"] {
+		t.Fatal("the owner must always see their own content")
+	}
+}
+
+func TestStripHiddenPresence_ShowOnlineStatus(t *testing.T) {
+	db, mock := newMock(t)
+	mock.ExpectQuery(`SELECT u\.id::text, COALESCE\(ps\.private_profile, false\),\s*COALESCE\(ps\.private_hide_avatar, false\), COALESCE\(ps\.private_hide_stats, false\),\s*COALESCE\(ps\.show_online_status, true\)`).
+		WithArgs(sqlmock.AnyArg(), "viewer").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "private_profile", "private_hide_avatar", "private_hide_stats", "show_online_status", "blocked", "blocked_by_me"}).
+			AddRow("on", false, false, false, true, false, false).
+			AddRow("off", false, false, false, false, false, false))
+
+	on, off := true, true
+	if err := StripHiddenPresence(db, "viewer", []string{"on", "off"}, []*bool{&on, &off}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !on {
+		t.Error("show_online_status=true must keep the online flag")
+	}
+	if off {
+		t.Error("show_online_status=false must erase the online flag")
 	}
 }

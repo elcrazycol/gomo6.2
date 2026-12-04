@@ -210,8 +210,9 @@ func TestResolveKey_WithoutClaims_ReturnsIPPrefix(t *testing.T) {
 
 	key := resolveKey(c)
 
-	if key != "ip:10.0.0.99" {
-		t.Errorf("expected 'ip:10.0.0.99', got %q", key)
+	// The key is "ip:" + HMAC-SHA256(ip) — stable, but never the raw address.
+	if key == "ip:10.0.0.99" || len(key) != len("ip:")+64 {
+		t.Errorf("expected a hashed ip key, got %q", key)
 	}
 }
 
@@ -224,8 +225,8 @@ func TestResolveKey_EmptyUserID_FallsBackToIP(t *testing.T) {
 	// Actually looking at the code:
 	//   if uid := claims.GetUserID(); uid != "" { return "user:" + uid }
 	// So empty uid → falls through to IP
-	if key != "ip:10.0.0.99" {
-		t.Errorf("expected 'ip:10.0.0.99' for empty userID, got %q", key)
+	if key == "ip:10.0.0.99" || len(key) != len("ip:")+64 {
+		t.Errorf("expected a hashed ip key for empty userID, got %q", key)
 	}
 }
 

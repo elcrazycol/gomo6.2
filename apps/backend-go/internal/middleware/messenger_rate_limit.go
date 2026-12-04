@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/gomo6/backend/internal/auth"
+	"github.com/gomo6/backend/internal/iphash"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -85,11 +86,11 @@ func MessengerRateLimitMiddleware(limiter *MessengerRateLimiter) gin.HandlerFunc
 		if claims, ok := claimsInterface.(*auth.Claims); ok && claims.UserID != "" {
 			userID = claims.UserID
 		} else {
-			userID = c.ClientIP()
+			userID = "ip:" + iphash.Hash(c.ClientIP())
 		}
 
 		if userID == "" {
-			userID = c.ClientIP()
+			userID = "ip:" + iphash.Hash(c.ClientIP())
 		}
 
 		if !limiter.Allow(userID) {

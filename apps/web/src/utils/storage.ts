@@ -25,6 +25,29 @@ const isHttpUrl = (v: string) => /^https?:\/\//i.test(v);
 // keys — pass them through instead of mangling them into an object path.
 const isInlineUrl = (v: string) => /^(data:|blob:|filesystem:)/i.test(v);
 
+/** Absolute URLs pointing at our own origin do not need a proxy. */
+const isOwnAbsoluteUrl = (v: string): boolean => {
+  if (typeof window === "undefined") return false;
+  try {
+    const origin = new URL(v).origin;
+    if (origin === window.location.origin) return true;
+    if (API_BASE_URL) {
+      return origin === new URL(API_BASE_URL, window.location.origin).origin;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * External images are fetched by the backend, not by the viewer's browser.
+ * A user-controlled avatar/post/link-card URL must never see the viewer's IP,
+ * so the media proxy (SSRF-hardened, image-only) serves it same-origin.
+ */
+const proxyExternalMedia = (v: string): string =>
+  `${API_BASE_URL}/api/v1/media/proxy?url=${encodeURIComponent(v)}`;
+
 /**
  * A logged-in browser session is signaled by the CSRF cookie the backend sets
  * next to the HttpOnly auth cookies (the same hint the API client uses to
@@ -48,8 +71,13 @@ export const storageUrl = (bucket: string, keyOrUrl?: string | null): string | n
   if (!v) return null;
 
   // Messenger uploads must never fall back to an arbitrary third-party URL.
-  // Public legacy buckets may still contain absolute URLs during migration.
-  if (isHttpUrl(v)) return bucket === "uploads" ? null : v;
+  // Public legacy buckets may still contain absolute URLs during migration:
+  // they are proxied so the viewer's browser never contacts the third party.
+  if (isHttpUrl(v)) {
+    if (bucket === "uploads") return null;
+    if (isOwnAbsoluteUrl(v)) return v;
+    return proxyExternalMedia(v);
+  }
   // Inline client-side URLs are neither absolutes nor keys.
   if (isInlineUrl(v)) return v;
 
@@ -62,6 +90,7 @@ export const storageUrl = (bucket: string, keyOrUrl?: string | null): string | n
     }
     return `${API_BASE_URL}${v}`;
   }
+  if (v.startsWith("/api/v1/media/proxy")) return `${API_BASE_URL}${v}`;
   if (v.startsWith(`${API_BASE_URL}/storage/v1/`) || v.startsWith(`${API_BASE_URL}/og/`)) return v;
 
   const encodedKey = v

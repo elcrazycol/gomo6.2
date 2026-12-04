@@ -303,7 +303,9 @@ func TestGetFriends_Success(t *testing.T) {
 			AddRow("fs-1", friendReceiver, "bob", 42, "Bob", nil, "http://a/b.png", true),
 	)
 
-	// bob is public — his avatar stays.
+	// bob is public — his avatar stays. Presence runs through the same batch
+	// (the friend is online), so the resolver is called twice.
+	expectPrivacyBatch(mock)
 	expectPrivacyBatch(mock)
 
 	c, w := newGETContextWithClaims("/api/v1/friends", nil, claims)
@@ -424,6 +426,7 @@ func TestGetSubscriptions_Success(t *testing.T) {
 		sqlmock.NewRows([]string{"user_id", "username", "public_id", "display_name", "nickname_emoji_id", "avatar_url", "is_online", "is_friend", "created_at"}).
 			AddRow(friendReceiver, "bob", 42, "Bob", nil, nil, true, false, time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)),
 	)
+	expectPrivacyBatch(mock)
 
 	c, w := newGETContextWithClaims("/api/v1/friends/subscriptions", nil, claims)
 	handler.GetSubscriptions(c)

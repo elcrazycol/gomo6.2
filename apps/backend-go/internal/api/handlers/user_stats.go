@@ -155,6 +155,15 @@ func (h *ProfilesHandler) GetUserStats(c *gin.Context) {
 		return
 	}
 	resp.CanView = true
+	isOwner := viewerID != "" && viewerID == userID
+	// show_profile_stats is the owner's "show the stats row on my profile"
+	// toggle. It used to be enforced only by the client, so the API kept
+	// serving the totals to anyone who asked. The owner always sees their own.
+	if !isOwner && !h.showProfileStats(userID) {
+		resp.StatsHidden = true
+		c.JSON(http.StatusOK, models.SuccessResponse(resp))
+		return
+	}
 	if vis.HideStats {
 		resp.StatsHidden = true
 		c.JSON(http.StatusOK, models.SuccessResponse(resp))
@@ -162,8 +171,13 @@ func (h *ProfilesHandler) GetUserStats(c *gin.Context) {
 	}
 
 	resp.Totals = totals
+	// Total time on the site is a behavioural metric, not a vanity counter:
+	// never publish it to non-owners (the detailed view already requires
+	// show_detailed_stats). The owner keeps their own number.
+	if !isOwner {
+		resp.Totals.SessionMinutes = 0
+	}
 
-	isOwner := viewerID != "" && viewerID == userID
 	if isOwner || h.showDetailedStats(userID) {
 		resp.Detailed = true
 		resp.GarmaBreakdown = h.loadGarmaBreakdown(userID)
@@ -212,6 +226,19 @@ func (h *ProfilesHandler) loadStatsHeader(userID string) (string, *statsTotals, 
 		return "", nil, err
 	}
 	return username, &t, nil
+}
+
+// showProfileStats reports whether the profile owner allows the stats row to be
+// shown to non-owners. Missing row → true (the SQL COALESCE default).
+func (h *ProfilesHandler) showProfileStats(userID string) bool {
+	var ok bool
+	if err := h.db.QueryRow(
+		`SELECT COALESCE(show_profile_stats, true) FROM privacy_settings WHERE user_id = $1`,
+		userID,
+	).Scan(&ok); err != nil {
+		return true
+	}
+	return ok
 }
 
 // showDetailedStats reports whether a non-owner may see the garma breakdown and

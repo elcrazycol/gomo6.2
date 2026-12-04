@@ -78,7 +78,7 @@ const SECURITY_ENTRIES: SearchEntry[] = [
 ];
 
 const PROFILE_ENTRIES: SearchEntry[] = [
-  { section: "profile", anchor: "set-profile-main", labelKey: "settings.profileStudio", keywords: "студия профиль studio дизайн шапка фон бейдж никнейм" },
+  { section: "profile", anchor: "set-profile-main", labelKey: "settings.profileStudio", keywords: "студия профиль studio дизайн тема никнейм" },
   { section: "profile", anchor: "set-profile-main", labelKey: "settings.mainCustomization", keywords: "кастомизация профиль аватар био никнейм customization" },
   { section: "profile", anchor: "set-placeholders", labelKey: "settings.profilePlaceholders", keywords: "плейсхолдеры placeholders заглушка аватар наведение" },
 ];

@@ -16,7 +16,7 @@ import (
 	"github.com/gomo6/backend/internal/api/handlers"
 	"github.com/gomo6/backend/internal/auth"
 	"github.com/gomo6/backend/internal/authz"
-	"github.com/gomo6/backend/internal/backup"
+
 	"github.com/gomo6/backend/internal/config"
 	"github.com/gomo6/backend/internal/crudengine"
 	"github.com/gomo6/backend/internal/drops"
@@ -330,9 +330,6 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	awardsAdminHandler := handlers.NewAwardsAdminHandler(db, storageClient, notifService)
 	awardsAdminHandler.SetEngine(achEngine)
 
-	backupHandler := backup.NewBackupHandler(db)
-	backupHandler.SetStorage(storageClient)
-
 	// Client-side error reporting handler
 	clientErrorsHandler := handlers.NewClientErrorsHandler(db)
 	clientErrorsHandler.StartClientErrorRetention()
@@ -482,13 +479,26 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		// IP budget: fetching arbitrary URLs is an SSRF surface, so it is never
 		// anonymous and stays tightly rate-limited. The fetcher blocks private
 		// addresses at dial time.
-		linkPreviewHandler := handlers.NewLinkPreviewHandler(linkpreview.New(redis))
+		previewFetcher := linkpreview.New(redis)
+		linkPreviewHandler := handlers.NewLinkPreviewHandler(previewFetcher)
 		linkPreviewLimiter := middleware.NewAuthRateLimiterWithPrefix("linkpreview", redis, ogEnvLimit("LINK_PREVIEW_RATE_LIMIT_PER_MIN", 30), time.Minute)
 		rest.POST("/link-preview",
 			middleware.AuthCacheMiddleware(authService, redis),
 			middleware.ValidateCSRFMiddleware(),
 			middleware.IPRateLimitMiddleware(linkPreviewLimiter),
 			linkPreviewHandler.Get,
+		)
+
+		// Third-party image proxy: user content (avatars, post attachments,
+		// link-card covers) may point outside our storage. Loading those URLs
+		// directly in the browser leaks every viewer's IP/UA to the author's
+		// server. The proxy fetches the bytes with the same SSRF-hardened dialer
+		// as link previews and serves them same-origin. Registered outside the
+		// `rest` group so the JSON data cache never stores binary bodies.
+		mediaProxyLimiter := middleware.NewAuthRateLimiterWithPrefix("mediaproxy", redis, 120, time.Minute)
+		router.GET("/api/v1/media/proxy",
+			middleware.IPRateLimitMiddleware(mediaProxyLimiter),
+			handlers.NewMediaProxyHandler(previewFetcher).Proxy,
 		)
 
 		// Unified personalized feed (threads + wall posts, scored per viewer).
@@ -639,9 +649,8 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			protected.DELETE("/threads", threadsHandler.DeleteThread)
 			protected.DELETE("/posts", postsHandler.DeletePost)
 
-			protected.GET("/boards/:id/backup/export", backupHandler.Export)
-			protected.POST("/boards/backup/import", backupHandler.Import)
-			protected.POST("/boards/import/info", backupHandler.ImportInfo)
+			// Board backup/import was removed as a feature: it exported every
+			// member's email to the board owner. There is no replacement.
 
 			// Likes
 			protected.POST("/threads/:id/like", likesHandler.LikeThread)
@@ -656,6 +665,9 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			protected.PUT("/posts/:id/reaction", rpcHandler.SetPostReaction)
 			protected.DELETE("/posts/:id/reaction", rpcHandler.DeletePostReaction)
 			protected.GET("/posts/:id/reactions", rpcHandler.GetPostReactionDetails)
+			protected.PUT("/wall-posts/:id/reaction", rpcHandler.SetWallPostReaction)
+			protected.DELETE("/wall-posts/:id/reaction", rpcHandler.DeleteWallPostReaction)
+			protected.GET("/wall-posts/:id/reactions", rpcHandler.GetWallPostReactionDetails)
 			protected.GET("/user/reaction-settings", rpcHandler.GetReactionSettings)
 			protected.PUT("/user/reaction-settings", rpcHandler.UpdateReactionSettings)
 
@@ -974,6 +986,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		rpc.GET("/get_recent_thread_likers", rpcHandler.GetRecentThreadLikers)
 		rpc.GET("/get_post_likes_batch", rpcHandler.GetPostLikesBatch)
 		rpc.GET("/get_thread_likes_batch", rpcHandler.GetThreadLikesBatch)
+		rpc.GET("/get_wall_post_likes_batch", rpcHandler.GetWallPostLikesBatch)
 
 		// Emoji resolve (public — guests need to render custom emojis in posts)
 		rpc.POST("/resolve_emojis", emojiPacksHandler.ResolveEmojis)

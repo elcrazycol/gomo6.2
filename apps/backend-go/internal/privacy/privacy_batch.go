@@ -26,6 +26,11 @@ type ProfileVisibility struct {
 	// public profile with private_hide_stats and the viewer neither the owner
 	// nor a mutual friend.
 	HideStats bool
+	// HidePresence means is_online/last_seen must be stripped because the owner
+	// turned show_online_status off (or the profile itself is filtered). The
+	// owner always sees their own presence. This is the batch form of the
+	// toggle that used to be enforced only by /users/:id/status.
+	HidePresence bool
 	// Blocked means the TARGET blocked the viewer. It is the strongest form of
 	// hiding: everything the profile carries (avatar, background, bio,
 	// counters, presence, all content) is stripped, and the viewer must not
@@ -51,6 +56,7 @@ type ProfileVisibility struct {
 // empty uuid, and NULL never matches a block row.
 const privacySettingsBatchQuery = `SELECT u.id::text, COALESCE(ps.private_profile, false),
 	       COALESCE(ps.private_hide_avatar, false), COALESCE(ps.private_hide_stats, false),
+	       COALESCE(ps.show_online_status, true),
 	       EXISTS (SELECT 1 FROM user_blocks b WHERE b.blocker_id = u.id AND b.blocked_id = NULLIF($2, '')::uuid),
 	       EXISTS (SELECT 1 FROM user_blocks b WHERE b.blocker_id = NULLIF($2, '')::uuid AND b.blocked_id = u.id)
 	FROM users u
@@ -110,6 +116,14 @@ func ResolveProfileVisibilityBatch(db *sql.DB, viewerID string, targetIDs []stri
 	if err != nil {
 		return nil, err
 	}
+	// A target absent from the result (e.g. a synthetic id in tests, or a row
+	// deleted between the two queries) uses the same defaults as a missing
+	// privacy_settings row: public, presence visible.
+	for _, id := range unique {
+		if _, ok := settings[id]; !ok {
+			settings[id] = visibilityRow{ShowOnlineStatus: true}
+		}
+	}
 
 	// Only the targets whose decision depends on a friendship need the second
 	// query. The owner branch is handled without one.
@@ -151,19 +165,20 @@ func ResolveProfileVisibilityBatch(db *sql.DB, viewerID string, targetIDs []stri
 			// The whole profile is hidden, and the viewer receives no hint about
 			// why — no Flag, no label. BlockedByMe is false by definition (a
 			// self-block is impossible).
-			visibility[id] = ProfileVisibility{Blocked: true, Filter: true, HideAvatar: true, HideStats: true}
+			visibility[id] = ProfileVisibility{Blocked: true, Filter: true, HideAvatar: true, HideStats: true, HidePresence: true}
 		case ps.PrivateProfile:
 			// A private profile is fully filtered unless the viewer is a mutual
 			// friend. Anonymous viewers were excluded above and are not friends.
 			if friends[id] {
-				visibility[id] = ProfileVisibility{}
+				visibility[id] = ProfileVisibility{HidePresence: !row.ShowOnlineStatus}
 				continue
 			}
-			visibility[id] = ProfileVisibility{Filter: true, HideAvatar: ps.PrivateHideAvatar}
+			visibility[id] = ProfileVisibility{Filter: true, HideAvatar: ps.PrivateHideAvatar, HidePresence: true}
 		default:
 			// Public profile: the avatar/stats toggles apply to everyone but the
-			// owner and mutual friends.
-			vis := ProfileVisibility{}
+			// owner and mutual friends. show_online_status applies to everyone
+			// (including friends and guests).
+			vis := ProfileVisibility{HidePresence: !row.ShowOnlineStatus}
 			if (ps.PrivateHideAvatar || ps.PrivateHideStats) && !friends[id] {
 				vis.HideAvatar = ps.PrivateHideAvatar
 				vis.HideStats = ps.PrivateHideStats
@@ -185,8 +200,9 @@ func ResolveProfileVisibilityBatch(db *sql.DB, viewerID string, targetIDs []stri
 // target and the viewer. Embedded Settings keeps the decision code readable.
 type visibilityRow struct {
 	Settings
-	Blocked     bool
-	BlockedByMe bool
+	ShowOnlineStatus bool
+	Blocked          bool
+	BlockedByMe      bool
 }
 
 // loadVisibilitySettings reads the visibility and block flags of every target
@@ -203,7 +219,7 @@ func loadVisibilitySettings(db *sql.DB, targetIDs []string, viewerID string) (ma
 	for rows.Next() {
 		var id string
 		var row visibilityRow
-		if err := rows.Scan(&id, &row.PrivateProfile, &row.PrivateHideAvatar, &row.PrivateHideStats, &row.Blocked, &row.BlockedByMe); err != nil {
+		if err := rows.Scan(&id, &row.PrivateProfile, &row.PrivateHideAvatar, &row.PrivateHideStats, &row.ShowOnlineStatus, &row.Blocked, &row.BlockedByMe); err != nil {
 			return nil, err
 		}
 		settings[id] = row
@@ -235,4 +251,136 @@ func loadMutualFriendTargets(db *sql.DB, viewerID string, targetIDs []string) (m
 		}
 	}
 	return friends, rows.Err()
+}
+
+// ContentHiddenIDs resolves the subset of targetIDs whose forum content
+// (threads and posts) must not be shown to viewerID. It is the batched form of
+// CanViewUserContent and is meant for list endpoints (threads, posts, feed,
+// search, random) that scan rows first and must drop hidden authors before
+// returning the page.
+//
+// A target is hidden when:
+//   - the target blocked the viewer, or
+//   - the target has private_profile=true AND private_hide_threads=true and the
+//     viewer is neither the owner nor a mutual friend.
+//
+// An empty viewerID (guest) is never the owner or a friend, so guests only see
+// content whose author left private_hide_threads off. Fail-closed: a DB error
+// is returned and the caller must not serve the page unfiltered.
+func ContentHiddenIDs(db *sql.DB, viewerID string, targetIDs []string) (map[string]bool, error) {
+	hidden := make(map[string]bool, len(targetIDs))
+	if db == nil || len(targetIDs) == 0 {
+		return hidden, nil
+	}
+
+	unique := make([]string, 0, len(targetIDs))
+	seen := make(map[string]struct{}, len(targetIDs))
+	for _, id := range targetIDs {
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		unique = append(unique, id)
+	}
+	if len(unique) == 0 {
+		return hidden, nil
+	}
+
+	rows, err := db.Query(`
+		SELECT u.id::text,
+		       COALESCE(ps.private_profile, false),
+		       COALESCE(ps.private_hide_threads, true),
+		       EXISTS (
+		           SELECT 1 FROM user_blocks b
+		           WHERE b.blocker_id = u.id AND b.blocked_id = NULLIF($2, '')::uuid
+		       )
+		FROM users u
+		LEFT JOIN privacy_settings ps ON ps.user_id = u.id
+		WHERE u.id = ANY($1::uuid[])`, pq.Array(unique), viewerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	type row struct {
+		private    bool
+		hideThread bool
+		blocked    bool
+	}
+	rowsByID := make(map[string]row, len(unique))
+	needsFriend := make([]string, 0, len(unique))
+	for rows.Next() {
+		var id string
+		var r row
+		if err := rows.Scan(&id, &r.private, &r.hideThread, &r.blocked); err != nil {
+			return nil, err
+		}
+		rowsByID[id] = r
+		if r.blocked || !r.private || !r.hideThread || id == viewerID {
+			continue
+		}
+		if viewerID != "" {
+			needsFriend = append(needsFriend, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	friends := map[string]bool{}
+	if len(needsFriend) > 0 {
+		friends, err = loadMutualFriendTargets(db, viewerID, needsFriend)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	for _, id := range unique {
+		r := rowsByID[id]
+		if r.blocked || (r.private && r.hideThread && id != viewerID && !friends[id]) {
+			hidden[id] = true
+		}
+	}
+	return hidden, nil
+}
+
+// StripHiddenPresence clears the `online` entries (parallel to userIDs) whose
+// presence the viewer may not see: a private profile filtered for a
+// non-friend, a profile that hid its stats, a target that blocked the viewer,
+// or a user who disabled show_online_status. Only non-nil entries are touched.
+// Fail-closed: a resolution error is returned and the caller must abort.
+func StripHiddenPresence(db *sql.DB, viewerID string, userIDs []string, online []*bool) error {
+	if len(userIDs) == 0 {
+		return nil
+	}
+	// Callers often hand us rows that are already offline. There is nothing to
+	// hide then, so skip both queries entirely (this also keeps the common
+	// friends-list read to a single round trip).
+	anyVisible := false
+	for _, v := range online {
+		if v != nil && *v {
+			anyVisible = true
+			break
+		}
+	}
+	if !anyVisible {
+		return nil
+	}
+	vis, err := ResolveProfileVisibilityBatch(db, viewerID, userIDs)
+	if err != nil {
+		return err
+	}
+	for i, id := range userIDs {
+		if i >= len(online) || online[i] == nil {
+			continue
+		}
+		v := vis[id]
+		if v.Filter || v.Blocked || v.HideStats || v.HidePresence {
+			*online[i] = false
+		}
+	}
+	return nil
 }

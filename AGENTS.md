@@ -437,6 +437,15 @@ npx tsc --noEmit -p apps/docs/tsconfig.json
   stack never renders on pages without the rail.
 - **Channel switching**: `channelSlug` must be in the `loadBoard` effect deps in
   `apps/web/src/pages/Board.tsx`. Missing it = stale threads on channel nav.
+- **Profile QR skin belongs to the profile.** The QR page (`components/profile/qr/`)
+  is styled by the profile owner, not the visitor: `profile_customization.qr_color`
+  (light `#rrggbb` only — modules are a deep tint of it, so luminance is floored on
+  write/read) and `qr_emoji_id` (FK to `custom_emojis`, ON DELETE SET NULL) are part
+  of the public customization columns (`/profiles/summary` + `/users/:id/customization`).
+  Visitors get the author's design read-only; palette/emoji controls render only on
+  your own profile and save through the `profile_customization` upsert hook
+  (`upsertProfileCustomization`). `qrColor`/`qrEmojiId` must stay in
+  `publicCustomizationColumns` or every other profile silently falls back to white.
 - **Releases**: do NOT bump `VERSION`, edit `CHANGELOG.md` or tag by hand — release-please
   does all of it (`release-please.yml`). Merges are **squash-only** (repo setting + ruleset),
   so one PR = one conventional commit on `main`; that commit subject decides the next version

@@ -124,86 +124,44 @@ const TabButton = ({ tab, active, onClick, hideIndicator = false }: { tab: TabDe
   );
 };
 
-/** Wall tab: icon + label + the album chevron fused into one unit. The active
- * strip runs under the whole unit (label + chevron) so they read as one tab,
- * but the chevron is its own button with its own click handler — toggling the
- * album row never switches the tab. The chevron only appears while the wall
- * tab is active and there is something to reveal (albums or an owner who can
- * create them). */
-const WallTabButton = ({
-  active,
+/**
+ * The «Всё» group button. The wall and the threads live inside one entry now:
+ * tapping the active group again unfolds the «Всё / Стена / Записи» row below
+ * the bar (see `subTabsOpen`), which is where the section is switched. Keeping
+ * one group entry instead of three separate tabs is what decluttered the bar —
+ * achievements/gifts/subscribers stay as their own tabs.
+ */
+const GroupTabButton = ({
   label,
-  onTabClick,
-  showChevron,
-  chevronOpen,
-  onChevronClick,
-  chevronTitle,
+  active,
+  open,
+  onClick,
   hideIndicator = false,
 }: {
-  active: boolean;
   label: string;
-  onTabClick: () => void;
-  showChevron: boolean;
-  chevronOpen: boolean;
-  onChevronClick: () => void;
-  chevronTitle: string;
+  active: boolean;
+  open: boolean;
+  onClick: () => void;
   hideIndicator?: boolean;
 }) => {
-  const Icon = LayoutGrid;
+  const Icon = Layers;
   const reduceMotion = useReducedMotion();
   return (
-    <div
-      data-tab-key="wall"
-      className={`relative flex touch-pan-y items-center rounded-lg text-xs sm:text-sm font-medium transition-colors ${
+    <motion.button
+      data-tab-key="all"
+      // The scrubbing underline captures the pointer on the ACTIVE tab
+      // (setPointerCapture), which retargets pointerup to the row — the browser
+      // then never synthesises a click on the button. This button is the only
+      // active tab with a real click action, so it opts out of scrubbing.
+      data-no-scrub
+      onClick={onClick}
+      aria-expanded={open}
+      {...pressFeedback(reduceMotion)}
+      transition={springFor("snappy", reduceMotion)}
+      className={`relative flex touch-pan-y items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-medium transition-colors ${
         active ? "text-primary" : "text-muted-foreground hover:text-foreground"
       }`}
     >
-      <motion.button
-        onClick={onTabClick}
-        {...pressFeedback(reduceMotion)}
-        transition={springFor("snappy", reduceMotion)}
-        className="flex items-center gap-1.5 py-2 pl-2.5 sm:pl-3 pr-1"
-      >
-        <Icon className="relative z-10 h-4 w-4 shrink-0" />
-        <motion.span
-          initial={false}
-          animate={{ width: active ? "auto" : 0, opacity: active ? 1 : 0 }}
-          transition={{
-            ...springFor("reveal", reduceMotion),
-            opacity: { duration: reduceMotion ? 0 : 0.16, ease: EASE_OUT_EXPO },
-          }}
-          style={morphOrigin({ x: 0 })}
-          className="relative z-10 overflow-hidden whitespace-nowrap"
-        >
-          {label}
-        </motion.span>
-      </motion.button>
-      <motion.span
-        initial={false}
-        animate={{ width: active && showChevron ? "auto" : 0, opacity: active && showChevron ? 1 : 0 }}
-        transition={{
-          ...springFor("reveal", reduceMotion),
-          opacity: { duration: reduceMotion ? 0 : 0.16, ease: EASE_OUT_EXPO },
-        }}
-        className="relative z-10 overflow-hidden"
-      >
-        <button
-          data-no-scrub
-          onClick={onChevronClick}
-          className={`flex items-center py-2 pr-2.5 pl-0.5 transition-colors ${
-            chevronOpen ? "text-foreground" : "text-muted-foreground hover:text-foreground"
-          }`}
-          title={chevronTitle}
-        >
-          <motion.span
-            className="inline-flex"
-            animate={{ rotate: chevronOpen ? 180 : 0 }}
-            transition={springFor("snappy", reduceMotion)}
-          >
-            <ChevronDown className="h-4 w-4" />
-          </motion.span>
-        </button>
-      </motion.span>
       {active && !hideIndicator && (
         <motion.span
           layoutId="profile-tabs-indicator"
@@ -211,7 +169,16 @@ const WallTabButton = ({
           transition={SPRING.snappy}
         />
       )}
-    </div>
+      <Icon className="relative z-10 h-4 w-4 shrink-0" />
+      <span className="relative z-10 whitespace-nowrap">{label}</span>
+      <motion.span
+        className="relative z-10 inline-flex"
+        animate={{ rotate: open ? 180 : 0 }}
+        transition={springFor("snappy", reduceMotion)}
+      >
+        <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+      </motion.span>
+    </motion.button>
   );
 };
 
@@ -310,6 +277,27 @@ export function ProfileTabs({
 }: ProfileTabsProps) {
   const { t } = useTranslation();
   const reduceMotion = useReducedMotion();
+
+  // ── Group sub-tabs («Всё / Стена / Записи») ──────────────────────────────
+  // One entry in the bar holds the three content feeds; tapping it again
+  // unfolds the choice row underneath. The row stays open while the user is
+  // inside the group (so the current section is always visible) and closes as
+  // soon as another tab is opened — or when the group button is tapped again.
+  const threadsVisible = showThreadsTab && canViewThreads;
+  const subTabs = [
+    allTabVisible && { key: "all" as ProfileTab, icon: Layers, label: t("profile.allContent") },
+    wallTabVisible && { key: "wall" as ProfileTab, icon: LayoutGrid, label: t("profile.wall") },
+    threadsVisible && { key: "threads" as ProfileTab, icon: MessageSquareText, label: t("profile.threads") },
+  ].filter(Boolean) as { key: ProfileTab; icon: LucideIcon; label: string }[];
+  const inGroup = activeTab === "all" || activeTab === "wall" || activeTab === "threads";
+  const [subTabsOpen, setSubTabsOpen] = useState(false);
+
+  // The choice row is closed by default and after every section switch: it only
+  // unfolds when the group button itself is tapped while the group is already
+  // active (i.e. «Всё» a second time).
+  useEffect(() => {
+    setSubTabsOpen(false);
+  }, [activeTab]);
 
   // ── Tab scrubbing ────────────────────────────────────────────────────────
   // Grab the active tab and drag: the underline is pulled from under the
@@ -694,7 +682,11 @@ export function ProfileTabs({
           (offset comes from --app-header-pad, kept in sync by AppLayout). */}
       <motion.div
         ref={stickyBarRef}
-        className={`profile-tabbar sticky z-30 ${panel ? "profile-tabbar--panel overflow-hidden border border-border/60" : "border-b border-border"}${barStuck && !panel ? " profile-tabbar--stuck" : ""}`}
+        // Full-bleed on phones (the same -mx-4 / sm:mx-0 breakout the post
+        // stream below uses), so the bar and its hairline reach the screen
+        // edges instead of stopping at the page column's padding. The inner
+        // row keeps px-4, so the tabs stay aligned with the content.
+        className={`profile-tabbar sticky z-30 ${panel ? "profile-tabbar--panel overflow-hidden border border-border/60" : "-mx-4 border-b border-border sm:mx-0 !mt-0"}${barStuck && !panel ? " profile-tabbar--stuck" : ""}`}
         style={{ top: "var(--app-header-pad, 0px)", y: pinY }}
       >
         {/* One background layer behind the content: an opaque strip while the
@@ -710,30 +702,34 @@ export function ProfileTabs({
         <div className="relative z-10 overflow-x-auto">
         <div
           ref={scrubRowRef}
-          className="relative flex gap-1 min-w-max px-1.5 py-1"
+          className="relative flex gap-1 min-w-max px-0 py-1"
           onPointerDown={startScrub}
           onPointerMove={moveScrub}
           onPointerUp={endScrub}
           onPointerCancel={endScrub}
           onClickCapture={handleScrubClickCapture}
         >
-          {allTabVisible && (
-            <TabButton
-              tab={{ key: "all", icon: Layers, label: t("profile.allContent") }}
-              active={activeTab === 'all'}
-              onClick={() => switchTab('all')}
+          {/* The three content feeds (Всё / Стена / Записи) are one entry; a
+              single visible section needs no switcher and stays a plain tab. */}
+          {subTabs.length > 1 && (
+            <GroupTabButton
+              label={t("profile.allContent")}
+              active={inGroup}
+              open={subTabsOpen}
+              onClick={() => {
+                // Coming from another tab: enter the group, row stays folded.
+                // Already inside: the second tap unfolds the choice row.
+                if (inGroup) setSubTabsOpen((open) => !open);
+                else switchTab("all");
+              }}
               hideIndicator={!!scrubKey}
             />
           )}
-          {wallTabVisible && (
-            <WallTabButton
-              active={activeTab === 'wall'}
-              label={t("profile.wall")}
-              onTabClick={() => switchTab('wall')}
-              showChevron={activeTab === 'wall' && (albums.length > 0 || isOwnProfile)}
-              chevronOpen={albumsOpen || selectedAlbumId !== null}
-              onChevronClick={toggleAlbumsRow}
-              chevronTitle={t("profile.albums")}
+          {subTabs.length === 1 && (
+            <TabButton
+              tab={subTabs[0]}
+              active={activeTab === subTabs[0].key}
+              onClick={() => switchTab(subTabs[0].key)}
               hideIndicator={!!scrubKey}
             />
           )}
@@ -746,14 +742,6 @@ export function ProfileTabs({
               }}
               active={activeTab === 'achievements'}
               onClick={() => switchTab('achievements')}
-              hideIndicator={!!scrubKey}
-            />
-          )}
-          {showThreadsTab && canViewThreads && (
-            <TabButton
-              tab={{ key: "threads", icon: MessageSquareText, label: t("profile.threads") }}
-              active={activeTab === 'threads'}
-              onClick={() => switchTab('threads')}
               hideIndicator={!!scrubKey}
             />
           )}
@@ -784,6 +772,60 @@ export function ProfileTabs({
             />
           )}
         </div>
+        </div>
+
+        {/* Group row: «Всё / Стена / Записи», unfolded from under the bar.
+            Stays open while the user is inside the group so the current feed
+            is always readable; albums are reachable from the wall chip. */}
+        <AnimatePresence initial={false}>
+          {subTabsOpen && inGroup && subTabs.length > 1 && (
+            <motion.div
+              key="sub-tabs-row"
+              initial={reduceMotion ? false : { height: 0, opacity: 0, filter: "blur(6px)" }}
+              animate={{ height: "auto", opacity: 1, filter: "blur(0px)" }}
+              exit={{ height: 0, opacity: 0, filter: "blur(4px)" }}
+              transition={morphTransition(reduceMotion, springFor("reveal", reduceMotion))}
+              style={morphOrigin({ y: 0 })}
+              className="relative z-10 overflow-hidden"
+            >
+              <div className="flex flex-wrap items-center gap-0.5 border-t border-border/60 px-2.5 pb-1.5 pt-0.5 sm:px-1.5">
+                {subTabs.map((tab) => {
+                  const Icon = tab.icon;
+                  return (
+                    <button
+                      key={tab.key}
+                      data-no-scrub
+                      onClick={() => switchTab(tab.key)}
+                      className={albumRowClass(activeTab === tab.key)}
+                      aria-pressed={activeTab === tab.key}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      {tab.label}
+                    </button>
+                  );
+                })}
+                {activeTab === "wall" && (albums.length > 0 || isOwnProfile) && (
+                  <button
+                    data-no-scrub
+                    onClick={toggleAlbumsRow}
+                    className={albumRowClass(albumsOpen || selectedAlbumId !== null)}
+                    title={t("profile.albums")}
+                  >
+                    <LayoutGrid className="h-3.5 w-3.5" />
+                    {t("profile.albums")}
+                    <motion.span
+                      className="inline-flex"
+                      animate={{ rotate: albumsOpen || selectedAlbumId !== null ? 180 : 0 }}
+                      transition={springFor("snappy", reduceMotion)}
+                    >
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    </motion.span>
+                  </button>
+                )}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Album row: «Все» + album chips + create. Drops below the tab
             buttons inside the sticky bar when opened — the row unfolds from
@@ -797,9 +839,9 @@ export function ProfileTabs({
             exit={{ height: 0, opacity: 0, filter: "blur(4px)" }}
             transition={morphTransition(reduceMotion, springFor("reveal", reduceMotion))}
             style={morphOrigin({ y: 0 })}
-            className="overflow-hidden"
+            className="relative z-10 overflow-hidden"
           >
-          <div className="flex flex-wrap items-center gap-0.5 border-t border-border/60 px-1 pb-1.5 pt-0.5">
+          <div className="flex flex-wrap items-center gap-0.5 border-t border-border/60 px-2.5 pb-1.5 pt-0.5 sm:px-1.5">
             <button
               onClick={() => {
                 snapToBar();
@@ -835,7 +877,6 @@ export function ProfileTabs({
           </motion.div>
         )}
         </AnimatePresence>
-        </div>
       </motion.div>
 
       {/* Create-album dialog — modal so it works on phones too (full-width
@@ -894,7 +935,12 @@ export function ProfileTabs({
           shows the album view instead of the full wall. */}
       <div
         ref={tabBodyWrapRef}
-        className={`min-h-[100dvh]${contentPanel ? " surface-panel mt-3 rounded-xl border border-border/60 p-3 shadow-sm" : ""}`}
+        data-profile-tab={activeTab}
+        // Social layout: the body joins the bar with no gap, and its -1px pull
+        // lets the feed's own top hairline sit exactly on the bar's bottom
+        // border instead of stacking a second line right under it. Forum panels
+        // keep their spacing and surface.
+        className={`min-h-[100dvh]${contentPanel ? " surface-panel mt-3 rounded-xl border border-border/60 p-3 shadow-sm" : " !-mt-px"}`}
       >
         <motion.div
           key={bodyKey}

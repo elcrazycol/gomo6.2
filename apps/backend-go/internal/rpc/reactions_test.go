@@ -77,3 +77,52 @@ func TestSetThreadReactionWritesOneTypedReaction(t *testing.T) {
 		t.Fatalf("expected selected emoji in response, got %s", body)
 	}
 }
+
+func TestSetWallPostReactionWritesOneTypedReaction(t *testing.T) {
+	h, mock := setupRPCHandler(t)
+	userID := "660e8400-e29b-41d4-a716-446655440001"
+	postID := "550e8400-e29b-41d4-a716-446655440000"
+	h.recomputeStatsFn = func(_ *sql.DB, _ string) {}
+
+	// The viewer is both the wall owner and the post author, so CanViewWall
+	// short-circuits (no extra privacy/block queries) and the self-like does
+	// not emit a notification.
+	mock.ExpectQuery(`SELECT user_id, author_id FROM profile_wall_posts WHERE id = \$1`).
+		WithArgs(postID).
+		WillReturnRows(sqlmock.NewRows([]string{"user_id", "author_id"}).AddRow(userID, userID))
+	mock.ExpectQuery(`SELECT user_id FROM profile_wall_posts WHERE id = \$1`).
+		WithArgs(postID).
+		WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow(userID))
+	mock.ExpectQuery(`(?s)INSERT INTO profile_wall_post_likes \(post_id, user_id, reaction_emoji, custom_emoji_id\).*RETURNING \(xmax = 0\)`).
+		WithArgs(postID, userID, "🔥", "").
+		WillReturnRows(sqlmock.NewRows([]string{"inserted"}).AddRow(true))
+
+	c, w := testutil.NewRPCPostContext(map[string]string{"emoji": "🔥"}, &auth.Claims{UserID: userID})
+	c.Params = gin.Params{{Key: "id", Value: postID}}
+	h.SetWallPostReaction(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if body := w.Body.String(); !strings.Contains(body, "🔥") {
+		t.Fatalf("expected selected emoji in response, got %s", body)
+	}
+}
+
+func TestGetWallPostLikesBatchGuestReturnsPublicCounts(t *testing.T) {
+	h, mock := setupRPCHandler(t)
+	postID := "550e8400-e29b-41d4-a716-446655440000"
+
+	mock.ExpectQuery(`SELECT wl\.post_id, COUNT\(\*\) FROM profile_wall_post_likes wl`).
+		WithArgs(postID).
+		WillReturnRows(sqlmock.NewRows([]string{"post_id", "count"}).AddRow(postID, 3))
+
+	c, w := testutil.NewRPCGETContext(map[string]string{"post_ids": postID})
+	h.GetWallPostLikesBatch(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, `"count":3`) || !strings.Contains(body, `"is_liked":false`) {
+		t.Fatalf("expected the wall post batch row, got %s", body)
+	}
+}

@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { REPORT_CATEGORIES } from "@/components/moderation/ReportDialog";
 import { safeDate } from "@/utils/safeDate";
+import { storageUrl } from "@/utils/storage";
 import { cn } from "@/lib/utils";
 
 // ── API shape (GET /api/v1/moderation/users/:id) ─────────────────────────────
@@ -365,7 +366,7 @@ const ModerationUser = () => {
         {/* Header */}
         <header className="flex flex-wrap items-center gap-3">
           {u.avatar_url ? (
-            <img src={u.avatar_url} alt="" className="h-12 w-12 rounded-full object-cover" />
+            <img src={storageUrl("post-images", u.avatar_url) || undefined} alt="" className="h-12 w-12 rounded-full object-cover" />
           ) : (
             <div className="h-12 w-12 rounded-full bg-muted" />
           )}

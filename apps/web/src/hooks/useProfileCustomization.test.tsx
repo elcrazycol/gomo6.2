@@ -11,8 +11,6 @@ vi.mock("@/utils/profileCustomization", () => ({
 
 const customization = (css: string) => ({
   username_css: css,
-  profile_badge_text: null,
-  profile_badge_css: null,
 });
 
 beforeEach(() => {

@@ -167,9 +167,14 @@ describe("ProfilePinnedThreads", () => {
       expect.objectContaining({
         hideLastPoster: true,
         hideBookmark: true,
-        containerClassName: expect.stringContaining("surface-panel"),
+        // The pins wear the post stream's skin: full-bleed, square, divided —
+        // not a rounded card.
+        containerClassName: expect.stringContaining("-mx-4"),
       }),
     );
+    const container = listProps.mock.calls[0][0].containerClassName as string;
+    expect(container).toContain("border-y");
+    expect(container).not.toContain("rounded");
   });
 
   it("hides the unpin action from visitors", async () => {

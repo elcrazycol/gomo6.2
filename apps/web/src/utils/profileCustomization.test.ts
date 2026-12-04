@@ -75,9 +75,42 @@ describe("parseCssToStyle", () => {
     expect(parseCssToStyle(": value; property:")).toEqual({});
   });
 
-  it("handles values containing colons (e.g. rgba)", () => {
+  it("handles values containing colons (e.g. rgba) with a longhand", () => {
+    // The `background` shorthand must never be emitted: updating it resets
+    // `background-clip` and the gradient text leaks over the whole box.
     const result = parseCssToStyle("background: rgba(0, 0, 0, 0.5)");
-    expect(result).toEqual({ background: "rgba(0, 0, 0, 0.5)" });
+    expect(result).toEqual({ backgroundColor: "rgba(0, 0, 0, 0.5)" });
+  });
+
+  it("turns a legacy gradient shorthand into clipped text via longhands", () => {
+    // This is the exact shape of the rows written before the redesign.
+    const result = parseCssToStyle(
+      "background: linear-gradient(90deg, #667eea, #764ba2); -webkit-background-clip: text; -webkit-text-fill-color: transparent",
+    );
+
+    expect(result.background).toBeUndefined();
+    expect(result.backgroundImage).toBe("linear-gradient(90deg, #667eea, #764ba2)");
+    expect(result.WebkitBackgroundClip).toBe("text");
+    expect(result.backgroundClip).toBe("text");
+    expect(result.WebkitTextFillColor).toBe("transparent");
+    expect(result.color).toBe("transparent");
+  });
+
+  it("pins the text clip even when the saved CSS forgot it", () => {
+    const result = parseCssToStyle("background: linear-gradient(90deg, red, blue)");
+
+    expect(result.background).toBeUndefined();
+    expect(result.backgroundImage).toContain("linear-gradient");
+    expect(result.backgroundClip).toBe("text");
+    expect(result.WebkitTextFillColor).toBe("transparent");
+  });
+
+  it("clips a longhand gradient image too", () => {
+    const result = parseCssToStyle("background-image: linear-gradient(90deg, red, blue)");
+
+    expect(result.backgroundImage).toContain("linear-gradient");
+    expect(result.backgroundClip).toBe("text");
+    expect(result.WebkitTextFillColor).toBe("transparent");
   });
 });
 

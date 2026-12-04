@@ -231,9 +231,7 @@ export const ProfileHoverCard = ({ userId, children, disabled = false, showDrops
     ? parseCssToStyle(customization.username_css)
     : {};
 
-  const badgeStyle = customization?.profile_badge_css
-    ? parseCssToStyle(customization.profile_badge_css)
-    : {};	const usernameClassName = "font-semibold truncate text-foreground";
+	const usernameClassName = "font-semibold truncate text-foreground";
 
   return (
     <div ref={wrapperRef} className="relative">
@@ -268,14 +266,6 @@ export const ProfileHoverCard = ({ userId, children, disabled = false, showDrops
                   {(p.display_name as string)?.trim() || (p.username as string)}
                 </span>
                 {p.nickname_emoji_id && <NicknameEmoji emojiId={p.nickname_emoji_id as string} />}
-                {customization?.profile_badge_text && (
-                  <span
-                    className="px-1.5 py-0.5 rounded text-xs font-medium"
-                    style={badgeStyle}
-                  >
-                    {customization.profile_badge_text}
-                  </span>
-                )}
                 <AdminBadge userId={userId} />
               </div>
               <div className="text-sm text-muted-foreground">

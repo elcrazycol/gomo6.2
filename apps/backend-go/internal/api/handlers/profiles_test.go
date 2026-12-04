@@ -41,20 +41,21 @@ const (
 
 // privacyBatchRow is one privacy_settings row as the profile list reads it.
 type privacyBatchRow struct {
-	id          string
-	private     bool
-	hideAvatar  bool
-	hideStats   bool
-	blocked     bool
-	blockedByMe bool
+	id           string
+	private      bool
+	hideAvatar   bool
+	hideStats    bool
+	hidePresence bool
+	blocked      bool
+	blockedByMe  bool
 }
 
 // expectPrivacyBatch expects the batched privacy_settings read, returning one
 // row per privacyBatchRow. It does not expect the friendships read.
 func expectPrivacyBatch(mock sqlmock.Sqlmock, rows ...privacyBatchRow) {
-	set := sqlmock.NewRows([]string{"user_id", "private_profile", "private_hide_avatar", "private_hide_stats", "blocked", "blocked_by_me"})
+	set := sqlmock.NewRows([]string{"user_id", "private_profile", "private_hide_avatar", "private_hide_stats", "show_online_status", "blocked", "blocked_by_me"})
 	for _, r := range rows {
-		set.AddRow(r.id, r.private, r.hideAvatar, r.hideStats, r.blocked, r.blockedByMe)
+		set.AddRow(r.id, r.private, r.hideAvatar, r.hideStats, !r.hidePresence, r.blocked, r.blockedByMe)
 	}
 	mock.ExpectQuery(privacyBatchSettingsRe).WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).WillReturnRows(set)
 }
@@ -71,42 +72,17 @@ func expectMutualFriends(mock sqlmock.Sqlmock, pairs ...[2]string) {
 
 // ──────────────────────────── GetProfiles ────────────────────────────
 
-func TestGetProfiles_Success_NoFilter(t *testing.T) {
-	handler, mock := setupProfilesHandler(t)
+// TestGetProfiles_RejectsUnfiltered guards the mass-enumeration boundary: the
+// public list endpoint must not dump the whole user table. Every real client
+// call carries an id/public_id/username/domain filter.
+func TestGetProfiles_RejectsUnfiltered(t *testing.T) {
+	handler, _ := setupProfilesHandler(t)
 	c, w := newGETContext("/api/v1/profiles", nil)
-
-	rows := sqlmock.NewRows([]string{
-		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
-		"is_online", "last_seen_at",
-		"created_at", "is_remote", "is_anonymous", "is_service",
-		"background_url", "background_variant", "theme_enabled", "theme_tokens",
-	}).AddRow("u1", 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080", nil, false, nil, nil,
-		100, 10, 2, 3, 7, 25, 5, 777, true, time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
-	).AddRow("u1", 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080", nil, false, nil, nil,
-		100, 10, 2, 3, 7, 25, 5, 777, true, time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
-	).AddRow("u2", 42, "user2", "user2", nil, "user2@example.com", "localhost:8080", nil, false, nil, nil,
-		50, 5, 1, 0, 0, 0, 0, 0, false, nil, time.Now(), false, false, false, nil, "banner", false, nil,
-	)
-
-	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*ORDER BY created_at DESC.*LIMIT \$1 OFFSET \$2`).
-		WithArgs(50, 0).
-		WillReturnRows(rows)
-
-	expectPrivacyBatch(mock)
 
 	handler.GetProfiles(c)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", w.Code)
-	}
-
-	var resp models.APIResponse
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("failed to unmarshal: %v", err)
-	}
-	if resp.Error != nil {
-		t.Fatalf("unexpected error: %s", *resp.Error)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for an unfiltered list, got %d: %s", w.Code, w.Body.String())
 	}
 }
 
@@ -196,10 +172,10 @@ func TestGetProfiles_Success_UsernameFilter(t *testing.T) {
 
 func TestGetProfiles_DBError(t *testing.T) {
 	handler, mock := setupProfilesHandler(t)
-	c, w := newGETContext("/api/v1/profiles", nil)
+	c, w := newGETContext("/api/v1/profiles", map[string]string{"id": "eq.u1"})
 
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*`).
-		WithArgs(50, 0).
+		WithArgs("u1", 50, 0).
 		WillReturnError(sqlmock.ErrCancelled)
 
 	handler.GetProfiles(c)
@@ -215,7 +191,7 @@ func TestGetProfiles_DBError(t *testing.T) {
 // mock and turn the request into a 500.
 func TestGetProfiles_BatchPrivacy_NoPerRowQueries(t *testing.T) {
 	handler, mock := setupProfilesHandler(t)
-	c, w := newGETContext("/api/v1/profiles", nil)
+	c, w := newGETContext("/api/v1/profiles", map[string]string{"username": "eq.user"})
 
 	const n = 40
 	rows := sqlmock.NewRows([]string{
@@ -230,8 +206,8 @@ func TestGetProfiles_BatchPrivacy_NoPerRowQueries(t *testing.T) {
 			0, 0, 0, 0, 0, 0, 0, 0, false, nil, time.Now(), false, false, false, nil, "banner", false, nil)
 	}
 
-	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*ORDER BY created_at DESC.*LIMIT \$1 OFFSET \$2`).
-		WithArgs(50, 0).
+	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.username = \$1.*ORDER BY created_at DESC.*LIMIT \$2 OFFSET \$3`).
+		WithArgs("user", 50, 0).
 		WillReturnRows(rows)
 
 	// One batched settings read for all 40 ids — and, the viewer being
@@ -716,7 +692,7 @@ func TestGetProfile_ViewsReceivedCountStrippedForNonFriendOnPrivate(t *testing.T
 
 func TestGetProfiles_EmailsHiddenFromAnonymous(t *testing.T) {
 	handler, mock := setupProfilesHandler(t)
-	c, w := newGETContext("/api/v1/profiles", nil)
+	c, w := newGETContext("/api/v1/profiles", map[string]string{"id": "in.(u1,u2)"})
 
 	rows := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json",
@@ -730,8 +706,8 @@ func TestGetProfiles_EmailsHiddenFromAnonymous(t *testing.T) {
 		50, 5, 1, 0, 0, 0, 0, 0, false, nil, time.Now(), false, false, false, nil, "banner", false, nil,
 	)
 
-	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*ORDER BY created_at DESC.*LIMIT \$1 OFFSET \$2`).
-		WithArgs(50, 0).
+	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id IN \(\$1,\$2\).*ORDER BY created_at DESC.*LIMIT \$3 OFFSET \$4`).
+		WithArgs("u1", "u2", 50, 0).
 		WillReturnRows(rows)
 
 	expectPrivacyBatch(mock)
@@ -924,7 +900,7 @@ func TestUpdateProfile_Success_UpdateAvatar(t *testing.T) {
 	handler, mock := setupProfilesHandler(t)
 
 	claims := &auth.Claims{UserID: testProfileUUID1, Username: "testuser"}
-	avatarURL := "https://example.com/avatar.png"
+	avatarURL := testProfileUUID1 + "/avatar_123.png"
 	body := map[string]interface{}{
 		"avatar_url": avatarURL,
 	}
@@ -1316,5 +1292,20 @@ func TestGetProfiles_BlockerStillSeesTarget(t *testing.T) {
 	}
 	if p["content_hidden"] == true {
 		t.Fatal("content_hidden must stay false for the blocker")
+	}
+}
+
+func TestUpdateProfile_RejectsExternalAvatar(t *testing.T) {
+	handler, _ := setupProfilesHandler(t)
+	claims := &auth.Claims{UserID: testProfileUUID1, Username: "testuser"}
+	body := map[string]interface{}{
+		"avatar_url": "https://evil.example/pixel.png",
+	}
+	c, w := newPUTContext("/api/v1/profiles/u1", body, claims, map[string]string{"id": testProfileUUID1})
+
+	handler.UpdateProfile(c)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for external avatar, got %d: %s", w.Code, w.Body.String())
 	}
 }

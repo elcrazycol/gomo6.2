@@ -1,17 +1,15 @@
 import { useCallback, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Forward, Heart, LayoutGrid } from "lucide-react";
-import { toast } from "sonner";
+import { Forward, LayoutGrid } from "lucide-react";
 
-import { api } from "@/integrations/api/compat";
 import { ProcessedContent } from "@/components/ProcessedContent";
 import { WallAttachments } from "@/components/WallAttachments";
 import { MediaAttachmentsProvider } from "@/components/editor/media/mediaViewContext";
 import { docHasMediaNodes, getDocCover } from "@/components/editor/media/mediaSchema";
 import { isFeatureEnabled } from "@/lib/featureFlags";
-import { hapticSelect } from "@/lib/haptics";
 import { ActionButton } from "@/components/WallActionButton";
+import { LikeButton } from "@/components/LikeButton";
 import { ShareSheet } from "@/components/share/ShareSheet";
 import { FavoriteButton } from "@/components/FavoriteButton";
 import {
@@ -73,9 +71,6 @@ export const FeedWallPostCard = ({
   // own page.
   const teaserMode = needsPostTeaser(post.content_json, post.content);
 
-  const [likesCount, setLikesCount] = useState(post.likes_count ?? 0);
-  const [isLiked, setIsLiked] = useState(Boolean(post.liked_by_viewer));
-  const [isLiking, setIsLiking] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
 
   const handleOpenPost = useCallback(() => {
@@ -87,35 +82,6 @@ export const FeedWallPostCard = ({
     // post opens as a draggable overlay over it.
     navigate(postPath, { state: { wallPost: post, backgroundLocation: location } });
   }, [navigate, post, postPath, location]);
-
-  const handleLikeToggle = async () => {
-    if (!currentUserId || isLiking) return;
-    setIsLiking(true);
-    try {
-      if (isLiked) {
-        const { error } = await api
-          .from("profile_wall_post_likes")
-          .delete()
-          .eq("post_id", post.id)
-          .eq("user_id", currentUserId);
-        if (error) throw error;
-        setIsLiked(false);
-        setLikesCount((prev) => Math.max(0, prev - 1));
-      } else {
-        const { error } = await api
-          .from("profile_wall_post_likes")
-          .insert({ post_id: post.id, user_id: currentUserId });
-        if (error) throw error;
-        setIsLiked(true);
-        setLikesCount((prev) => prev + 1);
-      }
-    } catch (err) {
-      console.error("Error toggling wall like:", err);
-      toast.error("Не удалось изменить лайк");
-    } finally {
-      setIsLiking(false);
-    }
-  };
 
   return (
     <>
@@ -187,17 +153,13 @@ export const FeedWallPostCard = ({
         />
         {currentUserId && <FavoriteButton itemType="wall_post" itemId={post.id} />}
         <div className="ml-auto">
-          <ActionButton
-            minimal
-            prominent
-            icon={<Heart className={`h-4 w-4 ${isLiked ? "fill-current" : ""}`} />}
-            label="Нравится"
-            count={likesCount}
-            active={isLiked}
-            disabled={!currentUserId}
-            loading={isLiking}
-            onPointerDown={hapticSelect}
-            onClick={handleLikeToggle}
+          <LikeButton
+            kind="wall"
+            postId={post.id}
+            currentUserId={currentUserId}
+            postAuthorId={post.author_id}
+            initialLikesCount={post.likes_count ?? 0}
+            initialUserLiked={Boolean(post.liked_by_viewer)}
           />
         </div>
       </PostCardActions>

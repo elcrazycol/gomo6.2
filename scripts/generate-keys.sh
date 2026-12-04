@@ -64,6 +64,7 @@ say() {
 # ── Generate candidates ─────────────────────────────────────────────────────
 JWT_SECRET=$(gen_hex 32)
 FEDERATION_KEY=$(gen_hex 16)
+IP_HASH_SECRET=$(gen_hex 32)
 MESSENGER_ENCRYPTION_KEY=$(gen_hex 32)
 REDIS_PASSWORD=$(gen_hex 16)
 GARAGE_RPC_SECRET=$(gen_hex 32)
@@ -117,6 +118,7 @@ if [ "$QUIET" = false ]; then
     say "${CYAN}🔑 Generating secure keys...${NC}"
     say "  ${GREEN}✓${NC} JWT_SECRET              (64 hex chars)"
     say "  ${GREEN}✓${NC} FEDERATION_KEY          (32 hex chars)"
+    say "  ${GREEN}✓${NC} IP_HASH_SECRET           (64 hex chars)"
     say "  ${GREEN}✓${NC} MESSENGER_ENCRYPTION_KEY (64 hex chars)"
     say "  ${GREEN}✓${NC} REDIS_PASSWORD           (32 hex chars)"
     say "  ${GREEN}✓${NC} POSTGRES_PASSWORD        (64 hex chars)"
@@ -145,6 +147,9 @@ JWT_SECRET=${JWT_SECRET}
 
 # Federation key for ActivityPub interop (16 bytes)
 FEDERATION_KEY=${FEDERATION_KEY}
+
+# HMAC key for rate-limit buckets — client IPs are never stored raw.
+IP_HASH_SECRET=${IP_HASH_SECRET}
 
 # ── Environment ─────────────────────────────────────────────────────────────
 ENVIRONMENT=production
@@ -199,6 +204,7 @@ ${key}=${value}"
 
 set_or_add "JWT_SECRET" "$JWT_SECRET"
 set_or_add "FEDERATION_KEY" "$FEDERATION_KEY"
+set_or_add "IP_HASH_SECRET" "$IP_HASH_SECRET"
 set_or_add "MESSENGER_ENCRYPTION_KEY" "$MESSENGER_ENCRYPTION_KEY"
 set_or_add "REDIS_PASSWORD" "$REDIS_PASSWORD"
 set_or_add "POSTGRES_PASSWORD" "$POSTGRES_PASSWORD"

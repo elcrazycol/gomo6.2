@@ -20,8 +20,6 @@ import { PROFILE_CACHE_INVALIDATE_EVENT, profileCacheInvalidateUserId } from "@/
 
 export interface ProfileSummaryCustomization {
   username_css?: string | null;
-  profile_badge_text?: string | null;
-  profile_badge_css?: string | null;
   background_url?: string | null;
   background_variant?: string | null;
   [key: string]: unknown;

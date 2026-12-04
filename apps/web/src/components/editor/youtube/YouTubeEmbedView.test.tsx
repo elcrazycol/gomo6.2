@@ -8,7 +8,10 @@ describe("YouTubeEmbedView", () => {
     const { container } = render(<YouTubeEmbedView videoId="dQw4w9WgXcQ" />);
 
     expect(container.querySelector("iframe")).toBeNull();
-    expect(container.querySelector("img")?.getAttribute("src")).toContain("i.ytimg.com/vi/dQw4w9WgXcQ");
+    const thumb = container.querySelector("img")?.getAttribute("src") ?? "";
+    expect(thumb).toContain("/api/v1/media/proxy");
+    expect(thumb).toContain("i.ytimg.com");
+    expect(thumb).toContain("dQw4w9WgXcQ");
 
     fireEvent.click(screen.getByRole("button", { name: /Воспроизвести/ }));
 

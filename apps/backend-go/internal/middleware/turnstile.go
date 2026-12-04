@@ -40,9 +40,8 @@ func VerifyTurnstile(c *gin.Context, token, expectedAction string) bool {
 	form := url.Values{}
 	form.Set("secret", secret)
 	form.Set("response", token)
-	if ip := c.ClientIP(); ip != "" {
-		form.Set("remoteip", ip)
-	}
+	// Do not send remoteip: Cloudflare does not need the visitor's address to
+	// verify the token, and forwarding it would export PII to a third party.
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	resp, err := client.PostForm(turnstileSiteverifyURL, form)

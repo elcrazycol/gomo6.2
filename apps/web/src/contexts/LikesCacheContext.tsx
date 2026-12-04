@@ -9,10 +9,12 @@ interface LikeData {
   customEmojiId?: string | null;
 }
 
+export type LikeKind = "post" | "thread" | "wall";
+
 interface LikesCacheContextType {
-  getLikeData: (postId: string, isThread: boolean) => LikeData | null;
-  loadLikeData: (postId: string, userId: string | null, isThread: boolean) => Promise<LikeData>;
-  loadLikeDataBatch: (postIds: string[], userId: string | null, isThread: boolean) => Promise<void>;
+  getLikeData: (postId: string, isThread: boolean, kind?: LikeKind) => LikeData | null;
+  loadLikeData: (postId: string, userId: string | null, isThread: boolean, kind?: LikeKind) => Promise<LikeData>;
+  loadLikeDataBatch: (postIds: string[], userId: string | null, isThread: boolean, kind?: LikeKind) => Promise<void>;
   updateLikeData: (
     postId: string,
     isThread: boolean,
@@ -20,6 +22,7 @@ interface LikesCacheContextType {
     count: number,
     reactionEmoji?: string | null,
     customEmojiId?: string | null,
+    kind?: LikeKind,
   ) => void;
   clearCache: () => void;
 }
@@ -28,6 +31,14 @@ const LikesCacheContext = createContext<LikesCacheContextType | undefined>(undef
 
 const CACHE_TTL = 30000; // 30 seconds
 const MAX_CACHE_SIZE = 200;
+
+// Wall posts share the same semantics as posts/threads; `kind` is only needed
+// for the wall variant so the legacy boolean signature keeps working.
+const resolveLikeKind = (isThread: boolean, kind?: LikeKind): LikeKind =>
+  kind ?? (isThread ? "thread" : "post");
+
+const getCacheKey = (postId: string, isThread: boolean, kind?: LikeKind) =>
+  `${resolveLikeKind(isThread, kind)}:${postId}`;
 
 export const LikesCacheProvider = ({ children }: { children: ReactNode }) => {
   const [cache, setCache] = useState<Map<string, LikeData>>(new Map());
@@ -47,13 +58,11 @@ export const LikesCacheProvider = ({ children }: { children: ReactNode }) => {
   // parent preload effect, so a preload alone cannot prevent the per-item
   // storm. Coalescing fixes it structurally: N buttons → 1 request.
   const coalesceWaiters = useRef(new Map<string, Array<(d: LikeData) => void>>());
-  const coalesceMeta = useRef(new Map<string, { userId: string | null; isThread: boolean }>());
+  const coalesceMeta = useRef(new Map<string, { userId: string | null; isThread: boolean; kind: LikeKind }>());
   const coalesceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const getCacheKey = (postId: string, isThread: boolean) => `${isThread ? 'thread' : 'post'}:${postId}`;
-
-  const getLikeData = useCallback((postId: string, isThread: boolean): LikeData | null => {
-    const key = getCacheKey(postId, isThread);
+  const getLikeData = useCallback((postId: string, isThread: boolean, kind?: LikeKind): LikeData | null => {
+    const key = getCacheKey(postId, isThread, kind);
     const cached = cache.get(key);
 
     if (!cached) return null;
@@ -79,7 +88,8 @@ export const LikesCacheProvider = ({ children }: { children: ReactNode }) => {
   const fetchBatchData = useCallback(async (
     postIds: string[],
     userId: string | null,
-    isThread: boolean
+    isThread: boolean,
+    kind?: LikeKind,
   ): Promise<Array<{
     id: string;
     count: number;
@@ -87,6 +97,7 @@ export const LikesCacheProvider = ({ children }: { children: ReactNode }) => {
     reactionEmoji?: string | null;
     customEmojiId?: string | null;
   }>> => {
+    const kindValue = resolveLikeKind(isThread, kind);
     // Deduplicate. Ids already present in the cache are still returned (from
     // the cache) so coalescing waiters always resolve with real data instead
     // of zeros — e.g. if updateLikeData ran between queueing and the flush.
@@ -100,7 +111,7 @@ export const LikesCacheProvider = ({ children }: { children: ReactNode }) => {
       customEmojiId?: string | null;
     }> = [];
     for (const id of uniqueIds) {
-      const cached = getLikeData(id, isThread);
+      const cached = getLikeData(id, isThread, kindValue);
       if (cached) {
         cachedFetched.push({
           id,
@@ -115,7 +126,7 @@ export const LikesCacheProvider = ({ children }: { children: ReactNode }) => {
     }
     if (ids.length === 0) return cachedFetched;
 
-    const key = `batch:${isThread ? 'thread' : 'post'}:${ids.join(',')}:${userId || 'anon'}`;
+    const key = `batch:${kindValue}:${ids.join(',')}:${userId || 'anon'}`;
     const pending = pendingBatchRequests.current.get(key);
     if (pending) {
       try { await pending; } catch { /* noop */ }
@@ -130,9 +141,14 @@ export const LikesCacheProvider = ({ children }: { children: ReactNode }) => {
       customEmojiId?: string | null;
     }>> => {
       try {
-        const batchFunction = isThread ? 'get_thread_likes_batch' : 'get_post_likes_batch';
+        const batchFunction = kindValue === 'wall'
+          ? 'get_wall_post_likes_batch'
+          : kindValue === 'thread'
+            ? 'get_thread_likes_batch'
+            : 'get_post_likes_batch';
+        const idsParam = kindValue === 'thread' ? 'thread_ids' : 'post_ids';
         const { data: items } = await api.rpc(batchFunction, {
-          [isThread ? 'thread_ids' : 'post_ids']: ids.join(','),
+          [idsParam]: ids.join(','),
           user_uuid: userId || ''
         }) as {
           data?: Array<{
@@ -156,9 +172,9 @@ export const LikesCacheProvider = ({ children }: { children: ReactNode }) => {
         setCache(prev => {
           const next = new Map(prev);
           for (const item of items || []) {
-            const id = isThread ? item.thread_id : item.post_id;
+            const id = kindValue === 'thread' ? item.thread_id : item.post_id;
             if (!id) continue;
-            const itemKey = getCacheKey(id, isThread);
+            const itemKey = getCacheKey(id, isThread, kindValue);
             // Keep the newest data if something was written while we fetched
             const existing = next.get(itemKey);
             if (existing && existing.timestamp > now) continue;
@@ -196,14 +212,15 @@ export const LikesCacheProvider = ({ children }: { children: ReactNode }) => {
   const loadLikeDataBatch = useCallback(async (
     postIds: string[],
     userId: string | null,
-    isThread: boolean
+    isThread: boolean,
+    kind?: LikeKind,
   ): Promise<void> => {
-    await fetchBatchData(postIds, userId, isThread);
+    await fetchBatchData(postIds, userId, isThread, kind);
   }, [fetchBatchData]);
 
-  // Flush the coalescing queue: group queued ids by (isThread, userId) and
-  // fetch each group with a single batch RPC, then resolve every waiter with
-  // the fetched data (the cache state is not yet readable in this closure).
+  // Flush the coalescing queue: group queued ids by (kind, userId) and fetch
+  // each group with a single batch RPC, then resolve every waiter with the
+  // fetched data (the cache state is not yet readable in this closure).
   const flushCoalesce = useCallback(async () => {
     if (coalesceTimer.current !== null) {
       clearTimeout(coalesceTimer.current);
@@ -215,18 +232,18 @@ export const LikesCacheProvider = ({ children }: { children: ReactNode }) => {
     coalesceWaiters.current = new Map();
     coalesceMeta.current = new Map();
 
-    // Group by (isThread, userId) → one batch RPC per group.
-    const groups = new Map<string, { userId: string | null; isThread: boolean; ids: string[] }>();
+    // Group by (kind, userId) → one batch RPC per group.
+    const groups = new Map<string, { userId: string | null; isThread: boolean; kind: LikeKind; ids: string[] }>();
     for (const [key] of waitersMap) {
       const colonIdx = key.indexOf(':');
-      const type = key.slice(0, colonIdx);
+      const type = key.slice(0, colonIdx) as LikeKind;
       const id = key.slice(colonIdx + 1);
       const meta = metaMap.get(key);
       if (!meta) continue;
       const gk = `${type}:${meta.userId || 'anon'}`;
       let group = groups.get(gk);
       if (!group) {
-        group = { userId: meta.userId, isThread: type === 'thread', ids: [] };
+        group = { userId: meta.userId, isThread: type === 'thread', kind: type, ids: [] };
         groups.set(gk, group);
       }
       group.ids.push(id);
@@ -240,9 +257,9 @@ export const LikesCacheProvider = ({ children }: { children: ReactNode }) => {
       customEmojiId?: string | null;
     }> = {};
     for (const group of groups.values()) {
-      const fetched = await fetchBatchData(group.ids, group.userId, group.isThread);
+      const fetched = await fetchBatchData(group.ids, group.userId, group.isThread, group.kind);
       for (const item of fetched) {
-        results[item.id] = {
+        results[`${group.kind}:${item.id}`] = {
           count: item.count,
           isLiked: item.isLiked,
           reactionEmoji: item.reactionEmoji,
@@ -254,9 +271,7 @@ export const LikesCacheProvider = ({ children }: { children: ReactNode }) => {
     // Resolve waiters with the fetched data; fall back to zeros if missing.
     const now = Date.now();
     for (const [key, resolvers] of waitersMap) {
-      const colonIdx = key.indexOf(':');
-      const id = key.slice(colonIdx + 1);
-      const res = results[id] ?? { count: 0, isLiked: false, reactionEmoji: null, customEmojiId: null };
+      const res = results[key] ?? { count: 0, isLiked: false, reactionEmoji: null, customEmojiId: null };
       const data: LikeData = { ...res, timestamp: now };
       for (const resolve of resolvers) resolve(data);
       pendingRequests.current.delete(key);
@@ -266,12 +281,13 @@ export const LikesCacheProvider = ({ children }: { children: ReactNode }) => {
   const loadLikeData = useCallback(async (
     postId: string,
     userId: string | null,
-    isThread: boolean
+    isThread: boolean,
+    kind?: LikeKind,
   ): Promise<LikeData> => {
-    const key = getCacheKey(postId, isThread);
+    const key = getCacheKey(postId, isThread, kind);
 
     // Check cache first
-    const cached = getLikeData(postId, isThread);
+    const cached = getLikeData(postId, isThread, kind);
     if (cached) return cached;
 
     // Check if request is already pending (queued for this tick's batch)
@@ -284,7 +300,11 @@ export const LikesCacheProvider = ({ children }: { children: ReactNode }) => {
       const waiters = coalesceWaiters.current.get(key) || [];
       waiters.push(resolve);
       coalesceWaiters.current.set(key, waiters);
-      coalesceMeta.current.set(key, { userId, isThread });
+      coalesceMeta.current.set(key, {
+        userId,
+        isThread,
+        kind: resolveLikeKind(isThread, kind),
+      });
       if (coalesceTimer.current === null) {
         coalesceTimer.current = setTimeout(() => { void flushCoalesce(); }, 0);
       }
@@ -301,8 +321,9 @@ export const LikesCacheProvider = ({ children }: { children: ReactNode }) => {
     count: number,
     reactionEmoji?: string | null,
     customEmojiId?: string | null,
+    kind?: LikeKind,
   ) => {
-    const key = getCacheKey(postId, isThread);
+    const key = getCacheKey(postId, isThread, kind);
     setCache(prev => {
       const next = new Map(prev);
       next.set(key, {

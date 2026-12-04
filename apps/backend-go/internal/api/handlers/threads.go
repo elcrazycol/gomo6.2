@@ -257,15 +257,16 @@ func (h *ThreadsHandler) GetThreads(c *gin.Context) {
 		args = append(args, uid)
 	}
 
-	// Private profile: hide threads from non-friends
+	// Private profile: hide threads from non-friends (unless the owner turned
+	// private_hide_threads off, which the shared helper honours).
 	if threadOwnerID != "" {
 		viewerID := h.getUserIDFromRequest(c)
-		canView, err := privacy.CanViewUserContent(h.db, viewerID, threadOwnerID)
+		hidden, err := privacy.ContentHiddenIDs(h.db, viewerID, []string{threadOwnerID})
 		if err != nil {
 			httpx.ServerError(c, "handler error", err)
 			return
 		}
-		if !canView {
+		if hidden[threadOwnerID] {
 			emptyCount := 0
 			c.JSON(http.StatusOK, models.APIResponse{Success: true, Data: []models.ThreadWithBoards{}, Count: &emptyCount})
 			return
@@ -509,6 +510,41 @@ func (h *ThreadsHandler) GetThreads(c *gin.Context) {
 		threads = append(threads, thread)
 	}
 
+	// Drop threads authored by users whose forum content is private
+	// (private_profile + private_hide_threads). The /threads?user_id gate was
+	// not enough: the same rows were still listed through board feeds, global
+	// sections and public_id lookups.
+	viewerID := h.getUserIDFromRequest(c)
+	threadAuthorIDs := make([]string, 0, len(threads))
+	seenThreadAuthors := make(map[string]struct{}, len(threads))
+	for i := range threads {
+		if threads[i].UserID == nil || *threads[i].UserID == "" {
+			continue
+		}
+		if _, ok := seenThreadAuthors[*threads[i].UserID]; ok {
+			continue
+		}
+		seenThreadAuthors[*threads[i].UserID] = struct{}{}
+		threadAuthorIDs = append(threadAuthorIDs, *threads[i].UserID)
+	}
+	if threadOwnerID == "" && len(threadAuthorIDs) > 0 {
+		hidden, err := privacy.ContentHiddenIDs(h.db, viewerID, threadAuthorIDs)
+		if err != nil {
+			httpx.ServerError(c, "handler error", err)
+			return
+		}
+		if len(hidden) > 0 {
+			kept := threads[:0]
+			for i := range threads {
+				if threads[i].UserID != nil && hidden[*threads[i].UserID] {
+					continue
+				}
+				kept = append(kept, threads[i])
+			}
+			threads = kept
+		}
+	}
+
 	// Author avatars honor private_hide_avatar for non-friends — on public
 	// and private profiles alike. Only authors that actually carry an avatar
 	// need the visibility lookup; rows without one are skipped entirely.
@@ -621,7 +657,15 @@ func (h *ThreadsHandler) GetThread(c *gin.Context) {
 	// erased profile page.
 	viewerID := h.getUserIDFromRequest(c)
 	if thread.UserID != nil && *thread.UserID != "" && *thread.UserID != viewerID {
-		if blocked, blockErr := privacy.BlockedBy(h.db, *thread.UserID, viewerID); blockErr == nil && blocked {
+		// One batched helper covers both a block held by the author and a
+		// private profile with private_hide_threads. A direct link must behave
+		// exactly like the listings: nonexistent, not partially visible.
+		hidden, viewErr := privacy.ContentHiddenIDs(h.db, viewerID, []string{*thread.UserID})
+		if viewErr != nil {
+			httpx.ServerError(c, "handler error", viewErr)
+			return
+		}
+		if hidden[*thread.UserID] {
 			c.JSON(http.StatusNotFound, models.ErrorResponse("Thread not found"))
 			return
 		}

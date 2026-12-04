@@ -242,21 +242,34 @@ type reactionDetails struct {
 }
 
 type reactionTarget struct {
-	table       string
-	idColumn    string
+	table    string
+	idColumn string
+	// ownerSelect returns two values: the content's author (like recipient)
+	// and a related ID — the thread for a post, the owner for a wall post.
 	ownerSelect string
 	cacheName   string
+	// kind selects the visibility rule, notification shape and achievement
+	// entity type: "post", "thread" or "wall_post".
+	kind string
 }
 
 var postReactionTarget = reactionTarget{
 	table: "post_likes", idColumn: "post_id",
 	ownerSelect: "SELECT user_id, thread_id FROM posts WHERE id = $1",
 	cacheName:   "post",
+	kind:        "post",
 }
 var threadReactionTarget = reactionTarget{
 	table: "thread_likes", idColumn: "thread_id",
 	ownerSelect: "SELECT user_id, id FROM threads WHERE id = $1",
 	cacheName:   "thread",
+	kind:        "thread",
+}
+var wallPostReactionTarget = reactionTarget{
+	table: "profile_wall_post_likes", idColumn: "post_id",
+	ownerSelect: "SELECT user_id, author_id FROM profile_wall_posts WHERE id = $1",
+	cacheName:   "wall_post",
+	kind:        "wall_post",
 }
 
 func (h *RPCHandler) SetPostReaction(c *gin.Context) {
@@ -265,6 +278,10 @@ func (h *RPCHandler) SetPostReaction(c *gin.Context) {
 
 func (h *RPCHandler) SetThreadReaction(c *gin.Context) {
 	h.setContentReaction(c, threadReactionTarget)
+}
+
+func (h *RPCHandler) SetWallPostReaction(c *gin.Context) {
+	h.setContentReaction(c, wallPostReactionTarget)
 }
 
 func (h *RPCHandler) setContentReaction(c *gin.Context, target reactionTarget) {
@@ -360,6 +377,10 @@ func (h *RPCHandler) DeleteThreadReaction(c *gin.Context) {
 	h.deleteContentReaction(c, threadReactionTarget)
 }
 
+func (h *RPCHandler) DeleteWallPostReaction(c *gin.Context) {
+	h.deleteContentReaction(c, wallPostReactionTarget)
+}
+
 func (h *RPCHandler) deleteContentReaction(c *gin.Context, target reactionTarget) {
 	userID := httpx.AuthenticatedUserID(c)
 	if userID == "" {
@@ -406,6 +427,16 @@ func (h *RPCHandler) deleteContentReaction(c *gin.Context, target reactionTarget
 }
 
 func (h *RPCHandler) contentReactionVisible(target reactionTarget, contentID, viewerID string) (bool, error) {
+	if target.kind == "wall_post" {
+		var ownerID string
+		if err := h.db.QueryRow(`SELECT user_id FROM profile_wall_posts WHERE id = $1`, contentID).Scan(&ownerID); err != nil {
+			if err == sql.ErrNoRows {
+				return false, nil
+			}
+			return false, err
+		}
+		return privacy.CanViewWall(h.db, viewerID, ownerID)
+	}
 	predicate, visibilityArgs := rpcLikesVisibilityPredicate(viewerID, 2)
 	args := []interface{}{contentID}
 	args = append(args, visibilityArgs...)
@@ -435,7 +466,7 @@ func (h *RPCHandler) contentReactionVisible(target reactionTarget, contentID, vi
 	return visible, err
 }
 
-func (h *RPCHandler) emitReactionLikeEffects(target reactionTarget, contentID, threadID, authorID, userID string) {
+func (h *RPCHandler) emitReactionLikeEffects(target reactionTarget, contentID, relatedID, authorID, userID string) {
 	h.recomputeStatsFn(h.db, authorID)
 	h.recomputeStatsFn(h.db, userID)
 
@@ -443,39 +474,62 @@ func (h *RPCHandler) emitReactionLikeEffects(target reactionTarget, contentID, t
 		actor := ""
 		_ = h.db.QueryRow(`SELECT username FROM users WHERE id = $1`, userID).Scan(&actor)
 		params := &models.NotificationParams{Actor: actor}
-		var relatedPostID *string
-		var relatedThreadID *string
-		if target.cacheName == "post" {
-			relatedPostID = &contentID
-			if threadID != "" {
-				relatedThreadID = &threadID
-			}
+		if target.kind == "wall_post" {
+			// Wall reactions reuse the existing wall_post_like notification
+			// (grouped client-side, same deep-link target on the wall post).
+			_, _ = h.notif.CreateWallNotification(notifications.CreateParams{
+				RecipientID:       authorID,
+				Type:              "wall_post_like",
+				Params:            params,
+				RelatedWallPostID: &contentID,
+				WallOwnerID:       stringPointer(relatedID),
+				ActorID:           &userID,
+			})
 		} else {
-			relatedThreadID = &contentID
+			var relatedPostID *string
+			var relatedThreadID *string
+			if target.cacheName == "post" {
+				relatedPostID = &contentID
+				if relatedID != "" {
+					relatedThreadID = &relatedID
+				}
+			} else {
+				relatedThreadID = &contentID
+			}
+			_, _ = h.notif.CreateNotification(notifications.CreateParams{
+				RecipientID:     authorID,
+				Type:            "like",
+				Params:          params,
+				RelatedThreadID: relatedThreadID,
+				RelatedPostID:   relatedPostID,
+				ActorID:         &userID,
+			})
 		}
-		_, _ = h.notif.CreateNotification(notifications.CreateParams{
-			RecipientID:     authorID,
-			Type:            "like",
-			Params:          params,
-			RelatedThreadID: relatedThreadID,
-			RelatedPostID:   relatedPostID,
-			ActorID:         &userID,
-		})
 	}
 
-	entityType := target.cacheName
+	entityType := target.kind
 	achievements.EmitAchievementTarget(h.achEngine, userID, achievements.EventLikeGiven, entityType, contentID)
 	if authorID != "" && authorID != userID {
 		achievements.EmitAchievementTarget(h.achEngine, authorID, achievements.EventLikeReceived, entityType, contentID)
 	}
 }
 
-func (h *RPCHandler) invalidateReactionCache(target reactionTarget, contentID, threadID string) {
+func (h *RPCHandler) invalidateReactionCache(target reactionTarget, contentID, relatedID string) {
 	if h.redis == nil {
 		return
 	}
+	if target.kind == "wall_post" {
+		cache.InvalidateCacheForWallPost(h.redis, contentID)
+		cache.InvalidateByPattern(h.redis, "data:/api/v1/profile_wall_post_likes*post_id=eq."+contentID+"*")
+		cache.InvalidateByPattern(h.redis, "data:/api/v1/profile_wall_post_likes*")
+		if relatedID != "" {
+			cache.InvalidateCacheForProfileWall(h.redis, relatedID)
+		}
+		cache.InvalidateCacheForFeed(h.redis)
+		return
+	}
 	if target.cacheName == "post" {
-		cache.InvalidateCacheForPostLike(h.redis, contentID, threadID)
+		cache.InvalidateCacheForPostLike(h.redis, contentID, relatedID)
 		cache.InvalidateByPattern(h.redis, "data:/api/v1/posts/"+contentID+"/reactions*")
 	} else {
 		cache.InvalidateCacheForThreadLike(h.redis, contentID)
@@ -489,6 +543,10 @@ func (h *RPCHandler) GetPostReactionDetails(c *gin.Context) {
 
 func (h *RPCHandler) GetThreadReactionDetails(c *gin.Context) {
 	h.getReactionDetails(c, threadReactionTarget)
+}
+
+func (h *RPCHandler) GetWallPostReactionDetails(c *gin.Context) {
+	h.getReactionDetails(c, wallPostReactionTarget)
 }
 
 func (h *RPCHandler) getReactionDetails(c *gin.Context, target reactionTarget) {
@@ -506,6 +564,9 @@ func (h *RPCHandler) getReactionDetails(c *gin.Context, target reactionTarget) {
 	ownerQuery := strings.Replace(target.ownerSelect, ", thread_id", "", 1)
 	if target.cacheName == "thread" {
 		ownerQuery = "SELECT user_id FROM threads WHERE id = $1"
+	}
+	if target.kind == "wall_post" {
+		ownerQuery = "SELECT author_id FROM profile_wall_posts WHERE id = $1"
 	}
 	if err := h.db.QueryRow(ownerQuery, contentID).Scan(&authorID); err != nil {
 		if err == sql.ErrNoRows {

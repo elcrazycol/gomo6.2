@@ -7,9 +7,10 @@ import { PROFILE_CACHE_INVALIDATE_EVENT } from "@/utils/profileCacheEvents";
 
 export interface ProfileCustomization {
   username_css: string | null;
-  profile_badge_text: string | null;
-  profile_badge_css: string | null;
   background_url: string | null;
+  /** «QR-код профиля» skin: card colour + custom emoji wallpaper id. */
+  qr_color?: string | null;
+  qr_emoji_id?: string | null;
 }
 
 /**
@@ -31,8 +32,20 @@ export const getProfileCustomization = async (userId: string): Promise<ProfileCu
   return (summary?.customization as ProfileCustomization | null) ?? null;
 };
 
+/** A `background`/`background-image` value that paints a gradient. */
+const GRADIENT_VALUE_RE = /^\s*(?:repeating-)?(?:linear|radial|conic)-gradient\(/i;
+const isGradientValue = (value: string): boolean => GRADIENT_VALUE_RE.test(value);
+
 export const parseCssToStyle = (css: string): React.CSSProperties => {
   const style: React.CSSProperties = {};
+  // Gradient text needs `background-clip: text` to be re-asserted on EVERY
+  // render. Applying the gradient through the `background` shorthand is what
+  // broke it: when React updates that shorthand, the browser resets
+  // `background-clip` to `border-box`, and the clip value itself did not
+  // change — so React never re-applied it and the gradient painted the whole
+  // box behind the text. Longhands (`background-image`) do not reset the clip,
+  // and forcing the clip here makes the guarantee independent of the saved CSS.
+  let gradientText = false;
 
   if (!css) return style;
 
@@ -61,9 +74,16 @@ export const parseCssToStyle = (css: string): React.CSSProperties => {
     } else if (reactProperty === 'webkitTextFillColor') {
       style.WebkitTextFillColor = value as string;
     } else if (reactProperty === 'background') {
-      style.background = value;
+      // Never write the shorthand: it resets the text clip on update.
+      if (isGradientValue(value)) {
+        style.backgroundImage = value;
+        gradientText = true;
+      } else {
+        style.backgroundColor = value;
+      }
     } else if (reactProperty === 'backgroundImage') {
       style.backgroundImage = value;
+      if (isGradientValue(value)) gradientText = true;
     } else if (reactProperty === 'backgroundColor') {
       style.backgroundColor = value;
     } else if (reactProperty === 'color') {
@@ -78,6 +98,14 @@ export const parseCssToStyle = (css: string): React.CSSProperties => {
       (style as Record<string, string | undefined>)[reactProperty] = value;
     }
   });
+
+  if (gradientText) {
+    // Both prefixed and standard, plus a transparent fill on both engines.
+    style.WebkitBackgroundClip = 'text';
+    style.backgroundClip = 'text';
+    style.WebkitTextFillColor = 'transparent';
+    style.color = 'transparent';
+  }
 
   return style;
 };

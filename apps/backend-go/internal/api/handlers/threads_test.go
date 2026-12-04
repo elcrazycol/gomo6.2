@@ -35,7 +35,8 @@ func TestGetThreads_HidesAvatarForHiddenAuthor(t *testing.T) {
 		WithArgs(50, 0).
 		WillReturnRows(rows)
 
-	// Public profile, avatar hidden from non-friends.
+	// Author content is public, avatar is hidden from non-friends.
+	expectContentHidden(mock)
 	expectPrivacyBatch(mock, privacyBatchRow{id: "author-1", hideAvatar: true})
 
 	handler.GetThreads(c)
@@ -90,6 +91,7 @@ func TestGetThreads_Success_NoFilter(t *testing.T) {
 		WithArgs(50, 0).
 		WillReturnRows(rows)
 
+	expectContentHidden(mock)
 	handler.GetThreads(c)
 
 	if w.Code != http.StatusOK {
@@ -131,6 +133,7 @@ func TestGetThreads_Success_WithBoardFilter(t *testing.T) {
 		WithArgs("b1", 50, 0).
 		WillReturnRows(rows)
 
+	expectContentHidden(mock)
 	handler.GetThreads(c)
 
 	if w.Code != http.StatusOK {
@@ -209,18 +212,9 @@ func TestGetThreads_PrivateProfile_NonFriend_GetsEmpty(t *testing.T) {
 	handler, mock := setupThreadsHandler(t)
 	c, w := newGETContextWithClaims("/api/v1/threads?user_id=eq.privateUser", nil, &auth.Claims{UserID: "stranger"})
 
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM user_blocks WHERE blocker_id = \$1 AND blocked_id = \$2\)`).
-		WithArgs("privateUser", "stranger").
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
-	// GetPrivacySettings: private_profile = true.
-	mock.ExpectQuery(`SELECT COALESCE\(private_profile, false\).*FROM privacy_settings WHERE user_id = \$1`).
-		WithArgs("privateUser").
-		WillReturnRows(privacySettingsRow(true))
-
-	// Not a mutual friend → CanViewUserContent=false → empty response.
-	mock.ExpectQuery(`SELECT EXISTS`).
-		WithArgs("stranger", "privateUser").
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	// Not a mutual friend → hidden → empty response (no list query).
+	expectContentHidden(mock, "privateUser")
+	expectContentHiddenFriends(mock)
 
 	handler.GetThreads(c)
 
@@ -248,17 +242,9 @@ func TestGetThreads_PrivateProfile_MutualFriend_SeesThreads(t *testing.T) {
 	handler, mock := setupThreadsHandler(t)
 	c, w := newGETContextWithClaims("/api/v1/threads?user_id=eq.privateUser", nil, &auth.Claims{UserID: "friend"})
 
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM user_blocks WHERE blocker_id = \$1 AND blocked_id = \$2\)`).
-		WithArgs("privateUser", "friend").
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
-	mock.ExpectQuery(`SELECT COALESCE\(private_profile, false\).*FROM privacy_settings WHERE user_id = \$1`).
-		WithArgs("privateUser").
-		WillReturnRows(privacySettingsRow(true))
-
-	// Mutual friend → CanViewUserContent=true → the thread query runs.
-	mock.ExpectQuery(`SELECT EXISTS`).
-		WithArgs("friend", "privateUser").
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	// Mutual friend → not hidden → the thread query runs.
+	expectContentHidden(mock, "privateUser")
+	expectContentHiddenFriends(mock, [2]string{"privateUser", "friend"})
 
 	rows := sqlmock.NewRows(threadRowColumns).AddRow(
 		"t1", 315, "b1", nil, nil, nil, "privateUser", "Thread Title", "Thread content", nil,
@@ -296,13 +282,8 @@ func TestGetThreads_PublicProfile_AnyViewerSeesThreads(t *testing.T) {
 	handler, mock := setupThreadsHandler(t)
 	c, w := newGETContextWithClaims("/api/v1/threads?user_id=eq.publicUser", nil, &auth.Claims{UserID: "viewer"})
 
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM user_blocks WHERE blocker_id = \$1 AND blocked_id = \$2\)`).
-		WithArgs("publicUser", "viewer").
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
-	// GetPrivacySettings: private_profile = false → no friendship check needed.
-	mock.ExpectQuery(`SELECT COALESCE\(private_profile, false\).*FROM privacy_settings WHERE user_id = \$1`).
-		WithArgs("publicUser").
-		WillReturnRows(privacySettingsRow(false))
+	// Public profile → the gate resolves to "not hidden" (no rows).
+	expectContentHidden(mock)
 
 	rows := sqlmock.NewRows(threadRowColumns).AddRow(
 		"t1", 315, "b1", nil, nil, nil, "publicUser", "Thread Title", "Thread content", nil,
@@ -359,6 +340,7 @@ func TestGetThread_Success(t *testing.T) {
 		WithArgs("550e8400-e29b-41d4-a716-446655440000").
 		WillReturnRows(row)
 
+	expectContentHidden(mock)
 	handler.GetThread(c)
 
 	if w.Code != http.StatusOK {
@@ -666,6 +648,7 @@ func TestGetThread_ByPublicID(t *testing.T) {
 		WithArgs(int64(315)).
 		WillReturnRows(row)
 
+	expectContentHidden(mock)
 	handler.GetThread(c)
 
 	if w.Code != http.StatusOK {
@@ -706,6 +689,7 @@ func TestGetThreads_PublicIDFilter(t *testing.T) {
 		WithArgs(int64(315), 50, 0).
 		WillReturnRows(rows)
 
+	expectContentHidden(mock)
 	handler.GetThreads(c)
 
 	if w.Code != http.StatusOK {

@@ -147,6 +147,16 @@ func (h *SearchHandler) Search(c *gin.Context) {
 		result = h.searchViaSQL(c.Request.Context(), q, sqlViewerID)
 	}
 
+	// Threads/posts authored by a user who hid their forum content
+	// (private_profile + private_hide_threads) are dropped before the page is
+	// returned. The engine index deliberately excludes private *profiles* but
+	// keeps their public-board content, so this per-viewer pass is the only
+	// correct gate for both the engine and the SQL fallback.
+	if err := h.stripHiddenSearchContent(&result, viewerID); err != nil {
+		httpx.ServerError(c, "handler error", err)
+		return
+	}
+
 	// Author avatars honor private_hide_avatar for non-friends — on public
 	// and private profiles alike (the engine index is shared across viewers,
 	// so the strip happens here, per viewer, on both paths). Fail-closed on
@@ -306,7 +316,8 @@ func (h *SearchHandler) searchViaSQL(ctx context.Context, q string, viewerID int
 	// ── Threads ───────────────────────────────────────────────────────
 	result.Threads = h.searchTable(ctx,
 		`SELECT t.id, t.public_id, t.title, t.content, t.created_at, t.updated_at, t.board_id,
-		        b.slug AS board_slug, b.name AS board_name, b.is_gomosub AS board_is_gomosub
+		        b.slug AS board_slug, b.name AS board_name, b.is_gomosub AS board_is_gomosub,
+		        t.user_id AS author_id
 		 FROM threads t
 		 LEFT JOIN boards b ON b.id = t.board_id
 		 WHERE t.search_vector @@ plainto_tsquery('russian', $1) AND COALESCE(b.visibility, 'public') != 'private'
@@ -515,6 +526,7 @@ func normaliseThreads(hits []map[string]interface{}) []map[string]interface{} {
 			"board_slug":       h["board_slug"],
 			"board_name":       h["board_name"],
 			"board_is_gomosub": h["board_is_gomosub"],
+			"author_id":        h["author_id"],
 		})
 	}
 	return out
@@ -559,6 +571,58 @@ func normaliseWallPosts(hits []map[string]interface{}) []map[string]interface{} 
 		})
 	}
 	return out
+}
+
+// stripHiddenSearchContent drops thread/post hits authored by users whose
+// forum content is hidden from the viewer (private_profile +
+// private_hide_threads, or a block). Search is a public enumeration surface,
+// so the gate must run per viewer on both the engine and SQL paths — the
+// index itself only excludes private profiles, not their public-board posts.
+func (h *SearchHandler) stripHiddenSearchContent(result *SearchResult, viewerID string) error {
+	if result == nil {
+		return nil
+	}
+	authorIDs := make([]string, 0, len(result.Threads)+len(result.Posts))
+	seen := make(map[string]struct{}, len(result.Threads)+len(result.Posts))
+	collect := func(rows []map[string]interface{}) {
+		for _, row := range rows {
+			id, _ := row["author_id"].(string)
+			if id == "" {
+				continue
+			}
+			if _, ok := seen[id]; ok {
+				continue
+			}
+			seen[id] = struct{}{}
+			authorIDs = append(authorIDs, id)
+		}
+	}
+	collect(result.Threads)
+	collect(result.Posts)
+	if len(authorIDs) == 0 {
+		return nil
+	}
+	hidden, err := privacy.ContentHiddenIDs(h.db, viewerID, authorIDs)
+	if err != nil {
+		return err
+	}
+	if len(hidden) == 0 {
+		return nil
+	}
+	filter := func(rows []map[string]interface{}) []map[string]interface{} {
+		kept := rows[:0]
+		for _, row := range rows {
+			id, _ := row["author_id"].(string)
+			if id != "" && hidden[id] {
+				continue
+			}
+			kept = append(kept, row)
+		}
+		return kept
+	}
+	result.Threads = filter(result.Threads)
+	result.Posts = filter(result.Posts)
+	return nil
 }
 
 // stripSearchAvatars nils out the avatar_url of every search hit whose

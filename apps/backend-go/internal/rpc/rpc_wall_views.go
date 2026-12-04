@@ -9,6 +9,7 @@ import (
 	"github.com/gomo6/backend/internal/httpx"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gomo6/backend/internal/iphash"
 	"github.com/gomo6/backend/internal/models"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -56,7 +57,7 @@ func (h *RPCHandler) anonymousViewerKeyAllowed(c *gin.Context, viewerKey string)
 	if h.redis == nil || viewerKey == "" {
 		return true
 	}
-	ip := c.ClientIP()
+	ip := iphash.Hash(c.ClientIP())
 	if ip == "" {
 		return true
 	}

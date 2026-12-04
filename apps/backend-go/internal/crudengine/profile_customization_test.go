@@ -185,3 +185,46 @@ func TestEngineGet_ProfileCustomization_SanitizesLegacyRows(t *testing.T) {
 		t.Fatalf("expected sanitized badge_text, got %v", resp.Data[0]["profile_badge_text"])
 	}
 }
+
+// ─── QR skin: card colour and wallpaper emoji go through the sanitizers ─────
+
+func TestEnginePost_ProfileCustomization_SanitizesQRSkin(t *testing.T) {
+	h, mock := setupEngine(t)
+
+	const emojiID = "8e83cafc-1863-4c9a-bbd3-756c5c768bc9"
+
+	// A dark card would make the code unreadable → stored as the default white;
+	// a malformed emoji id is stored as NULL.
+	mock.ExpectQuery(`(?s).*INSERT INTO profile_customization \(user_id, qr_color, qr_emoji_id, updated_at\).*RETURNING \*`).
+		WithArgs("u1", "#ffffff", nil).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "user_id", "qr_color", "qr_emoji_id"}).
+			AddRow("1", "u1", "#ffffff", nil))
+
+	c, w := newRequestContext("POST", "/api/v1/profile_customization", map[string]string{
+		"user_id":     "u1",
+		"qr_color":    "#000000",
+		"qr_emoji_id": "not-a-uuid",
+	}, &auth.Claims{UserID: "u1"})
+	h.HandleTableRequest(c)
+
+	if w.Code != 200 {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// The owner's real choices are stored verbatim (normalized).
+	mock.ExpectQuery(`(?s).*INSERT INTO profile_customization \(user_id, qr_color, qr_emoji_id, updated_at\).*RETURNING \*`).
+		WithArgs("u1", "#dbeafe", emojiID).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "user_id", "qr_color", "qr_emoji_id"}).
+			AddRow("1", "u1", "#dbeafe", emojiID))
+
+	c2, w2 := newRequestContext("POST", "/api/v1/profile_customization", map[string]string{
+		"user_id":     "u1",
+		"qr_color":    "#DBEAFE",
+		"qr_emoji_id": emojiID,
+	}, &auth.Claims{UserID: "u1"})
+	h.HandleTableRequest(c2)
+
+	if w2.Code != 200 {
+		t.Fatalf("expected 200, got %d: %s", w2.Code, w2.Body.String())
+	}
+}

@@ -86,6 +86,7 @@ func TestGetUserFeed_AuthenticatedWithThreadAndWall(t *testing.T) {
 		WillReturnRows(rows)
 
 	// Both authors are public with visible avatars — nothing is stripped.
+	expectContentHidden(mock)
 	expectPrivacyBatch(mock)
 
 	handler.GetUserFeed(c)
@@ -166,6 +167,7 @@ func TestGetUserFeed_AnonymousPassesNull(t *testing.T) {
 		WithArgs(nil, 10, nil, nil, nil).
 		WillReturnRows(rows)
 
+	expectContentHidden(mock)
 	handler.GetUserFeed(c)
 
 	if w.Code != http.StatusOK {
@@ -260,6 +262,7 @@ func TestGetUserFeed_HidesAvatarForHiddenAuthor(t *testing.T) {
 		WillReturnRows(rows)
 
 	// author-1 hides their avatar on a public profile; author-2 does not.
+	expectContentHidden(mock)
 	expectPrivacyBatch(mock, privacyBatchRow{id: "author-1", hideAvatar: true})
 
 	handler.GetUserFeed(c)
@@ -327,6 +330,7 @@ func TestGetUserFeed_PublicIDsFromSingleQuery(t *testing.T) {
 		WillReturnRows(rows)
 
 	// Both authors are public with visible avatars — nothing is stripped.
+	expectContentHidden(mock)
 	expectPrivacyBatch(mock)
 
 	handler.GetUserFeed(c)

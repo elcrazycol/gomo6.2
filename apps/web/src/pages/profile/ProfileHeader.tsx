@@ -1,9 +1,9 @@
-import { lazy, Suspense, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { motion, useReducedMotion, type Variants } from "motion/react";
-import { Camera, Edit2, MessageSquare, Plus, Smile, X } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
+import { Edit2, MessageSquare, Palette, Plus, Smile } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { AdminBadge } from "@/components/AdminBadge";
 import { FriendButton } from "@/components/FriendButton";
 import { PostActionsMenu } from "@/components/PostActionsMenu";
@@ -12,15 +12,14 @@ import { NicknameEmoji } from "@/components/NicknameEmoji";
 import { OnlineStatus } from "@/components/OnlineStatus";
 import { UserAvatar } from "@/components/UserAvatar";
 import { StoryRing } from "@/components/stories/StoryRing";
+import { ProfileQrButton } from "@/components/profile/qr/ProfileQrButton";
+import { hapticSelect } from "@/lib/haptics";
 import { parseCssToStyle, type ProfileCustomization } from "@/utils/profileCustomization";
 import {
   hoverLift,
   morphOrigin,
-  morphTransition,
-  morphVariants,
   pressFeedback,
   springFor,
-  CASCADE_VARIANTS,
 } from "@/lib/motion";
 import type { AvatarDragHandlers, Profile } from "./types";
 
@@ -69,6 +68,8 @@ export interface ProfileHeaderProps {
   onOpenStories?: () => void;
   /** Opens the composer (own profile, no live story). */
   onAddStory?: () => void;
+  /** Edit mode: opens the profile studio (replaces the QR shortcut there). */
+  onOpenStudio?: () => void;
   /** The avatar circle — the page uses it as the origin of the
       avatar → gallery morph (see components/profile/AvatarMorph). */
   avatarRef?: (el: HTMLElement | null) => void;
@@ -110,6 +111,7 @@ export function ProfileHeader({
   storyCloseFriends = false,
   onOpenStories,
   onAddStory,
+  onOpenStudio,
   avatarRef,
   avatarMorphing = false,
 }: ProfileHeaderProps) {
@@ -117,28 +119,123 @@ export function ProfileHeader({
   const reduceMotion = useReducedMotion();
   const nicknameEmojiButtonRef = useRef<HTMLDivElement>(null);
 
-  // Header blocks arrive as one rapid cascade: the avatar first, then the
-  // identity, then the actions. Opacity + scale only — no blur on mobile paths
-  // (filter on a full header block is a per-frame layer during the cascade).
-  const item: Variants = morphVariants(0.88, 0);
-  const itemTransition = morphTransition(reduceMotion);
+  // ── Avatar long-press menu ───────────────────────────────────────────────
+  // The avatar already does one thing on tap: it opens the live story when
+  // there is one, the photo gallery otherwise. A long press (only meaningful
+  // while a story exists) offers both explicitly: «Открыть историю» /
+  // «Открыть аватары», Telegram-style.
+  const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
+  // Fixed viewport position: the menu is portalled, because the avatar lives
+  // inside the banner's transformed/overflow-hidden stack where an absolutely
+  // positioned panel would be clipped or painted under the stats row.
+  const [avatarMenuPos, setAvatarMenuPos] = useState<{ left: number; top: number } | null>(null);
+  const avatarMenuRef = useRef<HTMLDivElement>(null);
+  const avatarArtRef = useRef<HTMLElement | null>(null);
+  const avatarFileRef = useRef<HTMLInputElement>(null);
+  const nameEditRef = useRef<HTMLSpanElement>(null);
+  const longPressTimer = useRef<number | null>(null);
+  const longPressOrigin = useRef<{ x: number; y: number } | null>(null);
+  // The press that opened the menu still ends with a `click` on the avatar;
+  // swallow that one (by timestamp — the menu can also be dismissed elsewhere,
+  // and the next real tap must work again).
+  const suppressClickUntil = useRef(0);
+  const hasStory = storyCount > 0 && !!onOpenStories;
+
+  const cancelLongPress = () => {
+    if (longPressTimer.current !== null) {
+      window.clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
+    longPressOrigin.current = null;
+  };
+
+  useEffect(() => () => cancelLongPress(), []);
+
+  // The name is edited where it is displayed (contenteditable span with the
+  // profile's own styling), so React must not rewrite it while it has focus —
+  // that would move the caret. Seed the text whenever it is not being edited.
+  useEffect(() => {
+    const el = nameEditRef.current;
+    if (!el) return;
+    if (document.activeElement === el) return;
+    const text = newDisplayName || profile.display_name || profile.username || "";
+    if (el.textContent !== text) el.textContent = text;
+  }, [newDisplayName, profile.display_name, profile.username, isEditing]);
+
+  // Dismiss the menu on any press outside it, and on Escape.
+  useEffect(() => {
+    if (!avatarMenuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (avatarMenuRef.current?.contains(event.target as Node)) return;
+      setAvatarMenuOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setAvatarMenuOpen(false);
+    };
+    // The panel is viewport-positioned: scrolling would leave it behind.
+    const onScroll = () => setAvatarMenuOpen(false);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("scroll", onScroll);
+    };
+  }, [avatarMenuOpen]);
+
+  const handleAvatarPointerDown = (event: React.PointerEvent) => {
+    // A fresh press is a fresh gesture: the click that followed the previous
+    // long press (if any) has already been delivered.
+    suppressClickUntil.current = 0;
+    if (!hasStory || isEditing) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    longPressOrigin.current = { x: event.clientX, y: event.clientY };
+    longPressTimer.current = window.setTimeout(() => {
+      longPressTimer.current = null;
+      suppressClickUntil.current = Date.now() + 800;
+      hapticSelect();
+      const rect = avatarArtRef.current?.getBoundingClientRect();
+      const width = 224;
+      const left = rect ? Math.min(Math.max(8, rect.left), window.innerWidth - width - 8) : 8;
+      setAvatarMenuPos({ left, top: rect ? rect.bottom + 8 : 80 });
+      setAvatarMenuOpen(true);
+    }, 450);
+  };
+
+  const handleAvatarPointerMove = (event: React.PointerEvent) => {
+    const origin = longPressOrigin.current;
+    if (!origin) return;
+    // A scroll/drag is not a long press.
+    if (Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 10) cancelLongPress();
+  };
+
+  const handleAvatarClick = () => {
+    if (Date.now() < suppressClickUntil.current) return;
+    // Edit mode: the avatar IS the editor — tapping it opens the upload picker
+    // (no gallery, no story; there is no ring on the avatar while editing).
+    if (isOwnProfile && isEditing) {
+      avatarFileRef.current?.click();
+      return;
+    }
+    if (storyCount > 0 && onOpenStories) onOpenStories();
+    else onAvatarClick();
+  };
+
+  // The header itself does not animate in: the page-level fade is the only
+  // entrance (see ContentEnter in Profile.tsx). Micro-interactions (hover/press)
+  // stay on the controls.
 
   return (
-    <motion.div
-      initial={reduceMotion ? false : "hidden"}
-      animate="show"
-      variants={CASCADE_VARIANTS}
-      className="flex items-center justify-between gap-2 sm:gap-3"
-    >
+    <div className="flex flex-col gap-2.5">
+      <div className="flex items-center justify-between gap-2 sm:gap-3">
       <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
         {/* Avatar */}
         {avatarVisible && !forumMode && (
           <motion.div
-            variants={item}
-            transition={itemTransition}
             style={morphOrigin({ x: 0 })}
           >
-          <StoryRing total={storyCount} read={storyReadCount} closeFriends={storyCloseFriends}>
+          <StoryRing total={isEditing ? 0 : storyCount} read={storyReadCount} closeFriends={storyCloseFriends}>
             <div className="relative">
               <motion.div
                 {...(isOwnProfile && isEditing ? avatarDragHandlers : {})}
@@ -151,27 +248,34 @@ export function ProfileHeader({
                     : ""
                 }`}
                 animate={{ scale: isOwnProfile && isEditing && isAvatarDragging ? 1.05 : 1 }}
-                ref={avatarRef}
-                onClick={() => {
-                  // Tapping the avatar opens the story when there is one to
-                  // watch — the photo itself stays reachable from the menu.
-                  if (storyCount > 0 && onOpenStories) onOpenStories();
-                  else onAvatarClick();
+                ref={(el) => {
+                  avatarArtRef.current = el;
+                  avatarRef?.(el);
                 }}
+                data-testid="profile-avatar"
+                onPointerDown={handleAvatarPointerDown}
+                onPointerMove={handleAvatarPointerMove}
+                onPointerUp={cancelLongPress}
+                onPointerCancel={cancelLongPress}
+                onPointerLeave={cancelLongPress}
+                // A long press with a story has its own menu — never let the
+                // native image menu/selection fight it on touch devices.
+                onContextMenu={hasStory ? (event) => event.preventDefault() : undefined}
+                onClick={handleAvatarClick}
               >
                 <UserAvatar src={avatarUrl} userId={profile.id} alt="Avatar" className="w-full h-full" />
               </motion.div>
               {avatarUploading && <AvatarUploadProgress percent={avatarUploadPercent} />}
+              {/* The avatar itself is the upload control in edit mode (see
+                  handleAvatarClick) — no camera badge on top of it. */}
               {isOwnProfile && isEditing && (
-                <label className="absolute -bottom-1 -right-1 w-8 h-8 bg-primary rounded-full flex items-center justify-center cursor-pointer hover:bg-primary/80 transition-colors">
-                  <Camera className="w-4 h-4 text-primary-foreground" />
-                  <input
-                    type="file"
-                    accept="image/*,video/*"
-                    onChange={onAvatarUpload}
-                    className="hidden"
-                  />
-                </label>
+                <input
+                  ref={avatarFileRef}
+                  type="file"
+                  accept="image/*,video/*"
+                  onChange={onAvatarUpload}
+                  className="hidden"
+                />
               )}
               {isOwnProfile && !isEditing && onAddStory && (
                 <motion.button
@@ -194,6 +298,7 @@ export function ProfileHeader({
                   <Plus className="h-3.5 w-3.5" strokeWidth={3} />
                 </motion.button>
               )}
+
             </div>
           </StoryRing>
           </motion.div>
@@ -201,48 +306,62 @@ export function ProfileHeader({
 
         {/* User Info */}
         <motion.div
-          variants={item}
-          transition={itemTransition}
           style={morphOrigin({ x: 0 })}
           className="min-w-0 flex-1">
           <div className="flex items-center gap-2 mb-1">
             {isEditing && isOwnProfile ? (
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                <Input
-                  value={newDisplayName || profile.display_name || profile.username}
-                  onChange={(e) => onNewDisplayNameChange(e.target.value)}
-                  className="text-2xl font-bold h-auto p-0 border-none bg-transparent flex-1 min-w-0"
-                  placeholder={t("auth.displayName")}
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                <span
+                  ref={nameEditRef}
+                  contentEditable
+                  suppressContentEditableWarning
+                  role="textbox"
+                  aria-label={t("auth.displayName")}
+                  spellCheck={false}
+                  onInput={(event) => onNewDisplayNameChange(event.currentTarget.textContent ?? "")}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      event.currentTarget.blur();
+                    }
+                  }}
+                  onPaste={(event) => {
+                    // Plain text only: a pasted fragment must not smuggle markup
+                    // into the editable name.
+                    event.preventDefault();
+                    const text = event.clipboardData.getData("text/plain").replace(/\s+/g, " ").trim();
+                    document.execCommand("insertText", false, text);
+                  }}
+                  className="min-w-[2ch] max-w-full whitespace-pre-wrap break-words bg-transparent text-xl font-bold leading-tight outline-none sm:text-2xl"
+                  style={customization?.username_css ? parseCssToStyle(customization.username_css) : undefined}
                 />
+                {/* The emoji is the control itself — no button, no plate. */}
                 <Suspense fallback={null}>
                   <EmojiPicker
                     closeOnSelect
-                    onEmojiSelect={onNicknameEmojiSelect}
+                    triggerClassName="inline-flex shrink-0 self-center"
+                    triggerAriaLabel={nicknameEmojiId ? t("profile.changeEmoji") : t("profile.chooseEmoji")}
+                    onEmojiSelect={(selection) => {
+                      if (nicknameEmojiId && selection.emojiId === nicknameEmojiId) {
+                        onNicknameEmojiRemove();
+                        return;
+                      }
+                      onNicknameEmojiSelect(selection);
+                    }}
                     triggerRef={nicknameEmojiButtonRef}
                   >
-                    <button
-                      type="button"
+                    <span
                       title={nicknameEmojiId ? t("profile.changeEmoji") : t("profile.chooseEmoji")}
-                      className="h-9 w-9 shrink-0 rounded-full border border-border bg-muted/50 hover:bg-muted hover:border-primary/40 hover:text-primary transition-colors flex items-center justify-center overflow-hidden"
+                      className="-m-1 inline-flex items-center p-1 text-xl leading-none sm:text-2xl"
                     >
                       {nicknameEmojiId ? (
-                        <NicknameEmoji emojiId={nicknameEmojiId} className="h-5 w-5" />
+                        <NicknameEmoji emojiId={nicknameEmojiId} />
                       ) : (
-                        <Smile className="h-4 w-4 text-muted-foreground" />
+                        <Smile className="h-[0.82em] w-[0.82em] text-muted-foreground/50" />
                       )}
-                    </button>
+                    </span>
                   </EmojiPicker>
                 </Suspense>
-                {nicknameEmojiId && (
-                  <button
-                    type="button"
-                    title={t("profile.removeEmoji")}
-                    onClick={onNicknameEmojiRemove}
-                    className="h-9 w-9 shrink-0 rounded-full border border-border bg-muted/50 hover:bg-destructive/10 hover:text-destructive hover:border-destructive/40 transition-colors flex items-center justify-center"
-                  >
-                    <X className="h-4 w-4 text-muted-foreground" />
-                  </button>
-                )}
               </div>
             ) : (
               <div className="flex items-center gap-2 flex-wrap">
@@ -253,14 +372,6 @@ export function ProfileHeader({
                   {profile.display_name?.trim() || profile.username}
                 </h1>
                 {(nicknameEmojiId || profile.nickname_emoji_id) && <NicknameEmoji emojiId={nicknameEmojiId || profile.nickname_emoji_id} />}
-                {customization?.profile_badge_text && (
-                  <span
-                    className="px-2 py-1 rounded text-xs font-medium ml-2"
-                    style={customization.profile_badge_css ? parseCssToStyle(customization.profile_badge_css) : {}}
-                  >
-                    {customization.profile_badge_text}
-                  </span>
-                )}
                 <AdminBadge userId={profile.id} />
                 {profile.is_service && (
                   <span
@@ -289,6 +400,7 @@ export function ProfileHeader({
                   userId={profile.id}
                   isOnline={profile.is_online}
                   lastSeen={profile.last_seen}
+                  withoutPrefix
                 />
               </>
             )}
@@ -299,12 +411,27 @@ export function ProfileHeader({
       {/* Edit Button (own profile). In forum mode editing lives in the side panel. */}
       {isOwnProfile && !forumMode && (
         <motion.div
-          variants={item}
-          transition={itemTransition}
           style={morphOrigin({ x: 1 })}
           {...pressFeedback(reduceMotion)}
-          className="shrink-0"
+          className="flex shrink-0 items-center gap-1"
         >
+          {isEditing ? (
+            /* Editing: the studio replaces the QR shortcut here. */
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={onOpenStudio}
+              title={t("profile.studio")}
+              aria-label={t("profile.studio")}
+              className="h-9 w-9 shrink-0 rounded-xl text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
+            >
+              <Palette className="h-4 w-4" />
+            </Button>
+          ) : (
+            /* Share this profile as a QR code — beside «Изменить», as in Telegram. */
+            <ProfileQrButton profile={profile} customization={customization} isOwnProfile />
+          )}
           <Button
             variant="ghost"
             size="icon"
@@ -320,40 +447,120 @@ export function ProfileHeader({
         </motion.div>
       )}
 
-      {/* Message + subscribe + actions (other profiles). In forum mode the whole
-          cluster moves to the side panel. */}
+      {/* Guests (and service accounts, which have no actions cluster) still get
+          the QR page — it is the share affordance of a public profile. */}
+      {!isOwnProfile && !forumMode && (!currentUser || profile.is_service) && (
+        <motion.div
+          style={morphOrigin({ x: 1 })}
+          className="shrink-0"
+        >
+          <ProfileQrButton profile={profile} customization={customization} />
+        </motion.div>
+      )}
+
+      {/* Share + actions stay in the corner next to the name (as before); the
+          message/friends pair lives on its own row below. */}
       {!isOwnProfile && currentUser && !forumMode && !profile.is_service && (
         <motion.div
-          variants={item}
-          transition={itemTransition}
           style={morphOrigin({ x: 1 })}
-          className="flex shrink-0 items-center gap-1.5 sm:gap-2"
+          className="flex shrink-0 items-center gap-2"
         >
           <motion.div {...pressFeedback(reduceMotion)}>
-            <Button
-              variant="default"
-              size="sm"
-              onClick={onOpenMessages}
-              className="h-9 w-9 gap-1.5 rounded-xl px-0 text-sm font-medium shadow-sm outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 sm:w-auto sm:px-4"
-              title={t("profile.write")}
-            >
-              <MessageSquare className="h-4 w-4" />
-              <span className="hidden sm:inline">{t("profile.write")}</span>
-            </Button>
+            <ProfileQrButton
+              profile={profile}
+              customization={customization}
+              className="h-8 w-8 rounded-[6px]"
+            />
           </motion.div>
-          <FriendButton userId={profile.id} isOwnProfile={isOwnProfile} />
           <PostActionsMenu
             targetType="user"
             targetId={profile.id}
             reportLabel="Пожаловаться на пользователя"
             reportTargetLabel="на пользователя"
             triggerTitle="Действия"
-            triggerClassName="rounded-xl border border-border/60 bg-background/85 backdrop-blur-md hover:bg-background"
+            triggerClassName="h-8 w-8 rounded-[6px] border border-border/60 bg-background/85 backdrop-blur-md hover:bg-background"
             blockedByMe={blockedByMe}
             onToggleBlock={onToggleBlock}
           />
         </motion.div>
       )}
-    </motion.div>
+
+      </div>
+
+      {/* Message + friends under the identity block: the labelled button needs
+          room the corner never had. «Написать» stays the only labelled control. */}
+      {/* One action bar across the whole content width: the primary CTA
+          stretches (it anchors the row instead of floating in the middle),
+          the secondary friend toggle sits on its right edge, and the quiet
+          utilities (QR, actions) live up in the corner by the name. */}
+      {!isOwnProfile && currentUser && !forumMode && !profile.is_service && (
+        <motion.div
+          style={morphOrigin({ x: 1 })}
+          className="flex items-center gap-2"
+        >
+          <motion.div {...pressFeedback(reduceMotion)} className="min-w-0 flex-1">
+            <Button
+              variant="default"
+              size="sm"
+              onClick={onOpenMessages}
+              className="h-9 w-full justify-center gap-1.5 rounded-[6px] px-4 text-sm font-medium shadow-sm outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+              title={t("profile.write")}
+            >
+              <MessageSquare className="h-4 w-4" />
+              <span>{t("profile.write")}</span>
+            </Button>
+          </motion.div>
+          <FriendButton
+            userId={profile.id}
+            isOwnProfile={isOwnProfile}
+            className="!h-9 !w-9 !rounded-[6px]"
+          />
+        </motion.div>
+      )}
+
+      {/* Long-press choice: live story or the avatar gallery. Portalled to the
+          body and viewport-positioned — the avatar sits inside the banner's
+          transformed stack, where an inline panel would be clipped. Plain text
+          rows, deliberately angular and icon-free. */}
+      {createPortal(
+        avatarMenuOpen && hasStory && avatarMenuPos ? (
+          <motion.div
+            ref={avatarMenuRef}
+            role="menu"
+            aria-label={t("profile.avatarMenuTitle")}
+            initial={reduceMotion ? false : { opacity: 0, scale: 0.94, y: -4 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            transition={springFor("pop", reduceMotion)}
+            style={{ position: "fixed", left: avatarMenuPos.left, top: avatarMenuPos.top }}
+            className="z-[120] w-48 origin-top-left overflow-hidden rounded-xl border border-border/70 bg-card/95 p-1 shadow-xl shadow-black/25 backdrop-blur-xl"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setAvatarMenuOpen(false);
+                onOpenStories?.();
+              }}
+              className="flex w-full items-center rounded-lg px-3 py-2.5 text-left text-sm font-medium text-foreground transition-colors hover:bg-foreground/5"
+            >
+              {t("profile.openStory")}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setAvatarMenuOpen(false);
+                onAvatarClick();
+              }}
+              className="flex w-full items-center rounded-lg px-3 py-2.5 text-left text-sm font-medium text-foreground transition-colors hover:bg-foreground/5"
+            >
+              {t("profile.openAvatars")}
+            </button>
+          </motion.div>
+        ) : null,
+        document.body,
+      )}
+    </div>
   );
 }

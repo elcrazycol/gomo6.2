@@ -388,12 +388,56 @@ func (h *FeedHandler) queryFeedPage(userID interface{}, limit int, sinceTS *time
 	if s, ok := userID.(string); ok {
 		feedViewerID = s
 	}
+	items, err = stripHiddenFeedContent(h.db, feedViewerID, items)
+	if err != nil {
+		return nil, err
+	}
 	if err := stripFeedAuthorAvatars(h.db, feedViewerID, items); err != nil {
 		return nil, err
 	}
 
 	metrics.App.FeedSQLObserved(time.Since(start))
 	return items, nil
+}
+
+// stripHiddenFeedContent drops thread items whose author hides forum content
+// from the viewer (private_profile + private_hide_threads, or a block). The
+// unified feed is built by get_user_feed(), which predates the per-author
+// content rule; filtering in Go keeps the SQL function stable while closing the
+// same bypass as /threads and /posts. Wall posts are governed by the wall
+// owner's visibility and are left untouched here.
+func stripHiddenFeedContent(db *sql.DB, viewerID string, items []feedItem) ([]feedItem, error) {
+	authorIDs := make([]string, 0, len(items))
+	seen := make(map[string]struct{}, len(items))
+	for i := range items {
+		if items[i].ItemType != "thread" || items[i].AuthorID == nil || *items[i].AuthorID == "" {
+			continue
+		}
+		id := *items[i].AuthorID
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		authorIDs = append(authorIDs, id)
+	}
+	if len(authorIDs) == 0 {
+		return items, nil
+	}
+	hidden, err := privacy.ContentHiddenIDs(db, viewerID, authorIDs)
+	if err != nil {
+		return nil, err
+	}
+	if len(hidden) == 0 {
+		return items, nil
+	}
+	kept := items[:0]
+	for i := range items {
+		if items[i].ItemType == "thread" && items[i].AuthorID != nil && hidden[*items[i].AuthorID] {
+			continue
+		}
+		kept = append(kept, items[i])
+	}
+	return kept, nil
 }
 
 func nullStringPtr(ns sql.NullString) *string {

@@ -3,6 +3,7 @@
 // toolbar carries the explicit "open" action) so it can be selected/edited.
 
 import type { LinkCardAttrs } from "./linkCardSchema";
+import { storageUrl } from "@/utils/storage";
 
 const cardClass =
   "link-card group/card flex w-full max-w-xl flex-col overflow-hidden rounded-xl border border-border/70 bg-surface text-left shadow-sm transition-colors";
@@ -13,7 +14,9 @@ export const LinkCardView = ({ attrs, editable = false }: { attrs: LinkCardAttrs
       {attrs.image && (
         <div className="aspect-[1.91/1] w-full overflow-hidden bg-muted">
           <img
-            src={attrs.image}
+            // The OG image is an arbitrary third-party URL. Resolve it through
+            // the media proxy so the remote server never sees the viewer.
+            src={storageUrl("link", attrs.image) ?? undefined}
             alt=""
             loading="lazy"
             decoding="async"

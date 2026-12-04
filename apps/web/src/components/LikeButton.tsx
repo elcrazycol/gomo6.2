@@ -15,6 +15,7 @@ import {
   type ReactionChoice,
   type ReactionDetails,
   type ReactionGroup,
+  type ReactionKind,
   type ReactionUser,
 } from "@/services/reactionsApi";
 import { springFor } from "@/lib/motion";
@@ -27,6 +28,9 @@ interface LikeButtonProps {
   postAuthorId?: string | null;
   onLikeChange?: (liked: boolean, count: number) => void;
   isThread?: boolean;
+  /** Explicit entity kind. Takes precedence over `isThread` (kept for the
+   * existing forum call sites). */
+  kind?: ReactionKind;
   initialLikesCount?: number;
   initialUserLiked?: boolean;
   /** Enables the author-only reaction audience panel on a thread's detail page. */
@@ -113,11 +117,11 @@ const UserRowSkeleton = () => (
  * of a "loading" label that would flicker the whole panel.
  */
 const ReactionDetailsPanel = ({
-  isThread,
+  target,
   postId,
   openToLeft,
 }: {
-  isThread: boolean;
+  target: boolean | ReactionKind;
   postId: string;
   openToLeft: boolean;
 }) => {
@@ -131,7 +135,7 @@ const ReactionDetailsPanel = ({
 
   useEffect(() => {
     let active = true;
-    void reactionsApi.details(isThread, postId)
+    void reactionsApi.details(target, postId)
       .then((result) => {
         if (!active) return;
         setGroups(result.reactions);
@@ -142,7 +146,7 @@ const ReactionDetailsPanel = ({
         if (active) setGroups([]);
       });
     return () => { active = false; };
-  }, [isThread, postId]);
+  }, [target, postId]);
 
   useEffect(() => {
     if (!selected) return;
@@ -154,7 +158,7 @@ const ReactionDetailsPanel = ({
     }
     let active = true;
     setTab(null);
-    void reactionsApi.details(isThread, postId, selected)
+    void reactionsApi.details(target, postId, selected)
       .then((result: ReactionDetails) => {
         if (!active) return;
         const next: TabUsers = {
@@ -171,7 +175,7 @@ const ReactionDetailsPanel = ({
         if (active) setTab({ key, users: [], count: 0, hasMore: false });
       });
     return () => { active = false; };
-  }, [selected, isThread, postId]);
+  }, [selected, target, postId]);
 
   const activeKey = selected ? choiceKey(selected) : null;
   const shown = tab && tab.key === activeKey ? tab : null;
@@ -180,7 +184,7 @@ const ReactionDetailsPanel = ({
     if (!selected || !shown?.hasMore || loadingMore) return;
     setLoadingMore(true);
     try {
-      const next = await reactionsApi.details(isThread, postId, selected, {
+      const next = await reactionsApi.details(target, postId, selected, {
         limit: 50,
         offset: shown.users.length,
       });
@@ -309,12 +313,17 @@ export const LikeButton = memo(({
   postAuthorId,
   onLikeChange,
   isThread = false,
+  kind,
   initialLikesCount = 0,
   initialUserLiked = false,
   isDetailPage = false,
 }: LikeButtonProps) => {
   const { getLikeData, loadLikeData, updateLikeData } = useLikesCache();
   const { settings } = useReactionSettings(currentUserId);
+  const targetKind: ReactionKind = kind ?? (isThread ? "thread" : "post");
+  // Legacy call sites and their tests pass the thread flag; only the wall
+  // variant needs the explicit kind in the API surface.
+  const apiTarget: boolean | ReactionKind = targetKind === "wall" ? "wall" : isThread;
   const { t } = useTranslation();
   const [isLiked, setIsLiked] = useState(initialUserLiked);
   const [likesCount, setLikesCount] = useState(initialLikesCount);
@@ -343,8 +352,8 @@ export const LikeButton = memo(({
     if (mutationInFlight.current) return;
     let active = true;
     const loadData = async () => {
-      const cached = getLikeData(postId, isThread);
-      const data = cached ?? await loadLikeData(postId, currentUserId, isThread);
+      const cached = getLikeData(postId, isThread, targetKind);
+      const data = cached ?? await loadLikeData(postId, currentUserId, isThread, targetKind);
       if (!active) return;
       setIsLiked(data.isLiked);
       setLikesCount(data.count);
@@ -353,7 +362,7 @@ export const LikeButton = memo(({
     };
     void loadData();
     return () => { active = false; };
-  }, [postId, currentUserId, isThread, getLikeData, loadLikeData]);
+  }, [postId, currentUserId, isThread, targetKind, getLikeData, loadLikeData]);
 
   useEffect(() => {
     if (!pickerOpen) return;
@@ -438,6 +447,7 @@ export const LikeButton = memo(({
       nextCount,
       nextChoice && "emoji" in nextChoice ? nextChoice.emoji : null,
       nextChoice && "custom_emoji_id" in nextChoice ? nextChoice.custom_emoji_id : null,
+      targetKind,
     );
     onLikeChange?.(nextLiked, nextCount);
     // Instant tap confirmation, no matter where the reaction was picked
@@ -445,8 +455,8 @@ export const LikeButton = memo(({
     hapticTap();
     setIsLoading(true);
     try {
-      if (remove) await reactionsApi.remove(isThread, postId);
-      else await reactionsApi.set(isThread, postId, choice);
+      if (remove) await reactionsApi.remove(apiTarget, postId);
+      else await reactionsApi.set(apiTarget, postId, choice);
     } catch (error) {
       setIsLiked(wasLiked);
       setLikesCount(previousCount);
@@ -459,6 +469,7 @@ export const LikeButton = memo(({
         previousCount,
         previousChoice && "emoji" in previousChoice ? previousChoice.emoji : null,
         previousChoice && "custom_emoji_id" in previousChoice ? previousChoice.custom_emoji_id : null,
+        targetKind,
       );
       onLikeChange?.(wasLiked, previousCount);
       console.error("Error setting reaction:", error);
@@ -477,6 +488,8 @@ export const LikeButton = memo(({
     updateLikeData,
     postId,
     isThread,
+    targetKind,
+    apiTarget,
     onLikeChange,
     t,
     hapticTap,
@@ -531,7 +544,9 @@ export const LikeButton = memo(({
   };
 
   const isOwnPost = postAuthorId && currentUserId === postAuthorId;
-  const showAudience = !!(isOwnPost && isThread && isDetailPage);
+  // Authors can inspect who reacted: on a thread detail page, and always
+  // on their own wall posts (the wall has no separate detail surface).
+  const showAudience = !!isOwnPost && (targetKind === "wall" || (isThread && isDetailPage));
 
   if (!currentUserId) {
     return (
@@ -611,7 +626,7 @@ export const LikeButton = memo(({
       <AnimatePresence>
           {pickerOpen && (
             showAudience ? (
-              <ReactionDetailsPanel key="audience" isThread={isThread} postId={postId} openToLeft={openToLeft} />
+              <ReactionDetailsPanel key="audience" target={apiTarget} postId={postId} openToLeft={openToLeft} />
             ) : (
               <motion.div
                 key="picker"

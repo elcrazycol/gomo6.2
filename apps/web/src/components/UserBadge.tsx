@@ -64,24 +64,12 @@ export const UserBadge = ({
     ? parseCssToStyle(customization.username_css)
     : {};
 
-  const badgeStyle = customization?.profile_badge_css
-    ? parseCssToStyle(customization.profile_badge_css)
-    : {};
-
   const usernameContent = (
     <span className="inline-flex max-w-full min-w-0 items-center gap-1 overflow-hidden">
       <span className={usernameClassName} style={usernameStyle}>
         {displayName?.trim() || username}
       </span>
       {emojiId && <NicknameEmoji emojiId={emojiId} />}
-      {customization?.profile_badge_text && (
-        <span
-          className="px-2 py-0.5 rounded text-xs font-medium ml-1"
-          style={badgeStyle}
-        >
-          {customization.profile_badge_text}
-        </span>
-      )}
       {userId && <AdminBadge userId={userId} />}
       {/* Thread Opener Badge */}
       {isThreadOpener && (

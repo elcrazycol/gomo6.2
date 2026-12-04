@@ -4,7 +4,9 @@ import { Edit2, MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FriendButton } from "@/components/FriendButton";
 import { PostActionsMenu } from "@/components/PostActionsMenu";
+import { ProfileQrButton } from "@/components/profile/qr/ProfileQrButton";
 import { UserAvatar } from "@/components/UserAvatar";
+import type { ProfileCustomization } from "@/utils/profileCustomization";
 import type { Profile } from "./types";
 
 // The social-graph block is only needed once the panel is open — keep it in its
@@ -22,6 +24,8 @@ export interface ForumProfilePanelProps {
   currentUser: { id: string } | null;
   /** canViewSection(privateHideFriends) — computed by the page. */
   canViewSubscriptions: boolean;
+  /** The owner's display customization (carries the saved QR skin). */
+  customization?: ProfileCustomization | null;
   onAvatarClick: () => void;
   onOpenMessages: () => void;
   /** isEditing ? save-and-exit : start editing (own profile). */
@@ -46,6 +50,7 @@ export function ForumProfilePanel({
   avatarUrl,
   currentUser,
   canViewSubscriptions,
+  customization,
   onAvatarClick,
   onOpenMessages,
   onEditClick,
@@ -82,14 +87,22 @@ export function ForumProfilePanel({
         {(showActions || isOwnProfile) && (
           <div className="space-y-1.5 p-2.5">
             {isOwnProfile ? (
-              <Button
-                variant="default"
-                onClick={onEditClick}
-                className="h-9 w-full gap-1.5 rounded-lg text-xs font-medium"
-              >
-                <Edit2 className="h-3.5 w-3.5" />
-                {t("common.edit")}
-              </Button>
+              <div className="flex items-stretch gap-1.5">
+                <Button
+                  variant="default"
+                  onClick={onEditClick}
+                  className="h-9 flex-1 gap-1.5 rounded-lg text-xs font-medium"
+                >
+                  <Edit2 className="h-3.5 w-3.5" />
+                  {t("common.edit")}
+                </Button>
+                <ProfileQrButton
+                  profile={profile}
+                  customization={customization}
+                  isOwnProfile
+                  className="h-9 w-9 rounded-lg border border-border/60 bg-background/60"
+                />
+              </div>
             ) : profile.is_service ? (
               <p className="rounded-lg border border-border/60 bg-muted px-3 py-2 text-center text-xs text-muted-foreground">
                 {t("profile.serviceNoMessages")}
@@ -123,6 +136,11 @@ export function ForumProfilePanel({
                   triggerClassName="h-9 w-9 rounded-lg border border-border/60 bg-background/60"
                   blockedByMe={blockedByMe}
                   onToggleBlock={onToggleBlock}
+                />
+                <ProfileQrButton
+                  profile={profile}
+                  customization={customization}
+                  className="h-9 w-9 rounded-lg border border-border/60 bg-background/60"
                 />
               </div>
             )}

@@ -402,7 +402,8 @@ func (h *Service) resolveThread(c *gin.Context, slug, threadID string) *ogMeta {
 	q := `
 SELECT t.title, t.content, t.image_url, t.image_urls, t.attachments,
        COALESCE(u.display_name, ''), COALESCE(u.username, ''), COALESCE(u.avatar_url, ''),
-       COALESCE(b.visibility, 'public'), COALESCE(author_ps.private_hide_avatar, false)
+       COALESCE(b.visibility, 'public'), COALESCE(author_ps.private_hide_avatar, false),
+       COALESCE(author_ps.private_profile, false), COALESCE(author_ps.private_hide_threads, true)
 FROM threads t
 LEFT JOIN users u ON u.id = t.user_id
 LEFT JOIN boards b ON t.board_id = b.id
@@ -413,10 +414,11 @@ WHERE t.` + col + ` = $1 AND b.slug = $2`
 	var imageURLs, attachments []byte
 	var displayName, username string
 	var boardVisibility string
-	var hideAuthorAvatar bool
+	var hideAuthorAvatar, authorPrivate, authorHideThreads bool
 	err := h.db.QueryRowContext(c.Request.Context(), q, val, slug).Scan(
 		&title, &content, &imageURL, &imageURLs, &attachments,
 		&displayName, &username, &authorAvatar, &boardVisibility, &hideAuthorAvatar,
+		&authorPrivate, &authorHideThreads,
 	)
 	if err != nil {
 		return nil
@@ -424,6 +426,15 @@ WHERE t.` + col + ` = $1 AND b.slug = $2`
 
 	if boardVisibility == "private" {
 		m := defaultSiteMeta("Это сообщество закрытое. Открой gomo6, чтобы посмотреть.")
+		m.CTA = "Открыть в gomo6"
+		return m
+	}
+	// Crawlers are always guests: a private-profile author who hid their forum
+	// content must get the same neutral card as a private board. Returning the
+	// title/content here would publish a "friends-only" post to every link
+	// preview service.
+	if authorPrivate && authorHideThreads {
+		m := defaultSiteMeta("Эта запись доступна не всем. Открой gomo6, чтобы посмотреть.")
 		m.CTA = "Открыть в gomo6"
 		return m
 	}

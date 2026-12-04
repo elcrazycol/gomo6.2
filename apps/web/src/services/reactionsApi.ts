@@ -31,8 +31,18 @@ export interface ReactionDetails {
   has_more?: boolean;
 }
 
-const endpoint = (isThread: boolean, id: string, suffix: string) =>
-  `/api/v1/${isThread ? "threads" : "posts"}/${encodeURIComponent(id)}/${suffix}`;
+/** The entity kind a reaction belongs to. Checkbox legacy: `boolean` target
+ * (isThread) is still accepted by the API helpers below. */
+export type ReactionKind = "post" | "thread" | "wall";
+
+const resolveKind = (target: boolean | ReactionKind): ReactionKind =>
+  typeof target === "boolean" ? (target ? "thread" : "post") : target;
+
+const collectionFor = (kind: ReactionKind) =>
+  kind === "wall" ? "wall-posts" : kind === "thread" ? "threads" : "posts";
+
+const endpoint = (target: boolean | ReactionKind, id: string, suffix: string) =>
+  `/api/v1/${collectionFor(resolveKind(target))}/${encodeURIComponent(id)}/${suffix}`;
 
 const unwrap = <T>(response: { data: T | T[] | null }): T => {
   const data = response.data;
@@ -40,19 +50,19 @@ const unwrap = <T>(response: { data: T | T[] | null }): T => {
 };
 
 export const reactionsApi = {
-  async set(isThread: boolean, id: string, choice: ReactionChoice): Promise<void> {
-    await apiClient.rawRequest(endpoint(isThread, id, "reaction"), {
+  async set(target: boolean | ReactionKind, id: string, choice: ReactionChoice): Promise<void> {
+    await apiClient.rawRequest(endpoint(target, id, "reaction"), {
       method: "PUT",
       body: JSON.stringify(choice),
     });
   },
 
-  async remove(isThread: boolean, id: string): Promise<void> {
-    await apiClient.rawRequest(endpoint(isThread, id, "reaction"), { method: "DELETE" });
+  async remove(target: boolean | ReactionKind, id: string): Promise<void> {
+    await apiClient.rawRequest(endpoint(target, id, "reaction"), { method: "DELETE" });
   },
 
   async details(
-    isThread: boolean,
+    target: boolean | ReactionKind,
     id: string,
     selected?: ReactionChoice,
     page?: { limit: number; offset: number },
@@ -69,7 +79,7 @@ export const reactionsApi = {
     }
     const suffix = query.size ? `?${query.toString()}` : "";
     const response = await apiClient.rawRequest<ReactionDetails>(
-      `${endpoint(isThread, id, "reactions")}${suffix}`,
+      `${endpoint(target, id, "reactions")}${suffix}`,
     );
     return unwrap(response) ?? { reactions: [], users: [], count: 0 };
   },

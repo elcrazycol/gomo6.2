@@ -18,6 +18,7 @@ import (
 	"github.com/gomo6/backend/internal/channelaccess"
 	"github.com/gomo6/backend/internal/gomosubperms"
 	"github.com/gomo6/backend/internal/httpx"
+	"github.com/gomo6/backend/internal/mediaurl"
 	"github.com/gomo6/backend/internal/metrics"
 	"github.com/gomo6/backend/internal/notifications"
 
@@ -297,6 +298,15 @@ func (h *RPCHandler) CreatePostRPC(c *gin.Context) {
 	}
 	req.Content = strings.TrimSpace(req.Content)
 
+	if err := mediaurl.ValidateStrings(req.ImageURLs...); err != nil {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
+		return
+	}
+	if err := mediaurl.ValidateAttachments(req.Attachments); err != nil {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
+		return
+	}
+
 	if req.Content == "" && len(req.Attachments) == 0 {
 		c.JSON(http.StatusBadRequest, models.ErrorResponseWithCode(models.ErrPostEmpty, "Post cannot be empty", nil))
 		return
@@ -511,6 +521,17 @@ func (h *RPCHandler) CreateThreadRPC(c *gin.Context) {
 
 	req.Title = strings.TrimSpace(req.Title)
 	req.Content = strings.TrimSpace(req.Content)
+
+	// Media must live in our storage. A third-party image URL would be loaded
+	// by every viewer's browser and leak their IP/UA to the URL's owner.
+	if err := mediaurl.ValidateStrings(req.ImageURLs...); err != nil {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
+		return
+	}
+	if err := mediaurl.ValidateAttachments(req.Attachments); err != nil {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
+		return
+	}
 
 	// A thread always needs *something* — text or media. The title is
 	// optional when media is attached (a meme needs no headline).

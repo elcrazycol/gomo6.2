@@ -42,6 +42,24 @@ vi.mock("@/components/UserBadge", () => ({
   UserBadge: ({ username }: any) => <span data-testid="user-badge">{username}</span>,
 }));
 
+// The wall card owns the like button; its reaction behaviour has dedicated
+// tests (LikeButton.test.tsx). Here we only need the wiring (kind + counters).
+vi.mock("@/components/LikeButton", () => ({
+  LikeButton: ({ postId, kind, initialLikesCount = 0, initialUserLiked = false }: any) => (
+    <button
+      type="button"
+      aria-label="Нравится"
+      data-testid="like-button"
+      data-kind={kind}
+      data-post-id={postId}
+      className={initialUserLiked ? "text-primary" : ""}
+      onClick={(event) => event.stopPropagation()}
+    >
+      {initialLikesCount > 0 ? initialLikesCount : null}
+    </button>
+  ),
+}));
+
 vi.mock("@/components/ProcessedContent", () => ({
   ProcessedContent: ({ content }: any) => (
     <span data-testid="processed-content">{content}</span>

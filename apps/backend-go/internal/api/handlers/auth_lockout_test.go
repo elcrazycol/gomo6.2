@@ -141,7 +141,7 @@ func TestLogin_UnderLockoutThreshold_Proceeds(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows(strings.Split(lockoutUserColumns, ", ")).
 			AddRow("u1", "victim", "Victim", "victim@example.com", "localhost:8080", string(realHash), false, nil, nil, time.Now(), false))
 	mock.ExpectExec(`INSERT INTO user_sessions`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectQuery(`SELECT id, refresh_hash, access_jti FROM user_sessions`).
 		WithArgs("u1").

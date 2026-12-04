@@ -10,6 +10,31 @@ import (
 	"github.com/gomo6/backend/internal/testutil"
 )
 
+// expectContentHidden stubs the author-content visibility batch used by the
+// thread/post/feed/search list endpoints. With no ids it returns no rows (every
+// author is visible); with ids it marks them as private_profile +
+// private_hide_threads. A non-empty viewer + hidden ids also issues the
+// friendship read, so callers that need that add expectContentHiddenFriends.
+func expectContentHidden(mock sqlmock.Sqlmock, hidden ...string) {
+	rows := sqlmock.NewRows([]string{"id", "private_profile", "private_hide_threads", "blocked"})
+	for _, id := range hidden {
+		rows.AddRow(id, true, true, false)
+	}
+	mock.ExpectQuery(`SELECT u\.id::text,\s*COALESCE\(ps\.private_profile, false\),\s*COALESCE\(ps\.private_hide_threads, true\)`).
+		WillReturnRows(rows)
+}
+
+// expectContentHiddenFriends stubs the friendship check ContentHiddenIDs runs
+// when at least one private+hidden author is not the viewer.
+func expectContentHiddenFriends(mock sqlmock.Sqlmock, pairs ...[2]string) {
+	rows := sqlmock.NewRows([]string{"user1_id", "user2_id"})
+	for _, p := range pairs {
+		rows.AddRow(p[0], p[1])
+	}
+	mock.ExpectQuery(`SELECT user1_id::text, user2_id::text FROM friendships`).
+		WillReturnRows(rows)
+}
+
 // setupPostsHandler creates a PostsHandler with a mock DB.
 func setupPostsHandler(t *testing.T) (*PostsHandler, sqlmock.Sqlmock) {
 	t.Helper()

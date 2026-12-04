@@ -195,8 +195,10 @@ func (s *OAuthService) GetJWKS() map[string]interface{} {
 
 // ─── Audit Log ──────────────────────────────────────────────────────────────
 
-// LogOAuthAction records an OAuth operation in the audit log
-func (s *OAuthService) LogOAuthAction(userID, clientID, appName, action, ipAddress string, details map[string]interface{}) error {
+// LogOAuthAction records an OAuth operation in the audit log. The client IP is
+// deliberately not part of the entry: the audit trail needs who/what/when, and
+// storing the raw address serves no security purpose.
+func (s *OAuthService) LogOAuthAction(userID, clientID, appName, action string, details map[string]interface{}) error {
 	var detailsJSON []byte
 	if details != nil {
 		var err error
@@ -209,9 +211,9 @@ func (s *OAuthService) LogOAuthAction(userID, clientID, appName, action, ipAddre
 	}
 
 	_, err := s.db.Exec(`
-		INSERT INTO oauth_audit_log (user_id, client_id, app_name, action, details, ip_address)
-		VALUES ($1, $2, $3, $4, $5, $6)
-	`, nullableString(userID), nullableString(clientID), appName, action, string(detailsJSON), ipAddress)
+		INSERT INTO oauth_audit_log (user_id, client_id, app_name, action, details)
+		VALUES ($1, $2, $3, $4, $5)
+	`, nullableString(userID), nullableString(clientID), appName, action, string(detailsJSON))
 	if err != nil {
 		log.Printf("Failed to write OAuth audit log: %v", err)
 		return err

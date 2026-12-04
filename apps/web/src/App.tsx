@@ -411,6 +411,7 @@ function AppRoutes() {
           <Route path="emojis/my" element={<AuthGuard><LazyPage component={EmojiMyPacks} /></AuthGuard>} />
           <Route path="emojis/edit/:id" element={<AuthGuard><LazyPage component={EmojiPackEdit} /></AuthGuard>} />
           <Route path="settings/prof-studio" element={<AuthGuard><LazyPage component={ProfileStudio} /></AuthGuard>} />
+          <Route path="settings/prof-studio/theme" element={<AuthGuard><LazyPage component={ProfileStudio} /></AuthGuard>} />
           {/* Legacy URL — the studio replaced /settings/custom */}
           <Route path="settings/custom" element={<AuthGuard><Navigate to="/settings/prof-studio" replace /></AuthGuard>} />
           <Route path="settings/placeholders" element={<AuthGuard><LazyPage component={Placeholders} /></AuthGuard>} />

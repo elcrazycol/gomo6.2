@@ -41,7 +41,7 @@ func TestListGomoSubMembers_Success(t *testing.T) {
 	// The member's avatar is public — the visibility lookup keeps it.
 	mock.ExpectQuery(`SELECT u.id::text, COALESCE\(ps.private_profile, false\),.*FROM users u`).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows([]string{"user_id", "private_profile", "private_hide_avatar", "private_hide_stats", "blocked", "blocked_by_me"}))
+		WillReturnRows(sqlmock.NewRows([]string{"user_id", "private_profile", "private_hide_avatar", "private_hide_stats", "show_online_status", "blocked", "blocked_by_me"}))
 
 	c, w := testutil.NewRPCGETContext(map[string]string{"_board_id": boardID})
 	c.Set("claims", &auth.Claims{UserID: viewer})

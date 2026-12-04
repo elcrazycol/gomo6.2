@@ -17,6 +17,7 @@ import (
 	"github.com/gomo6/backend/internal/httpx"
 	"github.com/gomo6/backend/internal/logsafe"
 	"github.com/gomo6/backend/internal/models"
+	"github.com/gomo6/backend/internal/privacy"
 )
 
 type DropsHandler struct {
@@ -393,5 +394,22 @@ func (h *DropsHandler) SearchUsers(c *gin.Context) {
 	if results == nil {
 		results = []models.UserSearchResult{}
 	}
+
+	// private_hide_avatar applies on every surface, including the transfer
+	// search: an avatar is identity, and this endpoint returned it raw.
+	ids := make([]string, len(results))
+	avatars := make([]*string, len(results))
+	for i := range results {
+		ids[i] = results[i].ID
+		avatars[i] = results[i].AvatarURL
+	}
+	if err := privacy.StripHiddenAvatars(h.db, httpx.AuthenticatedUserID(c), ids, avatars); err != nil {
+		c.JSON(http.StatusInternalServerError, models.ErrorResponse("Search failed"))
+		return
+	}
+	for i := range results {
+		results[i].AvatarURL = avatars[i]
+	}
+
 	c.JSON(http.StatusOK, models.SuccessResponse(results))
 }

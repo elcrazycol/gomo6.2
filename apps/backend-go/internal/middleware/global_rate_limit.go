@@ -11,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/gomo6/backend/internal/auth"
+	"github.com/gomo6/backend/internal/iphash"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -137,7 +138,9 @@ func (rl *GlobalRateLimiter) Allow(key string, maxRequests int) bool {
 //     write requests.
 func GlobalRateLimitMiddleware(limiter *GlobalRateLimiter) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		key := "ip:" + c.ClientIP()
+		// Keyed by a keyed hash, never the raw address: the bucket must be
+		// stable, but Redis has no business storing client IPs.
+		key := "ip:" + iphash.Hash(c.ClientIP())
 		max := limiter.maxRequestsPerIP
 		if claimsValue, ok := c.Get("claims"); ok {
 			if claims, ok2 := claimsValue.(*auth.Claims); ok2 && claims != nil && claims.UserID != "" {

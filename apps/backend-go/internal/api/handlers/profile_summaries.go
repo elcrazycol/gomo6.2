@@ -171,8 +171,21 @@ func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
 	}
 
 	for i := range summaries {
-		if vis, ok := visibility[summaries[i].ID]; ok && vis.HideAvatar {
+		vis, ok := visibility[summaries[i].ID]
+		if !ok {
+			continue
+		}
+		if vis.HideAvatar || vis.Blocked {
 			summaries[i].AvatarURL = nil
+		}
+		// A blocked profile is an empty shell. A private profile seen by a
+		// non-friend keeps its identity (the badge still renders) but loses its
+		// appearance: nickname emoji, custom CSS and the banner are profile
+		// content, not identity.
+		if vis.Blocked || vis.Filter {
+			summaries[i].NicknameEmojiID = nil
+			summaries[i].IsAdmin = false
+			summaries[i].Roles = nil
 		}
 	}
 
@@ -227,7 +240,17 @@ func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
 			return
 		}
 		for i := range summaries {
-			summaries[i].Customization = customizationByUser[summaries[i].ID]
+			custom := customizationByUser[summaries[i].ID]
+			vis := visibility[summaries[i].ID]
+			if vis.Filter || vis.Blocked {
+				// Nothing to render for a profile the viewer cannot see.
+				custom = map[string]interface{}{}
+			} else if custom != nil && vis.HideAvatar {
+				// private_hide_avatar also hides the banner: it is a photo of
+				// the user, and the setting exists to keep their imagery private.
+				delete(custom, "background_url")
+			}
+			summaries[i].Customization = custom
 		}
 	}
 

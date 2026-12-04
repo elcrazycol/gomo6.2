@@ -11,7 +11,6 @@ import {
   useTogglePinnedThread,
 } from "@/hooks/queries/useProfilePinnedThreads";
 import { fetchThreadLikesBatch, type ThreadApiRow } from "@/utils/threadFeedItem";
-import { RecedeOnScroll } from "@/components/profile/RecedeOnScroll";
 
 interface ProfilePinnedThreadsProps {
   /** The profile whose pins are shown (owner's UUID). */
@@ -89,27 +88,25 @@ export const ProfilePinnedThreads = ({
 
   if (rows.length === 0) {
     return (
-      <RecedeOnScroll intensity={0.85}>
-        <p className="surface-panel rounded-xl border border-dashed border-border/60 px-4 py-3 text-sm text-muted-foreground">
-          {t("profile.pinnedThreadsEmpty")}
-        </p>
-      </RecedeOnScroll>
+      <p className="-mx-4 border-y border-dashed border-border/60 bg-surface px-4 py-3 text-sm text-muted-foreground sm:mx-0">
+        {t("profile.pinnedThreadsEmpty")}
+      </p>
     );
   }
 
   return (
-    <RecedeOnScroll intensity={0.85}>
-      <section aria-label={t("profile.pinnedThreads")}>
+    <section aria-label={t("profile.pinnedThreads")}>
         <CompactThreadList
           rows={rows as ThreadApiRow[]}
           likes={likes}
           currentUserId={currentUserId}
-          // The profile rows are a plain curated list: no last-poster column, no
-          // bookmark, and the same opaque panel surface as the page's other
-          // blocks (the section page keeps the translucent default).
+          // The profile rows are a plain curated list: no last-poster column and
+          // no bookmark. They wear the post stream's skin — full-bleed on
+          // phones, square corners, surface background with hairline dividers —
+          // so the pins read as the first posts of the profile, not as a card.
           hideLastPoster
           hideBookmark
-          containerClassName="surface-panel rounded-xl border border-border/60 shadow-sm"
+          containerClassName="-mx-4 overflow-clip border-y border-border/45 bg-surface [&>div]:px-4 sm:mx-0"
           renderRowActions={
             isOwner
               ? (row) => (
@@ -127,7 +124,6 @@ export const ProfilePinnedThreads = ({
               : undefined
           }
         />
-      </section>
-    </RecedeOnScroll>
+    </section>
   );
 };

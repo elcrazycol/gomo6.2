@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/gomo6/backend/internal/auth"
+	"github.com/gomo6/backend/internal/iphash"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -132,8 +133,8 @@ func UploadRateLimitMiddleware(limiter *UploadRateLimiter) gin.HandlerFunc {
 			userID = claims.UserID
 		} else {
 			// No usable identity (should not happen on protected routes) — fall
-			// back to the client IP so the limiter still does its job.
-			userID = c.ClientIP()
+			// back to a keyed client-IP hash so the limiter still does its job.
+			userID = "ip:" + iphash.Hash(c.ClientIP())
 		}
 
 		if !limiter.AllowCount(userID) {

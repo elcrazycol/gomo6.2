@@ -343,6 +343,21 @@ describe("LikeButton", () => {
     });
   });
 
+  it("uses the wall surface when kind is wall", async () => {
+    const user = userEvent.setup();
+    render(<LikeButton postId="wall-1" currentUserId="user-1" kind="wall" />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button")).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole("button"));
+
+    await waitFor(() => {
+      expect(mockSetReaction).toHaveBeenCalledWith("wall", "wall-1", { emoji: "❤️" });
+    });
+    expect(mockLoadLikeData).toHaveBeenCalledWith("wall-1", "user-1", false, "wall");
+  });
+
   it("uses thread tables when isThread is true", async () => {
     const user = userEvent.setup();
     render(

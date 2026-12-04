@@ -55,16 +55,23 @@ func (h *UserStatusHandler) GetOnlineUsers(c *gin.Context) {
 			viewerID = uc.UserID
 		}
 	}
-	// A user who blocked the viewer is never "online" for them.
-	blockedIDs, _ := privacy.HiddenPresenceIDs(h.db, viewerID, onlineUserIDs)
-	filtered := onlineUserIDs[:0]
+	// Batch-resolve both rules instead of two queries per online user:
+	//   - a private profile is not discoverable as "online" by non-friends;
+	//   - a user who blocked the viewer is never "online" for them;
+	//   - show_online_status=false hides the user from the public list too
+	//     (previously only /users/:id/status respected the toggle).
+	visibility, err := privacy.ResolveProfileVisibilityBatch(h.db, viewerID, onlineUserIDs)
+	if err != nil {
+		httpx.ServerError(c, "handler error", err)
+		return
+	}
+	filtered := make([]string, 0, len(onlineUserIDs))
 	for _, id := range onlineUserIDs {
-		if blockedIDs[id] {
+		vis := visibility[id]
+		if vis.Blocked || vis.Filter || vis.HidePresence {
 			continue
 		}
-		if shouldFilter, _, err := privacy.ShouldFilterPrivateProfile(h.db, viewerID, id); err == nil && !shouldFilter {
-			filtered = append(filtered, id)
-		}
+		filtered = append(filtered, id)
 	}
 
 	c.JSON(http.StatusOK, models.SuccessResponse(gin.H{"online_users": filtered, "count": len(filtered)}))

@@ -22,7 +22,7 @@ import (
 const publicCustomizationColumns = `username_css, profile_badge_text, profile_badge_css,
 	background_url, background_variant, background_color, card_background,
 	text_color, theme_color, theme_enabled, theme_tokens, font_family,
-	font_size, layout_type`
+	font_size, layout_type, qr_color, qr_emoji_id`
 
 // GetUserCustomization returns the public (display) part of a user's profile
 // customization: nickname CSS, badge, and the profile appearance tokens.
@@ -59,12 +59,17 @@ func (h *ProfilesHandler) GetUserCustomization(c *gin.Context) {
 			viewerID = uc.UserID
 		}
 	}
-	blocked, err := privacy.BlockedBy(h.db, userID, viewerID)
+	visibility, err := privacy.ResolveProfileVisibilityBatch(h.db, viewerID, []string{userID})
 	if err != nil {
 		httpx.ServerError(c, "handler error", err)
 		return
 	}
-	if blocked {
+	vis := visibility[userID]
+	if vis.Blocked || vis.Filter {
+		// A blocked account is an empty shell; a private profile hides its
+		// whole appearance (nickname CSS, badge, theme and — importantly —
+		// the banner) from non-friends. The profile page cannot render it, so
+		// serving it here would be a pure leak.
 		c.JSON(http.StatusOK, models.SuccessResponse(json.RawMessage("null")))
 		return
 	}
@@ -95,6 +100,11 @@ func (h *ProfilesHandler) GetUserCustomization(c *gin.Context) {
 		return
 	}
 	profilepkg.SanitizeProfileCustomizationRow(row)
+	if vis.HideAvatar {
+		// private_hide_avatar exists to keep the user's imagery private; the
+		// banner is imagery too, so it follows the same toggle.
+		delete(row, "background_url")
+	}
 
 	c.JSON(http.StatusOK, models.SuccessResponse(row))
 }

@@ -122,7 +122,7 @@ func (h *DeveloperHandler) CreateApp(c *gin.Context) {
 
 	// Audit log: app created
 	h.oauthSvc.LogOAuthAction(claims.UserID, app.ClientID, app.Name, oauth.AuditActionAppCreated,
-		c.ClientIP(), map[string]interface{}{
+		map[string]interface{}{
 			"scopes":          allowedScopes,
 			"redirect_uris":   req.RedirectURIs,
 			"is_confidential": isConfidential,
@@ -210,7 +210,7 @@ func (h *DeveloperHandler) UpdateApp(c *gin.Context) {
 
 	// Audit log: app updated
 	h.oauthSvc.LogOAuthAction(claims.UserID, app.ClientID, app.Name, oauth.AuditActionAppUpdated,
-		c.ClientIP(), nil)
+		nil)
 
 	c.JSON(http.StatusOK, models.SuccessResponse(app))
 }
@@ -242,7 +242,7 @@ func (h *DeveloperHandler) DeleteApp(c *gin.Context) {
 
 	// Audit log: app deleted
 	h.oauthSvc.LogOAuthAction(claims.UserID, "", appID, oauth.AuditActionAppDeleted,
-		c.ClientIP(), nil)
+		nil)
 
 	c.JSON(http.StatusOK, models.SuccessResponse(gin.H{"ok": true}))
 }
@@ -280,7 +280,7 @@ func (h *DeveloperHandler) RegenerateSecret(c *gin.Context) {
 
 	// Audit log: secret regenerated
 	h.oauthSvc.LogOAuthAction(claims.UserID, "", appName, oauth.AuditActionSecretRegenerated,
-		c.ClientIP(), nil)
+		nil)
 
 	c.JSON(http.StatusOK, models.SuccessResponse(gin.H{
 		"client_secret": newSecret,
@@ -364,7 +364,7 @@ func (h *DeveloperHandler) RevokeUserTokens(c *gin.Context) {
 
 	// Audit log: user tokens revoked by developer
 	h.oauthSvc.LogOAuthAction(claims.UserID, app.ClientID, app.Name, oauth.AuditActionUserTokensRevoked,
-		c.ClientIP(), map[string]interface{}{
+		map[string]interface{}{
 			"target_user_id": req.UserID,
 		})
 

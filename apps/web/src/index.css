@@ -663,8 +663,11 @@ main.is-app-surface {
      themes blur, flat/outlined/paper/contrast themes stay opaque with no
      blur, neon/terminal get a sheen-less flat pane with a glow elsewhere. */
   --glass-alpha: var(--surface-alpha, 1);
-  --glass-blur: var(--surface-blur, 0px);
-  --glass-saturate: var(--surface-saturate, 100%);
+  /* Cost cap: glass themes declare 16px / 160%, but the header filter runs on
+     every scroll frame — half the radius and a milder saturate keep the look
+     while halving the blur passes' cost. */
+  --glass-blur: min(var(--surface-blur, 0px), 8px);
+  --glass-saturate: min(var(--surface-saturate, 100%), 130%);
 
   background-color: oklch(var(--background) / var(--glass-alpha));
   color: oklch(var(--foreground));
@@ -801,15 +804,16 @@ html.perf-lite .app-header-glass::before {
 }
 
 .profile-tabbar--stuck .profile-tabbar__bg {
-  --tabbar-glass-blur: 8px;
+  /* Lighter than the header: a pinned 40px strip of blur is pure scroll cost. */
+  --tabbar-glass-blur: 5px;
   /* Extend the pane upward when pinned: while the swallowed part springs back
      out from under the header, the strip above the bar must read as the same
      surface, never as an empty gap. It sits behind the header when one is
      visible and off-screen when it is not. */
   top: -1.25rem;
   background-color: oklch(var(--background) / 0.62);
-  -webkit-backdrop-filter: blur(var(--tabbar-glass-blur)) saturate(150%);
-  backdrop-filter: blur(var(--tabbar-glass-blur)) saturate(150%);
+  -webkit-backdrop-filter: blur(var(--tabbar-glass-blur)) saturate(130%);
+  backdrop-filter: blur(var(--tabbar-glass-blur)) saturate(130%);
 }
 
 /* No backdrop-filter → a translucent pane would be an unreadable smear; keep
@@ -830,7 +834,7 @@ html.perf-lite .app-header-glass::before {
 
 @media (min-width: 768px) {
   .profile-tabbar--stuck .profile-tabbar__bg {
-    --tabbar-glass-blur: 14px;
+    --tabbar-glass-blur: 8px;
   }
 }
 

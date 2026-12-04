@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gomo6/backend/internal/httpx"
 	"github.com/gomo6/backend/internal/models"
+	"github.com/gomo6/backend/internal/privacy"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -44,6 +46,10 @@ type randomItem struct {
 	BoardSlug  string `json:"board_slug,omitempty"`
 	IsGomosub  bool   `json:"is_gomosub,omitempty"`
 	WallUserID string `json:"wall_user_id,omitempty"`
+	// AuthorID is the thread author, used to apply the private_hide_threads
+	// rule per viewer. It is public data (the thread itself carries user_id),
+	// so it is safe to include in the cached pool.
+	AuthorID string `json:"author_id,omitempty"`
 	// WallUserPublicID is the wall owner's number; PostPublicID is the number of
 	// the wall post a comment hangs off. Both exist so the sidebar can link with
 	// public numbers instead of falling back to UUIDs.
@@ -84,6 +90,42 @@ func (h *RandomHandler) GetRandom(c *gin.Context) {
 
 	items := h.pool(c)
 	rand.Shuffle(len(items), func(i, j int) { items[i], items[j] = items[j], items[i] })
+
+	// The pool is cached globally, so the per-viewer content rule is applied
+	// here rather than at build time: a thread whose author hid their forum
+	// content must not surface in the sidebar just because it was cached while
+	// the author was public.
+	viewerID := httpx.AuthenticatedUserID(c)
+	authorIDs := make([]string, 0, len(items))
+	seen := make(map[string]struct{}, len(items))
+	for i := range items {
+		if items[i].Type != "thread" || items[i].AuthorID == "" {
+			continue
+		}
+		if _, ok := seen[items[i].AuthorID]; ok {
+			continue
+		}
+		seen[items[i].AuthorID] = struct{}{}
+		authorIDs = append(authorIDs, items[i].AuthorID)
+	}
+	if len(authorIDs) > 0 {
+		hidden, err := privacy.ContentHiddenIDs(h.db, viewerID, authorIDs)
+		if err != nil {
+			httpx.ServerError(c, "handler error", err)
+			return
+		}
+		if len(hidden) > 0 {
+			kept := items[:0]
+			for i := range items {
+				if items[i].Type == "thread" && hidden[items[i].AuthorID] {
+					continue
+				}
+				kept = append(kept, items[i])
+			}
+			items = kept
+		}
+	}
+
 	if len(items) > limit {
 		items = items[:limit]
 	}
@@ -134,7 +176,7 @@ func (h *RandomHandler) buildPool() []randomItem {
 func (h *RandomHandler) randomThreads(n int) []randomItem {
 	rows, err := h.db.Query(`
 		SELECT t.id, t.public_id, COALESCE(t.title, ''), COALESCE(t.content, ''), COALESCE(b.slug, ''), COALESCE(b.is_gomosub, false),
-		       t.image_url, t.image_urls, t.attachments
+		       COALESCE(t.user_id::text, ''), t.image_url, t.image_urls, t.attachments
 		FROM threads t
 		LEFT JOIN boards b ON b.id = t.board_id
 		WHERE t.channel_id IS NULL
@@ -149,12 +191,12 @@ func (h *RandomHandler) randomThreads(n int) []randomItem {
 
 	out := []randomItem{}
 	for rows.Next() {
-		var id, title, content, slug string
+		var id, title, content, slug, authorID string
 		var publicID *int64
 		var isGomosub bool
 		var imageURL sql.NullString
 		var imageURLs, attachments []byte
-		if err := rows.Scan(&id, &publicID, &title, &content, &slug, &isGomosub, &imageURL, &imageURLs, &attachments); err != nil {
+		if err := rows.Scan(&id, &publicID, &title, &content, &slug, &isGomosub, &authorID, &imageURL, &imageURLs, &attachments); err != nil {
 			continue
 		}
 		thumb, kind := mediaFromColumns(imageURL, imageURLs, attachments)
@@ -176,7 +218,7 @@ func (h *RandomHandler) randomThreads(n int) []randomItem {
 		}
 		out = append(out, randomItem{
 			Type: "thread", ID: id, PublicID: publicID, Label: label, Sublabel: sublabel,
-			BoardSlug: slug, IsGomosub: isGomosub, ThumbURL: thumb, MediaKind: kind,
+			BoardSlug: slug, IsGomosub: isGomosub, AuthorID: authorID, ThumbURL: thumb, MediaKind: kind,
 		})
 	}
 	return out

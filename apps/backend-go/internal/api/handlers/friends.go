@@ -391,13 +391,16 @@ func (h *FriendsHandler) GetFriends(c *gin.Context) {
 		friends[i].AvatarURL = friendAvatars[i]
 	}
 
-	// A listed user who blocked the viewer must not appear online to them.
-	if hiddenPresence, err := privacy.HiddenPresenceIDs(h.db, claims.UserID, friendIDs); err == nil {
-		for i := range friends {
-			if hiddenPresence[friends[i].UserID] {
-				friends[i].IsOnline = false
-			}
-		}
+	// Presence follows the same rules as the profile: a private profile seen by
+	// a non-friend, a hidden-stats profile, a blocker, and show_online_status
+	// all erase the online flag. HiddenPresenceIDs covered only the block case.
+	friendOnline := make([]*bool, len(friends))
+	for i := range friends {
+		friendOnline[i] = &friends[i].IsOnline
+	}
+	if err := privacy.StripHiddenPresence(h.db, claims.UserID, friendIDs, friendOnline); err != nil {
+		c.JSON(http.StatusInternalServerError, models.ErrorResponse("Internal server error"))
+		return
 	}
 
 	c.JSON(http.StatusOK, models.SuccessResponse(friends))
@@ -555,15 +558,16 @@ func (h *FriendsHandler) querySubscriptionUsers(c *gin.Context, query, targetUse
 		users[i].AvatarURL = subAvatars[i]
 	}
 
-	// Presence follows the block direction: a listed user who blocked the
-	// viewer is never "online" for them (the row itself stays — the graph is
-	// not the profile).
-	if hiddenPresence, err := privacy.HiddenPresenceIDs(h.db, viewerID, subIDs); err == nil {
-		for i := range users {
-			if hiddenPresence[users[i].UserID] {
-				users[i].IsOnline = false
-			}
-		}
+	// Presence follows the profile visibility, the block direction and the
+	// show_online_status toggle (the row itself stays — the graph is not the
+	// profile).
+	subOnline := make([]*bool, len(users))
+	for i := range users {
+		subOnline[i] = &users[i].IsOnline
+	}
+	if err := privacy.StripHiddenPresence(h.db, viewerID, subIDs, subOnline); err != nil {
+		c.JSON(http.StatusInternalServerError, models.ErrorResponse("Internal server error"))
+		return
 	}
 
 	c.JSON(http.StatusOK, models.SuccessResponse(users))

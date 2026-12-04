@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/gomo6/backend/internal/auth"
+	"github.com/gomo6/backend/internal/iphash"
 	"github.com/gomo6/backend/internal/logsafe"
 	"github.com/redis/go-redis/v9"
 )
@@ -113,12 +114,14 @@ func NewHandler(hub *Hub, authService *auth.AuthService, limiters ...*PreAuthLim
 // Authentication happens via the first message (type: "auth"), not the URL.
 // This prevents tokens from leaking into server logs and proxy logs.
 func (h *Handler) HandleWebSocket(c *gin.Context) {
-	if h.preAuthLimiter != nil && !h.preAuthLimiter.Allow(c.ClientIP()) {
+	if h.preAuthLimiter != nil && !h.preAuthLimiter.Allow(iphash.Hash(c.ClientIP())) {
 		c.AbortWithStatus(http.StatusTooManyRequests)
 		return
 	}
 
-	logsafe.Printf("[WebSocket] HandleWebSocket called from %s", c.ClientIP())
+	// No client IP in logs: the pre-auth bucket is keyed by a one-way hash and
+	// the raw address has no diagnostic value that outweighs storing it.
+	logsafe.Printf("[WebSocket] HandleWebSocket upgrade requested")
 
 	// Upgrade HTTP connection — authentication is required in the first
 	// WebSocket frame or from the HttpOnly access cookie.

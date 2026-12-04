@@ -570,8 +570,8 @@ func TestGetAvatarHistory_Success(t *testing.T) {
 	// Hide-avatar gate first: public profile, avatar visible → not hidden.
 	mock.ExpectQuery(`SELECT u.id::text, COALESCE\(ps.private_profile, false\),.*FROM users u`).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows([]string{"user_id", "private_profile", "private_hide_avatar", "private_hide_stats", "blocked", "blocked_by_me"}).
-			AddRow(userID, false, false, false, false, false))
+		WillReturnRows(sqlmock.NewRows([]string{"user_id", "private_profile", "private_hide_avatar", "private_hide_stats", "show_online_status", "blocked", "blocked_by_me"}).
+			AddRow(userID, false, false, false, true, false, false))
 	// Privacy gate: target profile is NOT private, so the history is returned.
 	mock.ExpectQuery(`(?s).*FROM privacy_settings WHERE user_id = \$1`).
 		WithArgs(userID).
@@ -609,8 +609,8 @@ func TestGetAvatarHistory_PublicHideAvatarHiddenFromGuest(t *testing.T) {
 	userID := "660e8400-e29b-41d4-a716-446655440001"
 	mock.ExpectQuery(`SELECT u.id::text, COALESCE\(ps.private_profile, false\),.*FROM users u`).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows([]string{"user_id", "private_profile", "private_hide_avatar", "private_hide_stats", "blocked", "blocked_by_me"}).
-			AddRow(userID, false, true, false, false, false))
+		WillReturnRows(sqlmock.NewRows([]string{"user_id", "private_profile", "private_hide_avatar", "private_hide_stats", "show_online_status", "blocked", "blocked_by_me"}).
+			AddRow(userID, false, true, false, true, false, false))
 
 	c, w := testutil.NewRPCPostContext(map[string]string{"user_uuid": userID}, nil)
 	h.GetAvatarHistory(c)
@@ -1180,7 +1180,7 @@ func TestCreatePostRPC_AttachmentsOnly(t *testing.T) {
 		"thread_id": threadID,
 		"content":   "",
 		"attachments": []map[string]interface{}{
-			{"type": "image", "url": "https://example.com/image.jpg"},
+			{"type": "image", "url": "u1/image.jpg"},
 		},
 	}, claims)
 	h.CreatePostRPC(c)
@@ -1446,7 +1446,7 @@ func TestCreateThreadRPC_MediaOnlyNoContent(t *testing.T) {
 		"title":    "Media Only",
 		"content":  "",
 		"attachments": []map[string]interface{}{
-			{"url": "https://cdn.example/pic.png", "type": "image"},
+			{"url": "u1/pic.png", "type": "image"},
 		},
 	}, claims)
 	h.CreateThreadRPC(c)
@@ -1491,7 +1491,7 @@ func TestCreateThreadRPC_NoTitleWithMedia(t *testing.T) {
 		"title":    "",
 		"content":  "",
 		"attachments": []map[string]interface{}{
-			{"url": "https://cdn.example/meme.png", "type": "image"},
+			{"url": "u1/meme.png", "type": "image"},
 		},
 	}, claims)
 	h.CreateThreadRPC(c)
@@ -1908,17 +1908,18 @@ func TestGetThreadLikesBatch_WithUser(t *testing.T) {
 	uid := "660e8400-e29b-41d4-a716-446655440001"
 
 	mock.ExpectQuery(`(?s)SELECT tl\.thread_id, COUNT\(\*\) FROM thread_likes tl LEFT JOIN threads t ON tl\.thread_id = t\.id.*WHERE tl\.thread_id IN \(\$1,\$2\) AND \(COALESCE\(b\.visibility, 'public'\) != 'private'.*GROUP BY tl\.thread_id`).
-		WithArgs(t1, t2).
+		WithArgs(t1, t2, uid, uid).
 		WillReturnRows(sqlmock.NewRows([]string{"thread_id", "count"}).AddRow(t1, 3).AddRow(t2, 0))
 
 	mock.ExpectQuery(`(?s)SELECT tl\.thread_id, tl\.reaction_emoji, tl\.custom_emoji_id::text FROM thread_likes tl LEFT JOIN threads t ON tl\.thread_id = t\.id.*WHERE tl\.user_id = \$1 AND tl\.thread_id IN \(\$2,\$3\) AND \(COALESCE\(b\.visibility, 'public'\) != 'private'.*`).
-		WithArgs(uid, t1, t2).
+		WithArgs(uid, t1, t2, uid, uid).
 		WillReturnRows(sqlmock.NewRows([]string{"thread_id", "reaction_emoji", "custom_emoji_id"}).AddRow(t1, "❤️", nil))
 
 	c, w := testutil.NewRPCGETContext(map[string]string{
 		"thread_ids": t1 + "," + t2,
 		"user_uuid":  uid,
 	})
+	c.Set("claims", &auth.Claims{UserID: uid})
 	h.GetThreadLikesBatch(c)
 
 	if w.Code != http.StatusOK {
@@ -1984,17 +1985,18 @@ func TestGetPostLikesBatch_WithUser(t *testing.T) {
 	uid := "660e8400-e29b-41d4-a716-446655440001"
 
 	mock.ExpectQuery(`(?s)SELECT pl\.post_id, COUNT\(\*\) FROM post_likes pl LEFT JOIN posts p ON pl\.post_id = p\.id.*WHERE pl\.post_id IN \(\$1,\$2\) AND \(COALESCE\(b\.visibility, 'public'\) != 'private'.*GROUP BY pl\.post_id`).
-		WithArgs(p1, p2).
+		WithArgs(p1, p2, uid, uid).
 		WillReturnRows(sqlmock.NewRows([]string{"post_id", "count"}).AddRow(p1, 3).AddRow(p2, 0))
 
 	mock.ExpectQuery(`(?s)SELECT pl\.post_id, pl\.reaction_emoji, pl\.custom_emoji_id::text FROM post_likes pl LEFT JOIN posts p ON pl\.post_id = p\.id.*WHERE pl\.user_id = \$1 AND pl\.post_id IN \(\$2,\$3\) AND \(COALESCE\(b\.visibility, 'public'\) != 'private'.*`).
-		WithArgs(uid, p1, p2).
+		WithArgs(uid, p1, p2, uid, uid).
 		WillReturnRows(sqlmock.NewRows([]string{"post_id", "reaction_emoji", "custom_emoji_id"}).AddRow(p1, "🔥", nil))
 
 	c, w := testutil.NewRPCGETContext(map[string]string{
 		"post_ids":  p1 + "," + p2,
 		"user_uuid": uid,
 	})
+	c.Set("claims", &auth.Claims{UserID: uid})
 	h.GetPostLikesBatch(c)
 
 	if w.Code != http.StatusOK {
@@ -2027,8 +2029,8 @@ func TestGetPostLikesBatch_MemberSeesPrivateBoard(t *testing.T) {
 	h, mock := setupRPCHandler(t)
 
 	p1 := "550e8400-e29b-41d4-a716-446655440000"
-	uid := "660e8400-e29b-41d4-a716-446655440001"
 	viewer := "770e8400-e29b-41d4-a716-446655440002"
+	uid := viewer
 
 	mock.ExpectQuery(`(?s)SELECT pl\.post_id, COUNT\(\*\) FROM post_likes pl LEFT JOIN posts p ON pl\.post_id = p\.id.*WHERE pl\.post_id IN \(\$1\) AND \(COALESCE\(b\.visibility, 'public'\) != 'private' OR b\.owner_id::text = \$2.*`).
 		WithArgs(p1, viewer, viewer).

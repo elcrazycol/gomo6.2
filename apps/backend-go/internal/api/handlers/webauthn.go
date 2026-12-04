@@ -308,11 +308,11 @@ func (h *WebAuthnHandler) FinishRegistration(c *gin.Context) {
 	_, err = h.db.Exec(`
 		INSERT INTO user_webauthn_credentials
 			(user_id, credential_id, public_key, attestation_type, attestation_format,
-			 transport, flags, authenticator, attestation, name, user_agent, ip_address)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, '')::inet)
+			 transport, flags, authenticator, attestation, name, user_agent)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 	`, claims.UserID, credential.ID, credential.PublicKey, credential.AttestationType,
 		credential.AttestationFormat, transportJSON, flagsJSON, authJSON, attJSON, name,
-		c.GetHeader("User-Agent"), c.ClientIP())
+		c.GetHeader("User-Agent"))
 
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, models.ErrorResponse("Failed to store credential"))

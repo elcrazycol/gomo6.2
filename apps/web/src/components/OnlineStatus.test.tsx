@@ -37,6 +37,25 @@ describe("OnlineStatus", () => {
     expect(screen.getByText("был(а) только что")).toBeInTheDocument();
   });
 
+  it("drops the «был(а)» prefix when withoutPrefix is set", () => {
+    render(
+      <OnlineStatus
+        userId="u1"
+        isOnline={false}
+        lastSeen="2025-01-01T00:00:00Z"
+        withoutPrefix
+      />,
+    );
+    expect(screen.getByText("в сети 2 часа назад")).toBeInTheDocument();
+    expect(screen.queryByText(/был\(а\)/)).not.toBeInTheDocument();
+  });
+
+  it("reads «только что» without the prefix for a fresh offline", () => {
+    const recent = new Date(Date.now() - 10_000).toISOString();
+    render(<OnlineStatus userId="u1" isOnline={false} lastSeen={recent} withoutPrefix />);
+    expect(screen.getByText("только что")).toBeInTheDocument();
+  });
+
   it("shows 'только что' without the prefix when showText is false", () => {
     const recent = new Date(Date.now() - 10_000).toISOString();
     render(<OnlineStatus userId="u1" isOnline={false} lastSeen={recent} showText={false} />);

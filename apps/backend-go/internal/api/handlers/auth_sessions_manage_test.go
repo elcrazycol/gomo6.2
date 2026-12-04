@@ -48,7 +48,6 @@ func TestCreateLoginSession_PersistsRowWithGeo(t *testing.T) {
 			sqlmock.AnyArg(), // os
 			sqlmock.AnyArg(), // browser
 			sqlmock.AnyArg(), // device type
-			"8.8.8.8",        // ip (public → geo lookup must run)
 			"US",             // country_code from embedded geo data
 			"США",            // country_name
 		).WillReturnResult(sqlmock.NewResult(1, 1))
@@ -110,11 +109,11 @@ func TestListSessions_MarksCurrentFromSIDClaim(t *testing.T) {
 	mock.ExpectQuery(`SELECT id, user_agent, os_name, browser_name, device_type`).
 		WithArgs("u1").
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "user_agent", "os_name", "browser_name", "device_type", "ip_address",
+			"id", "user_agent", "os_name", "browser_name", "device_type",
 			"country_code", "country_name", "created_at", "last_active_at",
 		}).
-			AddRow("cur-1", "ua", "Windows", "Chrome", "desktop", "8.8.8.8", "US", "США", time.Now(), time.Now()).
-			AddRow("old-1", "ua", "macOS", "Safari", "desktop", "77.88.8.8", "RU", "Россия", time.Now(), time.Now()))
+			AddRow("cur-1", "ua", "Windows", "Chrome", "desktop", "US", "США", time.Now(), time.Now()).
+			AddRow("old-1", "ua", "macOS", "Safari", "desktop", "RU", "Россия", time.Now(), time.Now()))
 
 	c, w := newGETContextWithClaims("/auth/v1/sessions", nil, claims)
 	h.ListSessions(c)
@@ -152,11 +151,11 @@ func TestListSessions_OnlineFromRedisPresence(t *testing.T) {
 	mock.ExpectQuery(`SELECT id, user_agent, os_name, browser_name, device_type`).
 		WithArgs("u1").
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "user_agent", "os_name", "browser_name", "device_type", "ip_address",
+			"id", "user_agent", "os_name", "browser_name", "device_type",
 			"country_code", "country_name", "created_at", "last_active_at",
 		}).
-			AddRow("cur-1", "ua", "Windows", "Chrome", "desktop", "", "", "", time.Now(), time.Now()).
-			AddRow("old-1", "ua", "macOS", "Safari", "desktop", "", "", "", time.Now(), time.Now()))
+			AddRow("cur-1", "ua", "Windows", "Chrome", "desktop", "", "", time.Now(), time.Now()).
+			AddRow("old-1", "ua", "macOS", "Safari", "desktop", "", "", time.Now(), time.Now()))
 
 	// Simulate a live WebSocket for the second device.
 	if err := mr.Set("ws:online:u1:old-1", "1"); err != nil {
@@ -393,7 +392,7 @@ func TestRefresh_KeepsSessionAndRefreshToken(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id", "refresh_hash", "access_jti"}).
 			AddRow("sess-1", oldHash, pair1.AccessJTI))
 	mock.ExpectExec(`UPDATE user_sessions`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "sess-1", "u1").
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "sess-1", "u1").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	c, w := newPOSTContext("/auth/v1/refresh", map[string]string{
@@ -483,7 +482,7 @@ func TestRefresh_BrowserCookieFlow_DoesNotBlacklistConcurrentTabToken(t *testing
 		WillReturnRows(sqlmock.NewRows([]string{"id", "refresh_hash", "access_jti"}).
 			AddRow("sess-1", oldHash, pair1.AccessJTI))
 	mock.ExpectExec(`UPDATE user_sessions`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "sess-1", "u1").
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "sess-1", "u1").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	c, w := newPOSTContext("/auth/v1/refresh", map[string]string{
@@ -569,7 +568,7 @@ func TestRefresh_TwoSequentialRefreshes_BothSucceed(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id", "refresh_hash", "access_jti"}).
 			AddRow("sess-1", oldHash, pair1.AccessJTI))
 	mock.ExpectExec(`UPDATE user_sessions`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "sess-1", "u1").
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "sess-1", "u1").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	c, w := newPOSTContext("/auth/v1/refresh", map[string]string{
@@ -665,7 +664,7 @@ func TestRefresh_RowDeletedConcurrently_FailsClosed(t *testing.T) {
 			AddRow("sess-1", oldHash, pair1.AccessJTI))
 	// The row is gone by the time rotation runs (concurrent revoke) → 0 rows.
 	mock.ExpectExec(`UPDATE user_sessions`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "sess-1", "u1").
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "sess-1", "u1").
 		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	c, w := newPOSTContext("/auth/v1/refresh", map[string]string{
@@ -760,7 +759,7 @@ func TestCleanupOldSessions_UnderCap_DoesNothing(t *testing.T) {
 func TestSessionResponse_JSONShape(t *testing.T) {
 	s := sessionResponse{
 		ID: "abc", UserAgent: "ua", OSName: "Windows", BrowserName: "Chrome",
-		DeviceType: "desktop", IPAddress: "8.8.8.8", CountryCode: "US",
+		DeviceType: "desktop", CountryCode: "US",
 		CountryName: "США", CreatedAt: "t1", LastActiveAt: "t2", IsCurrent: true, Online: true,
 	}
 	data, err := json.Marshal(models.SuccessResponse(s))

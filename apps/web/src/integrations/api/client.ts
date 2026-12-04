@@ -46,7 +46,6 @@ export interface SessionInfo {
   os_name: string;
   browser_name: string;
   device_type: string;
-  ip_address: string;
   country_code: string;
   country_name: string;
   created_at: string;

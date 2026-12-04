@@ -829,7 +829,7 @@ func TestAuthorize_SuccessRedirect(t *testing.T) {
 
 	// LogOAuthAction: INSERT INTO oauth_audit_log (user_id may be *string, IP comes from c.ClientIP)
 	mock.ExpectExec(`(?s).*INSERT INTO oauth_audit_log.*`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "Test App", "authorize", sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "Test App", "authorize", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	c, w := newOAuthGETContext("/oauth/authorize", map[string]string{
@@ -879,7 +879,7 @@ func TestAuthorize_SuccessXHR(t *testing.T) {
 
 	// LogOAuthAction: INSERT (IP comes from c.ClientIP)
 	mock.ExpectExec(`(?s).*INSERT INTO oauth_audit_log.*`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "Test App", "authorize", sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "Test App", "authorize", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	c, w := newOAuthGETContext("/oauth/authorize", map[string]string{
@@ -933,7 +933,7 @@ func TestAuthorize_OfflineAccessScope(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	mock.ExpectExec(`(?s).*INSERT INTO oauth_audit_log.*`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "Test App", "authorize", sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "Test App", "authorize", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	c, w := newOAuthGETContext("/oauth/authorize", map[string]string{
@@ -995,7 +995,7 @@ func TestToken_AuthorizationCode_Success(t *testing.T) {
 
 	// 6. LogOAuthAction: INSERT INTO oauth_audit_log
 	mock.ExpectExec(`(?s).*INSERT INTO oauth_audit_log.*`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "Test App", "token_exchange", sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "Test App", "token_exchange", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	c, w := newOAuthPOSTContext("/oauth/token", oauth.TokenRequest{
@@ -1074,7 +1074,7 @@ func TestToken_AuthorizationCode_WithRefreshToken(t *testing.T) {
 
 	// 7. LogOAuthAction
 	mock.ExpectExec(`(?s).*INSERT INTO oauth_audit_log.*`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "Test App", "token_exchange", sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "Test App", "token_exchange", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	c, w := newOAuthPOSTContext("/oauth/token", oauth.TokenRequest{
@@ -1189,7 +1189,7 @@ func TestToken_RefreshToken_Success(t *testing.T) {
 
 	// 7. LogOAuthAction
 	mock.ExpectExec(`(?s).*INSERT INTO oauth_audit_log.*`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "Test App", "token_refresh", sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "Test App", "token_refresh", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	c, w := newOAuthPOSTContext("/oauth/token", oauth.TokenRequest{
@@ -1255,7 +1255,7 @@ func TestRevoke_NonExistentToken(t *testing.T) {
 
 	// LogOAuthAction: INSERT
 	mock.ExpectExec(`(?s).*INSERT INTO oauth_audit_log.*`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "", "token_revoke", sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "", "token_revoke", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	c, w := newOAuthPOSTContext("/oauth/revoke", oauth.RevokeRequest{
@@ -1278,7 +1278,7 @@ func TestRevoke_DBErrorStill200(t *testing.T) {
 
 	// Even with DB error on audit log, handler should return 200
 	mock.ExpectExec(`(?s).*INSERT INTO oauth_audit_log.*`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "", "token_revoke", sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "", "token_revoke", sqlmock.AnyArg()).
 		WillReturnError(fmt.Errorf("db connection lost"))
 
 	c, w := newOAuthPOSTContext("/oauth/revoke", oauth.RevokeRequest{

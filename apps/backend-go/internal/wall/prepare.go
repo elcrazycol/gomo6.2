@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/gomo6/backend/internal/httpx"
+	"github.com/gomo6/backend/internal/mediaurl"
 	"github.com/gomo6/backend/internal/models"
 )
 
@@ -17,6 +18,13 @@ import (
 // must never be moved onto another user's wall through a generic update (that
 // would bypass the POST privacy check allow_wall_posts_from_others).
 func (s *Service) PreparePostBody(c *gin.Context, tableName, method string, data map[string]interface{}) bool {
+	// Always reject external media, regardless of WALL_DOC_VALIDATION: the
+	// validator modes govern document consistency, not a privacy boundary. A
+	// third-party image_url would be loaded by every wall/feed visitor.
+	if !validatePostMedia(data) {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse(mediaurl.ErrExternalMedia.Error()))
+		return false
+	}
 	if method == "PUT" {
 		userID := httpx.AuthenticatedUserID(c)
 		if userID == "" {
@@ -126,6 +134,25 @@ func (s *Service) PrepareCommentBody(c *gin.Context, tableName, method string, d
 	}
 	delete(data, "post_id")
 	delete(data, "parent_id")
+	return true
+}
+
+// validatePostMedia rejects an external image_url or attachment url. It runs
+// on every write (the WALL_DOC_VALIDATION mode is intentionally not consulted)
+// because a third-party image is a viewer-tracking hazard, not a document
+// consistency question.
+func validatePostMedia(data map[string]interface{}) bool {
+	if raw, ok := data["image_url"]; ok && raw != nil {
+		if s, ok := raw.(string); ok && !mediaurl.IsAllowed(s) {
+			return false
+		}
+	}
+	switch atts := data["attachments"].(type) {
+	case []interface{}:
+		return mediaurl.ValidateAttachments(atts) == nil
+	case models.JSONB:
+		return mediaurl.ValidateAttachments([]interface{}(atts)) == nil
+	}
 	return true
 }
 

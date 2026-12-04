@@ -19,6 +19,9 @@ interface OnlineStatusProps {
    * that already track live status via a bulk hook pass their values through
    * props and set this to false to avoid one subscription per row. */
   realtime?: boolean;
+  /** Drop the «был(а)» prefix: «в сети 1 день назад» instead of
+   *  «был(а) в сети 1 день назад» (profile header). */
+  withoutPrefix?: boolean;
 }
 
 export function OnlineStatus({
@@ -27,7 +30,8 @@ export function OnlineStatus({
   lastSeen: initialLastSeen,
   showText = true,
   className = "",
-  realtime = true
+  realtime = true,
+  withoutPrefix = false
 }: OnlineStatusProps) {
   const { t } = useTranslation();
   const dateLocale = useDateLocale();
@@ -57,13 +61,15 @@ export function OnlineStatus({
 
       let label: string;
       if (justNow) {
-        label = showText ? t("time.wasOnlineJustNow") : t("time.justNow");
+        label = showText ? (withoutPrefix ? t("time.justNow") : t("time.wasOnlineJustNow")) : t("time.justNow");
       } else {
         const timeAgo = formatDistanceToNow(lastSeenDate, {
           addSuffix: true,
           locale: dateLocale,
         });
-        label = showText ? t("time.wasOnline", { time: timeAgo }) : timeAgo;
+        label = showText
+          ? (withoutPrefix ? t("time.inNetwork", { time: timeAgo }) : t("time.wasOnline", { time: timeAgo }))
+          : timeAgo;
       }
 
       return (
