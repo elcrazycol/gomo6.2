@@ -1,9 +1,11 @@
 package privacy
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 
+	"github.com/gomo6/backend/internal/authz"
 	"github.com/lib/pq"
 )
 
@@ -40,6 +42,17 @@ type ProfileVisibility struct {
 	// what the viewer may read (as in Telegram) — it only drives the
 	// «Разблокировать» affordance.
 	BlockedByMe bool
+	// Config is the v2 privacy configuration (audiences, anonymous mode,
+	// search/policy switches). It is loaded in the same batch so every caller
+	// can answer the per-field question without another round trip.
+	Config Config
+	// IsFriend reports whether viewer and target are mutual friends.
+	IsFriend bool
+	// StaffView is true when the viewer holds a moderation role and at least
+	// one target is anonymous or hides its profile from everyone. Staff must
+	// still identify anonymous authors (moderation), so the redaction and the
+	// profile 404 are skipped for them.
+	StaffView bool
 }
 
 // privacySettingsBatchQuery loads the three visibility flags the profile list
@@ -57,6 +70,8 @@ type ProfileVisibility struct {
 const privacySettingsBatchQuery = `SELECT u.id::text, COALESCE(ps.private_profile, false),
 	       COALESCE(ps.private_hide_avatar, false), COALESCE(ps.private_hide_stats, false),
 	       COALESCE(ps.show_online_status, true),
+	       COALESCE(ps.preset, 'public'), COALESCE(ps.anonymous_mode, false),
+	       COALESCE(ps.visibility, '{}'::jsonb),
 	       EXISTS (SELECT 1 FROM user_blocks b WHERE b.blocker_id = u.id AND b.blocked_id = NULLIF($2, '')::uuid),
 	       EXISTS (SELECT 1 FROM user_blocks b WHERE b.blocker_id = NULLIF($2, '')::uuid AND b.blocked_id = u.id)
 	FROM users u
@@ -139,7 +154,7 @@ func ResolveProfileVisibilityBatch(db *sql.DB, viewerID string, targetIDs []stri
 			continue
 		}
 		ps := row.Settings
-		if ps.PrivateProfile || ps.PrivateHideAvatar || ps.PrivateHideStats {
+		if ps.PrivateProfile || ps.PrivateHideAvatar || ps.PrivateHideStats || row.Config.HasFriendsAudience() {
 			needsFriend = append(needsFriend, id)
 		}
 	}
@@ -169,11 +184,14 @@ func ResolveProfileVisibilityBatch(db *sql.DB, viewerID string, targetIDs []stri
 		case ps.PrivateProfile:
 			// A private profile is fully filtered unless the viewer is a mutual
 			// friend. Anonymous viewers were excluded above and are not friends.
+			// The friend branch still carries the Config below: a friend must
+			// receive the per-field audiences (a "friends" audience is exactly
+			// the case they satisfy).
 			if friends[id] {
 				visibility[id] = ProfileVisibility{HidePresence: !row.ShowOnlineStatus}
-				continue
+			} else {
+				visibility[id] = ProfileVisibility{Filter: true, HideAvatar: ps.PrivateHideAvatar, HidePresence: true}
 			}
-			visibility[id] = ProfileVisibility{Filter: true, HideAvatar: ps.PrivateHideAvatar, HidePresence: true}
 		default:
 			// Public profile: the avatar/stats toggles apply to everyone but the
 			// owner and mutual friends. show_online_status applies to everyone
@@ -186,10 +204,34 @@ func ResolveProfileVisibilityBatch(db *sql.DB, viewerID string, targetIDs []stri
 			visibility[id] = vis
 		}
 		// The viewer's own block is orthogonal to what they may read.
+		v := visibility[id]
+		v.Config = parseConfigWithLegacy(row.Preset, row.Anonymous, row.VisibilityRaw, row.Settings, row.ShowOnlineStatus)
+		v.IsFriend = friends[id]
 		if blockedByMe {
-			v := visibility[id]
 			v.BlockedByMe = true
-			visibility[id] = v
+		}
+		visibility[id] = v
+	}
+
+	// Anonymous authors stay identifiable to staff (moderation), not to the
+	// public. The role read is skipped entirely unless a target actually needs
+	// it, so ordinary pages never pay for the extra query.
+	if viewerID != "" {
+		needsStaff := false
+		for _, id := range unique {
+			cfg := visibility[id].Config
+			if cfg.Anonymous || cfg.ProfileVisibility == AudienceNobody {
+				needsStaff = true
+				break
+			}
+		}
+		if needsStaff {
+			if staff, err := authz.HasModerationReadAccess(context.Background(), db, viewerID); err == nil && staff {
+				for id, v := range visibility {
+					v.StaffView = true
+					visibility[id] = v
+				}
+			}
 		}
 	}
 
@@ -201,6 +243,10 @@ func ResolveProfileVisibilityBatch(db *sql.DB, viewerID string, targetIDs []stri
 type visibilityRow struct {
 	Settings
 	ShowOnlineStatus bool
+	Preset           string
+	Anonymous        bool
+	VisibilityRaw    []byte
+	Config           Config
 	Blocked          bool
 	BlockedByMe      bool
 }
@@ -219,9 +265,10 @@ func loadVisibilitySettings(db *sql.DB, targetIDs []string, viewerID string) (ma
 	for rows.Next() {
 		var id string
 		var row visibilityRow
-		if err := rows.Scan(&id, &row.PrivateProfile, &row.PrivateHideAvatar, &row.PrivateHideStats, &row.ShowOnlineStatus, &row.Blocked, &row.BlockedByMe); err != nil {
+		if err := rows.Scan(&id, &row.PrivateProfile, &row.PrivateHideAvatar, &row.PrivateHideStats, &row.ShowOnlineStatus, &row.Preset, &row.Anonymous, &row.VisibilityRaw, &row.Blocked, &row.BlockedByMe); err != nil {
 			return nil, err
 		}
+		row.Config = parseConfigWithLegacy(row.Preset, row.Anonymous, row.VisibilityRaw, row.Settings, row.ShowOnlineStatus)
 		settings[id] = row
 	}
 	return settings, rows.Err()
@@ -268,83 +315,49 @@ func loadMutualFriendTargets(db *sql.DB, viewerID string, targetIDs []string) (m
 // content whose author left private_hide_threads off. Fail-closed: a DB error
 // is returned and the caller must not serve the page unfiltered.
 func ContentHiddenIDs(db *sql.DB, viewerID string, targetIDs []string) (map[string]bool, error) {
-	hidden := make(map[string]bool, len(targetIDs))
+	return contentHiddenIDs(db, viewerID, targetIDs, func(c Config) Audience { return c.ThreadsVisibility })
+}
+
+// ReplyHiddenIDs is the post/reply variant: it uses replies_visibility so an
+// owner can keep threads public while hiding their replies.
+func ReplyHiddenIDs(db *sql.DB, viewerID string, targetIDs []string) (map[string]bool, error) {
+	return contentHiddenIDs(db, viewerID, targetIDs, func(c Config) Audience { return c.RepliesVisibility })
+}
+
+func contentHiddenIDs(db *sql.DB, viewerID string, targetIDs []string, audience func(Config) Audience) (map[string]bool, error) {
 	if db == nil || len(targetIDs) == 0 {
-		return hidden, nil
+		return map[string]bool{}, nil
 	}
-
-	unique := make([]string, 0, len(targetIDs))
-	seen := make(map[string]struct{}, len(targetIDs))
-	for _, id := range targetIDs {
-		if id == "" {
-			continue
-		}
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
-		unique = append(unique, id)
-	}
-	if len(unique) == 0 {
-		return hidden, nil
-	}
-
-	rows, err := db.Query(`
-		SELECT u.id::text,
-		       COALESCE(ps.private_profile, false),
-		       COALESCE(ps.private_hide_threads, true),
-		       EXISTS (
-		           SELECT 1 FROM user_blocks b
-		           WHERE b.blocker_id = u.id AND b.blocked_id = NULLIF($2, '')::uuid
-		       )
-		FROM users u
-		LEFT JOIN privacy_settings ps ON ps.user_id = u.id
-		WHERE u.id = ANY($1::uuid[])`, pq.Array(unique), viewerID)
+	visMap, err := ResolveProfileVisibilityBatch(db, viewerID, targetIDs)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	return HiddenContentFrom(visMap, viewerID, audience), nil
+}
 
-	type row struct {
-		private    bool
-		hideThread bool
-		blocked    bool
-	}
-	rowsByID := make(map[string]row, len(unique))
-	needsFriend := make([]string, 0, len(unique))
-	for rows.Next() {
-		var id string
-		var r row
-		if err := rows.Scan(&id, &r.private, &r.hideThread, &r.blocked); err != nil {
-			return nil, err
-		}
-		rowsByID[id] = r
-		if r.blocked || !r.private || !r.hideThread || id == viewerID {
-			continue
-		}
-		if viewerID != "" {
-			needsFriend = append(needsFriend, id)
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	friends := map[string]bool{}
-	if len(needsFriend) > 0 {
-		friends, err = loadMutualFriendTargets(db, viewerID, needsFriend)
-		if err != nil {
-			return nil, err
-		}
-	}
-
-	for _, id := range unique {
-		r := rowsByID[id]
-		if r.blocked || (r.private && r.hideThread && id != viewerID && !friends[id]) {
+// HiddenContentFrom is the pure form of ContentHiddenIDs for callers that
+// already resolved the visibility map (the content handlers use the same map
+// to redact anonymous authors, so they need only one query).
+func HiddenContentFrom(visMap map[string]ProfileVisibility, viewerID string, audience func(Config) Audience) map[string]bool {
+	hidden := make(map[string]bool, len(visMap))
+	for id, vis := range visMap {
+		if vis.Blocked || !vis.AllowsFor(audience(vis.Config), viewerID, id) {
 			hidden[id] = true
 		}
 	}
-	return hidden, nil
+	return hidden
+}
+
+// AnonymousFrom returns the subset of targets whose identity must be redacted
+// to "anon" for this viewer.
+func AnonymousFrom(visMap map[string]ProfileVisibility, viewerID string) map[string]bool {
+	anon := make(map[string]bool, len(visMap))
+	for id, vis := range visMap {
+		if vis.AnonymousFor(viewerID, id) {
+			anon[id] = true
+		}
+	}
+	return anon
 }
 
 // StripHiddenPresence clears the `online` entries (parallel to userIDs) whose
@@ -378,7 +391,10 @@ func StripHiddenPresence(db *sql.DB, viewerID string, userIDs []string, online [
 			continue
 		}
 		v := vis[id]
-		if v.Filter || v.Blocked || v.HideStats || v.HidePresence {
+		if v.Blocked || v.Filter || v.HideStats || v.HidePresence ||
+			v.AnonymousFor(viewerID, id) ||
+			!v.AllowsFor(v.Config.OnlineVisibility, viewerID, id) ||
+			!v.AllowsFor(v.Config.LastSeenVisibility, viewerID, id) {
 			*online[i] = false
 		}
 	}

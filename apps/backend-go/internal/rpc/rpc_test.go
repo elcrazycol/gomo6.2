@@ -570,8 +570,8 @@ func TestGetAvatarHistory_Success(t *testing.T) {
 	// Hide-avatar gate first: public profile, avatar visible → not hidden.
 	mock.ExpectQuery(`SELECT u.id::text, COALESCE\(ps.private_profile, false\),.*FROM users u`).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows([]string{"user_id", "private_profile", "private_hide_avatar", "private_hide_stats", "show_online_status", "blocked", "blocked_by_me"}).
-			AddRow(userID, false, false, false, true, false, false))
+		WillReturnRows(sqlmock.NewRows([]string{"user_id", "private_profile", "private_hide_avatar", "private_hide_stats", "show_online_status", "preset", "anonymous_mode", "visibility", "blocked", "blocked_by_me"}).
+			AddRow(userID, false, false, false, true, "public", false, []byte("{}"), false, false))
 	// Privacy gate: target profile is NOT private, so the history is returned.
 	mock.ExpectQuery(`(?s).*FROM privacy_settings WHERE user_id = \$1`).
 		WithArgs(userID).
@@ -609,8 +609,8 @@ func TestGetAvatarHistory_PublicHideAvatarHiddenFromGuest(t *testing.T) {
 	userID := "660e8400-e29b-41d4-a716-446655440001"
 	mock.ExpectQuery(`SELECT u.id::text, COALESCE\(ps.private_profile, false\),.*FROM users u`).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows([]string{"user_id", "private_profile", "private_hide_avatar", "private_hide_stats", "show_online_status", "blocked", "blocked_by_me"}).
-			AddRow(userID, false, true, false, true, false, false))
+		WillReturnRows(sqlmock.NewRows([]string{"user_id", "private_profile", "private_hide_avatar", "private_hide_stats", "show_online_status", "preset", "anonymous_mode", "visibility", "blocked", "blocked_by_me"}).
+			AddRow(userID, false, true, false, true, "public", false, []byte("{}"), false, false))
 
 	c, w := testutil.NewRPCPostContext(map[string]string{"user_uuid": userID}, nil)
 	h.GetAvatarHistory(c)

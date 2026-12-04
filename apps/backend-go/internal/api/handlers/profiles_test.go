@@ -53,9 +53,9 @@ type privacyBatchRow struct {
 // expectPrivacyBatch expects the batched privacy_settings read, returning one
 // row per privacyBatchRow. It does not expect the friendships read.
 func expectPrivacyBatch(mock sqlmock.Sqlmock, rows ...privacyBatchRow) {
-	set := sqlmock.NewRows([]string{"user_id", "private_profile", "private_hide_avatar", "private_hide_stats", "show_online_status", "blocked", "blocked_by_me"})
+	set := sqlmock.NewRows([]string{"user_id", "private_profile", "private_hide_avatar", "private_hide_stats", "show_online_status", "preset", "anonymous_mode", "visibility", "blocked", "blocked_by_me"})
 	for _, r := range rows {
-		set.AddRow(r.id, r.private, r.hideAvatar, r.hideStats, !r.hidePresence, r.blocked, r.blockedByMe)
+		set.AddRow(r.id, r.private, r.hideAvatar, r.hideStats, !r.hidePresence, "public", false, []byte("{}"), r.blocked, r.blockedByMe)
 	}
 	mock.ExpectQuery(privacyBatchSettingsRe).WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).WillReturnRows(set)
 }

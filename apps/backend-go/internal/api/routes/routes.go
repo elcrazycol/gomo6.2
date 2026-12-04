@@ -202,6 +202,10 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	profilesHandler.SetAchievementEngine(achEngine)
 	profilesHandler.SetHub(wsHub)
 	profilesHandler.SetSearchIndexer(searchIndexer)
+	privacySettingsHandler := handlers.NewPrivacySettingsHandler(db)
+	privacySettingsHandler.SetRedis(redis)
+	privacySettingsHandler.SetHub(wsHub)
+	privacySettingsHandler.SetSearchIndexer(searchIndexer)
 	likesHandler := handlers.NewLikesHandler(db, redis)
 	likesHandler.SetWebSocketHub(wsHub)
 	likesHandler.SetAchievementEngine(achEngine)
@@ -636,6 +640,10 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 				c.JSON(501, gin.H{"error": "Profile creation not implemented"})
 			})
 			protected.PUT("/profiles/:id", profilesHandler.UpdateProfile)
+			// Standalone privacy page: presets + granular v2 config. The
+			// handler syncs the legacy columns and invalidates the read caches.
+			protected.GET("/privacy/settings", privacySettingsHandler.Get)
+			protected.PUT("/privacy/settings", middleware.ValidateCSRFMiddleware(), privacySettingsHandler.Put)
 			protected.POST("/boards", boardsHandler.CreateBoard)
 			protected.PUT("/boards/:id", boardsHandler.UpdateBoard)
 			protected.POST("/boards/:id/invites", boardsHandler.CreateInvite)

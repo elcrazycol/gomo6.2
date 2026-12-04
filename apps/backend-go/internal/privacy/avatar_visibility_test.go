@@ -10,9 +10,9 @@ import (
 // HiddenAvatarIDs, returning one row per given (id, private, hideAvatar,
 // hideStats) tuple.
 func expectVisibilitySettings(mock sqlmock.Sqlmock, rows ...[4]interface{}) {
-	set := sqlmock.NewRows([]string{"user_id", "private_profile", "private_hide_avatar", "private_hide_stats", "show_online_status", "blocked", "blocked_by_me"})
+	set := sqlmock.NewRows([]string{"user_id", "private_profile", "private_hide_avatar", "private_hide_stats", "show_online_status", "preset", "anonymous_mode", "visibility", "blocked", "blocked_by_me"})
 	for _, r := range rows {
-		set.AddRow(r[0], r[1], r[2], r[3], true, false, false)
+		set.AddRow(r[0], r[1], r[2], r[3], true, "public", false, []byte("{}"), false, false)
 	}
 	mock.ExpectQuery(`SELECT u.id::text, COALESCE\(ps.private_profile, false\),.*FROM users u`).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).

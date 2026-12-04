@@ -65,10 +65,9 @@ func (h *ProfilesHandler) GetUserCustomization(c *gin.Context) {
 		return
 	}
 	vis := visibility[userID]
-	if vis.Blocked || vis.Filter {
-		// A blocked account is an empty shell; a private profile hides its
-		// whole appearance (nickname CSS, badge, theme and — importantly —
-		// the banner) from non-friends. The profile page cannot render it, so
+	if vis.Blocked || !vis.AllowsFor(vis.Config.ProfileVisibility, viewerID, userID) {
+		// A blocked account, a friends-only profile and an anonymous account
+		// have no public appearance. The profile page cannot render it, so
 		// serving it here would be a pure leak.
 		c.JSON(http.StatusOK, models.SuccessResponse(json.RawMessage("null")))
 		return
@@ -100,10 +99,23 @@ func (h *ProfilesHandler) GetUserCustomization(c *gin.Context) {
 		return
 	}
 	profilepkg.SanitizeProfileCustomizationRow(row)
-	if vis.HideAvatar {
-		// private_hide_avatar exists to keep the user's imagery private; the
-		// banner is imagery too, so it follows the same toggle.
+	// The public appearance is granular now: the banner, badge and theme each
+	// follow their own audience. The owner always passes.
+	if !vis.AllowsFor(vis.Config.BannerVisibility, viewerID, userID) || vis.HideAvatar {
 		delete(row, "background_url")
+	}
+	if !vis.AllowsFor(vis.Config.BadgesVisibility, viewerID, userID) {
+		delete(row, "profile_badge_text")
+		delete(row, "profile_badge_css")
+	}
+	if !vis.AllowsFor(vis.Config.ThemeVisibility, viewerID, userID) {
+		delete(row, "theme_enabled")
+		delete(row, "theme_tokens")
+	}
+	if !vis.AllowsFor(vis.Config.ThemeVisibility, viewerID, userID) && !vis.AllowsFor(vis.Config.AvatarVisibility, viewerID, userID) {
+		// Nickname CSS is cosmetic but still part of the owner's design; it is
+		// meaningless without the theme/avatar surface and is stripped together.
+		delete(row, "username_css")
 	}
 
 	c.JSON(http.StatusOK, models.SuccessResponse(row))

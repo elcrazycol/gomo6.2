@@ -175,15 +175,25 @@ func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
 		if !ok {
 			continue
 		}
-		if vis.HideAvatar || vis.Blocked {
+		if vis.AnonymousFor(viewerID, summaries[i].ID) {
+			summaries[i].Username = "anon"
+			summaries[i].DisplayName = nil
+			summaries[i].AvatarURL = nil
+			summaries[i].NicknameEmojiID = nil
+			summaries[i].PublicID = nil
+			summaries[i].IsAdmin = false
+			summaries[i].Roles = nil
+			continue
+		}
+		if vis.Blocked || !vis.AllowsFor(vis.Config.AvatarVisibility, viewerID, summaries[i].ID) {
 			summaries[i].AvatarURL = nil
 		}
-		// A blocked profile is an empty shell. A private profile seen by a
-		// non-friend keeps its identity (the badge still renders) but loses its
-		// appearance: nickname emoji, custom CSS and the banner are profile
-		// content, not identity.
-		if vis.Blocked || vis.Filter {
+		if vis.Blocked || !vis.AllowsFor(vis.Config.BadgesVisibility, viewerID, summaries[i].ID) {
 			summaries[i].NicknameEmojiID = nil
+		}
+		// A blocked profile is an empty shell. A profile the viewer may not
+		// open loses its appearance too (but keeps the bare identity badge).
+		if vis.Blocked || !vis.AllowsFor(vis.Config.ProfileVisibility, viewerID, summaries[i].ID) {
 			summaries[i].IsAdmin = false
 			summaries[i].Roles = nil
 		}
@@ -242,13 +252,22 @@ func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
 		for i := range summaries {
 			custom := customizationByUser[summaries[i].ID]
 			vis := visibility[summaries[i].ID]
-			if vis.Filter || vis.Blocked {
+			id := summaries[i].ID
+			if vis.Blocked || vis.AnonymousFor(viewerID, id) || !vis.AllowsFor(vis.Config.ProfileVisibility, viewerID, id) {
 				// Nothing to render for a profile the viewer cannot see.
 				custom = map[string]interface{}{}
-			} else if custom != nil && vis.HideAvatar {
-				// private_hide_avatar also hides the banner: it is a photo of
-				// the user, and the setting exists to keep their imagery private.
-				delete(custom, "background_url")
+			} else if custom != nil {
+				if vis.HideAvatar || !vis.AllowsFor(vis.Config.BannerVisibility, viewerID, id) {
+					delete(custom, "background_url")
+				}
+				if !vis.AllowsFor(vis.Config.BadgesVisibility, viewerID, id) {
+					delete(custom, "profile_badge_text")
+					delete(custom, "profile_badge_css")
+				}
+				if !vis.AllowsFor(vis.Config.ThemeVisibility, viewerID, id) {
+					delete(custom, "theme_enabled")
+					delete(custom, "theme_tokens")
+				}
 			}
 			summaries[i].Customization = custom
 		}

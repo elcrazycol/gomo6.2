@@ -479,10 +479,13 @@ func TestGetPost_PrivatePost_RecipientSuccess(t *testing.T) {
 	)
 
 	// The private recipient sees the DM. The third arg binds the viewer to the
-	// board/channel visibility gate (H1).
+	// board/channel visibility gate (H1). The author's config is resolved after
+	// the row: a DM is addressed to its recipient and is exempt from the
+	// author's reply audience.
 	mock.ExpectQuery(`SELECT p\.id.*FROM posts p.*WHERE p\.id = \$1.*COALESCE\(p\.is_private`).
 		WithArgs("p1", "u2", "u2").
 		WillReturnRows(row)
+	expectPrivacyBatch(mock)
 
 	handler.GetPost(c)
 

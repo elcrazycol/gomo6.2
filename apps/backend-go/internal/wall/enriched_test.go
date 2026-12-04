@@ -134,7 +134,6 @@ func TestTryRespondEnriched_PostSuccess(t *testing.T) {
 	mock.ExpectQuery(`(?s).*SELECT p\.id.*FROM profile_wall_posts p LEFT JOIN users u.*WHERE p\.id = \$1`).
 		WithArgs("post123", "viewer").
 		WillReturnRows(rows)
-
 	enriched := srv.TryRespondEnriched(c, "profile_wall_posts", result)
 
 	if !enriched {

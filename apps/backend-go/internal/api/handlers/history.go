@@ -295,11 +295,12 @@ func (h *HistoryHandler) GetHistory(c *gin.Context) {
 		items = append(items, it)
 	}
 
-	// Author avatars honor private_hide_avatar for non-friends — on public
-	// and private profiles alike (shared helper with the unified feed).
+	// The same per-viewer privacy pass as the feed: hidden authors drop out,
+	// anonymous authors are redacted and hidden avatars are cleared.
 	// Fail-closed on resolution errors.
-	if err := stripFeedAuthorAvatars(h.db, userID, items); err != nil {
-		httpx.ServerError(c, "history avatar filter failed", err)
+	items, err = stripFeedAuthorPrivacy(h.db, userID, items)
+	if err != nil {
+		httpx.ServerError(c, "history privacy filter failed", err)
 		return
 	}
 

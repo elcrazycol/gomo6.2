@@ -446,6 +446,21 @@ npx tsc --noEmit -p apps/docs/tsconfig.json
   your own profile and save through the `profile_customization` upsert hook
   (`upsertProfileCustomization`). `qrColor`/`qrEmojiId` must stay in
   `publicCustomizationColumns` or every other profile silently falls back to white.
+- **Privacy v2 is one model, two representations.** `privacy_settings.preset` +
+  `visibility` (JSONB) are authoritative; the legacy booleans are kept in sync by
+  `PUT /api/v1/privacy/settings` (`handlers/privacy_settings.go`) and read back by
+  `privacy.parseConfigWithLegacy` when a key is missing. The standalone page is
+  `/settings/privacy` (`pages/PrivacySettings.tsx`), not a Settings section. Every
+  toggle shown there must be enforced server-side — the per-field gates live in
+  `handlers/profiles.go` (`applyProfileVisibility`), `profile_summaries.go`,
+  `profile_customization_public.go`, `user_status.go`, `user_stats.go`,
+  `search.go`, and the content gates use `privacy.ContentHiddenIDs` /
+  `ReplyHiddenIDs`. Anonymous mode redacts authors to `anon` on content surfaces
+  (`handlers/privacy_redaction.go`, feed/wall/search) and hides the profile
+  (`profile_visibility=nobody`); `ProfileVisibility.StaffView` lets moderators
+  see through it. Do not add a switch to the page without a server gate —
+  collections without one (likes/reactions/albums/stories/roles, metadata) are
+  deliberately not rendered.
 - **Releases**: do NOT bump `VERSION`, edit `CHANGELOG.md` or tag by hand — release-please
   does all of it (`release-please.yml`). Merges are **squash-only** (repo setting + ruleset),
   so one PR = one conventional commit on `main`; that commit subject decides the next version

@@ -149,40 +149,36 @@ func (h *ProfilesHandler) GetUserStats(c *gin.Context) {
 		ComputedAt:   time.Now().UTC(),
 	}
 
-	if vis.Filter {
-		// Private profile, viewer is not the owner or a friend: nothing leaks.
+	if vis.Blocked || vis.AnonymousFor(viewerID, userID) || !vis.AllowsFor(vis.Config.ProfileVisibility, viewerID, userID) {
+		// Private/anonymous profile, viewer is not the owner or a friend:
+		// nothing leaks.
 		c.JSON(http.StatusOK, models.SuccessResponse(resp))
 		return
 	}
 	resp.CanView = true
 	isOwner := viewerID != "" && viewerID == userID
-	// show_profile_stats is the owner's "show the stats row on my profile"
-	// toggle. It used to be enforced only by the client, so the API kept
-	// serving the totals to anyone who asked. The owner always sees their own.
-	if !isOwner && !h.showProfileStats(userID) {
-		resp.StatsHidden = true
-		c.JSON(http.StatusOK, models.SuccessResponse(resp))
-		return
-	}
-	if vis.HideStats {
+	if !isOwner && !vis.AllowsFor(vis.Config.StatsVisibility, viewerID, userID) {
 		resp.StatsHidden = true
 		c.JSON(http.StatusOK, models.SuccessResponse(resp))
 		return
 	}
 
 	resp.Totals = totals
-	// Total time on the site is a behavioural metric, not a vanity counter:
-	// never publish it to non-owners (the detailed view already requires
-	// show_detailed_stats). The owner keeps their own number.
 	if !isOwner {
+		// Total time on the site is a behavioural metric, not a vanity counter.
 		resp.Totals.SessionMinutes = 0
 	}
-
-	if isOwner || h.showDetailedStats(userID) {
+	// The owner always sees their own full picture (and their own per-metric
+	// toggles never hide anything from them); a non-owner needs
+	// show_detailed_stats.
+	if isOwner || vis.Config.ShowDetailedStats {
 		resp.Detailed = true
 		resp.GarmaBreakdown = h.loadGarmaBreakdown(userID)
 		resp.ActivityDaily = h.loadActivityDaily(userID, days)
 		resp.ActivitySeries = h.loadActivitySeries(userID, days)
+		if !isOwner {
+			h.applyStatsMetricVisibility(&resp, vis.Config.StatsMetrics)
+		}
 	}
 
 	c.JSON(http.StatusOK, models.SuccessResponse(resp))
@@ -398,4 +394,63 @@ func (h *ProfilesHandler) loadActivitySeries(userID string, days int) map[string
 		out[kind] = append(out[kind], activityDay{Date: day, Events: cnt})
 	}
 	return out
+}
+
+// applyStatsMetricVisibility filters the detailed stats payload by the owner's
+// per-metric toggles. The totals keep the fields whose metric is visible; the
+// breakdown and activity series drop entries whose metric is off.
+func (h *ProfilesHandler) applyStatsMetricVisibility(resp *userStatsResponse, metrics map[string]bool) {
+	if resp == nil || resp.Totals == nil {
+		return
+	}
+	on := func(key string) bool { return metrics[key] }
+	if !on("garma") {
+		resp.Totals.Garma = 0
+	}
+	if !on("posts") {
+		resp.Totals.Posts = 0
+		resp.Totals.WallPosts = 0
+	}
+	if !on("threads") {
+		resp.Totals.Threads = 0
+	}
+	if !on("postLikes") && !on("threadLikes") {
+		resp.Totals.LikesReceived = 0
+	}
+	if !on("replies") {
+		resp.Totals.Comments = 0
+	}
+	if !on("time") {
+		resp.Totals.SessionMinutes = 0
+	}
+
+	metricFor := map[string]string{
+		"threads": "threads", "posts": "posts", "wall_posts": "posts",
+		"comments": "replies", "post_likes": "postLikes", "thread_likes": "threadLikes",
+		"wall_post_likes": "postLikes", "wall_comment_likes": "replies",
+		"replies": "replies", "session_time": "time", "session": "time",
+		"achievements": "garma",
+	}
+	kept := resp.GarmaBreakdown[:0]
+	for _, entry := range resp.GarmaBreakdown {
+		if key, ok := metricFor[entry.Key]; ok && on(key) {
+			kept = append(kept, entry)
+		}
+	}
+	resp.GarmaBreakdown = kept
+
+	seriesFor := map[string]string{
+		"threads": "threads", "posts": "posts", "wall_posts": "posts",
+		"wall_comments": "replies", "post_likes_received": "postLikes",
+		"thread_likes_received":       "threadLikes",
+		"wall_post_likes_received":    "postLikes",
+		"wall_comment_likes_received": "replies", "replies": "replies",
+	}
+	for kind, series := range resp.ActivitySeries {
+		if key, ok := seriesFor[kind]; ok && !on(key) {
+			delete(resp.ActivitySeries, kind)
+			continue
+		}
+		resp.ActivitySeries[kind] = series
+	}
 }

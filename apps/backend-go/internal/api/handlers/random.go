@@ -99,31 +99,52 @@ func (h *RandomHandler) GetRandom(c *gin.Context) {
 	authorIDs := make([]string, 0, len(items))
 	seen := make(map[string]struct{}, len(items))
 	for i := range items {
-		if items[i].Type != "thread" || items[i].AuthorID == "" {
+		id := items[i].AuthorID
+		if items[i].Type == "profile" {
+			id = items[i].ID
+		}
+		if id == "" {
 			continue
 		}
-		if _, ok := seen[items[i].AuthorID]; ok {
+		if _, ok := seen[id]; ok {
 			continue
 		}
-		seen[items[i].AuthorID] = struct{}{}
-		authorIDs = append(authorIDs, items[i].AuthorID)
+		seen[id] = struct{}{}
+		authorIDs = append(authorIDs, id)
 	}
 	if len(authorIDs) > 0 {
-		hidden, err := privacy.ContentHiddenIDs(h.db, viewerID, authorIDs)
+		visMap, err := privacy.ResolveProfileVisibilityBatch(h.db, viewerID, authorIDs)
 		if err != nil {
 			httpx.ServerError(c, "handler error", err)
 			return
 		}
-		if len(hidden) > 0 {
-			kept := items[:0]
-			for i := range items {
-				if items[i].Type == "thread" && hidden[items[i].AuthorID] {
+		hidden := privacy.HiddenContentFrom(visMap, viewerID, func(c privacy.Config) privacy.Audience {
+			return c.ThreadsVisibility
+		})
+		anon := privacy.AnonymousFrom(visMap, viewerID)
+		kept := items[:0]
+		for i := range items {
+			if items[i].Type == "thread" && hidden[items[i].AuthorID] {
+				continue
+			}
+			// An anonymous profile is absent from discovery entirely; its
+			// content survives, but the identity on a card does not.
+			if items[i].Type == "profile" {
+				vis, ok := visMap[items[i].ID]
+				if ok && (anon[items[i].ID] || !vis.AllowsFor(vis.Config.ProfileVisibility, viewerID, items[i].ID)) {
 					continue
 				}
-				kept = append(kept, items[i])
 			}
-			items = kept
+			if items[i].AuthorID != "" && anon[items[i].AuthorID] {
+				items[i].Username = "anon"
+				items[i].AvatarURL = nil
+				items[i].PublicID = nil
+				items[i].WallUserPublicID = nil
+				items[i].Sublabel = "Аноним"
+			}
+			kept = append(kept, items[i])
 		}
+		items = kept
 	}
 
 	if len(items) > limit {
@@ -228,7 +249,7 @@ func (h *RandomHandler) randomWallPosts(n int) []randomItem {
 	rows, err := h.db.Query(`
 		SELECT p.id, p.public_id, COALESCE(p.user_id::text, ''), COALESCE(p.content, ''),
 		       COALESCE(u.username, ''), COALESCE(u.is_anonymous, false),
-		       p.image_url, p.attachments, ow.public_id
+		       p.image_url, p.attachments, ow.public_id, COALESCE(p.author_id::text, '')
 		FROM profile_wall_posts p
 		JOIN users u ON u.id = p.author_id
 		LEFT JOIN users ow ON ow.id = p.user_id
@@ -245,12 +266,12 @@ func (h *RandomHandler) randomWallPosts(n int) []randomItem {
 
 	out := []randomItem{}
 	for rows.Next() {
-		var id, wallUserID, content, username string
+		var id, wallUserID, content, username, authorID string
 		var publicID, wallUserPublicID *int64
 		var isAnonymous bool
 		var imageURL sql.NullString
 		var attachments []byte
-		if err := rows.Scan(&id, &publicID, &wallUserID, &content, &username, &isAnonymous, &imageURL, &attachments, &wallUserPublicID); err != nil {
+		if err := rows.Scan(&id, &publicID, &wallUserID, &content, &username, &isAnonymous, &imageURL, &attachments, &wallUserPublicID, &authorID); err != nil {
 			continue
 		}
 		thumb, kind := mediaFromColumns(imageURL, nil, attachments)
@@ -268,7 +289,7 @@ func (h *RandomHandler) randomWallPosts(n int) []randomItem {
 		out = append(out, randomItem{
 			Type: "wall_post", ID: id, PublicID: publicID, Label: label,
 			Sublabel: sublabel, WallUserID: wallUserID, WallUserPublicID: wallUserPublicID, Username: username,
-			ThumbURL: thumb, MediaKind: kind,
+			AuthorID: authorID, ThumbURL: thumb, MediaKind: kind,
 		})
 	}
 	return out
@@ -316,7 +337,7 @@ func (h *RandomHandler) randomWallComments(n int) []randomItem {
 	rows, err := h.db.Query(`
 		SELECT c.id, COALESCE(c.post_id::text, ''), COALESCE(p.user_id::text, ''),
 		       COALESCE(c.content, ''), COALESCE(u.username, ''), COALESCE(u.is_anonymous, false),
-		       p.public_id, ow.public_id
+		       p.public_id, ow.public_id, COALESCE(c.user_id::text, '')
 		FROM profile_wall_post_comments c
 		JOIN profile_wall_posts p ON p.id = c.post_id
 		JOIN users u ON u.id = c.user_id
@@ -336,10 +357,10 @@ func (h *RandomHandler) randomWallComments(n int) []randomItem {
 
 	out := []randomItem{}
 	for rows.Next() {
-		var id, postID, wallUserID, content, username string
+		var id, postID, wallUserID, content, username, authorID string
 		var postPublicID, wallUserPublicID *int64
 		var isAnonymous bool
-		if err := rows.Scan(&id, &postID, &wallUserID, &content, &username, &isAnonymous, &postPublicID, &wallUserPublicID); err != nil {
+		if err := rows.Scan(&id, &postID, &wallUserID, &content, &username, &isAnonymous, &postPublicID, &wallUserPublicID, &authorID); err != nil {
 			continue
 		}
 		sublabel := "комментарий"
@@ -351,7 +372,7 @@ func (h *RandomHandler) randomWallComments(n int) []randomItem {
 		out = append(out, randomItem{
 			Type: "wall_comment", ID: id, Label: truncate(content, 90),
 			Sublabel: sublabel, PostID: postID, PostPublicID: postPublicID,
-			WallUserID: wallUserID, WallUserPublicID: wallUserPublicID, Username: username,
+			WallUserID: wallUserID, WallUserPublicID: wallUserPublicID, Username: username, AuthorID: authorID,
 		})
 	}
 	return out

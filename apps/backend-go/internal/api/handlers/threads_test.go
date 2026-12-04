@@ -36,7 +36,6 @@ func TestGetThreads_HidesAvatarForHiddenAuthor(t *testing.T) {
 		WillReturnRows(rows)
 
 	// Author content is public, avatar is hidden from non-friends.
-	expectContentHidden(mock)
 	expectPrivacyBatch(mock, privacyBatchRow{id: "author-1", hideAvatar: true})
 
 	handler.GetThreads(c)
@@ -214,7 +213,6 @@ func TestGetThreads_PrivateProfile_NonFriend_GetsEmpty(t *testing.T) {
 
 	// Not a mutual friend → hidden → empty response (no list query).
 	expectContentHidden(mock, "privateUser")
-	expectContentHiddenFriends(mock)
 
 	handler.GetThreads(c)
 
@@ -242,9 +240,9 @@ func TestGetThreads_PrivateProfile_MutualFriend_SeesThreads(t *testing.T) {
 	handler, mock := setupThreadsHandler(t)
 	c, w := newGETContextWithClaims("/api/v1/threads?user_id=eq.privateUser", nil, &auth.Claims{UserID: "friend"})
 
-	// Mutual friend → not hidden → the thread query runs.
-	expectContentHidden(mock, "privateUser")
-	expectContentHiddenFriends(mock, [2]string{"privateUser", "friend"})
+	// Mutual friend → not hidden → the thread query runs. GetThreads resolves
+	// the owner gate and the page redaction in two separate passes.
+	expectContentFriends(mock, "privateUser", [2]string{"privateUser", "friend"})
 
 	rows := sqlmock.NewRows(threadRowColumns).AddRow(
 		"t1", 315, "b1", nil, nil, nil, "privateUser", "Thread Title", "Thread content", nil,
@@ -258,6 +256,7 @@ func TestGetThreads_PrivateProfile_MutualFriend_SeesThreads(t *testing.T) {
 	mock.ExpectQuery(`SELECT t\.id.*FROM threads t.*WHERE t\.user_id = \$1.*ORDER BY t\.updated_at DESC.*LIMIT \$5 OFFSET \$6`).
 		WithArgs("privateUser", "friend", "friend", "friend", 50, 0).
 		WillReturnRows(rows)
+	expectContentFriends(mock, "privateUser", [2]string{"privateUser", "friend"})
 
 	handler.GetThreads(c)
 
@@ -282,8 +281,8 @@ func TestGetThreads_PublicProfile_AnyViewerSeesThreads(t *testing.T) {
 	handler, mock := setupThreadsHandler(t)
 	c, w := newGETContextWithClaims("/api/v1/threads?user_id=eq.publicUser", nil, &auth.Claims{UserID: "viewer"})
 
-	// Public profile → the gate resolves to "not hidden" (no rows).
-	expectContentHidden(mock)
+	// Public profile → the owner gate resolves to public defaults.
+	expectPrivacyBatch(mock)
 
 	rows := sqlmock.NewRows(threadRowColumns).AddRow(
 		"t1", 315, "b1", nil, nil, nil, "publicUser", "Thread Title", "Thread content", nil,
@@ -296,6 +295,8 @@ func TestGetThreads_PublicProfile_AnyViewerSeesThreads(t *testing.T) {
 	mock.ExpectQuery(`SELECT t\.id.*FROM threads t.*WHERE t\.user_id = \$1.*ORDER BY t\.updated_at DESC.*LIMIT \$5 OFFSET \$6`).
 		WithArgs("publicUser", "viewer", "viewer", "viewer", 50, 0).
 		WillReturnRows(rows)
+	// The page redaction resolves the same author again.
+	expectPrivacyBatch(mock)
 
 	handler.GetThreads(c)
 
@@ -709,5 +710,55 @@ func TestGetThreads_PublicIDFilterInvalid(t *testing.T) {
 
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+// TestGetThreads_RedactsAnonymousAuthor proves the anonymous-preset contract on
+// the listing: the thread survives, but the identity (username, avatar, public
+// number, nickname emoji) is replaced by «anon».
+func TestGetThreads_RedactsAnonymousAuthor(t *testing.T) {
+	handler, mock := setupThreadsHandler(t)
+	c, w := newGETContext("/api/v1/threads", nil)
+
+	rows := sqlmock.NewRows(threadRowColumns).AddRow(
+		"t1", 315, "b1", nil, nil, nil, "author-1", "Thread Title", "Thread content", nil,
+		nil, "[]", "[]", "[]", 5, "localhost:8080",
+		time.Now(), time.Now(), false, "alice", 42, "avatar1.png", false, "Alice", "emoji-1",
+		"general", "General", false, false,
+		nil, nil, nil, false, nil, nil,
+	)
+
+	mock.ExpectQuery(`SELECT t\.id.*FROM threads t.*ORDER BY t\.updated_at DESC.*LIMIT \$1 OFFSET \$2`).
+		WithArgs(50, 0).
+		WillReturnRows(rows)
+
+	mock.ExpectQuery(privacyBatchSettingsRe).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows(privacyContentColumns()).
+			AddRow("author-1", false, false, false, true, "anonymous", true,
+				[]byte(`{"anonymous_mode":true}`), false, false))
+
+	handler.GetThreads(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp models.APIResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("failed to unmarshal: %v", err)
+	}
+	items, ok := resp.Data.([]interface{})
+	if !ok || len(items) != 1 {
+		t.Fatalf("expected 1 thread, got %v", resp.Data)
+	}
+	thread := items[0].(map[string]interface{})
+	if thread["username"] != "anon" {
+		t.Fatalf("expected the anonymous username, got %v", thread["username"])
+	}
+	if thread["avatar_url"] != nil || thread["user_public_id"] != nil || thread["display_name"] != nil {
+		t.Fatalf("anonymous identity fields must be stripped: %#v", thread)
+	}
+	if thread["is_anonymous"] != true {
+		t.Fatalf("expected is_anonymous=true, got %v", thread["is_anonymous"])
 	}
 }

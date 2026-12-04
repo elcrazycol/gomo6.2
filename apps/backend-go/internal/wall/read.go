@@ -22,7 +22,8 @@ const profileWallAuthorJSON = `COALESCE(
     'display_name', u.display_name,
     'nickname_emoji_id', u.nickname_emoji_id,
     'is_anonymous', COALESCE(u.is_anonymous, false),
-    'avatar_url', u.avatar_url
+    'avatar_url', u.avatar_url,
+    'anonymous_mode', COALESCE((SELECT ps2.anonymous_mode FROM privacy_settings ps2 WHERE ps2.user_id = u.id), false)
   ),
   '{}'::json
 ) AS author`
@@ -41,7 +42,8 @@ const profileWallCommentAuthorJSON = `CASE WHEN c.is_deleted THEN '{}'::json ELS
     'display_name', u.display_name,
     'nickname_emoji_id', u.nickname_emoji_id,
     'is_anonymous', COALESCE(u.is_anonymous, false),
-    'avatar_url', u.avatar_url
+    'avatar_url', u.avatar_url,
+    'anonymous_mode', COALESCE((SELECT ps2.anonymous_mode FROM privacy_settings ps2 WHERE ps2.user_id = u.id), false)
   ),
   '{}'::json
 ) END AS author`
@@ -537,21 +539,20 @@ func (s *Service) fetchOneRow(q string, args ...interface{}) (map[string]interfa
 	return row, nil
 }
 
-// stripHiddenAuthorAvatars nils out the embedded author.avatar_url of every
-// row whose author hides their avatar from the viewer (private_hide_avatar on
-// a public or private profile; the author and mutual friends are exempt).
-// Rows are keyed by their author_id (wall posts) or user_id (comments)
-// column; rows without an author avatar need no visibility lookup, so an
-// all-avatarless page issues no extra queries. Fail-closed: a resolution
-// error is returned and the caller must abort rather than serve unfiltered.
+// stripHiddenAuthorAvatars applies the embedded author's privacy to the page:
+// an author in anonymous mode is redacted to «anon» (the flag rides in the
+// author JSON, so no extra query), and an avatar hidden from the viewer is
+// cleared (private_hide_avatar on a public or private profile). Rows are keyed
+// by author_id (wall posts) or user_id (comments). Fail-closed: a visibility
+// resolution error is returned and the caller must abort.
 func stripHiddenAuthorAvatars(db *sql.DB, viewerID string, rows []map[string]interface{}) error {
 	type authorRef struct {
 		author map[string]interface{}
 		id     string
 	}
 	var refs []authorRef
-	var ids []string
-	seen := make(map[string]struct{})
+	var avatarIDs []string
+	seenAvatars := make(map[string]struct{})
 	for _, row := range rows {
 		if row == nil {
 			continue
@@ -571,19 +572,31 @@ func stripHiddenAuthorAvatars(db *sql.DB, viewerID string, rows []map[string]int
 		if author == nil {
 			continue
 		}
-		if av, _ := author["avatar_url"].(string); av == "" {
+		// Never expose the internal flag beyond this pass.
+		anonymous, _ := author["anonymous_mode"].(bool)
+		delete(author, "anonymous_mode")
+		if anonymous && id != viewerID {
+			author["username"] = "anon"
+			author["display_name"] = nil
+			author["public_id"] = nil
+			author["nickname_emoji_id"] = nil
+			author["avatar_url"] = nil
+			author["is_anonymous"] = true
 			continue
 		}
 		refs = append(refs, authorRef{author: author, id: id})
-		if _, ok := seen[id]; !ok {
-			seen[id] = struct{}{}
-			ids = append(ids, id)
+		if av, _ := author["avatar_url"].(string); av == "" {
+			continue
+		}
+		if _, ok := seenAvatars[id]; !ok {
+			seenAvatars[id] = struct{}{}
+			avatarIDs = append(avatarIDs, id)
 		}
 	}
-	if len(ids) == 0 {
+	if len(avatarIDs) == 0 {
 		return nil
 	}
-	hidden, err := privacy.HiddenAvatarIDs(db, viewerID, ids)
+	hidden, err := privacy.HiddenAvatarIDs(db, viewerID, avatarIDs)
 	if err != nil {
 		return err
 	}

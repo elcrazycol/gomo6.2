@@ -68,7 +68,9 @@ func (h *UserStatusHandler) GetOnlineUsers(c *gin.Context) {
 	filtered := make([]string, 0, len(onlineUserIDs))
 	for _, id := range onlineUserIDs {
 		vis := visibility[id]
-		if vis.Blocked || vis.Filter || vis.HidePresence {
+		if vis.Blocked || vis.Filter || vis.HidePresence ||
+			vis.AnonymousFor(viewerID, id) ||
+			!vis.AllowsFor(vis.Config.OnlineVisibility, viewerID, id) {
 			continue
 		}
 		filtered = append(filtered, id)
@@ -102,27 +104,34 @@ func (h *UserStatusHandler) GetUserStatus(c *gin.Context) {
 			viewerID = uc.UserID
 		}
 	}
+	visMap, err := privacy.ResolveProfileVisibilityBatch(h.db, viewerID, []string{userID})
+	if err != nil {
+		httpx.ServerError(c, "handler error", err)
+		return
+	}
+	vis := visMap[userID]
 	// A block held by the target hides presence unconditionally (and looks
 	// like a long-gone account: an old last-seen, never the real activity time).
-	if blocked, err := privacy.BlockedBy(h.db, userID, viewerID); err == nil && blocked {
+	if vis.Blocked {
 		c.JSON(http.StatusOK, blockedUserStatus(userID))
 		return
 	}
-	if shouldFilter, _, err := privacy.ShouldFilterPrivateProfile(h.db, viewerID, userID); err == nil && shouldFilter {
+	// An anonymous account has no presence. A friends-only profile hides it
+	// from non-friends; a "nobody" online toggle hides it from everyone.
+	if vis.AnonymousFor(viewerID, userID) ||
+		!vis.AllowsFor(vis.Config.ProfileVisibility, viewerID, userID) ||
+		!vis.AllowsFor(vis.Config.OnlineVisibility, viewerID, userID) {
 		c.JSON(http.StatusOK, UserStatusResponse{UserID: userID, IsOnline: false})
 		return
 	}
+	lastSeenAllowed := vis.AllowsFor(vis.Config.LastSeenVisibility, viewerID, userID)
 
 	// Redis is the source of truth for online state; the DB is only a fallback
 	// for users the presence store has never seen or when Redis is unavailable.
 	if h.hub != nil {
 		if online, lastSeen := h.hub.GetPresenceStatus(userID); online || !lastSeen.IsZero() {
-			if !h.showOnlineStatus(userID) {
-				c.JSON(http.StatusOK, UserStatusResponse{UserID: userID, IsOnline: false})
-				return
-			}
 			resp := UserStatusResponse{UserID: userID, IsOnline: online}
-			if !lastSeen.IsZero() {
+			if lastSeenAllowed && !lastSeen.IsZero() {
 				resp.LastSeen = &lastSeen
 			}
 			c.JSON(http.StatusOK, resp)
@@ -143,7 +152,7 @@ func (h *UserStatusHandler) GetUserStatus(c *gin.Context) {
 	var showStatus bool
 	var lastSeen sql.NullTime
 
-	err := h.db.QueryRow(query, userID).Scan(
+	err = h.db.QueryRow(query, userID).Scan(
 		&status.UserID,
 		&status.IsOnline,
 		&lastSeen,
@@ -159,8 +168,8 @@ func (h *UserStatusHandler) GetUserStatus(c *gin.Context) {
 		return
 	}
 
-	// If user has hidden their status, return offline
-	if !showStatus {
+	// If the legacy toggle or the v2 audience hides presence, return offline.
+	if !showStatus || !lastSeenAllowed {
 		status.IsOnline = false
 		status.LastSeen = nil
 	} else if lastSeen.Valid {
@@ -237,7 +246,11 @@ func (h *UserStatusHandler) GetBulkUserStatus(c *gin.Context) {
 	}
 	defer rows.Close()
 
-	blockedIDs, _ := privacy.HiddenPresenceIDs(h.db, viewerID, request.UserIDs)
+	visibility, err := privacy.ResolveProfileVisibilityBatch(h.db, viewerID, request.UserIDs)
+	if err != nil {
+		httpx.ServerError(c, "handler error", err)
+		return
+	}
 	var statuses []UserStatusResponse
 	for rows.Next() {
 		var status UserStatusResponse
@@ -254,22 +267,24 @@ func (h *UserStatusHandler) GetBulkUserStatus(c *gin.Context) {
 			continue
 		}
 
+		vis := visibility[status.UserID]
 		// A block held by the target wins over everything: long-gone account.
-		if blockedIDs[status.UserID] {
+		if vis.Blocked {
 			statuses = append(statuses, blockedUserStatus(status.UserID))
 			continue
 		}
-
-		// Private profile + non-friend → strip online state and last_seen.
-		if shouldFilter, _, ferr := privacy.ShouldFilterPrivateProfile(h.db, viewerID, status.UserID); ferr == nil && shouldFilter {
+		// Anonymous account or a profile/presence audience that excludes the
+		// viewer → offline, no last_seen.
+		if vis.AnonymousFor(viewerID, status.UserID) ||
+			!vis.AllowsFor(vis.Config.ProfileVisibility, viewerID, status.UserID) ||
+			!vis.AllowsFor(vis.Config.OnlineVisibility, viewerID, status.UserID) {
 			status.IsOnline = false
 			status.LastSeen = nil
 			statuses = append(statuses, status)
 			continue
 		}
-
-		// If user has hidden their status, return offline
-		if !showStatus {
+		lastSeenAllowed := vis.AllowsFor(vis.Config.LastSeenVisibility, viewerID, status.UserID)
+		if !showStatus || !lastSeenAllowed {
 			status.IsOnline = false
 			status.LastSeen = nil
 		} else if lastSeen.Valid {
@@ -290,23 +305,6 @@ func blockedUserStatus(userID string) UserStatusResponse {
 	return UserStatusResponse{UserID: userID, IsOnline: false, LastSeen: &lastSeen}
 }
 
-// showOnlineStatus reports whether userID allows others to see their online
-// status and last_seen (privacy_settings.show_online_status). Defaults to true
-// when the row is missing or the DB is unavailable (fail open matches the
-// existing SQL LEFT JOIN default).
-func (h *UserStatusHandler) showOnlineStatus(userID string) bool {
-	if h.db == nil || userID == "" {
-		return true
-	}
-	var show bool
-	if err := h.db.QueryRow(
-		"SELECT COALESCE(show_online_status, true) FROM privacy_settings WHERE user_id = $1", userID,
-	).Scan(&show); err != nil {
-		return true
-	}
-	return show
-}
-
 // bulkStatusFromRedis resolves statuses for many users from the hub's Redis
 // presence store. Returns nil when the store cannot cover every requested user
 // (caller falls back to SQL) — in that case nothing has been written to the
@@ -319,22 +317,25 @@ func (h *UserStatusHandler) bulkStatusFromRedis(c *gin.Context, userIDs []string
 		}
 	}
 
-	// M1: private profiles stay visible in the response but with the online
-	// state and last_seen stripped (identical to the SQL path). A user who
-	// blocked the viewer looks long offline instead.
-	blockedIDs, _ := privacy.HiddenPresenceIDs(h.db, viewerID, userIDs)
+	visibility, err := privacy.ResolveProfileVisibilityBatch(h.db, viewerID, userIDs)
+	if err != nil {
+		return nil
+	}
 	result := make([]UserStatusResponse, 0, len(userIDs))
 	fetch := make([]string, 0, len(userIDs))
 	for _, id := range userIDs {
-		if blockedIDs[id] {
+		vis := visibility[id]
+		if vis.Blocked {
 			result = append(result, blockedUserStatus(id))
 			continue
 		}
-		if shouldFilter, _, err := privacy.ShouldFilterPrivateProfile(h.db, viewerID, id); err == nil && shouldFilter {
+		if vis.AnonymousFor(viewerID, id) ||
+			!vis.AllowsFor(vis.Config.ProfileVisibility, viewerID, id) ||
+			!vis.AllowsFor(vis.Config.OnlineVisibility, viewerID, id) {
 			result = append(result, UserStatusResponse{UserID: id, IsOnline: false})
-		} else {
-			fetch = append(fetch, id)
+			continue
 		}
+		fetch = append(fetch, id)
 	}
 	if len(fetch) == 0 {
 		return result
@@ -349,7 +350,7 @@ func (h *UserStatusHandler) bulkStatusFromRedis(c *gin.Context, userIDs []string
 	for _, id := range fetch {
 		st := presences[id]
 		resp := UserStatusResponse{UserID: id, IsOnline: st.Online}
-		if h.showOnlineStatus(id) && !st.LastSeen.IsZero() {
+		if visibility[id].AllowsFor(visibility[id].Config.LastSeenVisibility, viewerID, id) && !st.LastSeen.IsZero() {
 			lastSeen := st.LastSeen
 			resp.LastSeen = &lastSeen
 		}

@@ -339,6 +339,8 @@ var expectedRoutes = []string{
 	// Protected REST
 	"POST /api/v1/profiles",
 	"PUT /api/v1/profiles/:id",
+	"GET /api/v1/privacy/settings",
+	"PUT /api/v1/privacy/settings",
 	"POST /api/v1/boards",
 	"PUT /api/v1/boards/:id",
 	"POST /api/v1/boards/:id/invites",
