@@ -318,7 +318,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
         aria-current={active ? "page" : undefined}
         onClick={() => go(to)}
         className={cn(
-          "group flex w-full flex-row-reverse items-center gap-3 rounded-lg px-3 py-2.5 text-right text-sm font-normal transition-colors",
+          "group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-normal transition-colors",
           danger
             ? "text-destructive hover:bg-destructive/10"
             : active
@@ -407,7 +407,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                 className="block"
               >
                 {isModern ? (
-                  <div className="flex min-w-0 flex-row-reverse items-center gap-3.5 px-3 pb-4 pt-3 text-right transition-opacity active:opacity-70">
+                  <div className="flex min-w-0 items-center gap-3.5 px-3 pb-4 pt-3 transition-opacity active:opacity-70">
                     <UserAvatar
                       src={avatarUrl}
                       userId={user.id}
@@ -453,7 +453,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                 className="block w-full text-left"
               >
                 {isModern ? (
-                  <div className="flex min-w-0 flex-row-reverse items-center gap-3.5 px-3 pb-4 pt-3 text-right transition-opacity active:opacity-70">
+                  <div className="flex min-w-0 items-center gap-3.5 px-3 pb-4 pt-3 transition-opacity active:opacity-70">
                     <UserAvatar alt="" className="w-14 h-14 flex-shrink-0" />
                     <div className="min-w-0">
                       <div className="text-base font-semibold leading-snug">Войдите, чтобы увидеть профиль</div>
@@ -483,7 +483,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
               <button
                 type="button"
                 onClick={() => go(createTopicHref, { backgroundLocation: location })}
-                className="group flex w-full flex-row-reverse items-center gap-3 rounded-lg px-3 py-2.5 text-right text-sm font-normal text-foreground/85 transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
+                className="group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-normal text-foreground/85 transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
               >
                 <span className="grid shrink-0 place-items-center text-muted-foreground/75 transition-colors group-hover:text-foreground">
                   <Plus className="h-[18px] w-[18px]" strokeWidth={1.6} />
@@ -537,7 +537,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                         <div
                           key={tab.id}
                           className={cn(
-                            "flex flex-row-reverse items-center rounded-lg transition-colors",
+                            "flex items-center rounded-lg transition-colors",
                             isActiveTab ? "bg-foreground/[0.05]" : "hover:bg-foreground/[0.04]",
                           )}
                         >
@@ -550,7 +550,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                               )
                             }
                             className={cn(
-                              "group flex min-w-0 flex-1 flex-row-reverse items-center gap-3 px-3 py-2.5 text-right text-sm font-normal transition-colors",
+                              "group flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left text-sm font-normal transition-colors",
                               isActiveTab ? "text-foreground" : "text-foreground/85 hover:text-foreground",
                             )}
                           >
@@ -658,7 +658,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
             {sections.length > 0 && (
               isModern ? (
                 <div className="pt-3">
-                  <h3 className="px-3 pb-1 text-right text-xs font-normal text-muted-foreground/80">{t('nav.sections')}</h3>
+                  <h3 className="px-3 pb-1 text-xs font-normal text-muted-foreground/80">{t('nav.sections')}</h3>
                   {sections.map((section) => {
                     const isActive = sectionSlug === section.slug && !subSlug;
                     return (
@@ -669,7 +669,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                             aria-current={isActive ? "page" : undefined}
                             onClick={() => go(`/c/${section.slug}`)}
                             className={cn(
-                              "group flex min-w-0 flex-1 flex-row-reverse items-center gap-3 rounded-lg px-3 py-2.5 text-right text-sm font-normal transition-colors",
+                              "group flex min-w-0 flex-1 items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-normal transition-colors",
                               isActive
                                 ? "bg-foreground/[0.05] text-foreground"
                                 : "text-foreground/85 hover:bg-foreground/[0.04] hover:text-foreground",
@@ -757,7 +757,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
             {/* Подписки */}
             {isModern ? (
               <div className="pt-3">
-                <div className="px-3 pb-1 text-right text-xs font-normal text-muted-foreground/80">
+                <div className="px-3 pb-1 text-xs font-normal text-muted-foreground/80">
                   {t('nav.subscriptions')}
                 </div>
                 {joinedSubs.length === 0 ? (
@@ -768,7 +768,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                       key={sub.id}
                       to={`/g/${sub.slug}`}
                       onClick={() => setOpen(false)}
-                      className="flex flex-row-reverse items-center gap-3 rounded-lg px-3 py-2.5 text-right transition-colors hover:bg-foreground/[0.04]"
+                      className="flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-foreground/[0.04]"
                     >
                       <Hash className="h-[18px] w-[18px] shrink-0 text-muted-foreground/75" strokeWidth={1.6} />
                       <span className="min-w-0 flex-1">
@@ -815,7 +815,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                   <button
                     type="button"
                     onClick={() => go("/wallet")}
-                    className="group flex w-full flex-row-reverse items-center gap-3 rounded-lg px-3 py-2.5 text-right text-sm font-normal text-foreground/85 transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
+                    className="group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-normal text-foreground/85 transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
                   >
                     <span className="grid shrink-0 place-items-center text-muted-foreground/75 transition-colors group-hover:text-foreground">
                       <CurrencyIcon kind="gems" className="h-[18px] w-[18px]" />
@@ -840,7 +840,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                   <button
                     type="button"
                     onClick={handleLogout}
-                    className="group flex w-full flex-row-reverse items-center gap-3 rounded-lg px-3 py-2.5 text-right text-sm font-normal text-destructive transition-colors hover:bg-destructive/10"
+                    className="group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-normal text-destructive transition-colors hover:bg-destructive/10"
                   >
                     <span className="grid shrink-0 place-items-center text-destructive">
                       <LogOut className="h-[18px] w-[18px]" strokeWidth={1.6} />

@@ -103,7 +103,7 @@ export const MrRandom = ({ flat = false }: MrRandomProps) => {
       <h3
         className={
           flat
-            ? "px-3 pb-1 pt-4 text-right text-xs font-normal text-muted-foreground/80"
+            ? "px-3 pb-1 pt-4 text-xs font-normal text-muted-foreground/80"
             : "px-3 pt-3 text-[13px] font-semibold text-muted-foreground sm:px-4 sm:pt-4"
         }
       >
@@ -129,7 +129,7 @@ export const MrRandom = ({ flat = false }: MrRandomProps) => {
                   to={hrefFor(item)}
                   className={
                     flat
-                      ? "flex flex-row-reverse items-center gap-3 rounded-lg px-3 py-2 text-right transition-colors hover:bg-foreground/[0.045]"
+                      ? "flex items-center gap-3 rounded-lg px-3 py-2 transition-colors hover:bg-foreground/[0.045]"
                       : "flex items-center gap-2.5 rounded-md px-2.5 py-2 transition-colors hover:bg-muted/60"
                   }
                 >
