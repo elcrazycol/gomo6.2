@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useLocation } from "react-router-dom";
 import { NavigationLink } from "@/components/NavigationLink";
@@ -20,6 +20,10 @@ import {
   Home,
   X,
   Settings,
+  MessageCircle,
+  UsersRound,
+  UserRound,
+  Hash,
 } from "lucide-react";
 import { toast } from "sonner";
 import { HeaderUsername } from "@/components/HeaderUsername";
@@ -34,6 +38,9 @@ import { MrRandom } from "@/components/MrRandom";
 import { AddTabDialog } from "@/components/AddTabDialog";
 import { useThreadSections } from "@/hooks/useThreadSections";
 import { useSidebarTabsStore } from "@/stores/sidebarTabsStore";
+import { useMessengerStore } from "@/stores/messengerStore";
+import { cn } from "@/lib/utils";
+import type { NavigationStyle } from "@/lib/navigationStyle";
 
 import type { User as UserFromClient } from "@/integrations/api/client";
 import { profileUrl } from "@/utils/entityUrl";
@@ -41,6 +48,8 @@ import { profileUrl } from "@/utils/entityUrl";
 interface MobileMenuProps {
   user: UserFromClient | null;
   isModerator: boolean;
+  /** New side-menu navigation (default) or the classic bottom-bar layout. */
+  navigationStyle?: NavigationStyle;
 }
 
 interface GomoSubItem {
@@ -52,7 +61,10 @@ interface GomoSubItem {
 const ROW_ACTIVE = "bg-primary/10 font-semibold text-primary";
 const ROW_IDLE = "text-foreground/80 hover:bg-muted/60 hover:text-foreground";
 
-export const MobileMenu = ({ user, isModerator }: MobileMenuProps) => {
+const unreadCountSelector = (state: ReturnType<typeof useMessengerStore.getState>) =>
+  state.conversations.reduce((total, conversation) => total + conversation.unread_count, 0);
+
+export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: MobileMenuProps) => {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [username, setUsername] = useState<string>("");
@@ -62,11 +74,14 @@ export const MobileMenu = ({ user, isModerator }: MobileMenuProps) => {
   const [addTabOpen, setAddTabOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
+  const isModern = navigationStyle === "modern";
 
   // Sidebar data (fetched lazily — only while the sheet is open).
   const { sections, loading: sectionsLoading } = useThreadSections(open);
   const sidebarTabs = useSidebarTabsStore((state) => state.tabs);
   const removeSidebarTab = useSidebarTabsStore((state) => state.removeTab);
+  const unreadCount = useMessengerStore(unreadCountSelector);
+  const scrollIdleTimerRef = useRef<number | null>(null);
 
   // Compare against the same URL the link below builds, so a numeric profile
   // link and the active-tab check can never disagree.
@@ -103,6 +118,13 @@ export const MobileMenu = ({ user, isModerator }: MobileMenuProps) => {
       ? homeTab
       : null;
   const feedActive = explicitView === "feed" || (onHome && !homeTab);
+  const gomosubActive =
+    location.pathname === "/g" ||
+    location.pathname === "/gomosubs" ||
+    location.pathname.startsWith("/g/");
+  const chatsActive = location.pathname.startsWith("/messages");
+  const profileActive =
+    isOwnProfile || (!!user && location.pathname.startsWith(`${profileUrl(user)}/`));
 
   const go = (to: string, state?: Record<string, unknown>) => {
     // Menu rows navigate programmatically (no link intent): warm first so
@@ -171,10 +193,163 @@ export const MobileMenu = ({ user, isModerator }: MobileMenuProps) => {
     loadSubSections();
   }, [user?.id, open]);
 
+  // New navigation: swipe from the right edge of the screen to the left opens
+  // the side menu. Touch events are bound to the window so it works on every
+  // page; the gesture only starts in the narrow edge strip and cancels as soon
+  // as the finger moves vertically (normal scrolling stays untouched).
+  useEffect(() => {
+    if (!isModern || open || typeof window === "undefined") return;
+
+    const EDGE_PX = 28;
+    const OPEN_PX = 52;
+    let startX = 0;
+    let startY = 0;
+    let tracking = false;
+
+    const onTouchStart = (event: TouchEvent) => {
+      if (event.touches.length !== 1) {
+        tracking = false;
+        return;
+      }
+      const touch = event.touches[0];
+      startX = touch.clientX;
+      startY = touch.clientY;
+      tracking = touch.clientX >= window.innerWidth - EDGE_PX;
+    };
+
+    const onTouchMove = (event: TouchEvent) => {
+      if (!tracking || event.touches.length !== 1) return;
+      const touch = event.touches[0];
+      const dx = startX - touch.clientX;
+      const dy = Math.abs(touch.clientY - startY);
+
+      if (dx <= 0) return;
+      if (dx < 10) {
+        // Give vertical scrolling a chance before deciding it is a swipe.
+        if (dy > 14) tracking = false;
+        return;
+      }
+      if (dy > 28 && dy > dx * 1.35) {
+        tracking = false;
+        return;
+      }
+      if (dy > dx * 1.2) return;
+
+      // Suppress the browser's own edge-swipe gesture while we own this drag.
+      if (event.cancelable) event.preventDefault();
+      if (dx >= OPEN_PX) {
+        tracking = false;
+        setOpen(true);
+      }
+    };
+
+    const stopTracking = () => {
+      tracking = false;
+    };
+
+    window.addEventListener("touchstart", onTouchStart, { passive: true });
+    window.addEventListener("touchmove", onTouchMove, { passive: false });
+    window.addEventListener("touchend", stopTracking, { passive: true });
+    window.addEventListener("touchcancel", stopTracking, { passive: true });
+
+    return () => {
+      window.removeEventListener("touchstart", onTouchStart);
+      window.removeEventListener("touchmove", onTouchMove);
+      window.removeEventListener("touchend", stopTracking);
+      window.removeEventListener("touchcancel", stopTracking);
+    };
+  }, [isModern, open]);
+
+  useEffect(
+    () => () => {
+      if (scrollIdleTimerRef.current !== null) window.clearTimeout(scrollIdleTimerRef.current);
+    },
+    [],
+  );
+
+  const handleMenuScroll = (event: React.UIEvent<HTMLDivElement>) => {
+    const el = event.currentTarget;
+    el.dataset.scrolling = "true";
+    if (scrollIdleTimerRef.current !== null) window.clearTimeout(scrollIdleTimerRef.current);
+    scrollIdleTimerRef.current = window.setTimeout(() => {
+      el.dataset.scrolling = "false";
+      scrollIdleTimerRef.current = null;
+    }, 600);
+  };
+
   const handleLogout = async () => {
     await api.auth.signOut();
     toast.success(t('auth.logoutSuccess'));
     setOpen(false);
+  };
+
+  const primaryItems = [
+    { key: "feed", label: t('nav.feed'), icon: Home, active: feedActive, to: "/feed" },
+    { key: "gomosub", label: t('nav.gomosub'), icon: UsersRound, active: gomosubActive, to: "/g" },
+    { key: "chats", label: t('nav.chats'), icon: MessageCircle, active: chatsActive, to: "/messages", badge: unreadCount },
+    {
+      key: "profile",
+      label: t('common.profile'),
+      icon: UserRound,
+      active: profileActive,
+      to: user ? profileUrl(user) : "/auth",
+    },
+  ] as const;
+
+  const secondaryItems = [
+    { key: "mine", label: t('nav.myPosts'), icon: FileText, active: explicitView === "mine", to: "/mine" },
+    { key: "history", label: t('nav.history'), icon: History, active: explicitView === "history", to: "/history" },
+    { key: "favorites", label: t('nav.favorites'), icon: Bookmark, active: explicitView === "favorites", to: "/favorites" },
+  ] as const;
+
+  const renderMenuRow = (
+    key: string,
+    label: string,
+    Icon: typeof Home,
+    active: boolean,
+    to: string,
+    options: { badge?: number; danger?: boolean; trailing?: ReactNode } = {},
+  ) => {
+    const { badge, danger = false, trailing } = options;
+    return (
+      <button
+        key={key}
+        type="button"
+        aria-current={active ? "page" : undefined}
+        onClick={() => go(to)}
+        className={cn(
+          "group flex w-full flex-row-reverse items-center gap-3 rounded-lg px-3 py-2.5 text-right text-sm font-normal transition-colors",
+          danger
+            ? "text-destructive hover:bg-destructive/10"
+            : active
+              ? "bg-foreground/[0.05] text-foreground"
+              : "text-foreground/85 hover:bg-foreground/[0.04] hover:text-foreground",
+        )}
+      >
+        <span
+          className={cn(
+            "grid shrink-0 place-items-center transition-colors",
+            danger
+              ? "text-destructive"
+              : active
+                ? "text-primary"
+                : "text-muted-foreground/75 group-hover:text-foreground",
+          )}
+        >
+          <Icon className="h-[18px] w-[18px]" strokeWidth={1.6} />
+        </span>
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {!!badge && badge > 0 && (
+          <span
+            aria-label={`${badge} непрочитанных`}
+            className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-foreground/10 px-1.5 text-[11px] font-medium tabular-nums leading-none text-foreground/90"
+          >
+            {badge > 99 ? "99+" : badge}
+          </span>
+        )}
+        {trailing}
+      </button>
+    );
   };
 
   return (
@@ -191,12 +366,38 @@ export const MobileMenu = ({ user, isModerator }: MobileMenuProps) => {
       </HeaderIconButton>
 
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent side="right" className="w-[300px] sm:w-[340px] p-0 flex flex-col">
-          <SheetHeader className="px-4 pt-4 pb-3 border-b border-border bg-background/95 backdrop-blur sticky top-0 z-10">
-            <SheetTitle className="text-left">{t('nav.menu')}</SheetTitle>
-          </SheetHeader>
+        <SheetContent
+          side="right"
+          hideClose={isModern}
+          style={isModern ? ({
+            "--surface-alpha": 1,
+            "--surface-blur": "0px",
+            "--surface-saturate": "100%",
+          } as CSSProperties) : undefined}
+          className={cn(
+            "p-0 flex flex-col",
+            isModern
+              ? "w-[min(78vw,320px)] sm:max-w-[320px] shadow-none border-border/60"
+              : "w-[300px] sm:w-[340px]",
+          )}
+        >
+          {isModern ? (
+            // Keep an accessible title for the dialog without the old sticky
+            // «Меню» header bar — the account card starts at the very top.
+            <SheetTitle className="sr-only">{t('nav.menu')}</SheetTitle>
+          ) : (
+            <SheetHeader className="px-4 pt-4 pb-3 border-b border-border bg-background/95 backdrop-blur sticky top-0 z-10">
+              <SheetTitle className="text-left">{t('nav.menu')}</SheetTitle>
+            </SheetHeader>
+          )}
 
-          <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-4">
+          <div
+            onScroll={isModern ? handleMenuScroll : undefined}
+            className={cn(
+              "flex-1 min-h-0 overflow-y-auto overscroll-contain",
+              isModern ? "scrollbar-on-scroll px-2 pb-5 pt-4" : "px-4 py-4 space-y-4",
+            )}
+          >
             {/* Profile panel: the account for a logged-in user, the login CTA
                 for a guest (the header has no separate «Войти» button). */}
             {user ? (
@@ -205,25 +406,44 @@ export const MobileMenu = ({ user, isModerator }: MobileMenuProps) => {
                 onClick={() => setOpen(false)}
                 className="block"
               >
-                <div className="p-4 bg-surface border border-border rounded-lg hover:bg-card/80 transition-colors cursor-pointer">
-                  <div className="flex items-start gap-3">
+                {isModern ? (
+                  <div className="flex min-w-0 flex-row-reverse items-center gap-3.5 px-3 pb-4 pt-3 text-right transition-opacity active:opacity-70">
                     <UserAvatar
                       src={avatarUrl}
                       userId={user.id}
                       alt={username || t('common.user')}
-                      className="w-12 h-12 flex-shrink-0"
+                      className="w-14 h-14 flex-shrink-0"
                     />
-
-                    <div className="flex-1 min-w-0">
-                      <div className="font-semibold truncate">
-                        <HeaderUsername userId={user.id} className="text-base font-semibold" />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate leading-tight">
+                        <HeaderUsername userId={user.id} className="text-[17px] font-semibold" />
                       </div>
-                      <div className="text-sm text-muted-foreground mt-0.5">
+                      <div className="mt-1 truncate text-sm text-muted-foreground">
                         @{username}
                       </div>
                     </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="p-4 bg-surface border border-border rounded-lg hover:bg-card/80 transition-colors cursor-pointer">
+                    <div className="flex items-start gap-3">
+                      <UserAvatar
+                        src={avatarUrl}
+                        userId={user.id}
+                        alt={username || t('common.user')}
+                        className="w-12 h-12 flex-shrink-0"
+                      />
+
+                      <div className="flex-1 min-w-0">
+                        <div className="font-semibold truncate">
+                          <HeaderUsername userId={user.id} className="text-base font-semibold" />
+                        </div>
+                        <div className="text-sm text-muted-foreground mt-0.5">
+                          @{username}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </NavigationLink>
             ) : (
               <button
@@ -232,226 +452,441 @@ export const MobileMenu = ({ user, isModerator }: MobileMenuProps) => {
                 onClick={() => go("/auth")}
                 className="block w-full text-left"
               >
-                <div className="p-4 bg-surface border border-border rounded-lg hover:bg-card/80 transition-colors cursor-pointer">
-                  <div className="flex items-center gap-3">
-                    <UserAvatar alt="" className="w-12 h-12 flex-shrink-0" />
-                    <div className="flex-1 min-w-0">
-                      <div className="font-semibold truncate">Войдите, чтобы увидеть профиль</div>
-                      <div className="text-sm text-muted-foreground mt-0.5">
+                {isModern ? (
+                  <div className="flex min-w-0 flex-row-reverse items-center gap-3.5 px-3 pb-4 pt-3 text-right transition-opacity active:opacity-70">
+                    <UserAvatar alt="" className="w-14 h-14 flex-shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-base font-semibold leading-snug">Войдите, чтобы увидеть профиль</div>
+                      <div className="mt-1 text-sm text-muted-foreground leading-snug">
                         Подписки, избранное и уведомления
                       </div>
                     </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="p-4 bg-surface border border-border rounded-lg hover:bg-card/80 transition-colors cursor-pointer">
+                    <div className="flex items-center gap-3">
+                      <UserAvatar alt="" className="w-12 h-12 flex-shrink-0" />
+                      <div className="flex-1 min-w-0">
+                        <div className="font-semibold truncate">Войдите, чтобы увидеть профиль</div>
+                        <div className="text-sm text-muted-foreground mt-0.5">
+                          Подписки, избранное и уведомления
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </button>
             )}
 
             {/* Create topic + g-subs */}
-            <div className="flex items-center gap-2">
-              <Button
-                variant="ghost"
-                onClick={() => go(createTopicHref, { backgroundLocation: location })}
-                className="h-8 shrink-0 rounded-full bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-sm shadow-primary/30 hover:bg-primary/90 hover:text-primary-foreground"
-              >
-                <Plus className="w-3.5 h-3.5 mr-1.5" />
-                Создать тему
-              </Button>
-              <Button
-                variant="ghost"
-                onClick={() => go("/g")}
-                className="h-8 shrink-0 rounded-full border border-border bg-surface px-3 text-xs"
-              >
-                <Users className="w-3.5 h-3.5 mr-1.5" />
-                {t('nav.gomosubs')}
-              </Button>
-            </div>
-
-            {/* Primary nav + custom tabs */}
-            <nav className="overflow-clip rounded-[var(--card-radius)] border border-border/70 bg-surface p-1.5">
-              {([
-                { key: "feed", label: "Feed", icon: Home, active: feedActive, to: "/feed" },
-                { key: "mine", label: "Мои записи", icon: FileText, active: explicitView === "mine", to: "/mine" },
-                { key: "history", label: "История", icon: History, active: explicitView === "history", to: "/history" },
-                { key: "favorites", label: "Избранное", icon: Bookmark, active: explicitView === "favorites", to: "/favorites" },
-              ] as const).map(({ key, label, icon: Icon, active, to }) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => go(to)}
-                  className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-sm transition-colors ${active ? ROW_ACTIVE : ROW_IDLE}`}
-                >
-                  <Icon className="h-4 w-4 shrink-0 text-muted-foreground/40" />
-                  {label}
-                </button>
-              ))}
-
-              {sidebarTabs.map((tab) => {
-                const isActiveTab = matchedTab?.id === tab.id;
-                return (
-                  <div
-                    key={tab.id}
-                    className={`flex items-center gap-0.5 rounded-lg transition-colors ${isActiveTab ? "bg-primary/10" : ""}`}
-                  >
-                    <button
-                      type="button"
-                      aria-current={isActiveTab ? "page" : undefined}
-                      onClick={() =>
-                        go(
-                          `/c/${tab.sectionSlug}${tab.subsectionSlug ? `/${tab.subsectionSlug}` : ""}`,
-                        )
-                      }
-                      className={`flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-2.5 text-sm transition-colors ${isActiveTab ? "font-semibold text-primary" : ROW_IDLE}`}
-                    >
-                      {tab.isHome && <Home className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />}
-                      <span className="min-w-0 flex-1 truncate text-left">{tab.label}</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Удалить вкладку"
-                      onClick={() => {
-                        void removeSidebarTab(tab.id);
-                      }}
-                      className="grid h-8 w-8 shrink-0 place-items-center text-muted-foreground transition-colors hover:text-destructive"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
-                );
-              })}
-
+            {isModern ? (
               <button
                 type="button"
-                onClick={() => {
-                  setOpen(false);
-                  setAddTabOpen(true);
-                }}
-                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-sm text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                onClick={() => go(createTopicHref, { backgroundLocation: location })}
+                className="group flex w-full flex-row-reverse items-center gap-3 rounded-lg px-3 py-2.5 text-right text-sm font-normal text-foreground/85 transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
               >
-                <Plus className="h-4 w-4 shrink-0" />
-                вкладка
+                <span className="grid shrink-0 place-items-center text-muted-foreground/75 transition-colors group-hover:text-foreground">
+                  <Plus className="h-[18px] w-[18px]" strokeWidth={1.6} />
+                </span>
+                <span>{t('nav.createTopic')}</span>
               </button>
-            </nav>
+            ) : (
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="ghost"
+                  onClick={() => go(createTopicHref, { backgroundLocation: location })}
+                  className="h-8 shrink-0 rounded-full bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-sm shadow-primary/30 hover:bg-primary/90 hover:text-primary-foreground"
+                >
+                  <Plus className="w-3.5 h-3.5 mr-1.5" />
+                  {t('nav.createTopic')}
+                </Button>
+                <Button
+                  variant="ghost"
+                  onClick={() => go("/g")}
+                  className="h-8 shrink-0 rounded-full border border-border bg-surface px-3 text-xs"
+                >
+                  <Users className="w-3.5 h-3.5 mr-1.5" />
+                  {t('nav.gomosubs')}
+                </Button>
+              </div>
+            )}
+
+            {isModern && <div className="mx-3 my-1 h-px bg-border/50" />}
+
+            {/* Primary nav + custom tabs */}
+            {isModern ? (
+              <nav aria-label={t('nav.primaryNavigation')} className="py-1">
+                {primaryItems.map((item) =>
+                  renderMenuRow(item.key, item.label, item.icon, item.active, item.to, {
+                    badge: "badge" in item ? item.badge : undefined,
+                  }),
+                )}
+
+                <div className="mx-3 my-2 h-px bg-border/50" />
+
+                {secondaryItems.map((item) =>
+                  renderMenuRow(item.key, item.label, item.icon, item.active, item.to),
+                )}
+
+                {sidebarTabs.length > 0 && (
+                  <>
+                    <div className="mx-3 my-2 h-px bg-border/50" />
+                    {sidebarTabs.map((tab) => {
+                      const isActiveTab = matchedTab?.id === tab.id;
+                      return (
+                        <div
+                          key={tab.id}
+                          className={cn(
+                            "flex flex-row-reverse items-center rounded-lg transition-colors",
+                            isActiveTab ? "bg-foreground/[0.05]" : "hover:bg-foreground/[0.04]",
+                          )}
+                        >
+                          <button
+                            type="button"
+                            aria-current={isActiveTab ? "page" : undefined}
+                            onClick={() =>
+                              go(
+                                `/c/${tab.sectionSlug}${tab.subsectionSlug ? `/${tab.subsectionSlug}` : ""}`,
+                              )
+                            }
+                            className={cn(
+                              "group flex min-w-0 flex-1 flex-row-reverse items-center gap-3 px-3 py-2.5 text-right text-sm font-normal transition-colors",
+                              isActiveTab ? "text-foreground" : "text-foreground/85 hover:text-foreground",
+                            )}
+                          >
+                            <span
+                              className={cn(
+                                "grid shrink-0 place-items-center transition-colors",
+                                isActiveTab
+                                  ? "text-primary"
+                                  : "text-muted-foreground/75 group-hover:text-foreground",
+                              )}
+                            >
+                              {tab.isHome ? (
+                                <Home className="h-[18px] w-[18px]" strokeWidth={1.6} />
+                              ) : (
+                                <FileText className="h-[18px] w-[18px]" strokeWidth={1.6} />
+                              )}
+                            </span>
+                            <span className="min-w-0 flex-1 truncate">{tab.label}</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={t('nav.removeTab')}
+                            onClick={() => {
+                              void removeSidebarTab(tab.id);
+                            }}
+                            className="grid h-9 w-9 shrink-0 place-items-center text-muted-foreground/60 transition-colors hover:text-destructive"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </>
+                )}
+              </nav>
+            ) : (
+              <nav className="overflow-clip rounded-[var(--card-radius)] border border-border/70 bg-surface p-1.5">
+                {([
+                  { key: "feed", label: t('nav.feed'), icon: Home, active: feedActive, to: "/feed" },
+                  { key: "mine", label: t('nav.myPosts'), icon: FileText, active: explicitView === "mine", to: "/mine" },
+                  { key: "history", label: t('nav.history'), icon: History, active: explicitView === "history", to: "/history" },
+                  { key: "favorites", label: t('nav.favorites'), icon: Bookmark, active: explicitView === "favorites", to: "/favorites" },
+                ] as const).map(({ key, label, icon: Icon, active, to }) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => go(to)}
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-sm transition-colors ${active ? ROW_ACTIVE : ROW_IDLE}`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0 text-muted-foreground/40" />
+                    {label}
+                  </button>
+                ))}
+
+                {sidebarTabs.map((tab) => {
+                  const isActiveTab = matchedTab?.id === tab.id;
+                  return (
+                    <div
+                      key={tab.id}
+                      className={`flex items-center gap-0.5 rounded-lg transition-colors ${isActiveTab ? "bg-primary/10" : ""}`}
+                    >
+                      <button
+                        type="button"
+                        aria-current={isActiveTab ? "page" : undefined}
+                        onClick={() =>
+                          go(
+                            `/c/${tab.sectionSlug}${tab.subsectionSlug ? `/${tab.subsectionSlug}` : ""}`,
+                          )
+                        }
+                        className={`flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-2.5 text-sm transition-colors ${isActiveTab ? "font-semibold text-primary" : ROW_IDLE}`}
+                      >
+                        {tab.isHome && <Home className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />}
+                        <span className="min-w-0 flex-1 truncate text-left">{tab.label}</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={t('nav.removeTab')}
+                        onClick={() => {
+                          void removeSidebarTab(tab.id);
+                        }}
+                        className="grid h-8 w-8 shrink-0 place-items-center text-muted-foreground transition-colors hover:text-destructive"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    setAddTabOpen(true);
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-sm text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                >
+                  <Plus className="h-4 w-4 shrink-0" />
+                  вкладка
+                </button>
+              </nav>
+            )}
 
             {/* Разделы */}
             {sections.length > 0 && (
-              <div className="overflow-clip rounded-[var(--card-radius)] border border-border/70 bg-surface">
-                <h3 className="px-3 pt-3 text-[13px] font-semibold text-muted-foreground sm:px-4 sm:pt-4">
-                  Разделы
-                </h3>
-                <div className="p-1.5">
+              isModern ? (
+                <div className="pt-3">
+                  <h3 className="px-3 pb-1 text-right text-xs font-normal text-muted-foreground/80">{t('nav.sections')}</h3>
                   {sections.map((section) => {
-                    const hasSubsections = section.subsections.length > 0;
-                    const expanded = expandedSection === section.id;
                     const isActive = sectionSlug === section.slug && !subSlug;
                     return (
                       <div key={section.id}>
-                        <div className="flex items-center gap-0.5">
+                        <div className="flex items-center">
                           <button
                             type="button"
                             aria-current={isActive ? "page" : undefined}
                             onClick={() => go(`/c/${section.slug}`)}
-                            className={`flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-sm transition-colors ${isActive ? ROW_ACTIVE : ROW_IDLE}`}
+                            className={cn(
+                              "group flex min-w-0 flex-1 flex-row-reverse items-center gap-3 rounded-lg px-3 py-2.5 text-right text-sm font-normal transition-colors",
+                              isActive
+                                ? "bg-foreground/[0.05] text-foreground"
+                                : "text-foreground/85 hover:bg-foreground/[0.04] hover:text-foreground",
+                            )}
                           >
-                            <SectionIcon name={section.icon} className="h-4 w-4 shrink-0 text-muted-foreground/40" />
-                            <span className="min-w-0 flex-1 truncate text-left">{section.name}</span>
+                            <SectionIcon
+                              name={section.icon}
+                              className={cn(
+                                "h-[18px] w-[18px] shrink-0",
+                                isActive ? "text-primary" : "text-muted-foreground/75",
+                              )}
+                            />
+                            <span className="min-w-0 flex-1 truncate">{section.name}</span>
                           </button>
-                          {hasSubsections && (
-                            <button
-                              type="button"
-                              aria-label={expanded ? "Свернуть подразделы" : "Показать подразделы"}
-                              aria-expanded={expanded}
-                              onClick={() => setExpandedSection(expanded ? null : section.id)}
-                              className="grid h-8 w-8 shrink-0 place-items-center text-muted-foreground transition-colors hover:text-foreground"
-                            >
-                              <ChevronRight
-                                className={`h-4 w-4 transition-transform duration-300 ${expanded ? "rotate-90" : ""}`}
-                              />
-                            </button>
-                          )}
                         </div>
-                        {expanded && hasSubsections && (
-                          <div className="mb-1 ml-[22px] border-l border-border/60 pl-2">
-                            {section.subsections.map((subsection) => {
-                              const subActive = sectionSlug === section.slug && subSlug === subsection.slug;
-                              return (
-                                <button
-                                  key={subsection.id}
-                                  type="button"
-                                  aria-current={subActive ? "page" : undefined}
-                                  onClick={() => go(`/c/${section.slug}/${subsection.slug}`)}
-                                  className={`flex w-full items-center rounded-lg px-2.5 py-2 text-[13px] transition-colors ${subActive ? ROW_ACTIVE : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"}`}
-                                >
-                                  <span className="truncate">{subsection.name}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
                       </div>
                     );
                   })}
                 </div>
-              </div>
+              ) : (
+                <div className="overflow-hidden rounded-[var(--card-radius)] border border-border/70 bg-surface">
+                  <h3 className="px-3 pt-3 text-[13px] font-semibold text-muted-foreground sm:px-4 sm:pt-4">
+                    {t('nav.sections')}
+                  </h3>
+                  <div className="p-1.5">
+                    {sections.map((section) => {
+                      const hasSubsections = section.subsections.length > 0;
+                      const expanded = expandedSection === section.id;
+                      const isActive = sectionSlug === section.slug && !subSlug;
+                      return (
+                        <div key={section.id}>
+                          <div className="flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              aria-current={isActive ? "page" : undefined}
+                              onClick={() => go(`/c/${section.slug}`)}
+                              className={`flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-sm transition-colors ${isActive ? ROW_ACTIVE : ROW_IDLE}`}
+                            >
+                              <SectionIcon name={section.icon} className="h-4 w-4 shrink-0 text-muted-foreground/40" />
+                              <span className="min-w-0 flex-1 truncate text-left">{section.name}</span>
+                            </button>
+                            {hasSubsections && (
+                              <button
+                                type="button"
+                                aria-label={expanded ? "Свернуть подразделы" : "Показать подразделы"}
+                                aria-expanded={expanded}
+                                onClick={() => setExpandedSection(expanded ? null : section.id)}
+                                className="grid h-8 w-8 shrink-0 place-items-center text-muted-foreground transition-colors hover:text-foreground"
+                              >
+                                <ChevronRight
+                                  className={`h-4 w-4 transition-transform duration-300 ${expanded ? "rotate-90" : ""}`}
+                                />
+                              </button>
+                            )}
+                          </div>
+                          {expanded && hasSubsections && (
+                            <div className="mb-1 ml-[22px] border-l border-border/60 pl-2">
+                              {section.subsections.map((subsection) => {
+                                const subActive = sectionSlug === section.slug && subSlug === subsection.slug;
+                                return (
+                                  <button
+                                    key={subsection.id}
+                                    type="button"
+                                    aria-current={subActive ? "page" : undefined}
+                                    onClick={() => go(`/c/${section.slug}/${subsection.slug}`)}
+                                    className={`flex w-full items-center rounded-lg px-2.5 py-2 text-[13px] transition-colors ${subActive ? ROW_ACTIVE : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"}`}
+                                  >
+                                    <span className="truncate">{subsection.name}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )
             )}
 
             {/* Mr. рандомность */}
-            <MrRandom />
+            <MrRandom flat={isModern} />
 
             {/* Подписки */}
-            <div className="space-y-2 pt-2">
-              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('nav.subscriptions')}</div>
-              {joinedSubs.length === 0 ? (
-                <div className="text-xs text-muted-foreground">{t('nav.noSubscriptions')}</div>
-              ) : (
-                joinedSubs.map((sub) => (
-                  <NavigationLink
-                    key={sub.id}
-                    to={`/g/${sub.slug}`}
-                    onClick={() => setOpen(false)}
-                    className="block rounded-md border border-border px-3 py-2 text-sm hover:bg-muted/40 transition-colors"
-                  >
-                    <div className="font-medium text-primary">g/{sub.slug}</div>
-                    <div className="text-xs text-muted-foreground line-clamp-1">{sub.name}</div>
-                  </NavigationLink>
-                ))
-              )}
-            </div>
-
-            {/* Настройки — на мобилке живут в бургер-панели, из хедера */}
-            <NavigationLink to="/settings" onClick={() => setOpen(false)} className="block">
-              <Button variant="ghost" className="w-full justify-start relative group hover:translate-x-0.5 transition-transform duration-200 !hover:bg-primary/10 !hover:text-primary">
-                <Settings className="w-4 h-4 mr-2" />
-                {t('nav.settings')}
-              </Button>
-            </NavigationLink>
-
-            {/* Gems */}
-            {dropsData && (
-              <NavigationLink to="/wallet" onClick={() => setOpen(false)} className="block">
-                <Button variant="ghost" className="w-full justify-start relative group hover:translate-x-0.5 transition-transform duration-200 !hover:bg-primary/10 !hover:text-primary">
-                  <CurrencyIcon kind="gems" className="w-4 h-4 mr-2" />
-                  {t('nav.gems')}
-                  <span className="ml-auto text-sm text-muted-foreground">{dropsData.gems} {formatGemsLabel(dropsData.gems)}</span>
-                </Button>
-              </NavigationLink>
+            {isModern ? (
+              <div className="pt-3">
+                <div className="px-3 pb-1 text-right text-xs font-normal text-muted-foreground/80">
+                  {t('nav.subscriptions')}
+                </div>
+                {joinedSubs.length === 0 ? (
+                  <div className="px-3 py-2 text-sm font-normal text-muted-foreground">{t('nav.noSubscriptions')}</div>
+                ) : (
+                  joinedSubs.map((sub) => (
+                    <NavigationLink
+                      key={sub.id}
+                      to={`/g/${sub.slug}`}
+                      onClick={() => setOpen(false)}
+                      className="flex flex-row-reverse items-center gap-3 rounded-lg px-3 py-2.5 text-right transition-colors hover:bg-foreground/[0.04]"
+                    >
+                      <Hash className="h-[18px] w-[18px] shrink-0 text-muted-foreground/75" strokeWidth={1.6} />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-normal text-foreground/90">g/{sub.slug}</span>
+                        <span className="block truncate text-xs text-muted-foreground">{sub.name}</span>
+                      </span>
+                    </NavigationLink>
+                  ))
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2 pt-2">
+                <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('nav.subscriptions')}</div>
+                {joinedSubs.length === 0 ? (
+                  <div className="text-xs text-muted-foreground">{t('nav.noSubscriptions')}</div>
+                ) : (
+                  joinedSubs.map((sub) => (
+                    <NavigationLink
+                      key={sub.id}
+                      to={`/g/${sub.slug}`}
+                      onClick={() => setOpen(false)}
+                      className="block rounded-md border border-border px-3 py-2 text-sm hover:bg-muted/40 transition-colors"
+                    >
+                      <div className="font-medium text-primary">g/{sub.slug}</div>
+                      <div className="text-xs text-muted-foreground line-clamp-1">{sub.name}</div>
+                    </NavigationLink>
+                  ))
+                )}
+              </div>
             )}
 
-            {/* Quests live in the header on every form factor (with the
-                unclaimed badge), so the burger keeps no duplicate row. */}
+            {isModern ? (
+              <div className="pt-2">
+                <div className="mx-3 mb-2 h-px bg-border/50" />
+                {renderMenuRow(
+                  "settings",
+                  t('nav.settings'),
+                  Settings,
+                  location.pathname === "/settings" || location.pathname.startsWith("/settings/"),
+                  "/settings",
+                )}
 
-            {/* Moderation */}
-            {isModerator && (
-              <NavigationLink to="/moderation" onClick={() => setOpen(false)} className="block">
-                <Button variant="ghost" className="w-full justify-start relative group hover:translate-x-0.5 transition-transform duration-200 !hover:bg-primary/10 !hover:text-primary">
-                  <Hammer className="w-4 h-4 mr-2" />
-                  {t('nav.moderation')}
-                </Button>
-              </NavigationLink>
+                {dropsData && (
+                  <button
+                    type="button"
+                    onClick={() => go("/wallet")}
+                    className="group flex w-full flex-row-reverse items-center gap-3 rounded-lg px-3 py-2.5 text-right text-sm font-normal text-foreground/85 transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
+                  >
+                    <span className="grid shrink-0 place-items-center text-muted-foreground/75 transition-colors group-hover:text-foreground">
+                      <CurrencyIcon kind="gems" className="h-[18px] w-[18px]" />
+                    </span>
+                    <span className="min-w-0 flex-1 truncate">{t('nav.gems')}</span>
+                    <span className="text-xs tabular-nums text-muted-foreground">
+                      {dropsData.gems} {formatGemsLabel(dropsData.gems)}
+                    </span>
+                  </button>
+                )}
+
+                {isModerator &&
+                  renderMenuRow(
+                    "moderation",
+                    t('nav.moderation'),
+                    Hammer,
+                    location.pathname.startsWith("/moderation"),
+                    "/moderation",
+                  )}
+
+                {user && (
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="group flex w-full flex-row-reverse items-center gap-3 rounded-lg px-3 py-2.5 text-right text-sm font-normal text-destructive transition-colors hover:bg-destructive/10"
+                  >
+                    <span className="grid shrink-0 place-items-center text-destructive">
+                      <LogOut className="h-[18px] w-[18px]" strokeWidth={1.6} />
+                    </span>
+                    <span className="min-w-0 flex-1 truncate">{t('nav.logoutFull')}</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <>
+                {/* Настройки — на мобилке живут в бургер-панели, из хедера */}
+                <NavigationLink to="/settings" onClick={() => setOpen(false)} className="block">
+                  <Button variant="ghost" className="w-full justify-start relative group hover:translate-x-0.5 transition-transform duration-200 !hover:bg-primary/10 !hover:text-primary">
+                    <Settings className="w-4 h-4 mr-2" />
+                    {t('nav.settings')}
+                  </Button>
+                </NavigationLink>
+
+                {/* Gems */}
+                {dropsData && (
+                  <NavigationLink to="/wallet" onClick={() => setOpen(false)} className="block">
+                    <Button variant="ghost" className="w-full justify-start relative group hover:translate-x-0.5 transition-transform duration-200 !hover:bg-primary/10 !hover:text-primary">
+                      <CurrencyIcon kind="gems" className="w-4 h-4 mr-2" />
+                      {t('nav.gems')}
+                      <span className="ml-auto text-sm text-muted-foreground">{dropsData.gems} {formatGemsLabel(dropsData.gems)}</span>
+                    </Button>
+                  </NavigationLink>
+                )}
+
+                {/* Quests live in the header on every form factor (with the
+                    unclaimed badge), so the burger keeps no duplicate row. */}
+
+                {/* Moderation */}
+                {isModerator && (
+                  <NavigationLink to="/moderation" onClick={() => setOpen(false)} className="block">
+                    <Button variant="ghost" className="w-full justify-start relative group hover:translate-x-0.5 transition-transform duration-200 !hover:bg-primary/10 !hover:text-primary">
+                      <Hammer className="w-4 h-4 mr-2" />
+                      {t('nav.moderation')}
+                    </Button>
+                  </NavigationLink>
+                )}
+              </>
             )}
           </div>
 
-          {isOwnProfile && (
+          {!isModern && isOwnProfile && (
             <div className="border-t border-border p-4 bg-background/95 backdrop-blur">
               <Button
                 variant="ghost"

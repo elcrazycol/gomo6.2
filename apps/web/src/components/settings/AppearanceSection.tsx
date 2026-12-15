@@ -12,6 +12,8 @@ import {
   Monitor,
   Moon,
   Palette,
+  PanelBottom,
+  PanelRight,
   PanelTop,
   PlayCircle,
   Rows3,
@@ -34,6 +36,7 @@ import { Switch } from "@/components/ui/switch";
 import { PublishButton } from "@/components/PublishButton";
 import { LANGUAGES } from "@/i18n/languages";
 import { HEADER_BEHAVIORS, type HeaderBehavior } from "@/lib/headerBehavior";
+import { NAVIGATION_STYLES, type NavigationStyle } from "@/lib/navigationStyle";
 import { PUBLISH_BUTTON_STYLES, type PublishButtonStyle } from "@/lib/publishButtonStyle";
 import { TRANSITION_STYLES } from "@/lib/viewTransitions";
 import { MR_RANDOM_COUNT_OPTIONS } from "@/lib/mrRandom";
@@ -65,12 +68,13 @@ import { cn } from "@/lib/utils";
  * split into three sub-views. `view` lives in the section owner (Settings.tsx)
  * so the URL — and the global settings search — can point straight at one.
  */
-export type AppearanceSubView = "themes" | "text" | "interface";
+export type AppearanceSubView = "themes" | "text" | "interface" | "navigation";
 
 const APPEARANCE_SUB_VIEWS: Array<{ value: AppearanceSubView; labelKey: string }> = [
   { value: "themes", labelKey: "settings2.appearanceTabThemes" },
   { value: "text", labelKey: "settings2.appearanceTabText" },
   { value: "interface", labelKey: "settings2.appearanceTabInterface" },
+  { value: "navigation", labelKey: "settings2.appearanceTabNavigation" },
 ];
 
 export const resolveAppearanceSubView = (raw: string | null): AppearanceSubView =>
@@ -204,7 +208,7 @@ export const AppearanceSection = ({ appearance, view, onViewChange }: Appearance
               aria-selected={active}
               onClick={() => onViewChange(sub.value)}
               className={cn(
-                "relative flex-1 rounded-xl px-3 py-2 text-sm font-medium transition-colors",
+                "relative min-w-0 flex-1 rounded-xl px-2 py-2 text-xs font-medium transition-colors sm:px-3 sm:text-sm",
                 active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -239,6 +243,7 @@ export const AppearanceSection = ({ appearance, view, onViewChange }: Appearance
         )}
         {view === "text" && <TextView appearance={appearance} />}
         {view === "interface" && <InterfaceView appearance={appearance} />}
+        {view === "navigation" && <NavigationView appearance={appearance} />}
       </motion.div>
 
       {/* ── Сброс ──────────────────────────────────────────────────────── */}
@@ -691,3 +696,77 @@ function InterfaceView({ appearance }: { appearance: AppearanceSettings }) {
     </div>
   );
 };
+
+/* ── Navigation view ─────────────────────────────────────────────────────── */
+
+const NAVIGATION_PREVIEWS: Record<NavigationStyle, { Icon: typeof PanelRight; accent: string }> = {
+  modern: { Icon: PanelRight, accent: "translate-x-1.5 opacity-95" },
+  classic: { Icon: PanelBottom, accent: "translate-y-0.5 opacity-95" },
+};
+
+function NavigationView({ appearance }: { appearance: AppearanceSettings }) {
+  const { t } = useTranslation();
+  const { navigationStyle, setNavigationStyle } = appearance;
+
+  return (
+    <div className="space-y-5">
+      <SettingGroup divided={false}>
+        <SettingBlock
+          id="set-navigation"
+          title={t("settings2.navigationStyle")}
+          description={t("settings2.navigationStyleDesc")}
+          icon={PanelRight}
+        >
+          <div className="grid gap-3 sm:grid-cols-2" onKeyDown={handleNavArrowKeys}>
+            {NAVIGATION_STYLES.map((style) => {
+              const { Icon, accent } = NAVIGATION_PREVIEWS[style.id];
+              return (
+                <OptionCard
+                  key={style.id}
+                  selected={navigationStyle === style.id}
+                  title={t(style.labelKey)}
+                  description={t(style.descriptionKey)}
+                  onClick={() => setNavigationStyle(style.id)}
+                >
+                  <span className="relative block h-[92px] overflow-hidden rounded-xl border border-border/50 bg-background/40 p-2">
+                    <span className="flex items-center justify-between">
+                      <span className="h-1.5 w-7 rounded-full bg-foreground/25" />
+                      <span className="h-1.5 w-1.5 rounded-full bg-foreground/25" />
+                    </span>
+                    <span className="mt-2 block space-y-1.5 px-1">
+                      <span className="block h-1.5 w-3/4 rounded-full bg-foreground/15" />
+                      <span className="block h-1.5 w-1/2 rounded-full bg-foreground/15" />
+                      <span className="block h-1.5 w-2/3 rounded-full bg-foreground/10" />
+                    </span>
+                    {style.id === "modern" ? (
+                      <span className={cn(
+                        "absolute bottom-0 right-0 top-0 flex w-[46%] flex-col gap-1.5 rounded-l-xl border-l border-border/60 bg-surface p-2 shadow-sm transition-transform duration-300",
+                        accent,
+                      )}>
+                        <span className="h-2 w-2 rounded-full bg-primary/50" />
+                        <span className="h-1.5 w-full rounded-full bg-primary/30" />
+                        <span className="h-1.5 w-4/5 rounded-full bg-foreground/15" />
+                        <span className="h-1.5 w-3/5 rounded-full bg-foreground/15" />
+                      </span>
+                    ) : (
+                      <span className={cn(
+                        "absolute bottom-1.5 left-2 right-2 flex h-5 items-center justify-around rounded-full border border-border/60 bg-surface px-2 shadow-sm transition-transform duration-300",
+                        accent,
+                      )}>
+                        <span className="h-2 w-2 rounded-full bg-primary/50" />
+                        <span className="h-2 w-2 rounded-full bg-foreground/20" />
+                        <span className="h-2 w-2 rounded-full bg-foreground/20" />
+                        <span className="h-2 w-2 rounded-full bg-foreground/20" />
+                      </span>
+                    )}
+                    <Icon className="absolute bottom-1.5 right-1.5 h-3.5 w-3.5 text-primary/70" aria-hidden="true" />
+                  </span>
+                </OptionCard>
+              );
+            })}
+          </div>
+        </SettingBlock>
+      </SettingGroup>
+    </div>
+  );
+}

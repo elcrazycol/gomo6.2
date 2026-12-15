@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { act, render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -38,6 +38,9 @@ vi.mock("@/components/topic/sectionIcons", () => ({ SectionIcon: () => null }));
 type MenuUser = React.ComponentProps<typeof MobileMenu>["user"];
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+const defineWindowWidth = (width: number) =>
+  Object.defineProperty(window, "innerWidth", { value: width, writable: true, configurable: true });
 
 const renderMenu = (user: MenuUser) =>
   render(
@@ -81,5 +84,35 @@ describe("MobileMenu", () => {
 
     await waitFor(() => expect(screen.getByText("Создать тему")).toBeInTheDocument());
     expect(screen.queryByText("Войдите, чтобы увидеть профиль")).not.toBeInTheDocument();
+  });
+
+  it("renders the new primary destinations in the side menu without the add-tab row", async () => {
+    renderMenu({ id: "user-1" } as MenuUser);
+
+    fireEvent.click(screen.getByTestId("mobile-menu-trigger"));
+
+    await waitFor(() => expect(screen.getByText("Создать тему")).toBeInTheDocument());
+    expect(screen.getByText("Лента")).toBeInTheDocument();
+    expect(screen.getByText("GomoSub")).toBeInTheDocument();
+    expect(screen.getByText("Чаты")).toBeInTheDocument();
+    expect(screen.getByText("Профиль")).toBeInTheDocument();
+    expect(screen.queryByText("вкладка")).not.toBeInTheDocument();
+  });
+
+  it("opens the side menu with a swipe from the right edge", async () => {
+    defineWindowWidth(390);
+    renderMenu({ id: "user-1" } as MenuUser);
+
+    const start = new Event("touchstart", { bubbles: true, cancelable: true });
+    Object.defineProperty(start, "touches", { value: [{ clientX: 378, clientY: 200 }] });
+    const move = new Event("touchmove", { bubbles: true, cancelable: true });
+    Object.defineProperty(move, "touches", { value: [{ clientX: 300, clientY: 205 }] });
+
+    act(() => {
+      window.dispatchEvent(start);
+      window.dispatchEvent(move);
+    });
+
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
   });
 });

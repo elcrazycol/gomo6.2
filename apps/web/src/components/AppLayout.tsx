@@ -36,6 +36,7 @@ import { eventManager } from "@/services/eventManager";
 import { useTabTitle } from "@/hooks/useTabTitle";
 import { useProfileRealtimeInvalidation } from "@/hooks/useProfileRealtimeInvalidation";
 import { getHeaderBehavior, HEADER_BEHAVIOR_EVENT, type HeaderBehavior } from "@/lib/headerBehavior";
+import { getNavigationStyle, NAVIGATION_STYLE_EVENT, type NavigationStyle } from "@/lib/navigationStyle";
 import { useFavoritesStore } from "@/stores/favoritesStore";
 import { useSidebarTabsStore } from "@/stores/sidebarTabsStore";
 
@@ -119,6 +120,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
   // away on scroll-down. Read once from localStorage, then kept live by the
   // HEADER_BEHAVIOR_EVENT subscription below.
   const [headerBehavior, setHeaderBehaviorState] = useState<HeaderBehavior>(() => getHeaderBehavior());
+  const [navigationStyle, setNavigationStyleState] = useState<NavigationStyle>(() => getNavigationStyle());
   const [nowPlaying, setNowPlaying] = useState<NowPlayingState | null>(null);
   const [nowPlayingHidden, setNowPlayingHidden] = useState(false);
   const [queue, setQueue] = useState<string[]>([]);
@@ -581,6 +583,19 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
     window.addEventListener(HEADER_BEHAVIOR_EVENT, sync as EventListener);
     return () => window.removeEventListener(HEADER_BEHAVIOR_EVENT, sync as EventListener);
   }, []);
+
+  // Navigation style preference (Settings → Appearance): new side-menu
+  // navigation vs the classic bottom tab bar. Mirrors into <html> so CSS that
+  // offsets bottom-docked UI (privacy bar, FABs) can drop the reserved space.
+  useEffect(() => {
+    const sync = () => setNavigationStyleState(getNavigationStyle());
+    window.addEventListener(NAVIGATION_STYLE_EVENT, sync as EventListener);
+    return () => window.removeEventListener(NAVIGATION_STYLE_EVENT, sync as EventListener);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.navigationStyle = navigationStyle;
+  }, [navigationStyle]);
 
   // Keep the ref (read by the scroll handlers) in sync, and bring the header
   // straight back when the user switches to "fixed" while it was hidden —
@@ -1284,8 +1299,9 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
   // Check if current page is special (no header/footer)
   const isSpecialPage = location.pathname.startsWith('/auth');
   const isMessengerPage = location.pathname.startsWith('/messages');
+  const isModernNavigation = navigationStyle === "modern";
   const hideChrome = isSpecialPage || hideMessengerChrome;
-  const showBottomNavigation = !isSpecialPage && !hideMessengerChrome;
+  const showBottomNavigation = !isSpecialPage && !hideMessengerChrome && !isModernNavigation;
 
   // Measure the real header height (it grows with the mobile search row, wraps
   // on narrow screens, changes when fonts load...) so the content padding always
@@ -1566,7 +1582,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
             )}
             {/* The login CTA lives inside the menu's profile block, so guests
                 get the hamburger instead of a separate header button. */}
-            <MobileMenu user={user} isModerator={isModerator} />
+            <MobileMenu user={user} isModerator={isModerator} navigationStyle={navigationStyle} />
           </InkBar>
           </motion.div>
         </div>
@@ -1761,9 +1777,10 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
         {children}
       </motion.main>
 
-      {/* Bottom nav: always mounted (mobile sizes), exits with its own slide
-          — no unmount pop when the messenger chat opens/closes. */}
-      {!isSpecialPage && (
+      {/* Bottom nav: only in the classic navigation style (the new navigation
+          moves its destinations into the side menu). Mounted across mobile
+          route changes so a chrome-less chat still exits with its own slide. */}
+      {!isSpecialPage && !isModernNavigation && (
         <MobileBottomNav user={user} chromeHidden={hideMessengerChrome || mobileSearchOpen} />
       )}
 
