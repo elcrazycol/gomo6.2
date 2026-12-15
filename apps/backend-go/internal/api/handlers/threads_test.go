@@ -196,14 +196,6 @@ var threadRowColumns = []string{
 	"subsection_slug", "subsection_name",
 }
 
-func privacySettingsRow(privateProfile bool) *sqlmock.Rows {
-	return sqlmock.NewRows([]string{
-		"private_profile", "private_hide_avatar", "private_hide_wall",
-		"private_hide_threads", "private_hide_stats", "private_hide_friends",
-		"private_hide_gifts", "private_hide_achievements",
-	}).AddRow(privateProfile, false, false, true, false, true, true, true)
-}
-
 // TestGetThreads_PrivateProfile_NonFriend_GetsEmpty guards the privacy gate in
 // GetThreads: a stranger asking for the threads of a private-profile user must
 // receive an empty list (200, no rows) — not their thread content.

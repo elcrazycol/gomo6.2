@@ -224,32 +224,6 @@ func (h *ProfilesHandler) loadStatsHeader(userID string) (string, *statsTotals, 
 	return username, &t, nil
 }
 
-// showProfileStats reports whether the profile owner allows the stats row to be
-// shown to non-owners. Missing row → true (the SQL COALESCE default).
-func (h *ProfilesHandler) showProfileStats(userID string) bool {
-	var ok bool
-	if err := h.db.QueryRow(
-		`SELECT COALESCE(show_profile_stats, true) FROM privacy_settings WHERE user_id = $1`,
-		userID,
-	).Scan(&ok); err != nil {
-		return true
-	}
-	return ok
-}
-
-// showDetailedStats reports whether a non-owner may see the garma breakdown and
-// the activity series. Missing row → false (the privacy-safe default).
-func (h *ProfilesHandler) showDetailedStats(userID string) bool {
-	var ok bool
-	if err := h.db.QueryRow(
-		`SELECT COALESCE(show_detailed_stats, false) FROM privacy_settings WHERE user_id = $1`,
-		userID,
-	).Scan(&ok); err != nil {
-		return false
-	}
-	return ok
-}
-
 // loadGarmaBreakdown returns the weighted terms of the garma formula. It is one
 // query with scalar subqueries and only runs on this endpoint, so its cost is
 // irrelevant compared with the old client-side reconstruction. A failure is

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 
 vi.mock("react-router-dom", () => ({
@@ -37,6 +37,29 @@ describe("SubscriptionList", () => {
     expect(screen.getByText("User 4")).toBeInTheDocument();
     expect(screen.queryByText("User 5")).not.toBeInTheDocument();
     expect(screen.getByText("и ещё 2")).toBeInTheDocument();
+  });
+
+  it("filters by display name and username", () => {
+    render(<SubscriptionList kind="subscribers" query="user3" />);
+
+    expect(screen.getByText("User 3")).toBeInTheDocument();
+    expect(screen.queryByText("User 4")).not.toBeInTheDocument();
+    expect(screen.queryByText(/и ещё/)).not.toBeInTheDocument();
+  });
+
+  it("shows skeletons while the list is loading", () => {
+    render(<SubscriptionList kind="subscribers" loading />);
+
+    expect(screen.queryByText("User 0")).not.toBeInTheDocument();
+    expect(screen.queryByText("Пока нет подписчиков")).not.toBeInTheDocument();
+  });
+
+  it("offers a retry instead of an empty list on error", () => {
+    const onRetry = vi.fn();
+    render(<SubscriptionList kind="subscribers" error onRetry={onRetry} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Повторить/ }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   it("renders the full list when no limit is given", () => {

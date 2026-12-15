@@ -511,12 +511,6 @@ func setupUserStatusHandlerRedis(t *testing.T) (*UserStatusHandler, sqlmock.Sqlm
 	return handler, mock, client
 }
 
-// privacyRowPublic is a sqlmock row set describing a fully public profile.
-func privacyRowPublic(userID string) *sqlmock.Rows {
-	return sqlmock.NewRows(privacyContentColumns()).
-		AddRow(userID, false, false, false, true, "public", false, []byte("{}"), false, false)
-}
-
 // ─── GetUserStatus — Redis-first path ────────────────────────────────────────
 
 func TestGetUserStatus_RedisFirst_Online(t *testing.T) {

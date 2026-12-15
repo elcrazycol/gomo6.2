@@ -558,8 +558,8 @@ func (h *ThreadsHandler) GetThreads(c *gin.Context) {
 				anonymizeThreadAuthor(&threads[i])
 				continue
 			}
-			if vis, ok := visMap[id]; ok && !vis.AllowsFor(vis.Config.AvatarVisibility, viewerID, id) {
-				threads[i].AvatarURL = nil
+			if vis, ok := visMap[id]; ok {
+				threads[i].AvatarURL = vis.AvatarFor(viewerID, id, threads[i].AvatarURL)
 			}
 		}
 	}
@@ -691,8 +691,8 @@ func (h *ThreadsHandler) GetThread(c *gin.Context) {
 		}
 		if vis.AnonymousFor(viewerID, *thread.UserID) {
 			anonymizeThreadAuthor(&thread)
-		} else if !vis.AllowsFor(vis.Config.AvatarVisibility, viewerID, *thread.UserID) {
-			thread.AvatarURL = nil
+		} else {
+			thread.AvatarURL = vis.AvatarFor(viewerID, *thread.UserID, thread.AvatarURL)
 		}
 	}
 

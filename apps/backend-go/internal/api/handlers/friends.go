@@ -493,25 +493,30 @@ func (h *FriendsHandler) GetSubscriptions(c *gin.Context) {
 // as the friends list. Returns (target, hidden, ok): hidden=true means the list
 // must be returned empty; ok=false means a response was already written.
 func (h *FriendsHandler) subscriptionListTarget(c *gin.Context) (string, bool, bool) {
-	claims := httpx.EnsureAuth(c)
-	if claims == nil {
-		return "", false, false
-	}
+	// Optional auth: a public profile's social graph is readable by guests too
+	// (the same privacy gate decides for everyone — a private profile or
+	// private_hide_friends still hides it). Without a user_id only the caller
+	// can ask for their own lists.
+	viewerID := httpx.AuthenticatedUserID(c)
 
 	targetUserID := c.Query("user_id")
 	if targetUserID == "" {
-		targetUserID = claims.UserID
+		if viewerID == "" {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("user_id required"))
+			return "", false, false
+		}
+		targetUserID = viewerID
 	} else if _, err := uuid.Parse(targetUserID); err != nil {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid user_id"))
 		return "", false, false
 	}
 
 	// A block held by the target hides their followers/following lists entirely.
-	if blocked, blockErr := privacy.BlockedBy(h.db, targetUserID, claims.UserID); blockErr == nil && blocked {
+	if blocked, blockErr := privacy.BlockedBy(h.db, targetUserID, viewerID); blockErr == nil && blocked {
 		return targetUserID, true, true
 	}
 
-	shouldFilter, ps, err := privacy.ShouldFilterPrivateProfile(h.db, claims.UserID, targetUserID)
+	shouldFilter, ps, err := privacy.ShouldFilterPrivateProfile(h.db, viewerID, targetUserID)
 	if err == nil && shouldFilter && ps.PrivateHideFriends {
 		return targetUserID, true, true
 	}

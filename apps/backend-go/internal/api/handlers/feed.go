@@ -446,8 +446,8 @@ func stripFeedAuthorPrivacy(db *sql.DB, viewerID string, items []feedItem) ([]fe
 				items[i].Author.AvatarURL = nil
 				items[i].Author.PublicID = nil
 				items[i].Author.IsAnonymous = true
-			} else if vis, ok := visMap[id]; ok && !vis.AllowsFor(vis.Config.AvatarVisibility, viewerID, id) {
-				items[i].Author.AvatarURL = nil
+			} else if vis, ok := visMap[id]; ok {
+				items[i].Author.AvatarURL = vis.AvatarFor(viewerID, id, items[i].Author.AvatarURL)
 			}
 		}
 		kept = append(kept, items[i])

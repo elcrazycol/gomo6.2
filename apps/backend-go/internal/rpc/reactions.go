@@ -704,13 +704,13 @@ func (h *RPCHandler) loadReactionUsers(target reactionTarget, contentID, viewerI
 		}
 	}
 	if len(avatarIDs) > 0 {
-		hidden, hiddenErr := privacy.HiddenAvatarIDs(h.db, viewerID, avatarIDs)
+		replacements, hiddenErr := privacy.AvatarReplacements(h.db, viewerID, avatarIDs)
 		if hiddenErr != nil {
 			return nil, 0, hiddenErr
 		}
 		for i := range users {
-			if hidden[users[i].ID] {
-				users[i].AvatarURL = nil
+			if replacement, hidden := replacements[users[i].ID]; hidden {
+				users[i].AvatarURL = replacement
 			}
 		}
 	}

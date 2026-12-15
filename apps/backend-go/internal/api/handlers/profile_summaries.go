@@ -185,9 +185,7 @@ func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
 			summaries[i].Roles = nil
 			continue
 		}
-		if vis.Blocked || !vis.AllowsFor(vis.Config.AvatarVisibility, viewerID, summaries[i].ID) {
-			summaries[i].AvatarURL = nil
-		}
+		summaries[i].AvatarURL = vis.AvatarFor(viewerID, summaries[i].ID, summaries[i].AvatarURL)
 		if vis.Blocked || !vis.AllowsFor(vis.Config.BadgesVisibility, viewerID, summaries[i].ID) {
 			summaries[i].NicknameEmojiID = nil
 		}

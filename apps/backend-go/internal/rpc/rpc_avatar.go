@@ -47,41 +47,28 @@ func (h *RPCHandler) GetAvatarHistory(c *gin.Context) {
 		return
 	}
 
-	// Privacy: avatar history is profile content. When the target hides their
-	// avatar (private_hide_avatar on a public OR private profile), only the
-	// owner and mutual friends may list it — otherwise a stranger could
-	// harvest every historical avatar URL (photos) of a user who explicitly
-	// hid them. A private profile additionally stays friends-only even when
-	// the avatar itself is not hidden.
+	// Privacy: avatar history is profile content, and it has its own audience
+	// (`avatar_history_visibility`). A hidden avatar hides the history too — a
+	// stranger could otherwise harvest every historical photo of someone who
+	// explicitly hid their face. Identity-level hiding (block, filtered private
+	// profile, anonymous mode) closes it as well.
 	viewerID := ""
 	if claims, ok := httpx.BearerClaims(c); ok {
 		viewerID = claims.UserID
 	}
 	if viewerID != req.UserUUID {
-		hidden, err := privacy.HiddenAvatarIDs(h.db, viewerID, []string{req.UserUUID})
+		visMap, err := privacy.ResolveProfileVisibilityBatch(h.db, viewerID, []string{req.UserUUID})
 		if err != nil {
 			httpx.ServerError(c, "handler error", err)
 			return
 		}
-		if hidden[req.UserUUID] {
+		vis := visMap[req.UserUUID]
+		hidden := vis.Blocked || vis.Filter || vis.HideAvatar ||
+			vis.AnonymousFor(viewerID, req.UserUUID) ||
+			!vis.AllowsFor(vis.Config.AvatarHistoryVisibility, viewerID, req.UserUUID)
+		if hidden {
 			c.JSON(http.StatusOK, models.SuccessResponse([]map[string]interface{}{}))
 			return
-		}
-		ps, err := privacy.GetSettings(h.db, req.UserUUID)
-		if err != nil {
-			httpx.ServerError(c, "handler error", err)
-			return
-		}
-		if ps.PrivateProfile {
-			isFriend, err := privacy.IsMutualFriend(h.db, viewerID, req.UserUUID)
-			if err != nil {
-				httpx.ServerError(c, "handler error", err)
-				return
-			}
-			if !isFriend {
-				c.JSON(http.StatusOK, models.SuccessResponse([]map[string]interface{}{}))
-				return
-			}
 		}
 	}
 

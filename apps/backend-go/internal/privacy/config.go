@@ -46,6 +46,18 @@ type Config struct {
 	BadgesVisibility   Audience `json:"badges_visibility"`
 	ThemeVisibility    Audience `json:"theme_visibility"`
 
+	// PublicAvatarURL is a stored media key (not a URL) shown in place of the
+	// real avatar to everyone the avatar itself is hidden from — the "stranger
+	// face" of a closed account. It lives in the visibility blob because it is
+	// part of the avatar control, not a separate profile field. Empty means
+	// "show nothing", which is the pre-existing behaviour.
+	//
+	// It is user-supplied media that other viewers' browsers will load, so it
+	// is validated with mediaurl on write AND on read: the generic
+	// privacy_settings CRUD also writes this blob, and an unvalidated value
+	// would revive the "external image reveals the viewer's IP" hole.
+	PublicAvatarURL string `json:"public_avatar_url,omitempty"`
+
 	// Presence.
 	OnlineVisibility   Audience `json:"online_visibility"`
 	LastSeenVisibility Audience `json:"last_seen_visibility"`
@@ -471,7 +483,10 @@ func Allows(audience Audience, isOwner, isFriend, isGuest bool) bool {
 		return true
 	}
 	switch audience {
-	case AudienceEveryone:
+	case AudienceEveryone, "":
+		// An unset audience is the zero value of a Config that never got
+		// normalized (a synthetic row, a test fixture). It must behave like the
+		// documented default — public — not like "nobody".
 		return true
 	case AudienceFriends:
 		return !isGuest && isFriend

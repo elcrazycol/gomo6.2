@@ -9,6 +9,7 @@ import (
 	"github.com/gomo6/backend/internal/cache"
 	"github.com/gomo6/backend/internal/httpx"
 	"github.com/gomo6/backend/internal/logsafe"
+	"github.com/gomo6/backend/internal/mediaurl"
 	"github.com/gomo6/backend/internal/models"
 	"github.com/gomo6/backend/internal/privacy"
 	"github.com/gomo6/backend/internal/search"
@@ -64,6 +65,13 @@ func (h *PrivacySettingsHandler) Get(c *gin.Context) {
 		return
 	}
 
+	// The public avatar is media served to other viewers; a value that did not
+	// come through this handler (the generic privacy_settings CRUD writes the
+	// same blob) must not be echoed back as something usable.
+	if !mediaurl.IsAllowed(cfg.PublicAvatarURL) {
+		cfg.PublicAvatarURL = ""
+	}
+
 	c.JSON(http.StatusOK, models.SuccessResponse(gin.H{
 		"preset":         cfg.Preset,
 		"anonymous_mode": cfg.Anonymous,
@@ -101,6 +109,19 @@ func (h *PrivacySettingsHandler) Put(c *gin.Context) {
 			return
 		}
 		cfg = applied
+		// A preset describes audiences, not assets: applying one must not throw
+		// away the public avatar the owner uploaded for strangers.
+		var existing string
+		switch err := h.db.QueryRow(`
+			SELECT COALESCE(visibility->>'public_avatar_url', '')
+			FROM privacy_settings WHERE user_id = $1`, userID,
+		).Scan(&existing); err {
+		case nil, sql.ErrNoRows:
+			cfg.PublicAvatarURL = existing
+		default:
+			httpx.ServerError(c, "handler error", err)
+			return
+		}
 	} else {
 		if body.Settings == nil {
 			c.JSON(http.StatusBadRequest, models.ErrorResponse("settings are required for a custom preset"))
@@ -115,6 +136,14 @@ func (h *PrivacySettingsHandler) Put(c *gin.Context) {
 			return
 		}
 		cfg.Normalize()
+	}
+
+	// The public avatar becomes an image every other viewer's browser loads:
+	// it must be our own storage, never an external URL (that would hand the
+	// remote server every viewer's IP — the mediaurl contract).
+	if !mediaurl.IsAllowed(cfg.PublicAvatarURL) {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse(mediaurl.ErrExternalMedia.Error()))
+		return
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -203,8 +232,18 @@ func (h *PrivacySettingsHandler) Put(c *gin.Context) {
 	if h.searchIndexer != nil {
 		h.searchIndexer.SyncUser(userID)
 	}
-	if h.hub != nil && (cfg.ProfileVisibility != privacy.AudienceEveryone || cfg.Anonymous) {
-		h.hub.RevokeProfileRoomSubscriptionsFromNonFriends(userID, true, true)
+	if h.hub != nil {
+		// Every open client holds this profile row (avatar, banner, badges) in
+		// its own cache; the server-side invalidation above only helps the next
+		// request. Broadcast the change so connected viewers drop it now — the
+		// client turns "profile_updated" into the same cache reset a profile
+		// edit performs locally.
+		if err := h.hub.PublishProfileUpdated(userID); err != nil {
+			logsafe.Printf("[privacy] failed to publish profile_updated for %s: %v", userID, err)
+		}
+		if cfg.ProfileVisibility != privacy.AudienceEveryone || cfg.Anonymous {
+			h.hub.RevokeProfileRoomSubscriptionsFromNonFriends(userID, true, true)
+		}
 	}
 
 	c.JSON(http.StatusOK, models.SuccessResponse(gin.H{
@@ -221,6 +260,8 @@ func (h *PrivacySettingsHandler) invalidate(userID string) {
 	patterns := []string{
 		"data:/api/v1/privacy_settings*user_id=eq." + userID + "*",
 		"data:/api/v1/profiles*id=eq." + userID + "*",
+		"data:/api/v1/profiles/summaries*",
+		"data:/api/v1/profile_customization*",
 		"data:/api/v1/threads*",
 		"data:/api/v1/posts*",
 		"data:/api/v1/feed*",

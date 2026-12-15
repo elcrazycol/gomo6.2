@@ -1,107 +1,191 @@
 import { Link } from "react-router-dom";
+import { useTranslation } from "react-i18next";
+import { AlertCircle, ChevronRight, RotateCw, Users, UserX } from "lucide-react";
 import { useFriendsStore, type SubscriptionUser } from "@/stores/friendsStore";
 import { UserAvatar } from "@/components/UserAvatar";
-import { OnlineStatus } from "@/components/OnlineStatus";
 import { NicknameEmoji } from "@/components/NicknameEmoji";
-import { Users } from "lucide-react";
 import { useRealtimeOnlineStatus, type UserStatus } from "@/hooks/useRealtimeStatus";
 import { profileUrl } from "@/utils/entityUrl";
+import { cn } from "@/lib/utils";
 
 interface SubscriptionListProps {
   /** `subscribers` = people following this user; `subscriptions` = who they follow. */
   kind: "subscribers" | "subscriptions";
   /** Cap the rendered rows (the forum side panel previews the first 5). */
   limit?: number;
+  /** Case-insensitive name/username filter (the profile tab's search field). */
+  query?: string;
+  /** Skeleton rows while the list for this profile is being fetched. */
+  loading?: boolean;
+  /** Failed request: offer a retry instead of pretending the list is empty. */
+  error?: boolean;
+  onRetry?: () => void;
 }
 
+const matches = (user: SubscriptionUser, query: string): boolean => {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  return (
+    (user.username ?? "").toLowerCase().includes(needle) ||
+    (user.display_name ?? "").toLowerCase().includes(needle)
+  );
+};
+
 const SubscriptionItem = ({ user, liveStatus }: { user: SubscriptionUser; liveStatus?: UserStatus }) => {
+  const { t } = useTranslation();
   // Live status from the presence room when available, otherwise the
   // REST-loaded value from the store.
   const isOnline = liveStatus?.is_online ?? user.is_online;
+
   return (
     <Link
       to={profileUrl({ id: user.user_id, public_id: user.public_id })}
-      className="flex items-center gap-3 p-2 rounded-lg hover:bg-muted/50 transition-colors"
+      className="group flex items-center gap-3 px-2 py-3 transition-colors hover:bg-foreground/[0.03]"
     >
-      {/* Avatar */}
-      <div className="relative">
-        <UserAvatar src={user.avatar_url} userId={user.user_id} alt={user.username} className="w-10 h-10" />
-        {/* Online indicator */}
+      <span className="relative shrink-0">
+        <UserAvatar src={user.avatar_url} userId={user.user_id} alt={user.username} className="h-10 w-10" />
         {isOnline && (
-          <div className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-green-500 rounded-full border-2 border-background" />
+          <span
+            className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-background bg-emerald-500"
+            aria-label={t("time.online")}
+          />
         )}
-      </div>
+      </span>
 
-      {/* Info */}
-      <div className="flex-1 min-w-0">
-        <p className="font-medium text-sm truncate flex items-center gap-1">
-          {user.display_name || user.username}
+      <span className="min-w-0 flex-1">
+        <span className="flex min-w-0 items-center gap-1 text-sm font-medium">
+          <span className="truncate">{user.display_name || user.username}</span>
           {user.nickname_emoji_id && <NicknameEmoji emojiId={user.nickname_emoji_id} />}
-        </p>
-        <p className="text-xs text-muted-foreground truncate">
-          @{user.username}
-        </p>
-      </div>
+        </span>
+        <span className="block truncate text-xs text-muted-foreground">@{user.username}</span>
+      </span>
 
       {/* Mutual pair badge — friends are marked inside both lists. */}
       {user.is_friend && (
-        <span className="flex items-center gap-1 text-xs text-muted-foreground shrink-0">
-          <Users className="w-3.5 h-3.5" />
-          <span className="hidden sm:inline">Друзья</span>
+        <span className="flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+          <Users className="h-3 w-3" />
+          <span>{t("profile.friends")}</span>
         </span>
       )}
 
-      {/* Online status — realtime handled by the bulk hook above; the row
-          itself must not open a second subscription per user. */}
-      <OnlineStatus
-        userId={user.user_id}
-        isOnline={isOnline}
-        showText={false}
-        realtime={false}
-      />
+      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/50 transition-transform group-hover:translate-x-0.5" />
     </Link>
   );
 };
 
+const SkeletonRows = () => (
+  <div aria-hidden="true">
+    {[0, 1, 2].map((row) => (
+      <div
+        key={row}
+        className={cn("flex items-center gap-3 px-3 py-2.5", row > 0 && "border-t border-border/50")}
+      >
+        <span className="h-10 w-10 shrink-0 animate-pulse rounded-full bg-muted" />
+        <span className="min-w-0 flex-1 space-y-1.5">
+          <span className="block h-3 w-32 animate-pulse rounded bg-muted" />
+          <span className="block h-3 w-20 animate-pulse rounded bg-muted" />
+        </span>
+      </div>
+    ))}
+  </div>
+);
+
+const StateBlock = ({
+  icon,
+  title,
+  hint,
+  action,
+}: {
+  icon: React.ReactNode;
+  title: string;
+  hint?: string;
+  action?: React.ReactNode;
+}) => (
+  <div className="flex flex-col items-center gap-2 border border-dashed border-border/70 bg-muted/10 px-4 py-10 text-center">
+    <span className="grid h-10 w-10 place-items-center rounded-full bg-muted text-muted-foreground">{icon}</span>
+    <p className="text-sm font-medium">{title}</p>
+    {hint && <p className="max-w-xs text-xs leading-snug text-muted-foreground">{hint}</p>}
+    {action}
+  </div>
+);
+
 /**
- * Presentational list of subscribers/subscriptions. The parent (SubscriptionsPanel)
- * preloads both lists and only renders this once the current one is ready, so the
- * list never swaps or flashes — it just appears complete.
+ * Presentational list of subscribers/subscriptions. The parent
+ * (SubscriptionsPanel) owns the mode, search and request state, so this file
+ * only decides how a list looks in each of its four states: loading, error,
+ * empty, ready.
  */
-export const SubscriptionList = ({ kind, limit }: SubscriptionListProps) => {
+export const SubscriptionList = ({
+  kind,
+  limit,
+  query = "",
+  loading = false,
+  error = false,
+  onRetry,
+}: SubscriptionListProps) => {
+  const { t } = useTranslation();
   const profileSubscribers = useFriendsStore((s) => s.profileSubscribers);
   const profileSubscriptions = useFriendsStore((s) => s.profileSubscriptions);
 
   const list = kind === "subscribers" ? profileSubscribers : profileSubscriptions;
-  const shown = limit ? list.slice(0, limit) : list;
-  const hiddenCount = list.length - shown.length;
+  const filtered = query.trim() ? list.filter((user) => matches(user, query)) : list;
+  const shown = limit ? filtered.slice(0, limit) : filtered;
+  const hiddenCount = filtered.length - shown.length;
 
   // Bulk presence: one subscription per visible user (capped inside the hook);
-  // snapshots arrive instantly, then deltas keep the dots live.
+  // snapshots arrive instantly, then deltas keep the dots live. Called before
+  // the state branches so the hook order never changes between renders.
   const liveStatuses = useRealtimeOnlineStatus(shown.map((u) => u.user_id));
 
-  if (list.length === 0) {
+  if (loading) return <SkeletonRows />;
+
+  if (error) {
     return (
-      <div className="text-center py-8">
-        <p className="text-muted-foreground">
-          {kind === "subscribers" ? "Пока нет подписчиков" : "Пока нет подписок"}
-        </p>
-      </div>
+      <StateBlock
+        icon={<AlertCircle className="h-5 w-5" />}
+        title={t("profile.peopleError")}
+        action={
+          onRetry ? (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="mt-1 inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium transition-colors hover:bg-foreground/[0.04]"
+            >
+              <RotateCw className="h-3.5 w-3.5" />
+              {t("profile.retry")}
+            </button>
+          ) : undefined
+        }
+      />
     );
   }
 
+  if (list.length === 0) {
+    return (
+      <StateBlock
+        icon={<UserX className="h-5 w-5" />}
+        title={kind === "subscribers" ? t("profile.subscribersEmpty") : t("profile.subscriptionsEmpty")}
+        hint={kind === "subscribers" ? t("profile.subscribersEmptyHint") : t("profile.subscriptionsEmptyHint")}
+      />
+    );
+  }
+
+  if (filtered.length === 0) {
+    return <StateBlock icon={<Users className="h-5 w-5" />} title={t("profile.peopleNoMatches")} />;
+  }
+
   return (
-    <div className="space-y-1">
-      {shown.map((user) => (
-        <SubscriptionItem
-          key={user.user_id}
-          user={user}
-          liveStatus={liveStatuses.get(user.user_id)}
-        />
-      ))}
+    <div>
+      <div>
+        {shown.map((user, index) => (
+          <div key={user.user_id} className={cn(index > 0 && "border-t border-border/50")}>
+            <SubscriptionItem user={user} liveStatus={liveStatuses.get(user.user_id)} />
+          </div>
+        ))}
+      </div>
       {hiddenCount > 0 && (
-        <p className="px-2 pt-1 text-center text-xs text-muted-foreground">
-          и ещё {hiddenCount}
+        <p className="px-2 pt-2 text-center text-xs text-muted-foreground">
+          {t("profile.morePeople", { count: hiddenCount })}
         </p>
       )}
     </div>

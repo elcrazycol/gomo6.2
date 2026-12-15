@@ -425,8 +425,8 @@ func (h *PostsHandler) GetPosts(c *gin.Context) {
 				anonymizePostAuthor(&posts[i])
 				continue
 			}
-			if vis, ok := visMap[id]; ok && !vis.AllowsFor(vis.Config.AvatarVisibility, viewerID, id) {
-				posts[i].AvatarURL = nil
+			if vis, ok := visMap[id]; ok {
+				posts[i].AvatarURL = vis.AvatarFor(viewerID, id, posts[i].AvatarURL)
 			}
 		}
 	}
@@ -544,8 +544,8 @@ func (h *PostsHandler) GetPost(c *gin.Context) {
 		}
 		if vis.AnonymousFor(viewerID, *post.UserID) {
 			anonymizePostAuthor(&post)
-		} else if !vis.AllowsFor(vis.Config.AvatarVisibility, viewerID, *post.UserID) {
-			post.AvatarURL = nil
+		} else {
+			post.AvatarURL = vis.AvatarFor(viewerID, *post.UserID, post.AvatarURL)
 		}
 	}
 	if len(contentJSON) > 0 {

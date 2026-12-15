@@ -236,7 +236,8 @@ run_overmind() {
 run_tmux() {
     if tmux has-session -t "$TMUX_SESSION" 2>/dev/null; then
         say "→ tmux session '$TMUX_SESSION' already exists — attaching"
-        exec tmux attach -t "$TMUX_SESSION"
+        tmux_attach_or_report
+        return
     fi
     say "→ Starting processes in tmux session '$TMUX_SESSION' (Procfile.dev)..."
     local first=1 name cmd
@@ -261,7 +262,17 @@ run_tmux() {
     say "   Restart: Ctrl-b n to pick a window, then re-run its command"
     say "   Stop:    make dev-stop"
     say ""
-    exec tmux attach -t "$TMUX_SESSION"
+    tmux_attach_or_report
+}
+
+# Attach only when there is a terminal. Without one (CI, an agent, a piped
+# run) the session still starts fine — exiting with "open terminal failed: not
+# a terminal" looked like a failed `make dev` even though everything was up.
+tmux_attach_or_report() {
+    if [ -t 0 ] && [ -t 1 ]; then
+        exec tmux attach -t "$TMUX_SESSION"
+    fi
+    say "   No terminal to attach to — the session is running (make attach)."
 }
 
 run_plain() {

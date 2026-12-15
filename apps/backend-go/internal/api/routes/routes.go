@@ -572,6 +572,12 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		rest.GET("/gift_catalog", giftsHandler.GetGiftCatalog)
 		// User gifts (public)
 		rest.GET("/user_gifts", giftsHandler.GetUserGifts)
+		// Subscriber / subscription lists of a public profile. Optional auth:
+		// a guest sees them when the owner's privacy allows everyone — the
+		// handler applies the same private-profile / hide-friends gate as the
+		// profile page (and blocks always hide the lists).
+		rest.GET("/friends/subscribers", friendsHandler.GetSubscribers)
+		rest.GET("/friends/subscriptions", friendsHandler.GetSubscriptions)
 		// Client-side JavaScript error reporting (public, rate-limited)
 		rest.POST("/client-errors", clientErrorsHandler.ReportClientError)
 
@@ -951,8 +957,6 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 				protected.POST("/friends/subscribe", friendsHandler.Subscribe)
 				protected.DELETE("/friends/subscribe/:userId", friendsHandler.Unsubscribe)
 				protected.GET("/friends", friendsHandler.GetFriends)
-				protected.GET("/friends/subscribers", friendsHandler.GetSubscribers)
-				protected.GET("/friends/subscriptions", friendsHandler.GetSubscriptions)
 				protected.GET("/friends/status/:userId", friendsHandler.GetFriendStatus)
 
 				// Emoji packs (protected)

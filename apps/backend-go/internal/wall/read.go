@@ -596,13 +596,17 @@ func stripHiddenAuthorAvatars(db *sql.DB, viewerID string, rows []map[string]int
 	if len(avatarIDs) == 0 {
 		return nil
 	}
-	hidden, err := privacy.HiddenAvatarIDs(db, viewerID, avatarIDs)
+	replacements, err := privacy.AvatarReplacements(db, viewerID, avatarIDs)
 	if err != nil {
 		return err
 	}
 	for _, r := range refs {
-		if hidden[r.id] {
-			r.author["avatar_url"] = nil
+		if replacement, hidden := replacements[r.id]; hidden {
+			if replacement == nil {
+				r.author["avatar_url"] = nil
+			} else {
+				r.author["avatar_url"] = *replacement
+			}
 		}
 	}
 	return nil

@@ -4,7 +4,6 @@ import { Edit2, MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FriendButton } from "@/components/FriendButton";
 import { PostActionsMenu } from "@/components/PostActionsMenu";
-import { ProfileQrButton } from "@/components/profile/qr/ProfileQrButton";
 import { UserAvatar } from "@/components/UserAvatar";
 import type { ProfileCustomization } from "@/utils/profileCustomization";
 import type { Profile } from "./types";
@@ -96,12 +95,6 @@ export function ForumProfilePanel({
                   <Edit2 className="h-3.5 w-3.5" />
                   {t("common.edit")}
                 </Button>
-                <ProfileQrButton
-                  profile={profile}
-                  customization={customization}
-                  isOwnProfile
-                  className="h-9 w-9 rounded-lg border border-border/60 bg-background/60"
-                />
               </div>
             ) : profile.is_service ? (
               <p className="rounded-lg border border-border/60 bg-muted px-3 py-2 text-center text-xs text-muted-foreground">
@@ -136,11 +129,6 @@ export function ForumProfilePanel({
                   triggerClassName="h-9 w-9 rounded-lg border border-border/60 bg-background/60"
                   blockedByMe={blockedByMe}
                   onToggleBlock={onToggleBlock}
-                />
-                <ProfileQrButton
-                  profile={profile}
-                  customization={customization}
-                  className="h-9 w-9 rounded-lg border border-border/60 bg-background/60"
                 />
               </div>
             )}

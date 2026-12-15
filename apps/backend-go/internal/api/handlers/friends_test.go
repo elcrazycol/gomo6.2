@@ -416,6 +416,62 @@ func TestGetSubscribers_InvalidUserIDParam(t *testing.T) {
 	}
 }
 
+// Guests can read a public profile's follower list (the same privacy gate as
+// the profile page) — previously the endpoint was auth-only and every guest
+// saw an empty «Подписчики» tab.
+func TestGetSubscribers_GuestSeesPublicProfileList(t *testing.T) {
+	handler, mock := setupFriendsHandler(t)
+
+	mock.ExpectQuery("SELECT COALESCE\\(private_profile, false\\).*FROM privacy_settings").
+		WillReturnError(sql.ErrNoRows)
+	mock.ExpectQuery("JOIN profiles p ON p.id = s.subscriber_id").WillReturnRows(
+		sqlmock.NewRows([]string{"user_id", "username", "public_id", "display_name", "nickname_emoji_id", "avatar_url", "is_online", "is_friend", "created_at"}).
+			AddRow(friendSender, "alice", 10, "Alice", nil, nil, false, false, time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)),
+	)
+
+	c, w := newGETContextWithClaims("/api/v1/friends/subscribers", map[string]string{"user_id": friendReceiver}, nil)
+	handler.GetSubscribers(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d, body: %s", w.Code, w.Body.String())
+	}
+	if body := w.Body.String(); !strings.Contains(body, `"username":"alice"`) {
+		t.Errorf("expected the public subscriber list for a guest, got: %s", body)
+	}
+}
+
+func TestGetSubscribers_GuestPrivateProfileHidden(t *testing.T) {
+	handler, mock := setupFriendsHandler(t)
+
+	mock.ExpectQuery("SELECT COALESCE\\(private_profile, false\\).*FROM privacy_settings").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"private_profile", "private_hide_avatar", "private_hide_wall",
+			"private_hide_threads", "private_hide_stats", "private_hide_friends",
+			"private_hide_gifts", "private_hide_achievements",
+		}).AddRow(true, false, false, false, false, true, false, false))
+
+	c, w := newGETContextWithClaims("/api/v1/friends/subscribers", map[string]string{"user_id": friendReceiver}, nil)
+	handler.GetSubscribers(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d, body: %s", w.Code, w.Body.String())
+	}
+	if body := w.Body.String(); !strings.Contains(body, `"data":[]`) {
+		t.Errorf("expected an empty list for a guest on a private profile, got: %s", body)
+	}
+}
+
+func TestGetSubscribers_GuestWithoutUserID(t *testing.T) {
+	handler, _ := setupFriendsHandler(t)
+
+	c, w := newGETContextWithClaims("/api/v1/friends/subscribers", nil, nil)
+	handler.GetSubscribers(c)
+
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("expected 400 for a guest without user_id, got %d, body: %s", w.Code, w.Body.String())
+	}
+}
+
 func TestGetSubscriptions_Success(t *testing.T) {
 	handler, mock := setupFriendsHandler(t)
 	claims := &auth.Claims{UserID: friendSender}

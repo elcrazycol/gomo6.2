@@ -1,13 +1,19 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, ChevronDown, Shield, UserRound, Search, MessageSquare, Activity, BarChart3 } from "lucide-react";
+import { ChevronLeft, Camera } from "lucide-react";
+import { api } from "@/integrations/api/compat";
 import { apiClient } from "@/integrations/api/client";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PentagramLoader } from "@/components/PentagramLoader";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { storageUrl, uploadFile } from "@/utils/storage";
+import { dispatchProfileCacheInvalidate } from "@/utils/profileCustomization";
+
+// The crop dialog is the same one the profile uses; split out so the privacy
+// page stays light until the owner actually picks an image.
+const AvatarCropper = lazy(() => import("@/components/AvatarCropper").then((m) => ({ default: m.AvatarCropper })));
 
 type Audience = "everyone" | "friends" | "nobody";
 type Preset = "public" | "private" | "anonymous" | "custom";
@@ -38,6 +44,8 @@ interface PrivacyConfig {
   achievements_visibility: Audience;
   stats_visibility: Audience;
   avatar_history_visibility: Audience;
+  /** Stored media key of the stand-in shown when the avatar is hidden. */
+  public_avatar_url?: string;
   friends_visibility: Audience;
   subscribers_visibility: Audience;
   subscriptions_visibility: Audience;
@@ -65,121 +73,92 @@ interface PrivacyResponse {
   settings: PrivacyConfig;
 }
 
+/**
+ * One row of the privacy list. `extra` marks the screens that carry controls
+ * beyond the audience radios: the avatar screen owns the public avatar, the
+ * stats screen owns the detailed/meter switches.
+ */
+type Extra = "avatar" | "stats";
+type Group = "profile" | "content" | "presence" | "interactions" | "search";
+
+interface FieldDef {
+  key: keyof PrivacyConfig;
+  group: Group;
+  extra?: Extra;
+}
+
+const FIELDS: FieldDef[] = [
+  { key: "profile_visibility", group: "profile" },
+  { key: "avatar_visibility", group: "profile", extra: "avatar" },
+  { key: "avatar_history_visibility", group: "profile" },
+  { key: "banner_visibility", group: "profile" },
+  { key: "bio_visibility", group: "profile" },
+  { key: "counters_visibility", group: "profile" },
+  { key: "join_date_visibility", group: "profile" },
+  { key: "public_id_visibility", group: "profile" },
+  { key: "badges_visibility", group: "profile" },
+  { key: "theme_visibility", group: "profile" },
+  { key: "threads_visibility", group: "content" },
+  { key: "replies_visibility", group: "content" },
+  { key: "wall_visibility", group: "content" },
+  { key: "gifts_visibility", group: "content" },
+  { key: "achievements_visibility", group: "content" },
+  { key: "stats_visibility", group: "content", extra: "stats" },
+  { key: "online_visibility", group: "presence" },
+  { key: "last_seen_visibility", group: "presence" },
+  { key: "dm_policy", group: "interactions" },
+  { key: "wall_posts_policy", group: "interactions" },
+  { key: "search_users", group: "search" },
+  { key: "search_content", group: "search" },
+  { key: "search_by_username", group: "search" },
+  { key: "search_by_public_id", group: "search" },
+  { key: "search_engines", group: "search" },
+];
+
+const GROUPS: Group[] = ["profile", "content", "presence", "interactions", "search"];
+
+const STAT_KEYS = ["garma", "posts", "threads", "postLikes", "threadLikes", "replies", "time"] as const;
+
+type Copy = Record<string, string>;
+
 const COPY = {
   ru: {
     title: "Приватность",
-    subtitle: "Что видно другим, кто может писать и где вы появляетесь.",
     back: "Настройки",
-    presets: "Пресеты",
-    presetsHint: "Быстрый старт. Дальше можно настроить всё вручную — пресет станет «Свой».",
-    public: "Публичный",
-    publicDesc: "Всё видно всем.",
-    private: "Приватный профиль",
-    privateDesc: "Профиль и контент — только друзьям.",
-    anonymous: "Анонимный режим",
-    anonymousDesc: "Профиль исчезает, контент — от «anon».",
-    active: "Активен",
-    apply: "Применить пресет",
-    applyTitle: "Применить пресет?",
-    applyDesc: "Текущие настройки будут заменены. Это действие можно отменить, выбрав другой пресет.",
-    cancel: "Отмена",
-    applyConfirm: "Применить",
+    backShort: "Назад",
     save: "Сохранить",
+    cancel: "Отмена",
     saving: "Сохраняем…",
     saved: "Сохранено",
-    unsaved: "Несохранённые изменения",
-    reset: "Сбросить",
+    saveError: "Не удалось сохранить",
     everyone: "Все",
     friends: "Друзья",
     nobody: "Никто",
     on: "Вкл",
     off: "Выкл",
-    profile: "Профиль",
-    content: "Контент",
-    people: "Люди",
-    search: "Поиск",
-    interactions: "Взаимодействия",
-    presence: "Присутствие",
-    media: "Медиа",
-    stats: "Статистика",
+    allowed: "Разрешено",
+    preset_row: "Пресет приватности",
+    preset_hint: "Пресет меняет все настройки сразу. После правки любого пункта он станет «Свой».",
+    preset_active_hint: "Сейчас:",
+    preset_public: "Публичный",
+    preset_public_desc: "Всё видно всем.",
+    preset_private: "Приватный профиль",
+    preset_private_desc: "Профиль и контент — только друзьям.",
+    preset_anonymous: "Анонимный режим",
+    preset_anonymous_desc: "Профиль исчезает, контент — от «anon».",
+    preset_custom: "Свой",
+    preset_unknown: "Не удалось применить пресет",
+    preset_pick: "Выберите пресет",
     warning: "Профиль скрыт, но записи видны. Если это не задумано — скройте «Записи».",
     anonymousWarning: "Анонимный режим скрывает личность, но контент остаётся видимым от «anon».",
-    profile_visibility: "Страница профиля",
-    profile_visibility_hint: "Кто может открыть профиль целиком.",
-    avatar_visibility: "Аватар",
-    avatar_visibility_hint: "Кто видит аватар в профиле, лентах и списках.",
-    banner_visibility: "Баннер",
-    banner_visibility_hint: "Фоновая картинка профиля.",
-    bio_visibility: "О себе",
-    bio_visibility_hint: "Био и оформленное описание.",
-    counters_visibility: "Счётчики",
-    counters_visibility_hint: "Посты, треды, лайки, просмотры, гамма.",
-    join_date_visibility: "Дата регистрации",
-    join_date_visibility_hint: "Когда создан аккаунт.",
-    public_id_visibility: "Публичный номер",
-    public_id_visibility_hint: "Короткий номер в ссылках /profile/<n>.",
-    badges_visibility: "Бейджи и ник-стиль",
-    badges_visibility_hint: "CSS ника, бейдж, никнейм-эмодзи.",
-    theme_visibility: "Тема профиля",
-    theme_visibility_hint: "Цвета и оформление профиля.",
-    online_visibility: "Статус «в сети»",
-    online_visibility_hint: "Кто видит, что вы онлайн.",
-    last_seen_visibility: "Время последнего визита",
-    last_seen_visibility_hint: "Точное «был(а) …».",
-    threads_visibility: "Записи",
-    threads_visibility_hint: "Треды, созданные вами.",
-    replies_visibility: "Ответы и комментарии",
-    replies_visibility_hint: "Ваши ответы в тредах и комментарии.",
-    wall_visibility: "Стена",
-    wall_visibility_hint: "Посты на вашей стене.",
-    likes_given_visibility: "Поставленные лайки",
-    likes_given_visibility_hint: "Кто видит, что вы лайкаете.",
-    likes_received_visibility: "Полученные лайки",
-    likes_received_visibility_hint: "Счётчик и список лайков на ваших постах.",
-    reactions_visibility: "Реакции",
-    reactions_visibility_hint: "Кто видит ваши реакции.",
-    albums_visibility: "Альбомы",
-    albums_visibility_hint: "Фотоальбомы профиля.",
-    stories_visibility: "Сторис",
-    stories_visibility_hint: "Кто видит ваши сторис.",
-    gifts_visibility: "Подарки",
-    gifts_visibility_hint: "Подарки и их отправители.",
-    achievements_visibility: "Достижения",
-    achievements_visibility_hint: "Ачивки и награды.",
-    stats_visibility: "Статистика",
-    stats_visibility_hint: "Раздел статистики в профиле.",
-    avatar_history_visibility: "История аватаров",
-    avatar_history_visibility_hint: "Прошлые аватары и даты.",
-    friends_visibility: "Друзья",
-    friends_visibility_hint: "Список друзей.",
-    subscribers_visibility: "Подписчики",
-    subscribers_visibility_hint: "Кто на вас подписан.",
-    subscriptions_visibility: "Подписки",
-    subscriptions_visibility_hint: "На кого подписаны вы.",
-    communities_visibility: "Сообщества",
-    communities_visibility_hint: "Членство в GomoSub.",
-    roles_visibility: "Роли",
-    roles_visibility_hint: "Роли в сообществах.",
-    search_users: "В поиске пользователей",
-    search_users_hint: "Находить вас по нику в поиске людей.",
-    search_content: "В поиске контента",
-    search_content_hint: "Ваши записи в результатах поиска.",
-    search_by_username: "Поиск по нику",
-    search_by_username_hint: "Можно ли найти вас, введя ник.",
-    search_by_public_id: "Поиск по номеру",
-    search_by_public_id_hint: "Можно ли открыть профиль по /profile/<n>.",
-    search_engines: "Индексация поисковиками",
-    search_engines_hint: "Разрешить Google/Яндексу показывать профиль.",
-    wall_posts_policy: "Кто может писать на стене",
-    dm_policy: "Кто может писать в личку",
-    mentions_policy: "Кто может упоминать",
-    follows_policy: "Кто может подписываться",
-    invites_policy: "Кто может приглашать в сообщества",
-    replies_policy: "Кто может отвечать на записи",
-    show_detailed_stats: "Подробная статистика",
-    show_detailed_stats_hint: "Графики и разбивка по метрикам.",
-    strip_metadata: "Удалять метаданные",
-    strip_metadata_hint: "EXIF/GPS из фото и видео.",
+    public_avatar_update: "Обновить публичный аватар",
+    public_avatar_remove: "Удалить публичный аватар",
+    public_avatar_hint: "Публичный аватар видят те, кому аватар скрыт. Он хранится на нашем сервере, как обычный аватар.",
+    public_avatar_uploading: "Загружаем…",
+    public_avatar_error: "Не удалось загрузить аватар",
+    public_avatar_crop: "Публичный аватар",
+    detailed_stats: "Подробная статистика",
+    detailed_stats_hint: "Графики и разбивка по метрикам.",
     stats_metrics: "Метрики",
     stat_garma: "Гамма",
     stat_posts: "Записи",
@@ -188,123 +167,120 @@ const COPY = {
     stat_threadLikes: "Лайки тредов",
     stat_replies: "Ответы",
     stat_time: "Время на сайте",
-    unknownPreset: "Не удалось применить пресет",
-    saveError: "Не удалось сохранить",
+
+    profile_visibility: "Страница профиля",
+    profile_visibility_question: "Кто может открыть профиль",
+    profile_visibility_hint: "Кто видит профиль целиком: поля, контент и оформление.",
+    avatar_visibility: "Аватар",
+    avatar_visibility_question: "Кто видит мой аватар",
+    avatar_visibility_hint: "Аватар в профиле, лентах и списках. Тем, кому он скрыт, показывается публичный аватар.",
+    avatar_history_visibility: "История аватаров",
+    avatar_history_visibility_question: "Кто видит историю аватаров",
+    avatar_history_visibility_hint: "Прошлые аватары и даты. Скрытый аватар скрывает и историю.",
+    banner_visibility: "Баннер",
+    banner_visibility_question: "Кто видит баннер",
+    banner_visibility_hint: "Фоновая картинка профиля.",
+    bio_visibility: "О себе",
+    bio_visibility_question: "Кто видит «О себе»",
+    bio_visibility_hint: "Био и оформленное описание.",
+    counters_visibility: "Счётчики",
+    counters_visibility_question: "Кто видит счётчики",
+    counters_visibility_hint: "Посты, треды, лайки, просмотры, гамма.",
+    join_date_visibility: "Дата регистрации",
+    join_date_visibility_question: "Кто видит дату регистрации",
+    join_date_visibility_hint: "Когда создан аккаунт.",
+    public_id_visibility: "Публичный номер",
+    public_id_visibility_question: "Кто видит публичный номер",
+    public_id_visibility_hint: "Короткий номер в ссылках /profile/<n>.",
+    badges_visibility: "Бейджи и ник-стиль",
+    badges_visibility_question: "Кто видит бейджи и ник-стиль",
+    badges_visibility_hint: "CSS ника, бейдж, никнейм-эмодзи.",
+    theme_visibility: "Тема профиля",
+    theme_visibility_question: "Кто видит тему профиля",
+    theme_visibility_hint: "Цвета и оформление профиля.",
+    threads_visibility: "Записи",
+    threads_visibility_question: "Кто видит мои записи",
+    threads_visibility_hint: "Треды, созданные вами.",
+    replies_visibility: "Ответы и комментарии",
+    replies_visibility_question: "Кто видит мои ответы",
+    replies_visibility_hint: "Ваши ответы в тредах и комментарии.",
+    wall_visibility: "Стена",
+    wall_visibility_question: "Кто видит мою стену",
+    wall_visibility_hint: "Посты на вашей стене.",
+    gifts_visibility: "Подарки",
+    gifts_visibility_question: "Кто видит мои подарки",
+    gifts_visibility_hint: "Подарки и их отправители.",
+    achievements_visibility: "Достижения",
+    achievements_visibility_question: "Кто видит мои достижения",
+    achievements_visibility_hint: "Ачивки и награды.",
+    stats_visibility: "Статистика",
+    stats_visibility_question: "Кто видит статистику",
+    stats_visibility_hint: "Раздел статистики в профиле и разбивка по метрикам.",
+    online_visibility: "Статус «в сети»",
+    online_visibility_question: "Кто видит, что я онлайн",
+    online_visibility_hint: "Кто видит, что вы онлайн прямо сейчас.",
+    last_seen_visibility: "Последний визит",
+    last_seen_visibility_question: "Кто видит время последнего визита",
+    last_seen_visibility_hint: "Точное «был(а) …».",
+    dm_policy: "Кто может писать в личку",
+    dm_policy_question: "Кто может писать мне в личку",
+    dm_policy_hint: "Личные сообщения от других людей.",
+    wall_posts_policy: "Кто может писать на стене",
+    wall_posts_policy_question: "Кто может писать на моей стене",
+    wall_posts_policy_hint: "Посты других людей на вашей стене.",
+    search_users: "В поиске людей",
+    search_users_question: "Находить меня в поиске людей",
+    search_users_hint: "Ваш профиль в результатах поиска пользователей.",
+    search_content: "В поиске контента",
+    search_content_question: "Показывать мои записи в поиске",
+    search_content_hint: "Ваши записи в результатах поиска.",
+    search_by_username: "Поиск по нику",
+    search_by_username_question: "Находить меня по нику",
+    search_by_username_hint: "Можно ли найти вас, введя ник.",
+    search_by_public_id: "Поиск по номеру",
+    search_by_public_id_question: "Находить меня по публичному номеру",
+    search_by_public_id_hint: "Можно ли открыть профиль по /profile/<n>.",
+    search_engines: "Индексация поисковиками",
+    search_engines_question: "Индексировать профиль поисковиками",
+    search_engines_hint: "Разрешить Google/Яндексу показывать профиль.",
   },
   en: {
     title: "Privacy",
-    subtitle: "What others see, who can contact you, and where you appear.",
     back: "Settings",
-    presets: "Presets",
-    presetsHint: "A quick start. Fine-tune below — the preset becomes Custom.",
-    public: "Public",
-    publicDesc: "Everything is visible.",
-    private: "Private profile",
-    privateDesc: "Profile and content for friends only.",
-    anonymous: "Anonymous mode",
-    anonymousDesc: "Profile disappears; content is from anon.",
-    active: "Active",
-    apply: "Apply preset",
-    applyTitle: "Apply this preset?",
-    applyDesc: "Current settings will be replaced. You can switch to another preset later.",
-    cancel: "Cancel",
-    applyConfirm: "Apply",
+    backShort: "Back",
     save: "Save",
+    cancel: "Cancel",
     saving: "Saving…",
     saved: "Saved",
-    unsaved: "Unsaved changes",
-    reset: "Reset",
-    everyone: "Everyone",
-    friends: "Friends",
+    saveError: "Could not save",
+    everyone: "Everybody",
+    friends: "My contacts",
     nobody: "Nobody",
     on: "On",
     off: "Off",
-    profile: "Profile",
-    content: "Content",
-    people: "People",
-    search: "Search",
-    interactions: "Interactions",
-    presence: "Presence",
-    media: "Media",
-    stats: "Statistics",
+    allowed: "Allowed",
+    preset_row: "Privacy preset",
+    preset_hint: "A preset sets everything at once. Editing any row turns it into Custom.",
+    preset_active_hint: "Now:",
+    preset_public: "Public",
+    preset_public_desc: "Everything is visible.",
+    preset_private: "Private profile",
+    preset_private_desc: "Profile and content for friends only.",
+    preset_anonymous: "Anonymous mode",
+    preset_anonymous_desc: "Profile disappears; content is from anon.",
+    preset_custom: "Custom",
+    preset_unknown: "Could not apply the preset",
+    preset_pick: "Pick a preset",
     warning: "The profile is hidden but posts are visible. Hide Posts too if that is not intended.",
     anonymousWarning: "Anonymous mode hides identity, but content remains visible as anon.",
-    profile_visibility: "Profile page",
-    profile_visibility_hint: "Who can open the full profile.",
-    avatar_visibility: "Avatar",
-    avatar_visibility_hint: "Who sees the avatar in profiles, feeds and lists.",
-    banner_visibility: "Banner",
-    banner_visibility_hint: "Profile background image.",
-    bio_visibility: "Bio",
-    bio_visibility_hint: "Bio and rich description.",
-    counters_visibility: "Counters",
-    counters_visibility_hint: "Posts, threads, likes, views, garma.",
-    join_date_visibility: "Join date",
-    join_date_visibility_hint: "When the account was created.",
-    public_id_visibility: "Public number",
-    public_id_visibility_hint: "Short /profile/<n> number.",
-    badges_visibility: "Badges and name style",
-    badges_visibility_hint: "Name CSS, badge, nickname emoji.",
-    theme_visibility: "Profile theme",
-    theme_visibility_hint: "Profile colours and appearance.",
-    online_visibility: "Online status",
-    online_visibility_hint: "Who sees that you are online.",
-    last_seen_visibility: "Last seen",
-    last_seen_visibility_hint: "Exact “last seen” time.",
-    threads_visibility: "Posts",
-    threads_visibility_hint: "Threads you create.",
-    replies_visibility: "Replies and comments",
-    replies_visibility_hint: "Your replies and comments.",
-    wall_visibility: "Wall",
-    wall_visibility_hint: "Posts on your wall.",
-    likes_given_visibility: "Likes given",
-    likes_given_visibility_hint: "Who sees what you like.",
-    likes_received_visibility: "Likes received",
-    likes_received_visibility_hint: "Count and list of likes on your posts.",
-    reactions_visibility: "Reactions",
-    reactions_visibility_hint: "Who sees your reactions.",
-    albums_visibility: "Albums",
-    albums_visibility_hint: "Profile photo albums.",
-    stories_visibility: "Stories",
-    stories_visibility_hint: "Who sees your stories.",
-    gifts_visibility: "Gifts",
-    gifts_visibility_hint: "Gifts and their senders.",
-    achievements_visibility: "Achievements",
-    achievements_visibility_hint: "Achievements and awards.",
-    stats_visibility: "Statistics",
-    stats_visibility_hint: "The stats section in the profile.",
-    avatar_history_visibility: "Avatar history",
-    avatar_history_visibility_hint: "Past avatars and dates.",
-    friends_visibility: "Friends",
-    friends_visibility_hint: "Friends list.",
-    subscribers_visibility: "Subscribers",
-    subscribers_visibility_hint: "Who follows you.",
-    subscriptions_visibility: "Subscriptions",
-    subscriptions_visibility_hint: "Who you follow.",
-    communities_visibility: "Communities",
-    communities_visibility_hint: "GomoSub membership.",
-    roles_visibility: "Roles",
-    roles_visibility_hint: "Community roles.",
-    search_users: "In user search",
-    search_users_hint: "Find you by name in people search.",
-    search_content: "In content search",
-    search_content_hint: "Your posts in search results.",
-    search_by_username: "Search by username",
-    search_by_username_hint: "Can people find you by typing your username.",
-    search_by_public_id: "Search by number",
-    search_by_public_id_hint: "Can people open /profile/<n>.",
-    search_engines: "Search engine indexing",
-    search_engines_hint: "Allow Google/Bing to show the profile.",
-    wall_posts_policy: "Who can post on the wall",
-    dm_policy: "Who can send DMs",
-    mentions_policy: "Who can mention you",
-    follows_policy: "Who can follow you",
-    invites_policy: "Who can invite you to communities",
-    replies_policy: "Who can reply to your posts",
-    show_detailed_stats: "Detailed statistics",
-    show_detailed_stats_hint: "Charts and per-metric breakdown.",
-    strip_metadata: "Strip metadata",
-    strip_metadata_hint: "EXIF/GPS from photos and videos.",
+    public_avatar_update: "Update public avatar",
+    public_avatar_remove: "Remove public avatar",
+    public_avatar_hint: "People your avatar is hidden from see this one instead. It is stored on our server like a regular avatar.",
+    public_avatar_uploading: "Uploading…",
+    public_avatar_error: "Could not upload the avatar",
+    public_avatar_crop: "Public avatar",
+    detailed_stats: "Detailed statistics",
+    detailed_stats_hint: "Charts and per-metric breakdown.",
     stats_metrics: "Metrics",
     stat_garma: "Garma",
     stat_posts: "Posts",
@@ -313,25 +289,162 @@ const COPY = {
     stat_threadLikes: "Thread likes",
     stat_replies: "Replies",
     stat_time: "Time on site",
-    unknownPreset: "Could not apply the preset",
-    saveError: "Could not save",
+
+    profile_visibility: "Profile page",
+    profile_visibility_question: "Who can open my profile",
+    profile_visibility_hint: "Who sees the whole profile: fields, content and appearance.",
+    avatar_visibility: "Avatar",
+    avatar_visibility_question: "Who can see my avatar",
+    avatar_visibility_hint: "The avatar in profiles, feeds and lists. Everyone else sees the public avatar.",
+    avatar_history_visibility: "Avatar history",
+    avatar_history_visibility_question: "Who can see my avatar history",
+    avatar_history_visibility_hint: "Past avatars and dates. A hidden avatar hides the history too.",
+    banner_visibility: "Banner",
+    banner_visibility_question: "Who can see my banner",
+    banner_visibility_hint: "The profile background image.",
+    bio_visibility: "Bio",
+    bio_visibility_question: "Who can see my bio",
+    bio_visibility_hint: "Bio and rich description.",
+    counters_visibility: "Counters",
+    counters_visibility_question: "Who can see my counters",
+    counters_visibility_hint: "Posts, threads, likes, views, garma.",
+    join_date_visibility: "Join date",
+    join_date_visibility_question: "Who can see my join date",
+    join_date_visibility_hint: "When the account was created.",
+    public_id_visibility: "Public number",
+    public_id_visibility_question: "Who can see my public number",
+    public_id_visibility_hint: "Short /profile/<n> number.",
+    badges_visibility: "Badges and name style",
+    badges_visibility_question: "Who can see my badges and name style",
+    badges_visibility_hint: "Name CSS, badge, nickname emoji.",
+    theme_visibility: "Profile theme",
+    theme_visibility_question: "Who can see my profile theme",
+    theme_visibility_hint: "Profile colours and appearance.",
+    threads_visibility: "Posts",
+    threads_visibility_question: "Who can see my posts",
+    threads_visibility_hint: "Threads you create.",
+    replies_visibility: "Replies and comments",
+    replies_visibility_question: "Who can see my replies",
+    replies_visibility_hint: "Your replies and comments.",
+    wall_visibility: "Wall",
+    wall_visibility_question: "Who can see my wall",
+    wall_visibility_hint: "Posts on your wall.",
+    gifts_visibility: "Gifts",
+    gifts_visibility_question: "Who can see my gifts",
+    gifts_visibility_hint: "Gifts and their senders.",
+    achievements_visibility: "Achievements",
+    achievements_visibility_question: "Who can see my achievements",
+    achievements_visibility_hint: "Achievements and awards.",
+    stats_visibility: "Statistics",
+    stats_visibility_question: "Who can see my statistics",
+    stats_visibility_hint: "The stats section and the per-metric breakdown.",
+    online_visibility: "Online status",
+    online_visibility_question: "Who can see that I am online",
+    online_visibility_hint: "Who sees that you are online right now.",
+    last_seen_visibility: "Last seen",
+    last_seen_visibility_question: "Who can see my last seen",
+    last_seen_visibility_hint: "The exact “last seen” time.",
+    dm_policy: "Who can send DMs",
+    dm_policy_question: "Who can send me direct messages",
+    dm_policy_hint: "Direct messages from other people.",
+    wall_posts_policy: "Who can post on the wall",
+    wall_posts_policy_question: "Who can post on my wall",
+    wall_posts_policy_hint: "Other people's posts on your wall.",
+    search_users: "In user search",
+    search_users_question: "Find me in user search",
+    search_users_hint: "Your profile in people search results.",
+    search_content: "In content search",
+    search_content_question: "Show my posts in search",
+    search_content_hint: "Your posts in search results.",
+    search_by_username: "Search by username",
+    search_by_username_question: "Find me by username",
+    search_by_username_hint: "Can people find you by typing your username.",
+    search_by_public_id: "Search by number",
+    search_by_public_id_question: "Find me by public number",
+    search_by_public_id_hint: "Can people open /profile/<n>.",
+    search_engines: "Search engine indexing",
+    search_engines_question: "Index my profile in search engines",
+    search_engines_hint: "Allow Google/Bing to show the profile.",
   },
 } as const;
-
-type Copy = Record<string, string>;
 
 const unwrapPrivacy = (data: PrivacyResponse | PrivacyResponse[] | null | undefined): PrivacyResponse | null =>
   Array.isArray(data) ? (data[0] ?? null) : (data ?? null);
 
-const STAT_KEYS = ["garma", "posts", "threads", "postLikes", "threadLikes", "replies", "time"] as const;
-
 const PRESETS: { id: Exclude<Preset, "custom">; title: string; desc: string }[] = [
-  { id: "public", title: "public", desc: "publicDesc" },
-  { id: "private", title: "private", desc: "privateDesc" },
-  { id: "anonymous", title: "anonymous", desc: "anonymousDesc" },
+  { id: "public", title: "preset_public", desc: "preset_public_desc" },
+  { id: "private", title: "preset_private", desc: "preset_private_desc" },
+  { id: "anonymous", title: "preset_anonymous", desc: "preset_anonymous_desc" },
 ];
 
-const SquareSwitch = ({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) => (
+const presetValueKey = (preset: Preset) => `preset_${preset}`;
+
+/** The right-hand value of a list row: an audience name or Вкл/Выкл. */
+const rowValue = (config: PrivacyConfig, key: keyof PrivacyConfig, copy: Copy): string => {
+  const value = config[key];
+  if (typeof value === "boolean") return value ? copy.on : copy.off;
+  if (typeof value === "string") return copy[value] ?? value;
+  return "";
+};
+
+// ─── Telegram-style building blocks ─────────────────────────────────────────
+
+/** One flat list panel: rows separated by hairlines, no outer chrome. */
+const Panel = ({ children, className }: { children: ReactNode; className?: string }) => (
+  <div className={cn("overflow-hidden rounded-lg bg-surface", className)}>{children}</div>
+);
+
+const RowButton = ({ onClick, children }: { onClick?: () => void; children: ReactNode }) => (
+  <button
+    type="button"
+    onClick={onClick}
+    className="flex min-h-[52px] w-full items-center justify-between gap-4 px-4 text-left transition-colors hover:bg-foreground/[0.03] active:bg-foreground/[0.05]"
+  >
+    {children}
+  </button>
+);
+
+const Value = ({ children }: { children: ReactNode }) => (
+  <span className="shrink-0 text-[15px] leading-tight text-primary">{children}</span>
+);
+
+const Question = ({ children }: { children: ReactNode }) => (
+  <h2 className="px-4 pb-2 text-[13px] font-semibold text-primary">{children}</h2>
+);
+
+const Hint = ({ children }: { children: ReactNode }) => (
+  <p className="bg-muted/60 px-4 py-3 text-[13px] leading-snug text-muted-foreground">{children}</p>
+);
+
+const RadioRow = ({
+  checked,
+  label,
+  onSelect,
+}: {
+  checked: boolean;
+  label: string;
+  onSelect: () => void;
+}) => (
+  <button
+    type="button"
+    role="radio"
+    aria-checked={checked}
+    onClick={onSelect}
+    className="flex min-h-[52px] w-full items-center gap-4 px-4 text-left transition-colors hover:bg-foreground/[0.03] active:bg-foreground/[0.05]"
+  >
+    <span
+      className={cn(
+        "grid h-[22px] w-[22px] shrink-0 place-items-center rounded-full border-2 transition-colors",
+        checked ? "border-primary" : "border-muted-foreground/45",
+      )}
+    >
+      {checked && <span className="h-[10px] w-[10px] rounded-full bg-primary" />}
+    </span>
+    <span className="text-[15px] leading-snug">{label}</span>
+  </button>
+);
+
+const Switch = ({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) => (
   <button
     type="button"
     role="switch"
@@ -339,161 +452,96 @@ const SquareSwitch = ({ checked, onChange, label }: { checked: boolean; onChange
     aria-label={label}
     onClick={() => onChange(!checked)}
     className={cn(
-      "relative inline-flex h-5 w-9 shrink-0 items-center border transition-colors",
-      checked ? "border-foreground bg-foreground" : "border-border bg-transparent",
+      "relative inline-flex h-[30px] w-[50px] shrink-0 items-center rounded-full transition-colors",
+      checked ? "bg-primary" : "bg-muted-foreground/35",
     )}
   >
     <span
       className={cn(
-        "absolute top-0.5 h-3.5 w-3.5 transition-transform",
-        checked ? "translate-x-[18px] bg-background" : "translate-x-0.5 bg-muted-foreground",
+        "absolute h-[26px] w-[26px] rounded-full bg-background shadow transition-transform",
+        checked ? "translate-x-[22px]" : "translate-x-0.5",
       )}
     />
   </button>
 );
 
-const Segmented = ({
-  value,
-  onChange,
-  copy,
-  label,
-}: {
-  value: Audience;
-  onChange: (v: Audience) => void;
-  copy: Copy;
-  label: string;
-}) => (
-  <div className="inline-flex shrink-0 border border-border" role="group" aria-label={label}>
-    {(["everyone", "friends", "nobody"] as const).map((option) => (
-      <button
-        key={option}
-        type="button"
-        onClick={() => onChange(option)}
-        aria-pressed={value === option}
-        className={cn(
-          "px-2 py-1 text-[11px] leading-none transition-colors",
-          value === option ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground",
-        )}
-      >
-        {copy[option]}
-      </button>
-    ))}
-  </div>
-);
-
-const Row = ({
-  title,
-  hint,
-  children,
-  disabled,
-}: {
-  title: string;
-  hint?: string;
-  children: ReactNode;
-  disabled?: boolean;
-}) => (
-  <div className={cn("flex items-center justify-between gap-4 border-b border-border/60 py-2.5 last:border-b-0", disabled && "opacity-55")}>
-    <div className="min-w-0">
-      <div className="text-[13px] leading-tight">{title}</div>
-      {hint && <div className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{hint}</div>}
-    </div>
-    {children}
-  </div>
-);
-
-const AudienceRow = ({
-  copy,
-  config,
-  field,
-  onAudience,
-  disabled,
-}: {
-  copy: Copy;
-  config: PrivacyConfig;
-  field: keyof PrivacyConfig;
-  onAudience: (field: keyof PrivacyConfig, value: Audience) => void;
-  disabled?: boolean;
-}) => (
-  <Row title={copy[field as keyof Copy] as string} hint={copy[`${field}_hint` as keyof Copy] as string | undefined} disabled={disabled}>
-    <Segmented
-      value={config[field] as Audience}
-      onChange={(v) => onAudience(field, v)}
-      copy={copy}
-      label={copy[field as keyof Copy] as string}
-    />
-  </Row>
-);
-
-const BoolRow = ({
+const SwitchRow = ({
   label,
   hint,
   checked,
   onChange,
-  disabled,
 }: {
   label: string;
   hint?: string;
   checked: boolean;
   onChange: (v: boolean) => void;
-  disabled?: boolean;
 }) => (
-  <Row title={label} hint={hint} disabled={disabled}>
-    <SquareSwitch checked={checked} onChange={onChange} label={label} />
-  </Row>
+  <div className="flex min-h-[52px] items-center justify-between gap-4 px-4">
+    <div className="min-w-0">
+      <div className="text-[15px] leading-snug">{label}</div>
+      {hint && <div className="mt-0.5 text-[12px] leading-snug text-muted-foreground">{hint}</div>}
+    </div>
+    <Switch checked={checked} onChange={onChange} label={label} />
+  </div>
 );
 
-const Category = ({
-  icon: Icon,
-  title,
-  hint,
-  open,
-  onToggle,
-  children,
-  count,
+const SectionGap = () => <div className="h-2.5" />;
+
+/** Telegram's bottom action bar: two text buttons, no chrome. */
+const ActionBar = ({
+  copy,
+  saving,
+  canSave,
+  onCancel,
+  onSave,
 }: {
-  icon: typeof Shield;
-  title: string;
-  hint?: string;
-  open: boolean;
-  onToggle: () => void;
-  children: ReactNode;
-  count: number;
+  copy: Copy;
+  saving: boolean;
+  canSave: boolean;
+  onCancel: () => void;
+  onSave: () => void;
 }) => (
-  <section className="border border-border bg-background">
-    <button
-      type="button"
-      onClick={onToggle}
-      aria-expanded={open}
-      className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left hover:bg-muted/40"
-    >
-      <span className="flex items-center gap-2">
-        <Icon className="h-4 w-4 text-muted-foreground" strokeWidth={1.6} />
-        <span className="text-[13px] font-medium">{title}</span>
-        {count > 0 && (
-          <span className="border border-border px-1 text-[10px] leading-4 text-muted-foreground">{count}</span>
-        )}
-      </span>
-      <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform", open && "rotate-180")} />
-    </button>
-    {open && (
-      <div className="border-t border-border px-3">
-        {hint && <p className="py-2 text-[11px] leading-snug text-muted-foreground">{hint}</p>}
-        {children}
-      </div>
-    )}
-  </section>
+  <div className="fixed inset-x-0 bottom-[var(--mobile-bottom-nav-space,5rem)] z-20 bg-surface lg:bottom-0">
+    <div className="mx-auto flex w-full max-w-xl items-center justify-end gap-6 px-4 py-3">
+      <button
+        type="button"
+        onClick={onCancel}
+        className="text-[15px] font-medium text-primary transition-opacity hover:opacity-80"
+      >
+        {copy.cancel}
+      </button>
+      <button
+        type="button"
+        onClick={onSave}
+        disabled={saving || !canSave}
+        className="text-[15px] font-semibold text-primary transition-opacity hover:opacity-80 disabled:opacity-40"
+      >
+        {saving ? copy.saving : copy.save}
+      </button>
+    </div>
+  </div>
 );
+
+// ─── Page ───────────────────────────────────────────────────────────────────
+
+type Screen =
+  | { kind: "preset" }
+  | { kind: "field"; def: FieldDef };
 
 export default function PrivacySettings() {
   const { i18n } = useTranslation();
   const copy: Copy = i18n.language?.startsWith("ru") ? COPY.ru : COPY.en;
 
-  const [saved, setSaved] = useState<PrivacyConfig | null>(null);
   const [draft, setDraft] = useState<PrivacyConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [open, setOpen] = useState<Record<string, boolean>>({});
-  const [pendingPreset, setPendingPreset] = useState<Exclude<Preset, "custom"> | null>(null);
+  const [screen, setScreen] = useState<Screen | null>(null);
+  const [snapshot, setSnapshot] = useState<PrivacyConfig | null>(null);
+  const [presetChoice, setPresetChoice] = useState<Exclude<Preset, "custom"> | null>(null);
+
+  const [cropImage, setCropImage] = useState<string | null>(null);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const publicAvatarInput = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -501,7 +549,6 @@ export default function PrivacySettings() {
       const resp = await apiClient.request<PrivacyResponse>("/api/v1/privacy/settings");
       const payload = unwrapPrivacy(resp.data as PrivacyResponse | PrivacyResponse[] | null);
       if (!payload) throw new Error("empty response");
-      setSaved(payload.settings);
       setDraft(payload.settings);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not load privacy settings");
@@ -514,67 +561,110 @@ export default function PrivacySettings() {
     void load();
   }, [load]);
 
-  const dirty = useMemo(() => {
-    if (!saved || !draft) return false;
-    return JSON.stringify(saved) !== JSON.stringify(draft);
-  }, [saved, draft]);
-
-  const setAudience = (field: keyof PrivacyConfig, value: Audience) => {
-    setDraft((prev) => (prev ? { ...prev, [field]: value } : prev));
+  const openField = (def: FieldDef) => {
+    if (!draft) return;
+    setSnapshot(draft);
+    setScreen({ kind: "field", def });
   };
 
-  const setBool = (field: keyof PrivacyConfig, value: boolean) => {
-    setDraft((prev) => (prev ? { ...prev, [field]: value } : prev));
+  const openPreset = () => {
+    if (!draft) return;
+    setSnapshot(draft);
+    setPresetChoice(draft.preset === "custom" ? null : draft.preset);
+    setScreen({ kind: "preset" });
+  };
+
+  const closeScreen = () => {
+    setScreen(null);
+    setSnapshot(null);
+    setPresetChoice(null);
+  };
+
+  const cancel = () => {
+    if (snapshot) setDraft(snapshot);
+    closeScreen();
+  };
+
+  const setAudience = (key: keyof PrivacyConfig, value: Audience) => {
+    setDraft((prev) => (prev ? { ...prev, [key]: value } : prev));
+  };
+
+  const setBool = (key: keyof PrivacyConfig, value: boolean) => {
+    setDraft((prev) => (prev ? { ...prev, [key]: value } : prev));
   };
 
   const setMetric = (key: string, value: boolean) => {
-    setDraft((prev) =>
-      prev ? { ...prev, stats_metrics: { ...prev.stats_metrics, [key]: value } } : prev,
-    );
+    setDraft((prev) => (prev ? { ...prev, stats_metrics: { ...prev.stats_metrics, [key]: value } } : prev));
   };
+
+  const pickPublicAvatar = () => publicAvatarInput.current?.click();
+
+  const readPublicAvatar = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    // Allow re-selecting the same file.
+    event.target.value = "";
+    if (!file || !file.type.startsWith("image/")) return;
+    const reader = new FileReader();
+    reader.onload = (loadEvent) => {
+      if (typeof loadEvent.target?.result === "string") setCropImage(loadEvent.target.result);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handlePublicAvatarCrop = async (blob?: Blob) => {
+    setCropImage(null);
+    if (!blob) return;
+    setAvatarUploading(true);
+    try {
+      const { data: { user } } = await api.auth.getUser();
+      if (!user) throw new Error("Not authenticated");
+      const file = new File([blob], "public_avatar.png", { type: "image/png" });
+      const uploaded = await uploadFile(
+        "post-images",
+        `${user.id}/public_avatar_${Date.now()}.png`,
+        file,
+        undefined,
+        true,
+      );
+      setDraft((prev) => (prev ? { ...prev, public_avatar_url: uploaded.path } : prev));
+    } catch (err) {
+      console.error("Failed to upload the public avatar:", err);
+      toast.error(copy.public_avatar_error);
+    } finally {
+      setAvatarUploading(false);
+    }
+  };
+
+  const dirty = useMemo(() => {
+    if (!snapshot || !draft) return false;
+    return JSON.stringify(snapshot) !== JSON.stringify(draft);
+  }, [snapshot, draft]);
 
   const save = async () => {
     if (!draft) return;
     setSaving(true);
     try {
+      const body = screen?.kind === "preset"
+        ? { preset: presetChoice }
+        : { preset: "custom", settings: draft };
       const resp = await apiClient.request<PrivacyResponse>("/api/v1/privacy/settings", {
         method: "PUT",
-        body: JSON.stringify({ preset: "custom", settings: draft }),
+        body: JSON.stringify(body),
       });
       const payload = unwrapPrivacy(resp.data as PrivacyResponse | PrivacyResponse[] | null);
       if (!payload) throw new Error("empty response");
-      setSaved(payload.settings);
       setDraft(payload.settings);
+      // Privacy is baked into every profile row, feed author and hover card the
+      // client already holds. Clear them before leaving the screen, otherwise
+      // the next page paints the old avatars/flags for up to a cache TTL.
+      dispatchProfileCacheInvalidate();
       toast.success(copy.saved);
+      closeScreen();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : copy.saveError);
+      toast.error(err instanceof Error ? err.message : (screen?.kind === "preset" ? copy.preset_unknown : copy.saveError));
     } finally {
       setSaving(false);
     }
-  };
-
-  const applyPreset = async (preset: Exclude<Preset, "custom">) => {
-    setPendingPreset(null);
-    setSaving(true);
-    try {
-      const resp = await apiClient.request<PrivacyResponse>("/api/v1/privacy/settings", {
-        method: "PUT",
-        body: JSON.stringify({ preset }),
-      });
-      const payload = unwrapPrivacy(resp.data as PrivacyResponse | PrivacyResponse[] | null);
-      if (!payload) throw new Error("empty response");
-      setSaved(payload.settings);
-      setDraft(payload.settings);
-      toast.success(copy.saved);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : copy.unknownPreset);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const reset = () => {
-    if (saved) setDraft(saved);
   };
 
   if (loading || !draft) {
@@ -585,209 +675,269 @@ export default function PrivacySettings() {
     );
   }
 
-  const activePreset = !dirty ? saved?.preset ?? "custom" : "custom";
   const showWarning =
     draft.profile_visibility !== "everyone" &&
     draft.threads_visibility === "everyone" &&
     draft.replies_visibility === "everyone";
 
-  const changedIn = (keys: (keyof PrivacyConfig)[]) => {
-    if (!saved) return 0;
-    return keys.reduce((n, key) => (JSON.stringify(saved[key]) !== JSON.stringify(draft[key]) ? n + 1 : n), 0);
+  const activePreset: Preset = draft.preset;
+
+  // The crop dialog must be mounted on EVERY screen: the picker lives on the
+  // avatar screen, and a dialog rendered only in the list silently swallowed
+  // the picked file until the user navigated back.
+  const cropDialog = (
+      <Dialog open={cropImage !== null} onOpenChange={(open) => !open && setCropImage(null)}>
+        <DialogContent className="rounded-none border-border sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="text-base">{copy.public_avatar_crop}</DialogTitle>
+          </DialogHeader>
+          {cropImage && (
+            <Suspense fallback={null}>
+              <AvatarCropper
+                imageSrc={cropImage}
+                onCropComplete={(blob) => void handlePublicAvatarCrop(blob)}
+                onCancel={() => setCropImage(null)}
+              />
+            </Suspense>
+          )}
+        </DialogContent>
+      </Dialog>
+  );
+
+  // ── Detail screen ────────────────────────────────────────────────────────
+
+  const renderFieldScreen = (def: FieldDef) => {
+    const value = draft[def.key];
+    const title = copy[def.key as string] as string;
+    const question = copy[`${def.key as string}_question`] as string | undefined;
+    const hint = copy[`${def.key as string}_hint`] as string | undefined;
+    const isBool = typeof value === "boolean";
+
+    return (
+      <main className="mx-auto w-full max-w-xl pb-32">
+        <input ref={publicAvatarInput} type="file" accept="image/*" className="hidden" onChange={readPublicAvatar} />
+        {cropDialog}
+
+        <div className="flex items-center px-2 pt-3">
+          <button
+            type="button"
+            onClick={cancel}
+            aria-label={copy.backShort}
+            className="flex h-10 w-10 items-center justify-center rounded-full text-primary transition-colors hover:bg-foreground/[0.05]"
+          >
+            <ChevronLeft className="h-6 w-6" />
+          </button>
+        </div>
+
+        <h1 className="px-4 pb-5 pt-1 text-[22px] font-semibold leading-tight">{title}</h1>
+
+        {isBool ? (
+          <div className="space-y-2.5 px-2 sm:px-3">
+            <Panel>
+              <SwitchRow
+                label={copy.allowed}
+                checked={value as boolean}
+                onChange={(next) => setBool(def.key, next)}
+              />
+            </Panel>
+            {hint && <Hint>{hint}</Hint>}
+          </div>
+        ) : (
+          <div className="space-y-2.5 px-2 sm:px-3">
+            <section>
+              {question && <Question>{question}</Question>}
+              <Panel>
+                <div role="radiogroup" aria-label={question ?? title}>
+                  {(["everyone", "friends", "nobody"] as const).map((option) => (
+                    <RadioRow
+                      key={option}
+                      checked={value === option}
+                      label={copy[option]}
+                      onSelect={() => setAudience(def.key, option)}
+                    />
+                  ))}
+                </div>
+              </Panel>
+            </section>
+
+            {hint && <Hint>{hint}</Hint>}
+
+            {def.extra === "avatar" && (
+              <section>
+                <Panel>
+                  <RowButton onClick={pickPublicAvatar}>
+                    <span className="flex items-center gap-4">
+                      <Camera className="h-5 w-5 shrink-0 text-primary" strokeWidth={1.8} />
+                      <span className="text-[15px] leading-snug text-primary">
+                        {avatarUploading ? copy.public_avatar_uploading : copy.public_avatar_update}
+                      </span>
+                    </span>
+                  </RowButton>
+                  {draft.public_avatar_url && (
+                    <div className="border-t border-border/50">
+                      <RowButton
+                        onClick={() => setDraft((prev) => (prev ? { ...prev, public_avatar_url: "" } : prev))}
+                      >
+                        <span className="flex items-center gap-4">
+                          <img
+                            src={storageUrl("post-images", draft.public_avatar_url) || ""}
+                            alt=""
+                            className="h-7 w-7 shrink-0 rounded-full object-cover"
+                          />
+                          <span className="text-[15px] leading-snug text-destructive">
+                            {copy.public_avatar_remove}
+                          </span>
+                        </span>
+                      </RowButton>
+                    </div>
+                  )}
+                </Panel>
+                <Hint>{copy.public_avatar_hint}</Hint>
+              </section>
+            )}
+
+            {def.extra === "stats" && (
+              <>
+                <section>
+                  <Panel>
+                    <SwitchRow
+                      label={copy.detailed_stats}
+                      hint={copy.detailed_stats_hint}
+                      checked={draft.show_detailed_stats}
+                      onChange={(next) => setBool("show_detailed_stats", next)}
+                    />
+                  </Panel>
+                </section>
+                <section>
+                  <Question>{copy.stats_metrics}</Question>
+                  <Panel className={cn(!draft.show_detailed_stats && "opacity-55")}>
+                    {STAT_KEYS.map((key, index) => (
+                      <div key={key} className={cn(index > 0 && "border-t border-border/50")}>
+                        <SwitchRow
+                          label={copy[`stat_${key}`] as string}
+                          checked={draft.stats_metrics[key] === true}
+                          onChange={(next) => {
+                            if (!draft.show_detailed_stats) return;
+                            setMetric(key, next);
+                          }}
+                        />
+                      </div>
+                    ))}
+                  </Panel>
+                </section>
+              </>
+            )}
+
+          </div>
+        )}
+
+        <ActionBar copy={copy} saving={saving} canSave={dirty} onCancel={cancel} onSave={() => void save()} />
+      </main>
+    );
   };
 
-  const audienceSection = (keys: (keyof PrivacyConfig)[]) =>
-    keys.map((key) => (
-      <AudienceRow key={key} copy={copy} config={draft} field={key} onAudience={setAudience} />
-    ));
+  // ── Preset screen ────────────────────────────────────────────────────────
 
-  return (
-    <main className="mx-auto w-full max-w-3xl px-3 pb-24 pt-4 sm:px-4">
-      <div className="mb-4 flex items-center gap-2">
-        <Link
-          to="/settings"
-          className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          {copy.back}
-        </Link>
-      </div>
+  const renderPresetScreen = () => {
+    const selected = presetChoice;
+    const description = selected ? (copy[`preset_${selected}_desc`] as string) : copy.preset_pick;
 
-      <header className="mb-4 border-b border-border pb-3">
-        <h1 className="text-lg font-semibold tracking-tight">{copy.title}</h1>
-        <p className="mt-1 text-xs text-muted-foreground">{copy.subtitle}</p>
-      </header>
-
-      <section className="mb-4">
-        <div className="mb-2 flex items-baseline justify-between gap-3">
-          <h2 className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">{copy.presets}</h2>
+    return (
+      <main className="mx-auto w-full max-w-xl pb-32">
+        <div className="flex items-center px-2 pt-3">
+          <button
+            type="button"
+            onClick={cancel}
+            aria-label={copy.backShort}
+            className="flex h-10 w-10 items-center justify-center rounded-full text-primary transition-colors hover:bg-foreground/[0.05]"
+          >
+            <ChevronLeft className="h-6 w-6" />
+          </button>
         </div>
-        <div className="grid grid-cols-1 border border-border sm:grid-cols-3">
-          {PRESETS.map((preset, index) => {
-            const active = activePreset === preset.id;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => setPendingPreset(preset.id)}
-                className={cn(
-                  "flex flex-col items-start gap-1 px-3 py-3 text-left transition-colors",
-                  index > 0 && "border-t border-border sm:border-l sm:border-t-0",
-                  active ? "bg-muted/60" : "hover:bg-muted/30",
-                )}
-              >
-                <span className="flex w-full items-center justify-between gap-2 text-[13px] font-medium">
-                  {copy[preset.title as keyof Copy] as string}
-                  {active && (
-                    <span className="border border-border px-1 text-[10px] leading-4 text-muted-foreground">{copy.active}</span>
-                  )}
-                </span>
-                <span className="text-[11px] leading-snug text-muted-foreground">
-                  {copy[preset.desc as keyof Copy] as string}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-        <p className="mt-1.5 text-[11px] text-muted-foreground">{copy.presetsHint}</p>
-      </section>
 
-      {(showWarning || draft.anonymous_mode) && (
-        <div className="mb-4 border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-[11px] leading-snug text-amber-700 dark:text-amber-300">
-          {showWarning ? copy.warning : copy.anonymousWarning}
-        </div>
-      )}
+        <h1 className="px-4 pb-5 pt-1 text-[22px] font-semibold leading-tight">{copy.preset_row}</h1>
 
-      <div className="space-y-2">
-        <Category
-          icon={UserRound}
-          title={copy.profile}
-          open={!!open.profile}
-          onToggle={() => setOpen((s) => ({ ...s, profile: !s.profile }))}
-          count={changedIn([
-            "profile_visibility", "avatar_visibility", "banner_visibility", "bio_visibility",
-            "counters_visibility", "join_date_visibility", "public_id_visibility",
-            "badges_visibility", "theme_visibility",
-          ])}
-        >
-          {audienceSection([
-            "profile_visibility", "avatar_visibility", "banner_visibility", "bio_visibility",
-            "counters_visibility", "join_date_visibility", "public_id_visibility",
-            "badges_visibility", "theme_visibility",
-          ])}
-        </Category>
-
-        <Category
-          icon={Shield}
-          title={copy.content}
-          open={!!open.content}
-          onToggle={() => setOpen((s) => ({ ...s, content: !s.content }))}
-          count={changedIn([
-            "threads_visibility", "replies_visibility", "wall_visibility",
-            "gifts_visibility", "achievements_visibility", "stats_visibility",
-          ])}
-        >
-          {audienceSection([
-            "threads_visibility", "replies_visibility", "wall_visibility",
-            "gifts_visibility", "achievements_visibility", "stats_visibility",
-          ])}
-        </Category>
-
-        <Category
-          icon={Search}
-          title={copy.search}
-          open={!!open.search}
-          onToggle={() => setOpen((s) => ({ ...s, search: !s.search }))}
-          count={changedIn(["search_users", "search_content", "search_by_username", "search_by_public_id", "search_engines"])}
-        >
-          <BoolRow label={copy.search_users} hint={copy.search_users_hint} checked={draft.search_users} onChange={(v) => setBool("search_users", v)} />
-          <BoolRow label={copy.search_content} hint={copy.search_content_hint} checked={draft.search_content} onChange={(v) => setBool("search_content", v)} />
-          <BoolRow label={copy.search_by_username} hint={copy.search_by_username_hint} checked={draft.search_by_username} onChange={(v) => setBool("search_by_username", v)} />
-          <BoolRow label={copy.search_by_public_id} hint={copy.search_by_public_id_hint} checked={draft.search_by_public_id} onChange={(v) => setBool("search_by_public_id", v)} />
-          <BoolRow label={copy.search_engines} hint={copy.search_engines_hint} checked={draft.search_engines} onChange={(v) => setBool("search_engines", v)} />
-        </Category>
-
-        <Category
-          icon={MessageSquare}
-          title={copy.interactions}
-          open={!!open.interactions}
-          onToggle={() => setOpen((s) => ({ ...s, interactions: !s.interactions }))}
-          count={changedIn(["dm_policy", "wall_posts_policy"])}
-        >
-          {audienceSection(["dm_policy", "wall_posts_policy"])}
-        </Category>
-
-        <Category
-          icon={Activity}
-          title={copy.presence}
-          open={!!open.presence}
-          onToggle={() => setOpen((s) => ({ ...s, presence: !s.presence }))}
-          count={changedIn(["online_visibility", "last_seen_visibility"])}
-        >
-          {audienceSection(["online_visibility", "last_seen_visibility"])}
-        </Category>
-
-        <Category
-          icon={BarChart3}
-          title={copy.stats}
-          open={!!open.stats}
-          onToggle={() => setOpen((s) => ({ ...s, stats: !s.stats }))}
-          count={changedIn(["show_detailed_stats", "stats_metrics"])}
-        >
-          <BoolRow label={copy.show_detailed_stats} hint={copy.show_detailed_stats_hint} checked={draft.show_detailed_stats} onChange={(v) => setBool("show_detailed_stats", v)} />
-          <div className="border-b border-border/60 py-2.5">
-            <div className="mb-1.5 text-[11px] uppercase tracking-[0.12em] text-muted-foreground">{copy.stats_metrics}</div>
-            <div className="divide-y divide-border/60 border border-border/60">
-              {STAT_KEYS.map((key) => (
-                <BoolRow
-                  key={key}
-                  label={copy[`stat_${key}` as keyof Copy] as string}
-                  checked={draft.stats_metrics[key] === true}
-                  onChange={(v) => setMetric(key, v)}
-                  disabled={!draft.show_detailed_stats}
+        <div className="space-y-2.5 px-2 sm:px-3">
+          <Panel>
+            <div role="radiogroup" aria-label={copy.preset_row}>
+              {PRESETS.map((preset) => (
+                <RadioRow
+                  key={preset.id}
+                  checked={selected === preset.id}
+                  label={copy[preset.title] as string}
+                  onSelect={() => setPresetChoice(preset.id)}
                 />
               ))}
             </div>
-          </div>
-        </Category>
-      </div>
-
-      {/* Sits above the mobile bottom rail; pinned to the viewport edge on
-          desktop, where there is no rail. */}
-      <div className="fixed inset-x-0 bottom-[var(--mobile-bottom-nav-space,5rem)] z-20 border-t border-border bg-background lg:bottom-0">
-        <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-3 py-2 sm:px-4">
-          <span className="text-[11px] text-muted-foreground">
-            {dirty ? copy.unsaved : copy.saved}
-          </span>
-          <div className="flex items-center gap-2">
-            {dirty && (
-              <Button variant="outline" size="sm" className="rounded-none" onClick={reset}>
-                {copy.reset}
-              </Button>
-            )}
-            <Button size="sm" className="rounded-none" onClick={() => void save()} disabled={!dirty || saving}>
-              {saving ? copy.saving : copy.save}
-            </Button>
-          </div>
+          </Panel>
+          <Hint>{description}</Hint>
+          <Hint>{copy.preset_hint}</Hint>
         </div>
+
+        <ActionBar
+          copy={copy}
+          saving={saving}
+          canSave={selected !== null}
+          onCancel={cancel}
+          onSave={() => void save()}
+        />
+      </main>
+    );
+  };
+
+  // ── List screen ──────────────────────────────────────────────────────────
+
+  if (screen) {
+    return screen.kind === "preset" ? renderPresetScreen() : renderFieldScreen(screen.def);
+  }
+
+  return (
+    <main className="mx-auto w-full max-w-xl pb-24">
+      <header className="px-4 pb-4 pt-4">
+        <Link
+          to="/settings"
+          className="inline-flex items-center gap-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <ChevronLeft className="h-3.5 w-3.5" />
+          {copy.back}
+        </Link>
+        <h1 className="mt-2 text-[28px] font-semibold leading-tight tracking-tight text-primary">
+          {copy.title}
+        </h1>
+      </header>
+
+      <div className="px-2 sm:px-3">
+        <Panel>
+          <RowButton onClick={openPreset}>
+            <span className="text-[15px] leading-snug">{copy.preset_row}</span>
+            <Value>{copy[presetValueKey(activePreset)] as string}</Value>
+          </RowButton>
+        </Panel>
+
+        {(showWarning || draft.anonymous_mode) && (
+          <p className="mt-2.5 rounded-lg bg-warning/10 px-4 py-3 text-[13px] leading-snug text-warning">
+            {showWarning ? copy.warning : copy.anonymousWarning}
+          </p>
+        )}
+
+        {GROUPS.map((group) => (
+          <div key={group}>
+            <SectionGap />
+            <Panel>
+              {FIELDS.filter((field) => field.group === group).map((field, index) => (
+                <div key={field.key as string} className={cn(index > 0 && "border-t border-border/50")}>
+                  <RowButton onClick={() => openField(field)}>
+                    <span className="text-[15px] leading-snug">{copy[field.key as string] as string}</span>
+                    <Value>{rowValue(draft, field.key, copy)}</Value>
+                  </RowButton>
+                </div>
+              ))}
+            </Panel>
+          </div>
+        ))}
       </div>
 
-      <Dialog open={pendingPreset !== null} onOpenChange={(v) => !v && setPendingPreset(null)}>
-        <DialogContent className="rounded-none border-border sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="text-base">{copy.applyTitle}</DialogTitle>
-            <DialogDescription className="text-xs leading-relaxed">{copy.applyDesc}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="gap-2">
-            <Button variant="outline" className="rounded-none" onClick={() => setPendingPreset(null)}>
-              {copy.cancel}
-            </Button>
-            <Button className="rounded-none" onClick={() => pendingPreset && void applyPreset(pendingPreset)}>
-              {copy.applyConfirm}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {cropDialog}
     </main>
   );
 }

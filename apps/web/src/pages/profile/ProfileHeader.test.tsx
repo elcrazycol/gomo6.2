@@ -1,10 +1,19 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { ProfileHeader } from "./ProfileHeader";
 import type { Profile } from "./types";
 
 vi.mock("@/components/AdminBadge", () => ({ AdminBadge: () => null }));
-vi.mock("@/components/FriendButton", () => ({ FriendButton: () => null }));
+vi.mock("@/stores/friendsStore", () => ({
+  useFriendsStore: (selector: (state: Record<string, unknown>) => unknown) =>
+    selector({
+      friendStatusMap: {},
+      subscribe: () => Promise.resolve(),
+      unsubscribe: () => Promise.resolve(),
+      checkStatus: () => Promise.resolve("none"),
+    }),
+}));
 vi.mock("@/components/NicknameEmoji", () => ({ NicknameEmoji: () => null }));
 vi.mock("@/components/OnlineStatus", () => ({ OnlineStatus: () => null }));
 vi.mock("@/components/UserAvatar", () => ({ UserAvatar: () => null }));
@@ -120,19 +129,27 @@ describe("ProfileHeader QR entry", () => {
     vi.clearAllMocks();
   });
 
-  it("offers the QR page on your own profile", () => {
+  it("no longer puts the QR page in the header on your own profile", () => {
     renderHeader();
-    expect(screen.getAllByTestId("profile-qr-button").length).toBeGreaterThan(0);
+    expect(screen.queryByTestId("profile-qr-button")).not.toBeInTheDocument();
+    // The pencil is the only header control the owner keeps.
+    expect(screen.getByRole("button", { name: "Редактировать" })).toBeInTheDocument();
   });
 
-  it("offers it next to the actions on someone else's profile", () => {
+  it("hides it inside the actions menu on someone else's profile", async () => {
+    const user = userEvent.setup();
     renderHeader({ isOwnProfile: false, currentUser: { id: "u2" } });
-    expect(screen.getByTestId("profile-qr-button")).toBeInTheDocument();
+
+    // The foreign header keeps one quiet message icon and the «⋯» menu; the
+    // follow toggle and the QR page live inside that menu.
+    expect(screen.queryByTestId("profile-qr-button")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Действия" }));
+    expect(await screen.findByText("QR-код профиля")).toBeInTheDocument();
   });
 
-  it("still offers it to a guest watching a public profile", () => {
+  it("puts no QR button in the header for a guest either", () => {
     renderHeader({ isOwnProfile: false, currentUser: null });
-    expect(screen.getByTestId("profile-qr-button")).toBeInTheDocument();
+    expect(screen.queryByTestId("profile-qr-button")).not.toBeInTheDocument();
   });
 });
 

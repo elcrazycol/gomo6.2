@@ -2,17 +2,19 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { motion, useReducedMotion } from "motion/react";
-import { Edit2, MessageSquare, Palette, Plus, Smile } from "lucide-react";
+import { Edit2, MessageSquare, Plus, QrCode, Smile, UserMinus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AdminBadge } from "@/components/AdminBadge";
-import { FriendButton } from "@/components/FriendButton";
 import { PostActionsMenu } from "@/components/PostActionsMenu";
 import { AvatarUploadProgress } from "@/components/AvatarUploadProgress";
 import { NicknameEmoji } from "@/components/NicknameEmoji";
-import { OnlineStatus } from "@/components/OnlineStatus";
 import { UserAvatar } from "@/components/UserAvatar";
 import { StoryRing } from "@/components/stories/StoryRing";
-import { ProfileQrButton } from "@/components/profile/qr/ProfileQrButton";
+import { useQrDesign } from "@/components/profile/qr/ProfileQrButton";
+import { ProfileQrDialog } from "@/components/profile/qr/ProfileQrDialog";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { useFriendsStore } from "@/stores/friendsStore";
+import { toast } from "sonner";
 import { hapticSelect } from "@/lib/haptics";
 import { parseCssToStyle, type ProfileCustomization } from "@/utils/profileCustomization";
 import {
@@ -21,6 +23,9 @@ import {
   pressFeedback,
   springFor,
 } from "@/lib/motion";
+import { formatDistanceToNow } from "date-fns";
+import { useDateLocale } from "@/i18n/dateLocale";
+import { safeDate } from "@/utils/safeDate";
 import type { AvatarDragHandlers, Profile } from "./types";
 
 // Heavy interaction-only component — split into a separate chunk so the
@@ -68,8 +73,6 @@ export interface ProfileHeaderProps {
   onOpenStories?: () => void;
   /** Opens the composer (own profile, no live story). */
   onAddStory?: () => void;
-  /** Edit mode: opens the profile studio (replaces the QR shortcut there). */
-  onOpenStudio?: () => void;
   /** The avatar circle — the page uses it as the origin of the
       avatar → gallery morph (see components/profile/AvatarMorph). */
   avatarRef?: (el: HTMLElement | null) => void;
@@ -111,11 +114,11 @@ export function ProfileHeader({
   storyCloseFriends = false,
   onOpenStories,
   onAddStory,
-  onOpenStudio,
   avatarRef,
   avatarMorphing = false,
 }: ProfileHeaderProps) {
   const { t } = useTranslation();
+  const dateLocale = useDateLocale();
   const reduceMotion = useReducedMotion();
   const nicknameEmojiButtonRef = useRef<HTMLDivElement>(null);
 
@@ -140,6 +143,41 @@ export function ProfileHeader({
   // and the next real tap must work again).
   const suppressClickUntil = useRef(0);
   const hasStory = storyCount > 0 && !!onOpenStories;
+
+  // Foreign profile: the follow toggle and the QR page live inside the «⋯»
+  // menu (no separate labelled buttons in the header).
+  const [qrOpen, setQrOpen] = useState(false);
+  const { design: qrDesign, handleDesignChange: handleQrDesignChange } = useQrDesign(profile, customization, false);
+  const friendStatus = useFriendsStore((state) => state.friendStatusMap[profile.id]);
+  const subscribe = useFriendsStore((state) => state.subscribe);
+  const unsubscribe = useFriendsStore((state) => state.unsubscribe);
+  const checkStatus = useFriendsStore((state) => state.checkStatus);
+  useEffect(() => {
+    if (isOwnProfile || !profile.id) return;
+    void checkStatus(profile.id);
+  }, [profile.id, isOwnProfile, checkStatus]);
+  const isFollowing = (friendStatus?.status ?? "none") !== "none";
+  const toggleFollow = async () => {
+    try {
+      if (isFollowing) {
+        await unsubscribe(profile.id);
+        toast.success("Вы отписались");
+      } else {
+        await subscribe(profile.id);
+        toast.success("Вы подписались");
+      }
+    } catch {
+      toast.error(isFollowing ? "Ошибка отписки" : "Ошибка подписки");
+    }
+  };
+  // Last seen: the relative time only («2 месяца назад»), never the verbose
+  // «был(а) в сети …» sentence. Hidden while privacy withholds it.
+  const lastSeenAgo = (() => {
+    if (profile.is_online || !profile.last_seen) return "";
+    const date = safeDate(profile.last_seen);
+    if (!date || Number.isNaN(date.getTime())) return "";
+    return formatDistanceToNow(date, { addSuffix: true, locale: dateLocale });
+  })();
 
   const cancelLongPress = () => {
     if (longPressTimer.current !== null) {
@@ -227,13 +265,14 @@ export function ProfileHeader({
   // stay on the controls.
 
   return (
-    <div className="flex flex-col gap-2.5">
-      <div className="flex items-center justify-between gap-2 sm:gap-3">
-      <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+      <div className="flex min-w-0 flex-1 items-start gap-3 sm:gap-4">
         {/* Avatar */}
         {avatarVisible && !forumMode && (
           <motion.div
             style={morphOrigin({ x: 0 })}
+            className="-mt-12 shrink-0 sm:-mt-14"
           >
           <StoryRing total={isEditing ? 0 : storyCount} read={storyReadCount} closeFriends={storyCloseFriends}>
             <div className="relative">
@@ -242,7 +281,7 @@ export function ProfileHeader({
                 {...hoverLift(reduceMotion, 1.03)}
                 {...pressFeedback(reduceMotion, 0.95)}
                 transition={springFor("snappy", reduceMotion)}
-                className={`w-14 h-14 sm:w-20 sm:h-20 rounded-full bg-muted flex items-center justify-center overflow-hidden cursor-pointer ${
+                className={`w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-muted flex items-center justify-center overflow-hidden cursor-pointer ring-4 ring-card ${
                   isOwnProfile && isEditing && isAvatarDragging
                     ? "ring-2 ring-primary ring-offset-2 ring-offset-background"
                     : ""
@@ -308,7 +347,18 @@ export function ProfileHeader({
         <motion.div
           style={morphOrigin({ x: 0 })}
           className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 mb-1">
+          {/* The wrapper's top edge is the cover's bottom edge. The name row
+              sits directly ABOVE that edge (absolute, bottom-full), so the
+              name's bottom lands exactly on the cover's bottom and the
+              @username's top starts exactly there — no gap, no overlap. */}
+          <div className="relative">
+          <div
+            className={`flex items-end justify-between gap-2 sm:gap-3${
+              forumMode ? "" : " absolute inset-x-0 bottom-full seeded-scope-dark-text"
+            }`}
+          >
+          <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
             {isEditing && isOwnProfile ? (
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                 <span
@@ -366,7 +416,7 @@ export function ProfileHeader({
             ) : (
               <div className="flex items-center gap-2 flex-wrap">
                 <h1
-                  className="text-xl sm:text-2xl font-bold"
+                  className="text-2xl sm:text-[28px] font-bold tracking-tight leading-tight"
                   style={customization?.username_css ? parseCssToStyle(customization.username_css) : undefined}
                 >
                   {profile.display_name?.trim() || profile.username}
@@ -384,139 +434,112 @@ export function ProfileHeader({
               </div>
             )}
           </div>
-          <div className="flex items-center gap-2 gap-y-0.5 flex-wrap">
+          </div>
+
+          {/* Owner: the edit/save pencil sits right next to the nickname. The
+              QR page and the studio moved out of the header. */}
+          {isOwnProfile && !forumMode && (
+            <div className="flex shrink-0 items-center gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onEditClick}
+                title={isEditing ? t("common.save") : t("common.edit")}
+                aria-label={isEditing ? t("common.save") : t("common.edit")}
+                className="h-9 w-9 shrink-0 rounded-lg text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
+              >
+                {isEditing ? (
+                  <span className="text-lg leading-none text-green-500">✓</span>
+                ) : (
+                  <Edit2 className="h-4 w-4" />
+                )}
+              </Button>
+            </div>
+          )}
+
+          {/* Foreign profile: the write action and the «⋯» menu sit right next
+              to the nickname. Follow and the QR page live inside the menu. */}
+          {!isOwnProfile && currentUser && !forumMode && !profile.is_service && (
+            <div className="flex shrink-0 items-center gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                onClick={onOpenMessages}
+                title={t("profile.write")}
+                aria-label={t("profile.write")}
+                className="h-9 w-9 shrink-0 rounded-lg text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
+              >
+                <MessageSquare className="h-4 w-4" />
+              </Button>
+              <PostActionsMenu
+                targetType="user"
+                targetId={profile.id}
+                reportLabel="Пожаловаться на пользователя"
+                reportTargetLabel="на пользователя"
+                triggerTitle="Действия"
+                triggerClassName="h-9 w-9 rounded-lg border-0 bg-transparent hover:bg-foreground/5"
+                blockedByMe={blockedByMe}
+                onToggleBlock={onToggleBlock}
+              >
+                <DropdownMenuItem
+                  onClick={() => void toggleFollow()}
+                  className="cursor-pointer px-3 py-2 transition-colors hover:bg-primary/15 hover:text-primary focus:bg-primary/15 focus:text-primary"
+                >
+                  {isFollowing ? <UserMinus className="mr-3 h-4 w-4" /> : <Plus className="mr-3 h-4 w-4" />}
+                  {isFollowing ? "Отписаться" : "Подписаться"}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={(event) => {
+                    event.preventDefault();
+                    setQrOpen(true);
+                  }}
+                  className="cursor-pointer px-3 py-2 transition-colors hover:bg-primary/15 hover:text-primary focus:bg-primary/15 focus:text-primary"
+                >
+                  <QrCode className="mr-3 h-4 w-4" />
+                  {t("profile.qrButton")}
+                </DropdownMenuItem>
+              </PostActionsMenu>
+            </div>
+          )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <button
               type="button"
-              className={`text-sm text-muted-foreground ${isOwnProfile ? 'hover:text-primary cursor-pointer transition-colors' : ''}`}
+              className={`max-w-full truncate text-left text-[15px] text-muted-foreground ${isOwnProfile ? 'hover:text-primary cursor-pointer transition-colors' : ''}`}
               onClick={isOwnProfile ? onUsernameClick : undefined}
               disabled={!isOwnProfile}
             >
               @{profile.username}
             </button>
-            {showOnlineStatus && (
-              <>
-                <span className="text-muted-foreground">·</span>
-                <OnlineStatus
-                  userId={profile.id}
-                  isOnline={profile.is_online}
-                  lastSeen={profile.last_seen}
-                  withoutPrefix
-                />
-              </>
+            {showOnlineStatus && (profile.is_online || lastSeenAgo) && (
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[13px] text-muted-foreground">
+                {profile.is_online ? (
+                  <>
+                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                    <span>{t("time.online")}</span>
+                  </>
+                ) : (
+                  <span>{lastSeenAgo}</span>
+                )}
+              </span>
             )}
+          </div>
           </div>
         </motion.div>
       </div>
-
-      {/* Edit Button (own profile). In forum mode editing lives in the side panel. */}
-      {isOwnProfile && !forumMode && (
-        <motion.div
-          style={morphOrigin({ x: 1 })}
-          {...pressFeedback(reduceMotion)}
-          className="flex shrink-0 items-center gap-1"
-        >
-          {isEditing ? (
-            /* Editing: the studio replaces the QR shortcut here. */
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={onOpenStudio}
-              title={t("profile.studio")}
-              aria-label={t("profile.studio")}
-              className="h-9 w-9 shrink-0 rounded-xl text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
-            >
-              <Palette className="h-4 w-4" />
-            </Button>
-          ) : (
-            /* Share this profile as a QR code — beside «Изменить», as in Telegram. */
-            <ProfileQrButton profile={profile} customization={customization} isOwnProfile />
-          )}
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-9 w-9 shrink-0 rounded-xl text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
-            onClick={onEditClick}
-          >
-            {isEditing ? (
-              <span className="text-lg leading-none text-green-500">✓</span>
-            ) : (
-              <Edit2 className="h-4 w-4" />
-            )}
-          </Button>
-        </motion.div>
-      )}
-
-      {/* Guests (and service accounts, which have no actions cluster) still get
-          the QR page — it is the share affordance of a public profile. */}
-      {!isOwnProfile && !forumMode && (!currentUser || profile.is_service) && (
-        <motion.div
-          style={morphOrigin({ x: 1 })}
-          className="shrink-0"
-        >
-          <ProfileQrButton profile={profile} customization={customization} />
-        </motion.div>
-      )}
-
-      {/* Share + actions stay in the corner next to the name (as before); the
-          message/friends pair lives on its own row below. */}
-      {!isOwnProfile && currentUser && !forumMode && !profile.is_service && (
-        <motion.div
-          style={morphOrigin({ x: 1 })}
-          className="flex shrink-0 items-center gap-2"
-        >
-          <motion.div {...pressFeedback(reduceMotion)}>
-            <ProfileQrButton
-              profile={profile}
-              customization={customization}
-              className="h-8 w-8 rounded-[6px]"
-            />
-          </motion.div>
-          <PostActionsMenu
-            targetType="user"
-            targetId={profile.id}
-            reportLabel="Пожаловаться на пользователя"
-            reportTargetLabel="на пользователя"
-            triggerTitle="Действия"
-            triggerClassName="h-8 w-8 rounded-[6px] border border-border/60 bg-background/85 backdrop-blur-md hover:bg-background"
-            blockedByMe={blockedByMe}
-            onToggleBlock={onToggleBlock}
-          />
-        </motion.div>
-      )}
-
       </div>
 
-      {/* Message + friends under the identity block: the labelled button needs
-          room the corner never had. «Написать» stays the only labelled control. */}
-      {/* One action bar across the whole content width: the primary CTA
-          stretches (it anchors the row instead of floating in the middle),
-          the secondary friend toggle sits on its right edge, and the quiet
-          utilities (QR, actions) live up in the corner by the name. */}
-      {!isOwnProfile && currentUser && !forumMode && !profile.is_service && (
-        <motion.div
-          style={morphOrigin({ x: 1 })}
-          className="flex items-center gap-2"
-        >
-          <motion.div {...pressFeedback(reduceMotion)} className="min-w-0 flex-1">
-            <Button
-              variant="default"
-              size="sm"
-              onClick={onOpenMessages}
-              className="h-9 w-full justify-center gap-1.5 rounded-[6px] px-4 text-sm font-medium shadow-sm outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
-              title={t("profile.write")}
-            >
-              <MessageSquare className="h-4 w-4" />
-              <span>{t("profile.write")}</span>
-            </Button>
-          </motion.div>
-          <FriendButton
-            userId={profile.id}
-            isOwnProfile={isOwnProfile}
-            className="!h-9 !w-9 !rounded-[6px]"
-          />
-        </motion.div>
-      )}
+      <ProfileQrDialog
+        open={qrOpen}
+        onClose={() => setQrOpen(false)}
+        profile={profile}
+        design={qrDesign}
+        canEdit={false}
+        onDesignChange={handleQrDesignChange}
+      />
 
       {/* Long-press choice: live story or the avatar gallery. Portalled to the
           body and viewport-positioned — the avatar sits inside the banner's

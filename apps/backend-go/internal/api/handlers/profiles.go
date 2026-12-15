@@ -769,7 +769,8 @@ func applyProfileVisibility(p *models.User, vis privacy.ProfileVisibility, viewe
 	if vis.Filter && !isOwner {
 		p.Bio = nil
 		p.BioJSON = nil
-		p.AvatarURL = nil
+		// The avatar is NOT nil here: AvatarFor at the end of this function
+		// substitutes the owner's public avatar (or nothing when none is set).
 		p.BackgroundURL = nil
 		p.BackgroundVariant = "banner"
 		p.ThemeEnabled = false
@@ -785,9 +786,6 @@ func applyProfileVisibility(p *models.User, vis privacy.ProfileVisibility, viewe
 		p.IsOnline = false
 		p.LastSeen = nil
 	}
-	if vis.HideAvatar && !isOwner {
-		p.AvatarURL = nil
-	}
 	if vis.HideStats && !isOwner {
 		p.Garma = nil
 		p.PostCount = nil
@@ -799,9 +797,6 @@ func applyProfileVisibility(p *models.User, vis privacy.ProfileVisibility, viewe
 		p.ViewsReceivedCount = nil
 	}
 
-	if !vis.AllowsFor(cfg.AvatarVisibility, viewerID, p.ID) {
-		p.AvatarURL = nil
-	}
 	if !vis.AllowsFor(cfg.BannerVisibility, viewerID, p.ID) {
 		p.BackgroundURL = nil
 		p.BackgroundVariant = "banner"
@@ -859,4 +854,9 @@ func applyProfileVisibility(p *models.User, vis privacy.ProfileVisibility, viewe
 		p.IsOnline = false
 		p.LastSeen = nil
 	}
+
+	// Avatar: the real one, the owner's public stand-in, or nothing. Resolved
+	// last so the identity gates above already decided whether the person is
+	// hidden at all — then there is no stand-in either.
+	p.AvatarURL = vis.AvatarFor(viewerID, p.ID, p.AvatarURL)
 }

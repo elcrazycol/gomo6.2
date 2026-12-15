@@ -457,7 +457,7 @@ describe("Profile", () => {
     expect(screen.queryByText(/Достижения/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Записи" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Подарки/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/^Подписчики/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Люди/)).not.toBeInTheDocument();
     // Neither threads nor wall content are visible, so «Всё» must not offer an
     // empty stream.
     expect(screen.queryByRole("button", { name: "Всё" })).not.toBeInTheDocument();
@@ -514,9 +514,9 @@ describe("Profile", () => {
       expect(screen.getByText("Стена")).toBeInTheDocument();
     });
 
-    // Lists not hidden → the single subscribers tab shows (it hosts both lists).
+    // Lists not hidden → the «Люди» tab shows (it hosts both lists).
     expect(screen.getByText("Стена")).toBeInTheDocument();
-    expect(screen.getByText(/^Подписчики/)).toBeInTheDocument();
+    expect(screen.getByText(/^Люди/)).toBeInTheDocument();
     // The subscriptions list is reachable only through the in-panel toggle, so
     // its label is not rendered while the tab is closed.
     expect(screen.queryByText(/^Подписки/)).not.toBeInTheDocument();

@@ -87,7 +87,7 @@ interface TabDef {
  * icon + label. The active strip (shared layoutId) slides between tabs along
  * the bottom edge and the label width animates open — delayed so the text
  * unfolds after the strip lands — then collapses when switching away. */
-const TabButton = ({ tab, active, onClick, hideIndicator = false }: { tab: TabDef; active: boolean; onClick: () => void; hideIndicator?: boolean }) => {
+const TabButton = ({ tab, active, onClick, hideIndicator = false, indicatorId }: { tab: TabDef; active: boolean; onClick: () => void; hideIndicator?: boolean; indicatorId: string }) => {
   const Icon = tab.icon;
   const reduceMotion = useReducedMotion();
   return (
@@ -102,9 +102,13 @@ const TabButton = ({ tab, active, onClick, hideIndicator = false }: { tab: TabDe
     >
       {active && !hideIndicator && (
         <motion.span
-          layoutId="profile-tabs-indicator"
+          // A fresh id per profile: entering a profile must paint the line
+          // under the first tab immediately, not fly it in from the previous
+          // profile's tab position (which is what a shared layoutId did).
+          layoutId={indicatorId}
+          initial={false}
           className="absolute bottom-0 left-2 right-2 h-[2.5px] rounded-full bg-gradient-to-r from-primary to-accent"
-          transition={SPRING.snappy}
+          transition={{ type: "tween", duration: 0.2, ease: EASE_OUT_EXPO }}
         />
       )}
       <Icon className="relative z-10 h-4 w-4 shrink-0" />
@@ -137,12 +141,14 @@ const GroupTabButton = ({
   open,
   onClick,
   hideIndicator = false,
+  indicatorId,
 }: {
   label: string;
   active: boolean;
   open: boolean;
   onClick: () => void;
   hideIndicator?: boolean;
+  indicatorId: string;
 }) => {
   const Icon = Layers;
   const reduceMotion = useReducedMotion();
@@ -164,9 +170,10 @@ const GroupTabButton = ({
     >
       {active && !hideIndicator && (
         <motion.span
-          layoutId="profile-tabs-indicator"
+          layoutId={indicatorId}
+          initial={false}
           className="absolute bottom-0 left-2 right-2 h-[2.5px] rounded-full bg-gradient-to-r from-primary to-accent"
-          transition={SPRING.snappy}
+          transition={{ type: "tween", duration: 0.2, ease: EASE_OUT_EXPO }}
         />
       )}
       <Icon className="relative z-10 h-4 w-4 shrink-0" />
@@ -182,14 +189,15 @@ const GroupTabButton = ({
   );
 };
 
-// Subscribers tab button (people who follow this user). The list itself loads
-// lazily inside the tab — the bar deliberately carries no counter: it would pop
+// People tab: subscribers AND subscriptions live behind it (the panel has its
+// own segment control). The bar deliberately carries no counter — it would pop
 // in only after the tab has been opened once and then stay stale until reload.
-const SubscribersTabButton = ({ activeTab, onClick, hideIndicator = false }: { activeTab: string; onClick: () => void; hideIndicator?: boolean }) => {
+const SubscribersTabButton = ({ activeTab, onClick, hideIndicator = false, indicatorId }: { activeTab: string; onClick: () => void; hideIndicator?: boolean; indicatorId: string }) => {
   const { t } = useTranslation();
   return (
     <TabButton
-      tab={{ key: "subscribers", icon: Users, label: t("profile.subscribers") }}
+      indicatorId={indicatorId}
+      tab={{ key: "subscribers", icon: Users, label: t("profile.people") }}
       active={activeTab === 'subscribers'}
       onClick={onClick}
       hideIndicator={hideIndicator}
@@ -643,6 +651,9 @@ export function ProfileTabs({
   // without the content sliding across the screen. The body is keyed by tab +
   // album, so a swap mounts a fresh motion element and its `initial` runs.
   const bodyKey = `${activeTab}:${selectedAlbumId ?? "all"}`;
+  // One shared layout id per profile: tab switches inside a profile still slide,
+  // but a different profile starts a new element (no fly-in on entry).
+  const indicatorId = `profile-tabs-indicator-${userId}`;
   // The previous position is kept in a ref and updated AFTER the render that
   // mounts the new body, so that render still knows which way it travelled.
   const previousPositionRef = useRef(activeTab);
@@ -713,6 +724,7 @@ export function ProfileTabs({
               single visible section needs no switcher and stays a plain tab. */}
           {subTabs.length > 1 && (
             <GroupTabButton
+              indicatorId={indicatorId}
               label={t("profile.allContent")}
               active={inGroup}
               open={subTabsOpen}
@@ -727,6 +739,7 @@ export function ProfileTabs({
           )}
           {subTabs.length === 1 && (
             <TabButton
+              indicatorId={indicatorId}
               tab={subTabs[0]}
               active={activeTab === subTabs[0].key}
               onClick={() => switchTab(subTabs[0].key)}
@@ -735,6 +748,7 @@ export function ProfileTabs({
           )}
           {canViewAchievements && (
             <TabButton
+              indicatorId={indicatorId}
               tab={{
                 key: "achievements",
                 icon: Trophy,
@@ -747,6 +761,7 @@ export function ProfileTabs({
           )}
           {canViewGifts && (
             <TabButton
+              indicatorId={indicatorId}
               tab={{
                 key: "gifts",
                 icon: Gift,
@@ -759,6 +774,7 @@ export function ProfileTabs({
           )}
           {canViewSubscriptions && (
             <SubscribersTabButton
+              indicatorId={indicatorId}
               activeTab={activeTab}
               onClick={() => switchTab('subscribers')}
               hideIndicator={!!scrubKey}

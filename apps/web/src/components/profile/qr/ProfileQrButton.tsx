@@ -19,22 +19,19 @@ export interface ProfileQrButtonProps {
 }
 
 /**
- * Trigger for the QR page plus the owner-only persistence of its design.
- *
- * The skin lives on the profile (profile_customization.qr_color / qr_emoji_id),
- * so a visitor sees the owner's card. The owner's picks are saved immediately —
- * optimistic, rolled back with a toast if the write fails — and the profile
- * caches are invalidated so the next visit (and every other viewer) reads the
- * new value.
+ * QR design state + owner-only persistence. Split out so the profile header can
+ * open the same dialog from its «⋯» menu instead of rendering a separate button.
  */
-export function ProfileQrButton({ profile, customization, isOwnProfile = false, className }: ProfileQrButtonProps) {
+export function useQrDesign(
+  profile: QrProfileLike,
+  customization: QrCustomizationLike | null | undefined,
+  isOwnProfile: boolean,
+) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
   const [design, setDesign] = useState<QrDesign>(() => qrDesignFromCustomization(customization));
 
-  // The profile row can be re-read while the button stays mounted (privacy,
-  // another tab's edit, the page's own reload) — follow the server. Primitive
-  // deps so a re-render with an equal customization does not reset the state.
+  // The profile row can be re-read while the dialog stays mounted (privacy,
+  // another tab's edit, the page's own reload) — follow the server.
   const ownerColor = customization?.qr_color ?? null;
   const ownerEmojiId = customization?.qr_emoji_id ?? null;
   useEffect(() => {
@@ -62,6 +59,23 @@ export function ProfileQrButton({ profile, customization, isOwnProfile = false, 
     },
     [design, isOwnProfile, profile.id, t],
   );
+
+  return { design, handleDesignChange };
+}
+
+/**
+ * Trigger for the QR page plus the owner-only persistence of its design.
+ *
+ * The skin lives on the profile (profile_customization.qr_color / qr_emoji_id),
+ * so a visitor sees the owner's card. The owner's picks are saved immediately —
+ * optimistic, rolled back with a toast if the write fails — and the profile
+ * caches are invalidated so the next visit (and every other viewer) reads the
+ * new value.
+ */
+export function ProfileQrButton({ profile, customization, isOwnProfile = false, className }: ProfileQrButtonProps) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const { design, handleDesignChange } = useQrDesign(profile, customization, isOwnProfile);
 
   return (
     <>

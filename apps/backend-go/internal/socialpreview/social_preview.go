@@ -16,6 +16,7 @@ import (
 	"github.com/gomo6/backend/internal/textutil"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gomo6/backend/internal/mediaurl"
 	"github.com/gomo6/backend/internal/middleware"
 	"github.com/gomo6/backend/internal/publicid"
 )
@@ -272,7 +273,8 @@ func (h *Service) resolveWallPost(c *gin.Context, postID string) *ogMeta {
 SELECT p.title, p.content, p.image_url, p.attachments,
        u.username, COALESCE(u.display_name, ''), COALESCE(u.avatar_url, ''),
        COALESCE(ps.private_profile, false), COALESCE(ps.private_hide_wall, false),
-       COALESCE(author_ps.private_hide_avatar, false)
+       COALESCE(author_ps.private_hide_avatar, false),
+       COALESCE(author_ps.visibility->>'public_avatar_url', '')
 FROM profile_wall_posts p
 LEFT JOIN users u ON u.id = p.author_id
 LEFT JOIN privacy_settings ps ON ps.user_id = p.user_id
@@ -281,12 +283,12 @@ WHERE p.` + col + ` = $1`
 
 	var title, content, imageURL, authorAvatar sql.NullString
 	var attachments []byte
-	var username, displayName string
+	var username, displayName, publicAvatarURL string
 	var privateProfile, hideWall, hideAuthorAvatar bool
 	err := h.db.QueryRowContext(c.Request.Context(), q, val).Scan(
 		&title, &content, &imageURL, &attachments,
 		&username, &displayName, &authorAvatar,
-		&privateProfile, &hideWall, &hideAuthorAvatar,
+		&privateProfile, &hideWall, &hideAuthorAvatar, &publicAvatarURL,
 	)
 	if err != nil {
 		return nil
@@ -321,8 +323,9 @@ WHERE p.` + col + ` = $1`
 		ImageBucket:  "wall",
 	}
 	if hideAuthorAvatar {
-		// Respect the author's private_hide_avatar toggle in the card header.
-		meta.AuthorAvatar = ""
+		// Respect the author's private_hide_avatar toggle in the card header:
+		// the public avatar stands in for the real one.
+		meta.AuthorAvatar = safePublicAvatar(publicAvatarURL)
 	}
 	if img := firstImageFromAttachments(attachments); img != "" {
 		meta.ImageURL = img
@@ -351,16 +354,17 @@ func (h *Service) resolveProfile(c *gin.Context, userID string) *ogMeta {
 	q := `
 SELECT COALESCE(u.display_name, ''), u.username, COALESCE(u.avatar_url, ''),
        COALESCE(u.bio, ''), COALESCE(u.is_anonymous, false),
-       COALESCE(ps.private_profile, false), COALESCE(ps.private_hide_avatar, false)
+       COALESCE(ps.private_profile, false), COALESCE(ps.private_hide_avatar, false),
+       COALESCE(ps.visibility->>'public_avatar_url', '')
 FROM users u
 LEFT JOIN privacy_settings ps ON ps.user_id = u.id
 WHERE u.` + col + ` = $1`
 
-	var displayName, username, avatarURL, bio string
+	var displayName, username, avatarURL, bio, publicAvatarURL string
 	var isAnonymous, privateProfile, hideAvatar bool
 	err := h.db.QueryRowContext(c.Request.Context(), q, val).Scan(
 		&displayName, &username, &avatarURL, &bio, &isAnonymous,
-		&privateProfile, &hideAvatar,
+		&privateProfile, &hideAvatar, &publicAvatarURL,
 	)
 	if err != nil {
 		return nil
@@ -386,9 +390,16 @@ WHERE u.` + col + ` = $1`
 		BodyContent: bio,
 		CTA:         "Открыть профиль",
 	}
-	if !hideAvatar {
-		meta.ImageURL = avatarURL
-		meta.AuthorAvatar = avatarURL
+	// A hidden avatar is replaced by the owner's public avatar, so the card
+	// still shows the face they chose for strangers (and nothing at all when
+	// they chose none).
+	cardAvatar := avatarURL
+	if hideAvatar {
+		cardAvatar = safePublicAvatar(publicAvatarURL)
+	}
+	if cardAvatar != "" {
+		meta.ImageURL = cardAvatar
+		meta.AuthorAvatar = cardAvatar
 	}
 	return meta
 }
@@ -403,7 +414,8 @@ func (h *Service) resolveThread(c *gin.Context, slug, threadID string) *ogMeta {
 SELECT t.title, t.content, t.image_url, t.image_urls, t.attachments,
        COALESCE(u.display_name, ''), COALESCE(u.username, ''), COALESCE(u.avatar_url, ''),
        COALESCE(b.visibility, 'public'), COALESCE(author_ps.private_hide_avatar, false),
-       COALESCE(author_ps.private_profile, false), COALESCE(author_ps.private_hide_threads, true)
+       COALESCE(author_ps.private_profile, false), COALESCE(author_ps.private_hide_threads, true),
+       COALESCE(author_ps.visibility->>'public_avatar_url', '')
 FROM threads t
 LEFT JOIN users u ON u.id = t.user_id
 LEFT JOIN boards b ON t.board_id = b.id
@@ -412,13 +424,13 @@ WHERE t.` + col + ` = $1 AND b.slug = $2`
 
 	var title, content, imageURL, authorAvatar sql.NullString
 	var imageURLs, attachments []byte
-	var displayName, username string
+	var displayName, username, publicAvatarURL string
 	var boardVisibility string
 	var hideAuthorAvatar, authorPrivate, authorHideThreads bool
 	err := h.db.QueryRowContext(c.Request.Context(), q, val, slug).Scan(
 		&title, &content, &imageURL, &imageURLs, &attachments,
 		&displayName, &username, &authorAvatar, &boardVisibility, &hideAuthorAvatar,
-		&authorPrivate, &authorHideThreads,
+		&authorPrivate, &authorHideThreads, &publicAvatarURL,
 	)
 	if err != nil {
 		return nil
@@ -457,8 +469,8 @@ WHERE t.` + col + ` = $1 AND b.slug = $2`
 	}
 	if hideAuthorAvatar {
 		// Respect the author's private_hide_avatar toggle (crawlers are
-		// guests, never the author or a friend).
-		meta.AuthorAvatar = ""
+		// guests, never the author or a friend): the public avatar stands in.
+		meta.AuthorAvatar = safePublicAvatar(publicAvatarURL)
 	}
 	meta.ImageURL = firstImageCandidate(imageURL.String, imageURLs, attachments)
 	if meta.ImageURL == "" {
@@ -701,6 +713,17 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+// safePublicAvatar returns the owner's public avatar key when it is safe stored
+// media, or "" otherwise. Crawlers are guests, so this is what a link preview
+// shows in place of a hidden avatar.
+func safePublicAvatar(key string) string {
+	key = strings.TrimSpace(key)
+	if key == "" || !mediaurl.IsAllowed(key) {
+		return ""
+	}
+	return key
 }
 
 // ── HTML template ────────────────────────────────────────────────────────────

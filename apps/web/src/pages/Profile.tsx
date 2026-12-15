@@ -12,6 +12,7 @@ import { ProcessedContent } from "@/components/ProcessedContent";
 import { SpotifyNowPlaying } from "@/components/SpotifyNowPlaying";
 import { useUserRealtimeStatus } from "@/hooks/useRealtimeStatus";
 import { dispatchProfileCacheInvalidate, getProfileCustomization, type ProfileCustomization } from "@/utils/profileCustomization";
+import { PROFILE_CACHE_INVALIDATE_EVENT } from "@/utils/profileCacheEvents";
 import type { ProfileBackgroundVariant } from "@/utils/profileBackground";
 import { isValidThemeTokens, applyProfileThemeTokens } from "@/utils/profileTheme";
 import { getCurrentUserMeta } from "@/utils/currentUserMeta";
@@ -130,7 +131,6 @@ const Profile = () => {
   // H3 (security audit): hide toggles default to FALSE, matching the new DB
   // defaults (migrations 082/083) — a missing value means "visible", not
   // "hidden", for public profiles.
-  const [privateHideAvatar, setPrivateHideAvatar] = useState(false);
   const [privateHideWall, setPrivateHideWall] = useState(false);
   const [privateHideThreads, setPrivateHideThreads] = useState(true);
   const [privateHideStats, setPrivateHideStats] = useState(false);
@@ -304,7 +304,6 @@ const Profile = () => {
           ...(privacyData.stats_visibility || {}),
         });
         setPrivateProfile(privacyData.private_profile ?? false);
-        setPrivateHideAvatar(privacyData.private_hide_avatar ?? false);
         setPrivateHideWall(privacyData.private_hide_wall ?? false);
         setPrivateHideThreads(privacyData.private_hide_threads ?? true);
         setPrivateHideStats(privacyData.private_hide_stats ?? false);
@@ -604,7 +603,6 @@ const Profile = () => {
       isAnimatedAvatarUrl(profileAvatarOrigin.src) ||
       isAnimatedAvatarUrl(avatarSrc) ||
       !privacyChecked ||
-      (isNonFriendOnPrivate && privateHideAvatar) ||
       entryMorphStartedForRef.current === location.key
     ) return;
 
@@ -633,7 +631,6 @@ const Profile = () => {
     prefersReducedMotion,
     profile?.id,
     avatarSrc,
-    privateHideAvatar,
     privacyChecked,
     isNonFriendOnPrivate,
     location.key,
@@ -793,6 +790,9 @@ const Profile = () => {
     editing.isEditing || bgVariant === "banner" || bgVariant === "card";
   // The "card" variant folds the header + stats into one card over the image.
   const cardVariantActive = bgVariant === 'card' && !!bgUrl && !editing.isEditing;
+  // The banner variant renders the bio inside the header card, so the body
+  // below the tabs must not repeat it.
+  const heroBio = showBannerStrip && !cardVariantActive && !editing.isEditing && Boolean(profile?.bio);
 
   // Forum layout styling — the main column becomes a stack of the same panels
   // as the side column; the owner's background is rendered as a blurred
@@ -802,6 +802,21 @@ const Profile = () => {
   const statsSummaryAllowed = (() => {
     return isOwnProfile || (showProfileStats && canViewSection(privateHideStats));
   })();
+
+  // A profile edit elsewhere (or the owner changing privacy from their own
+  // device) reaches this open page through the server's "profile_updated"
+  // broadcast → profile-cache:invalidate. Re-read the row so the header avatar
+  // (real or the owner's public stand-in), nickname and appearance change now
+  // instead of after a cache TTL. The event carries the changed user id.
+  useEffect(() => {
+    const onInvalidate = (event: Event) => {
+      const changed = (event as CustomEvent<{ userId?: string }>).detail?.userId;
+      if (changed && resolvedUserId && changed !== resolvedUserId) return;
+      void loadProfile();
+    };
+    window.addEventListener(PROFILE_CACHE_INVALIDATE_EVENT, onInvalidate);
+    return () => window.removeEventListener(PROFILE_CACHE_INVALIDATE_EVENT, onInvalidate);
+  }, [loadProfile, resolvedUserId]);
 
   // The profile paints as soon as its row is loaded (the header loading bar
   // covers the wait); the parallel reads (privacy, friendship, achievements,
@@ -816,7 +831,7 @@ const Profile = () => {
       profile={profile}
       isOwnProfile={isOwnProfile}
       isEditing={editing.isEditing}
-      avatarVisible={canViewSection(privateHideAvatar)}
+      avatarVisible={Boolean(avatarUrl)}
       avatarUrl={avatarUrl}
       avatarUploading={editing.avatarUploading}
       avatarUploadPercent={editing.avatarUploadPercent}
@@ -845,7 +860,6 @@ const Profile = () => {
       storyCloseFriends={storyCloseFriends}
       onOpenStories={openProfileStories}
       onAddStory={addProfileStory}
-      onOpenStudio={() => navigate("/settings/prof-studio")}
     />
   ) : null;
 
@@ -982,7 +996,7 @@ const Profile = () => {
                       <ForumProfilePanel
                         profile={profile}
                         isOwnProfile={isOwnProfile}
-                        avatarVisible={canViewSection(privateHideAvatar)}
+                        avatarVisible={Boolean(avatarUrl)}
                         avatarUrl={avatarUrl}
                         currentUser={currentUser}
                         canViewSubscriptions={canViewSection(privateHideFriends)}
@@ -1022,7 +1036,7 @@ const Profile = () => {
               duration: prefersReducedMotion ? 0 : forumMode ? 0.2 : 0.12,
               ease: EASE_OUT_EXPO,
             }}
-            className={forumMode ? "space-y-3" : "space-y-6"}
+            className={forumMode ? "space-y-3" : "space-y-4"}
           >
           {forumMode ? (
             <>
@@ -1072,12 +1086,10 @@ const Profile = () => {
               </div>
             </div>
           ) : showBannerStrip ? (
-            // Full-bleed and flush under the app header: the band reaches the
-            // screen edges and swallows the page's top padding, while the
-            // identity block keeps its own px-4 so the avatar/name stay aligned
-            // with the rest of the column.
-            <div className="relative -mx-4 -mt-4 -mb-2 overflow-hidden sm:mx-0">
-              <div className={`relative h-24 sm:h-28 w-full ${bgUrl ? "bg-cover bg-center" : ""}`} style={bgUrl ? { backgroundImage: `url("${bgUrl}")` } : undefined}>
+            // One card: cover, identity and bio read as a single profile header
+            // (X-style) instead of a floating banner with the name on the page.
+            <div className="relative -mx-4 -mt-4 overflow-hidden sm:mx-0">
+              <div className={`relative h-24 sm:h-32 w-full ${bgUrl ? "bg-cover bg-center" : ""}`} style={bgUrl ? { backgroundImage: `url("${bgUrl}")` } : undefined}>
                 {!bgUrl && (
                   <SeededPattern
                     seedKey={bannerSeedKey}
@@ -1086,9 +1098,9 @@ const Profile = () => {
                 )}
                 {/* The same scrims as the profile view: the banner must read
                     identically while editing (and keep the identity legible). */}
-                {bgUrl && <div className="absolute inset-x-0 top-0 h-24 sm:h-28 bg-gradient-to-b from-black/45 via-black/20 to-transparent" aria-hidden="true" />}
+                {bgUrl && <div className="absolute inset-x-0 top-0 h-24 sm:h-32 bg-gradient-to-b from-black/45 via-black/20 to-transparent" aria-hidden="true" />}
                 <div
-                  className="pointer-events-none absolute inset-x-0 top-0 h-24 sm:h-28"
+                  className="pointer-events-none absolute inset-x-0 top-0 h-24 sm:h-32"
                   style={{ backgroundImage: 'linear-gradient(to top, rgba(0,0,0,0.65) 0%, rgba(0,0,0,0.35) 24%, transparent 58%)' }}
                   aria-hidden="true"
                 />
@@ -1132,13 +1144,18 @@ const Profile = () => {
                   </div>
                 )}
               </div>
-              {/* Generative banner is always dark art: flip the identity block
-                  to light text so it stays readable in light themes.
-                  Uploaded photos keep the viewer's own theme. */}
               {/* Above the band's background picker (z-10) so the avatar,
-                  name and the actions stay clickable in the overlap zone. */}
-              <div className={`relative z-20 -mt-8 sm:-mt-10 px-4${bgUrl ? "" : " seeded-scope-dark-text"}`}>
+                  name and the actions stay clickable in the overlap zone. The
+                  avatar alone overlaps the cover (its own negative margin); the
+                  identity and the bio sit on the card surface, so text keeps the
+                  theme's contrast in both light and dark. */}
+              <div className="relative z-20 px-4 pb-3 pt-0 sm:px-0">
                 {headerElement}
+                {heroBio && (
+                  <div className="mt-3 text-[15px] leading-relaxed">
+                    <ProcessedContent content={profile.bio as string} contentJson={(profile as { bio_json?: unknown }).bio_json} currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
+                  </div>
+                )}
               </div>
             </div>
           ) : (
@@ -1157,6 +1174,7 @@ const Profile = () => {
             >
               <ProfileEditPanel
                 isOwnProfile={isOwnProfile}
+                onOpenStudio={() => navigate("/settings/prof-studio")}
                 profile={profile}
                 bio={editing.bio}
                 bioJson={editing.bioJson}
@@ -1183,7 +1201,7 @@ const Profile = () => {
                 <ProfileStats profile={profile} show onOpenWall={() => setActiveTab('wall')} />
               )}
 
-              {profile.bio && !isNonFriendOnPrivate && (
+              {profile.bio && !isNonFriendOnPrivate && !heroBio && (
                 <div className="text-sm">
   <ProcessedContent content={profile.bio} contentJson={(profile as { bio_json?: unknown }).bio_json} currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
                 </div>

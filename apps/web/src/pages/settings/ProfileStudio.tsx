@@ -1,8 +1,8 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "@/integrations/api/compat";
 import { toast } from "sonner";
-import { ArrowLeft, Check, Loader2, Palette, RefreshCw } from "lucide-react";
+import { ArrowLeft, Check, Loader2, Palette, QrCode, RefreshCw } from "lucide-react";
 import { PentagramLoader } from "@/components/PentagramLoader";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
@@ -17,6 +17,8 @@ import {
   type ThemeVariant,
 } from "@/utils/profileTheme";
 import { ProfileStudioPreview } from "./ProfileStudioPreview";
+import { ProfileQrDialog } from "@/components/profile/qr/ProfileQrDialog";
+import { useQrDesign } from "@/components/profile/qr/ProfileQrButton";
 import { UsernameEditor } from "./UsernameEditor";
 
 /**
@@ -78,10 +80,18 @@ const ProfileStudio = () => {
   const [backgroundUrl, setBackgroundUrl] = useState<string | null>(null);
   const [themeEnabled, setThemeEnabled] = useState(false);
   const [themeTokens, setThemeTokens] = useState<ThemeTokenMap | null>(null);
+  const [qrCustomization, setQrCustomization] = useState<{ qr_color?: string | null; qr_emoji_id?: string | null }>({});
+  const [qrOpen, setQrOpen] = useState(false);
 
   const [variants, setVariants] = useState<ThemeVariant[]>([]);
   const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
+
+  const qrProfile = useMemo(
+    () => ({ id: userId ?? "", public_id: profile.public_id, username: profile.username, display_name: profile.display_name }),
+    [userId, profile.public_id, profile.username, profile.display_name],
+  );
+  const { design: qrDesign, handleDesignChange: handleQrDesignChange } = useQrDesign(qrProfile, qrCustomization, true);
 
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved">("idle");
   const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -124,6 +134,10 @@ const ProfileStudio = () => {
           if (typeof d.username_css === "string") setUsernameCss(d.username_css);
           if (typeof d.background_url === "string") setBackgroundUrl(d.background_url);
           if (typeof d.theme_enabled === "boolean") setThemeEnabled(d.theme_enabled);
+          setQrCustomization({
+            qr_color: typeof d.qr_color === "string" ? d.qr_color : null,
+            qr_emoji_id: typeof d.qr_emoji_id === "string" ? d.qr_emoji_id : null,
+          });
           if (d.theme_tokens && isValidThemeTokens(d.theme_tokens)) {
             setThemeTokens(d.theme_tokens as ThemeTokenMap);
           }
@@ -303,9 +317,18 @@ const ProfileStudio = () => {
           <ArrowLeft className="h-[18px] w-[18px]" />
         </button>
         <h1 className="text-base font-semibold tracking-tight">Студия профиля</h1>
+        <button
+          type="button"
+          onClick={() => setQrOpen(true)}
+          title="QR-код профиля"
+          aria-label="QR-код профиля"
+          className="ml-auto grid h-9 w-9 place-items-center text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+        >
+          <QrCode className="h-[18px] w-[18px]" />
+        </button>
         <span
           aria-live="polite"
-          className="ml-auto inline-flex items-center gap-1.5 text-xs text-muted-foreground"
+          className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
         >
           {saveState === "saving" && (
             <>
@@ -416,6 +439,15 @@ const ProfileStudio = () => {
           )}
         </section>
       )}
+
+      <ProfileQrDialog
+        open={qrOpen}
+        onClose={() => setQrOpen(false)}
+        profile={qrProfile}
+        design={qrDesign}
+        canEdit
+        onDesignChange={handleQrDesignChange}
+      />
     </main>
   );
 };
