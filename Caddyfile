@@ -80,9 +80,22 @@
 	}
 
 	# ── Logging ────────────────────────────────────────────────────────────
+	# Access logs keep method/path/status/latency but never the client address:
+	# the raw IP is not stored anywhere, and proxy headers often carry it too.
 	log {
 		output stdout
-		format json
+		format filter {
+			wrap json
+			fields {
+				request>remote_ip delete
+				request>client_ip delete
+				request>headers>X-Forwarded-For delete
+				request>headers>X-Real-Ip delete
+				request>headers>Cf-Connecting-Ip delete
+				request>headers>Forwarded delete
+				request>headers>True-Client-Ip delete
+			}
+		}
 	}
 
 	# ── Documentation (docs.* subdomain) ──────────────────────────────────

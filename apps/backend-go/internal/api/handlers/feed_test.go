@@ -166,6 +166,8 @@ func TestGetUserFeed_AnonymousPassesNull(t *testing.T) {
 		WithArgs(nil, 10, nil, nil, nil).
 		WillReturnRows(rows)
 
+	expectPrivacyBatch(mock)
+
 	handler.GetUserFeed(c)
 
 	if w.Code != http.StatusOK {

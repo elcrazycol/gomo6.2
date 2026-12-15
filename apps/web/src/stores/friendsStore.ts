@@ -49,6 +49,13 @@ interface FriendsStore {
    *  against showing a previous profile's list while the next one loads). */
   profileSubscribersFor: string | null;
   profileSubscriptionsFor: string | null;
+  /** Per-list request state. The panel renders skeletons while loading and a
+   *  retry on error — the old code returned null and could leave the previous
+   *  profile's rows on screen after a failure. */
+  profileSubscribersLoading: boolean;
+  profileSubscriptionsLoading: boolean;
+  profileSubscribersError: boolean;
+  profileSubscriptionsError: boolean;
   friendStatusMap: Record<string, { status: FriendStatus; followsYou?: boolean }>;
   isLoading: boolean;
 
@@ -99,6 +106,10 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
   profileSubscriptions: [],
   profileSubscribersFor: null,
   profileSubscriptionsFor: null,
+  profileSubscribersLoading: false,
+  profileSubscriptionsLoading: false,
+  profileSubscribersError: false,
+  profileSubscriptionsError: false,
   friendStatusMap: {},
   isLoading: false,
 
@@ -144,46 +155,60 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
   },
 
   fetchProfileSubscribers: async (userId: string) => {
-    const { data: { session } } = await api.auth.getSession();
-    if (!session?.user) {
-      set({ profileSubscribers: [], profileSubscribersFor: userId, isLoading: false });
-      return;
-    }
-    set({ isLoading: true });
+    if (!userId) return;
+    // Readable by guests too when the owner's privacy allows everyone; the
+    // endpoint is optional-auth and applies the same gate either way.
+    const switching = get().profileSubscribersFor !== userId;
+    // Claim the target BEFORE the request so a late answer for a profile the
+    // viewer already left cannot overwrite the current one, and drop the old
+    // rows when switching (a failed load must never leave the previous
+    // profile's followers on screen).
+    set({
+      profileSubscribersFor: userId,
+      profileSubscribersLoading: true,
+      profileSubscribersError: false,
+      ...(switching ? { profileSubscribers: [] } : {}),
+    });
     const { begin, end } = useLoadingBarStore.getState();
     begin();
     try {
       const resp = await apiRequest(`/api/v1/friends/subscribers?user_id=${userId}`);
-      if (resp.success) {
-        set({ profileSubscribers: resp.data || [] });
-      }
+      if (get().profileSubscribersFor !== userId) return;
+      if (resp?.success) set({ profileSubscribers: resp.data || [] });
+      else set({ profileSubscribers: [], profileSubscribersError: true });
     } catch {
-      // Silent
+      if (get().profileSubscribersFor === userId) {
+        set({ profileSubscribers: [], profileSubscribersError: true });
+      }
     } finally {
       end();
-      set({ isLoading: false, profileSubscribersFor: userId });
+      if (get().profileSubscribersFor === userId) set({ profileSubscribersLoading: false });
     }
   },
 
   fetchProfileSubscriptions: async (userId: string) => {
-    const { data: { session } } = await api.auth.getSession();
-    if (!session?.user) {
-      set({ profileSubscriptions: [], profileSubscriptionsFor: userId, isLoading: false });
-      return;
-    }
-    set({ isLoading: true });
+    if (!userId) return;
+    const switching = get().profileSubscriptionsFor !== userId;
+    set({
+      profileSubscriptionsFor: userId,
+      profileSubscriptionsLoading: true,
+      profileSubscriptionsError: false,
+      ...(switching ? { profileSubscriptions: [] } : {}),
+    });
     const { begin, end } = useLoadingBarStore.getState();
     begin();
     try {
       const resp = await apiRequest(`/api/v1/friends/subscriptions?user_id=${userId}`);
-      if (resp.success) {
-        set({ profileSubscriptions: resp.data || [] });
-      }
+      if (get().profileSubscriptionsFor !== userId) return;
+      if (resp?.success) set({ profileSubscriptions: resp.data || [] });
+      else set({ profileSubscriptions: [], profileSubscriptionsError: true });
     } catch {
-      // Silent
+      if (get().profileSubscriptionsFor === userId) {
+        set({ profileSubscriptions: [], profileSubscriptionsError: true });
+      }
     } finally {
       end();
-      set({ isLoading: false, profileSubscriptionsFor: userId });
+      if (get().profileSubscriptionsFor === userId) set({ profileSubscriptionsLoading: false });
     }
   },
 

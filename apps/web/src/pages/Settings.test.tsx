@@ -13,7 +13,6 @@ vi.mock("@/components/settings/AppearanceSection", () => ({
   AppearanceSection: () => <div>APPEARANCE</div>,
   resolveAppearanceSubView: () => "themes",
 }));
-vi.mock("@/components/settings/PrivacySection", () => ({ PrivacySection: () => <div>PRIVACY</div> }));
 vi.mock("@/components/settings/SecuritySection", () => ({ SecuritySection: () => <div>SECURITY</div> }));
 vi.mock("@/components/settings/ProfileSection", () => ({ ProfileSection: () => <div>PROFILE</div> }));
 vi.mock("@/components/settings/IntegrationsSection", () => ({ IntegrationsSection: () => <div>INTEGRATIONS</div> }));
@@ -43,10 +42,10 @@ beforeEach(() => {
 
 describe("Settings shell", () => {
   it("renders the sidebar with every section on a desktop window", async () => {
-    renderAt("/settings/privacy");
+    renderAt("/settings/security");
 
     await waitFor(() => {
-      expect(screen.getByText("PRIVACY")).toBeInTheDocument();
+      expect(screen.getByText("SECURITY")).toBeInTheDocument();
     });
 
     for (const label of ["Профиль", "Внешний вид", "Уведомления", "Приватность", "Безопасность", "Интеграции"]) {
@@ -81,16 +80,16 @@ describe("Settings shell", () => {
       expect(screen.getByRole("button", { name: /Приватность/ })).toBeInTheDocument();
     });
     // The hub lists sections with their descriptions, it does not open one.
-    expect(screen.queryByText("PRIVACY")).not.toBeInTheDocument();
+    expect(screen.queryByText("SECURITY")).not.toBeInTheDocument();
     expect(screen.getByText("Кто видит ваш профиль и данные")).toBeInTheDocument();
   });
 
   it("drills into a section on a narrow window with a back link", async () => {
     setWidth(600);
-    renderAt("/settings/privacy");
+    renderAt("/settings/security");
 
     await waitFor(() => {
-      expect(screen.getByText("PRIVACY")).toBeInTheDocument();
+      expect(screen.getByText("SECURITY")).toBeInTheDocument();
     });
     expect(screen.getByRole("button", { name: /Назад/ })).toBeInTheDocument();
   });

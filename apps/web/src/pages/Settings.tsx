@@ -6,7 +6,6 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { api } from "@/integrations/api/compat";
 import { PentagramLoader } from "@/components/PentagramLoader";
 import { AppearanceSection, resolveAppearanceSubView } from "@/components/settings/AppearanceSection";
-import { PrivacySection } from "@/components/settings/PrivacySection";
 import { SecuritySection } from "@/components/settings/SecuritySection";
 import { ProfileSection } from "@/components/settings/ProfileSection";
 import { IntegrationsSection } from "@/components/settings/IntegrationsSection";
@@ -103,11 +102,14 @@ const Settings = () => {
   const appearance = useAppearanceSettings(userId);
   const activeSection = getSettingsSection(section);
 
+  // Privacy is a standalone page with its own layout and save model.
+  const sectionPath = (id: string) => (id === "privacy" ? "/settings/privacy" : `/settings/${id}`);
+
   const goToEntry = (entry: SearchEntry) => {
     const params = new URLSearchParams(location.search);
     if (entry.view) params.set("view", entry.view);
     const search = params.toString() ? `?${params.toString()}` : "";
-    const target = `/settings/${entry.section}${search}`;
+    const target = `${sectionPath(entry.section)}${search}`;
     if (location.pathname !== `/settings/${entry.section}`) navigate(target);
     if (entry.anchor) {
       window.setTimeout(() => {
@@ -161,7 +163,7 @@ const Settings = () => {
                 initial="hidden"
                 animate="show"
                 variants={whisperRowVariants(index)}
-                onClick={() => navigate(`/settings/${item.id}${location.search}`)}
+                onClick={() => navigate(`${sectionPath(item.id)}${location.search}`)}
                 className="group flex w-full items-center gap-3.5 rounded-2xl border border-border/60 bg-card/60 px-4 py-4 text-left backdrop-blur-xl transition-colors hover:bg-foreground/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
               >
                 <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary ring-1 ring-inset ring-primary/15">
@@ -222,7 +224,7 @@ const Settings = () => {
                     key={item.id}
                     type="button"
                     data-nav-item
-                    onClick={() => navigate(`/settings/${item.id}${location.search}`)}
+                    onClick={() => navigate(`${sectionPath(item.id)}${location.search}`)}
                     className={cn(
                       "group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition-all",
                       "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
@@ -269,8 +271,6 @@ const Settings = () => {
                 navigate(`/settings/appearance${search}`, { replace: true });
               }}
             />
-          ) : activeSection?.id === "privacy" ? (
-            <PrivacySection userId={userId} />
           ) : activeSection?.id === "security" ? (
             <SecuritySection userId={userId} />
           ) : activeSection?.id === "profile" ? (

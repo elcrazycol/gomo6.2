@@ -2,9 +2,12 @@ package profiles
 
 import (
 	"encoding/json"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // maxProfileBackgroundURLLen caps the raw length of a profile background
@@ -187,4 +190,70 @@ func SanitizeProfileBackgroundVariant(s string) string {
 		return s
 	}
 	return "banner"
+}
+
+// ─── Profile QR skin ────────────────────────────────────────────────────────
+//
+// The QR page is the owner's design: they pick a card colour and a custom emoji
+// wallpaper, and every visitor sees that combination. The module colour is
+// derived on the client as a deep tint of the card colour, so the card MUST stay
+// light — a forged dark value would produce an unreadable code, hence the
+// luminance floor on writes and reads alike.
+
+// DefaultProfileQRColor is the card colour used when the owner never picked one
+// (and the fallback for any value that could make the code unscannable).
+const DefaultProfileQRColor = "#ffffff"
+
+// minProfileQRLuminance is the WCAG relative-luminance floor for a card colour.
+// Every palette colour clears it comfortably; a dark colour cannot.
+const minProfileQRLuminance = 0.42
+
+var qrColorRE = regexp.MustCompile(`^#[0-9a-f]{6}$`)
+
+// SanitizeProfileQRColor normalizes an owner-chosen card colour: lowercase
+// #rrggbb, light enough for the derived dark modules. Anything else falls back
+// to the default white card.
+func SanitizeProfileQRColor(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if !qrColorRE.MatchString(s) || qrRelativeLuminance(s) < minProfileQRLuminance {
+		return DefaultProfileQRColor
+	}
+	return s
+}
+
+// qrRelativeLuminance computes the WCAG luminance of an already validated
+// #rrggbb string.
+func qrRelativeLuminance(hex string) float64 {
+	channel := func(raw string) float64 {
+		value, err := strconv.ParseInt(raw, 16, 32)
+		if err != nil {
+			return 0
+		}
+		c := float64(value) / 255
+		if c <= 0.03928 {
+			return c / 12.92
+		}
+		return math.Pow((c+0.055)/1.055, 2.4)
+	}
+	return 0.2126*channel(hex[1:3]) + 0.7152*channel(hex[3:5]) + 0.0722*channel(hex[5:7])
+}
+
+// SanitizeProfileQREmojiID returns the canonical UUID for a QR wallpaper emoji,
+// or "" when the value is absent/malformed (the caller stores NULL then, and
+// the FK drops the reference when the emoji itself is deleted).
+func SanitizeProfileQREmojiID(v interface{}) string {
+	var raw string
+	switch t := v.(type) {
+	case string:
+		raw = t
+	case []byte:
+		raw = string(t)
+	default:
+		return ""
+	}
+	parsed, err := uuid.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return ""
+	}
+	return parsed.String()
 }

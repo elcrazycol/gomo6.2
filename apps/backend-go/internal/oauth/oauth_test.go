@@ -707,7 +707,7 @@ func TestOAuthAuditLog(t *testing.T) {
 
 	// Log an action
 	err := svc.LogOAuthAction(userID, clientID, testAppName, AuditActionAuthorize,
-		"127.0.0.1", map[string]interface{}{
+		map[string]interface{}{
 			"scopes": []string{"openid", "profile"},
 		})
 	if err != nil {
@@ -739,8 +739,7 @@ func TestOAuthAuditLog(t *testing.T) {
 	t.Logf("Audit log entry verified: action=%s, details=%s", AuditActionAuthorize, detailsJSON)
 
 	// Log with nil userID (anonymous)
-	err = svc.LogOAuthAction("", clientID, testAppName, AuditActionTokenRevoke,
-		"192.168.1.1", nil)
+	err = svc.LogOAuthAction("", clientID, testAppName, AuditActionTokenRevoke, nil)
 	if err != nil {
 		t.Fatalf("LogOAuthAction with nil user failed: %v", err)
 	}

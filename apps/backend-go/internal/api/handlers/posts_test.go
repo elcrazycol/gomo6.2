@@ -39,6 +39,7 @@ func TestGetPosts_Success_NoFilter(t *testing.T) {
 		WithArgs("", "", 100, 0).
 		WillReturnRows(rows)
 
+	expectContentHidden(mock)
 	handler.GetPosts(c)
 
 	if w.Code != http.StatusOK {
@@ -75,6 +76,7 @@ func TestGetPosts_Success_WithThreadFilter(t *testing.T) {
 		WithArgs("550e8400-e29b-41d4-a716-446655440000", "", "", 100, 0).
 		WillReturnRows(rows)
 
+	expectContentHidden(mock)
 	handler.GetPosts(c)
 
 	if w.Code != http.StatusOK {
@@ -111,6 +113,7 @@ func TestGetPosts_Success_WithIDFilter(t *testing.T) {
 		WithArgs("p1", "", "", 100, 0).
 		WillReturnRows(rows)
 
+	expectContentHidden(mock)
 	handler.GetPosts(c)
 
 	if w.Code != http.StatusOK {
@@ -139,6 +142,7 @@ func TestGetPosts_Success_WithInFilter(t *testing.T) {
 		WithArgs("p1", "p2", "", "", 100, 0).
 		WillReturnRows(rows)
 
+	expectContentHidden(mock)
 	handler.GetPosts(c)
 
 	if w.Code != http.StatusOK {
@@ -227,6 +231,7 @@ func TestGetPosts_PrivateBoard_MemberVisible(t *testing.T) {
 		WithArgs("t1", "member", "member", "member", "member", 100, 0).
 		WillReturnRows(rows)
 
+	expectContentHidden(mock)
 	handler.GetPosts(c)
 
 	if w.Code != http.StatusOK {
@@ -282,6 +287,7 @@ func TestGetPosts_Latest_Success(t *testing.T) {
 		WithArgs("t1", "t2", "", "", 200, 0).
 		WillReturnRows(rows)
 
+	expectContentHidden(mock)
 	handler.GetPosts(c)
 
 	if w.Code != http.StatusOK {
@@ -322,6 +328,7 @@ func TestGetPost_Success(t *testing.T) {
 		WithArgs("p1", "").
 		WillReturnRows(row)
 
+	expectContentHidden(mock)
 	handler.GetPost(c)
 
 	if w.Code != http.StatusOK {
@@ -472,10 +479,13 @@ func TestGetPost_PrivatePost_RecipientSuccess(t *testing.T) {
 	)
 
 	// The private recipient sees the DM. The third arg binds the viewer to the
-	// board/channel visibility gate (H1).
+	// board/channel visibility gate (H1). The author's config is resolved after
+	// the row: a DM is addressed to its recipient and is exempt from the
+	// author's reply audience.
 	mock.ExpectQuery(`SELECT p\.id.*FROM posts p.*WHERE p\.id = \$1.*COALESCE\(p\.is_private`).
 		WithArgs("p1", "u2", "u2").
 		WillReturnRows(row)
+	expectPrivacyBatch(mock)
 
 	handler.GetPost(c)
 
@@ -744,5 +754,25 @@ func TestUpdatePost_InvalidID(t *testing.T) {
 
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400, got %d", w.Code)
+	}
+}
+
+func TestGetPosts_UserIdFilter_HiddenPrivateAuthor(t *testing.T) {
+	handler, mock := setupPostsHandler(t)
+	c, w := newGETContext("/api/v1/posts", map[string]string{"user_id": "eq.u1"})
+
+	expectContentHidden(mock, "u1")
+
+	handler.GetPosts(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp models.APIResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("failed to unmarshal: %v", err)
+	}
+	if resp.Count == nil || *resp.Count != 0 {
+		t.Fatalf("expected an empty post list, got %#v", resp.Data)
 	}
 }

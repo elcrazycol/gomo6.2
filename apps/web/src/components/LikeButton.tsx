@@ -7,7 +7,6 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { UserAvatar } from "@/components/UserAvatar";
 import { EmojiInline } from "@/components/EmojiInline";
-import { useEmojiData } from "@/contexts/EmojiDataContext";
 import { useLikesCache } from "@/contexts/LikesCacheContext";
 import { useReactionSettings } from "@/hooks/useReactionSettings";
 import { hapticTick, hapticSelect } from "@/lib/haptics";
@@ -16,6 +15,7 @@ import {
   type ReactionChoice,
   type ReactionDetails,
   type ReactionGroup,
+  type ReactionKind,
   type ReactionUser,
 } from "@/services/reactionsApi";
 import { springFor } from "@/lib/motion";
@@ -28,6 +28,9 @@ interface LikeButtonProps {
   postAuthorId?: string | null;
   onLikeChange?: (liked: boolean, count: number) => void;
   isThread?: boolean;
+  /** Explicit entity kind. Takes precedence over `isThread` (kept for the
+   * existing forum call sites). */
+  kind?: ReactionKind;
   initialLikesCount?: number;
   initialUserLiked?: boolean;
   /** Enables the author-only reaction audience panel on a thread's detail page. */
@@ -114,11 +117,11 @@ const UserRowSkeleton = () => (
  * of a "loading" label that would flicker the whole panel.
  */
 const ReactionDetailsPanel = ({
-  isThread,
+  target,
   postId,
   openToLeft,
 }: {
-  isThread: boolean;
+  target: boolean | ReactionKind;
   postId: string;
   openToLeft: boolean;
 }) => {
@@ -132,7 +135,7 @@ const ReactionDetailsPanel = ({
 
   useEffect(() => {
     let active = true;
-    void reactionsApi.details(isThread, postId)
+    void reactionsApi.details(target, postId)
       .then((result) => {
         if (!active) return;
         setGroups(result.reactions);
@@ -143,7 +146,7 @@ const ReactionDetailsPanel = ({
         if (active) setGroups([]);
       });
     return () => { active = false; };
-  }, [isThread, postId]);
+  }, [target, postId]);
 
   useEffect(() => {
     if (!selected) return;
@@ -155,7 +158,7 @@ const ReactionDetailsPanel = ({
     }
     let active = true;
     setTab(null);
-    void reactionsApi.details(isThread, postId, selected)
+    void reactionsApi.details(target, postId, selected)
       .then((result: ReactionDetails) => {
         if (!active) return;
         const next: TabUsers = {
@@ -172,7 +175,7 @@ const ReactionDetailsPanel = ({
         if (active) setTab({ key, users: [], count: 0, hasMore: false });
       });
     return () => { active = false; };
-  }, [selected, isThread, postId]);
+  }, [selected, target, postId]);
 
   const activeKey = selected ? choiceKey(selected) : null;
   const shown = tab && tab.key === activeKey ? tab : null;
@@ -181,7 +184,7 @@ const ReactionDetailsPanel = ({
     if (!selected || !shown?.hasMore || loadingMore) return;
     setLoadingMore(true);
     try {
-      const next = await reactionsApi.details(isThread, postId, selected, {
+      const next = await reactionsApi.details(target, postId, selected, {
         limit: 50,
         offset: shown.users.length,
       });
@@ -310,13 +313,17 @@ export const LikeButton = memo(({
   postAuthorId,
   onLikeChange,
   isThread = false,
+  kind,
   initialLikesCount = 0,
   initialUserLiked = false,
   isDetailPage = false,
 }: LikeButtonProps) => {
   const { getLikeData, loadLikeData, updateLikeData } = useLikesCache();
-  const { settings, save: saveSettings } = useReactionSettings(currentUserId);
-  const { subscribedPacks, ownedPacks } = useEmojiData();
+  const { settings } = useReactionSettings(currentUserId);
+  const targetKind: ReactionKind = kind ?? (isThread ? "thread" : "post");
+  // Legacy call sites and their tests pass the thread flag; only the wall
+  // variant needs the explicit kind in the API surface.
+  const apiTarget: boolean | ReactionKind = targetKind === "wall" ? "wall" : isThread;
   const { t } = useTranslation();
   const [isLiked, setIsLiked] = useState(initialUserLiked);
   const [likesCount, setLikesCount] = useState(initialLikesCount);
@@ -324,7 +331,6 @@ export const LikeButton = memo(({
   const [customEmojiId, setCustomEmojiId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [customExpanded, setCustomExpanded] = useState(false);
   const [openToLeft, setOpenToLeft] = useState(false);
   const reduceMotion = useReducedMotion();
   const mountedRef = useRef(false);
@@ -346,8 +352,8 @@ export const LikeButton = memo(({
     if (mutationInFlight.current) return;
     let active = true;
     const loadData = async () => {
-      const cached = getLikeData(postId, isThread);
-      const data = cached ?? await loadLikeData(postId, currentUserId, isThread);
+      const cached = getLikeData(postId, isThread, targetKind);
+      const data = cached ?? await loadLikeData(postId, currentUserId, isThread, targetKind);
       if (!active) return;
       setIsLiked(data.isLiked);
       setLikesCount(data.count);
@@ -356,20 +362,18 @@ export const LikeButton = memo(({
     };
     void loadData();
     return () => { active = false; };
-  }, [postId, currentUserId, isThread, getLikeData, loadLikeData]);
+  }, [postId, currentUserId, isThread, targetKind, getLikeData, loadLikeData]);
 
   useEffect(() => {
     if (!pickerOpen) return;
     const closeOutside = (event: PointerEvent) => {
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
         setPickerOpen(false);
-        setCustomExpanded(false);
       }
     };
     const closeEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setPickerOpen(false);
-        setCustomExpanded(false);
       }
     };
     document.addEventListener("pointerdown", closeOutside);
@@ -379,16 +383,6 @@ export const LikeButton = memo(({
       document.removeEventListener("keydown", closeEscape);
     };
   }, [pickerOpen]);
-
-  const availableEmojis = useMemo(() => {
-    const seen = new Set<string>();
-    const packs = [...subscribedPacks, ...ownedPacks];
-    return packs.flatMap((pack) => pack.emojis ?? []).filter((emoji) => {
-      if (seen.has(emoji.id)) return false;
-      seen.add(emoji.id);
-      return true;
-    });
-  }, [ownedPacks, subscribedPacks]);
 
   const baseChoice = useMemo<ReactionChoice>(() => {
     const customId = settings.base_custom_emoji_id;
@@ -453,6 +447,7 @@ export const LikeButton = memo(({
       nextCount,
       nextChoice && "emoji" in nextChoice ? nextChoice.emoji : null,
       nextChoice && "custom_emoji_id" in nextChoice ? nextChoice.custom_emoji_id : null,
+      targetKind,
     );
     onLikeChange?.(nextLiked, nextCount);
     // Instant tap confirmation, no matter where the reaction was picked
@@ -460,8 +455,8 @@ export const LikeButton = memo(({
     hapticTap();
     setIsLoading(true);
     try {
-      if (remove) await reactionsApi.remove(isThread, postId);
-      else await reactionsApi.set(isThread, postId, choice);
+      if (remove) await reactionsApi.remove(apiTarget, postId);
+      else await reactionsApi.set(apiTarget, postId, choice);
     } catch (error) {
       setIsLiked(wasLiked);
       setLikesCount(previousCount);
@@ -474,6 +469,7 @@ export const LikeButton = memo(({
         previousCount,
         previousChoice && "emoji" in previousChoice ? previousChoice.emoji : null,
         previousChoice && "custom_emoji_id" in previousChoice ? previousChoice.custom_emoji_id : null,
+        targetKind,
       );
       onLikeChange?.(wasLiked, previousCount);
       console.error("Error setting reaction:", error);
@@ -492,6 +488,8 @@ export const LikeButton = memo(({
     updateLikeData,
     postId,
     isThread,
+    targetKind,
+    apiTarget,
     onLikeChange,
     t,
     hapticTap,
@@ -543,26 +541,12 @@ export const LikeButton = memo(({
   const pickReaction = (choice: ReactionChoice) => {
     void applyReaction(choice);
     setPickerOpen(false);
-    setCustomExpanded(false);
-  };
-
-  const attachCustomEmoji = (emojiId: string) => {
-    const slots = settings.quick_custom_emoji_ids;
-    const exists = slots.includes(emojiId);
-    if (!exists && slots.length >= 3) return;
-    hapticTap();
-    const next = exists ? slots.filter((id) => id !== emojiId) : [...slots, emojiId];
-    void saveSettings({
-      base_emoji: "❤️",
-      quick_custom_emoji_ids: next,
-    }).catch((error) => {
-      console.error("Could not update quick reaction:", error);
-      toast.error(t("reactionSettings.saveError"));
-    });
   };
 
   const isOwnPost = postAuthorId && currentUserId === postAuthorId;
-  const showAudience = !!(isOwnPost && isThread && isDetailPage);
+  // Authors can inspect who reacted: on a thread detail page, and always
+  // on their own wall posts (the wall has no separate detail surface).
+  const showAudience = !!isOwnPost && (targetKind === "wall" || (isThread && isDetailPage));
 
   if (!currentUserId) {
     return (
@@ -642,7 +626,7 @@ export const LikeButton = memo(({
       <AnimatePresence>
           {pickerOpen && (
             showAudience ? (
-              <ReactionDetailsPanel key="audience" isThread={isThread} postId={postId} openToLeft={openToLeft} />
+              <ReactionDetailsPanel key="audience" target={apiTarget} postId={postId} openToLeft={openToLeft} />
             ) : (
               <motion.div
                 key="picker"
@@ -657,9 +641,7 @@ export const LikeButton = memo(({
                 onContextMenu={(event) => event.preventDefault()}
                 style={{ WebkitTouchCallout: "none" }}
                 className={cn(
-                  "reaction-pill absolute bottom-full z-[70] mb-2 select-none border border-border/70 bg-background/85 shadow-[0_10px_30px_-10px_oklch(0_0_0/0.45)] backdrop-blur-xl",
-                  "transition-[border-radius,padding] duration-200 ease-out",
-                  customExpanded ? "rounded-3xl p-1.5" : "rounded-full p-1",
+                  "reaction-pill absolute bottom-full z-[70] mb-2 select-none rounded-full border border-border/70 bg-background/85 p-1 shadow-[0_10px_30px_-10px_oklch(0_0_0/0.45)] backdrop-blur-xl",
                   openToLeft ? "right-0 left-auto" : "left-0 right-auto",
                 )}
               >
@@ -700,68 +682,21 @@ export const LikeButton = memo(({
                       </motion.button>
                     );
                   })}
-                  <button
-                    type="button"
-                    aria-label={customExpanded ? t("reactionSettings.collapseCustom") : t("reactionSettings.expandCustom")}
-                    aria-expanded={customExpanded}
-                    onClick={() => setCustomExpanded((value) => !value)}
-                    className={cn(
-                      "relative grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground",
-                      customExpanded && "text-foreground",
-                    )}
+                  <Link
+                    to="/settings/reactions"
+                    aria-label={t("reactionSettings.customizeQuick")}
+                    title={t("reactionSettings.customizeQuick")}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setPickerOpen(false);
+                    }}
+                    className="reaction-pill__item grid h-11 w-11 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground"
                   >
-                    <motion.span animate={{ rotate: customExpanded ? 45 : 0 }} transition={springFor("snappy", reduceMotion)}>
-                      <Plus className="h-5 w-5" strokeWidth={1.8} />
-                    </motion.span>
-                  </button>
+                    <Plus className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />
+                  </Link>
                 </div>
 
-                <AnimatePresence initial={false}>
-                  {customExpanded && (
-                    <motion.div
-                      initial={reduceMotion ? false : { height: 0, opacity: 0 }}
-                      animate={{ height: "auto", opacity: 1 }}
-                      exit={reduceMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
-                      transition={springFor("soft", reduceMotion)}
-                      className="overflow-hidden"
-                    >
-                      <div className="mx-1 mt-1.5 border-t border-border/60" />
-                      {availableEmojis.length > 0 ? (
-                        <div className="grid max-h-44 grid-cols-6 gap-0.5 overflow-y-auto px-0.5 pb-1 pt-1.5">
-                          {availableEmojis.map((emoji) => {
-                            const attached = settings.quick_custom_emoji_ids.includes(emoji.id);
-                            const full = settings.quick_custom_emoji_ids.length >= 3;
-                            const order = settings.quick_custom_emoji_ids.indexOf(emoji.id) + 1;
-                            return (
-                              <button
-                                key={emoji.id}
-                                type="button"
-                                aria-label={t(attached ? "reactionSettings.detachEmoji" : "reactionSettings.attachEmoji", { name: emoji.name })}
-                                aria-pressed={attached}
-                                title={!attached && full ? t("reactionSettings.quickFull") : emoji.name}
-                                disabled={!attached && full}
-                                onClick={() => attachCustomEmoji(emoji.id)}
-                                className={cn(
-                                  "relative grid h-9 w-9 place-items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-35",
-                                  attached ? "bg-primary/12" : "hover:bg-foreground/[0.06]",
-                                )}
-                              >
-                                <EmojiInline emojiId={emoji.id} size={23} />
-                                {attached && (
-                                  <span className="absolute -right-0.5 -top-0.5 grid h-[15px] min-w-[15px] place-items-center rounded-full bg-primary px-0.5 text-[9px] font-semibold text-primary-foreground">
-                                    {order}
-                                  </span>
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      ) : (
-                        <p className="px-2.5 py-3 text-xs text-muted-foreground">{t("reactionSettings.subscribeForEmoji")}</p>
-                      )}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
               </motion.div>
             )
           )}

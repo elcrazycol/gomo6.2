@@ -7,6 +7,7 @@ import { describe, it, expect, beforeEach, vi, beforeAll } from "vitest";
 // ─── Mocks ───────────────────────────────────────────────────────────────────
 
 const mockFrom = vi.fn();
+const mockUpsert = vi.fn();
 const mockAuth = {
   getSession: vi.fn().mockResolvedValue({ data: { session: { access_token: "tok" } } }),
   getUser: vi.fn().mockResolvedValue({ data: { user: { id: "u1" } } }),
@@ -16,6 +17,9 @@ const mockAuth = {
 };
 const mockFetch = vi.fn();
 
+/** Saved profile_customization row for the current test (null when none). */
+let customizationRow: Record<string, unknown> | null = null;
+
 vi.stubGlobal("fetch", mockFetch);
 
 vi.mock("@/integrations/api/compat", () => ({
@@ -24,7 +28,7 @@ vi.mock("@/integrations/api/compat", () => ({
 
 vi.mock("@/utils/storage", () => ({
   storageUrl: () => null,
-  uploadFile: vi.fn().mockResolvedValue({ path: "u1/background_1.webp" }),
+  uploadFile: vi.fn(),
 }));
 
 vi.mock("@/utils/profileTheme", async () => {
@@ -32,17 +36,14 @@ vi.mock("@/utils/profileTheme", async () => {
   return {
     ...actual,
     generateThemeVariants: vi.fn().mockResolvedValue([
-      { id: "dominant", name: "Преобладающий", color: { h: 200, s: 50, l: 40 }, tokens: { "--primary": "200 50% 40%" } },
-      { id: "vibrant", name: "Яркий", color: { h: 200, s: 70, l: 50 }, tokens: { "--primary": "200 70% 50%" } },
+      { id: "dominant", name: "Преобладающий", color: { h: 200, s: 50, l: 40 }, tokens: { "--primary": "0.5 0.1 200" } },
+      { id: "vibrant", name: "Яркий", color: { h: 200, s: 70, l: 50 }, tokens: { "--primary": "0.6 0.15 200" } },
     ]),
   };
 });
 
 vi.mock("@/components/PentagramLoader", () => ({
   PentagramLoader: () => <div data-testid="pentagram-loader">Loading...</div>,
-}));
-vi.mock("@/components/EmojiPicker", () => ({
-  EmojiPicker: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
 }));
 vi.mock("@/components/NicknameEmoji", () => ({
   NicknameEmoji: () => null,
@@ -56,7 +57,8 @@ vi.mock("react-router-dom", async () => {
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
-function renderStudio() {
+function renderStudio(path = "/settings/prof-studio") {
+  window.history.replaceState({}, "", path);
   return render(
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
@@ -79,106 +81,145 @@ describe("ProfileStudio", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
+    mockUpsert.mockResolvedValue({ error: null });
+    window.history.replaceState({}, "", "/");
 
-    // Profile fetch: id=eq.u1
+    const profileRow = {
+      id: "u1",
+      public_id: 1,
+      username: "testuser",
+      display_name: "Test User",
+      avatar_url: null,
+      nickname_emoji_id: null,
+    };
+
+    customizationRow = null;
+
     mockFetch.mockImplementation((url: string) => {
       if (url.includes("/api/v1/profiles?id=eq.")) {
         return Promise.resolve({
           ok: true,
-          json: () =>
-            Promise.resolve({
-              data: [
-                {
-                  id: "u1",
-                  username: "testuser",
-                  display_name: "Test User",
-                  avatar_url: null,
-                  nickname_emoji_id: null,
-                  wall_post_count: 3,
-                  comment_count: 7,
-                  likes_received_count: 25,
-                  views_received_count: 777,
-                  garma: 100,
-                  background_variant: "page",
-                },
-              ],
-            }),
+          json: () => Promise.resolve({ data: [profileRow] }),
         });
       }
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [] }) });
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({ data: [] }),
+        blob: () => Promise.resolve(new Blob(["bg"])),
+      });
     });
 
-    // customization query chain: from("profile_customization").select("*").eq("user_id","u1").maybeSingle()
-    const eq = vi.fn().mockReturnValue({ maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }) });
     mockFrom.mockImplementation(() => ({
-      select: () => ({ eq: () => eq() }),
-      upsert: vi.fn().mockResolvedValue({ error: null }),
+      select: () => ({
+        eq: () => ({
+          maybeSingle: vi.fn().mockImplementation(() => Promise.resolve({ data: customizationRow, error: null })),
+        }),
+      }),
+      upsert: mockUpsert,
     }));
   });
 
-  it("loads profile data and renders the studio header", async () => {
+  it("renders the nickname tab with a live preview and no badge editor", async () => {
     renderStudio();
+
     expect(await screen.findByText("Студия профиля")).toBeInTheDocument();
-    // Tabs present
-    expect(screen.getByText("Шапка")).toBeInTheDocument();
-    expect(screen.getByText("Тема")).toBeInTheDocument();
-    expect(screen.getByText("Бейдж")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Никнейм" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: "Тема" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Как в теме" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Цвет" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Градиент" })).toBeInTheDocument();
+    expect(screen.queryByText("Бейдж")).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
   });
 
-  it("shows the owner's background variant from the profile", async () => {
-    renderStudio();
-    await screen.findByText("Студия профиля");
-    // The "page" variant card is rendered in the header tab (default tab).
-    await waitFor(() => {
-      expect(screen.getByText("Вся страница")).toBeInTheDocument();
-    });
-  });
-
-  it("autosaves small edits with a debounce", async () => {
+  it("switches to the theme tab without growing history", async () => {
     renderStudio();
     await screen.findByText("Студия профиля");
 
-    // Go to the username tab and type raw CSS via the textarea.
-    await userEvent.click(screen.getByRole("tab", { name: /Никнейм/ }));
-    await waitFor(() => {
-      expect(screen.getByText("Быстрые стили")).toBeInTheDocument();
-    });
-
-    const textarea = screen.getByPlaceholderText(/color: #d6d6de/);
-    fireEvent.change(textarea, { target: { value: "color: #ff0000" } });
-
-    // Debounce ~900ms — after that an upsert must fire.
-    await waitFor(
-      () => {
-        const upsert = mockFrom.mock.results
-          .map((r) => r.value)
-          .find((v) => typeof v?.upsert === "function");
-        expect(upsert).toBeDefined();
-      },
-      { timeout: 2000 },
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Тема" }));
+    expect(mockNavigate).toHaveBeenCalledWith("/settings/prof-studio/theme", { replace: true });
   });
 
-  it("publishes the theme via the publish button", async () => {
-    const upsert = vi.fn().mockResolvedValue({ error: null });
-    mockFrom.mockImplementation(() => ({
-      select: () => ({ eq: () => ({ maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }) }) }),
-      upsert,
-    }));
+  it("shows the profile name in the live preview", async () => {
+    renderStudio();
+    expect((await screen.findAllByText("Test User")).length).toBeGreaterThan(0);
+    expect(screen.getByText("@testuser")).toBeInTheDocument();
+  });
 
+  it("builds an arbitrary multi-stop gradient and autosaves it", async () => {
     renderStudio();
     await screen.findByText("Студия профиля");
 
-    // The publish button lives in the Theme tab.
-    await userEvent.click(screen.getByRole("tab", { name: /Тема/ }));
-    const publishBtn = await screen.findByRole("button", { name: /Опубликовать тему/ });
-    await userEvent.click(publishBtn);
-    await waitFor(() => {
-      expect(upsert).toHaveBeenCalled();
-    });
-    const payload = upsert.mock.calls[0][0];
-    expect(payload.user_id).toBe("u1");
-    expect(payload.theme_enabled).toBe(false);
-    expect(payload.theme_tokens).toEqual({});
+    await userEvent.click(screen.getByRole("button", { name: "Градиент" }));
+    expect(screen.getByText("Угол")).toBeInTheDocument();
+    expect(screen.getAllByLabelText("Цвет в HEX")).toHaveLength(2);
+
+    await userEvent.click(screen.getByRole("button", { name: "Добавить цвет" }));
+    expect(screen.getAllByLabelText("Цвет в HEX")).toHaveLength(3);
+
+    await waitFor(() => expect(mockUpsert).toHaveBeenCalled(), { timeout: 2500 });
+    const css = mockUpsert.mock.calls[mockUpsert.mock.calls.length - 1][0].username_css as string;
+    expect(css).toContain("linear-gradient(90deg");
+    expect(css.match(/#[0-9a-f]{6}/gi)).toHaveLength(3);
+  });
+
+  it("accepts any solid colour via the hex field", async () => {
+    renderStudio();
+    await screen.findByText("Студия профиля");
+
+    await userEvent.click(screen.getByRole("button", { name: "Цвет" }));
+    const hex = screen.getByLabelText("Цвет в HEX");
+    fireEvent.change(hex, { target: { value: "#ff0000" } });
+
+    await waitFor(() => expect(mockUpsert).toHaveBeenCalled(), { timeout: 2500 });
+    const payload = mockUpsert.mock.calls[mockUpsert.mock.calls.length - 1][0];
+    expect(payload.username_css).toBe("color: #ff0000");
+  });
+
+  it("maps a legacy raw CSS value onto the editor", async () => {
+    customizationRow = { username_css: "color: #ff0000; text-shadow: 0 0 4px #ff0000" };
+    renderStudio();
+    await screen.findByText("Студия профиля");
+
+    expect(screen.getByRole("button", { name: "Цвет" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("Цвет в HEX")).toHaveValue("#ff0000");
+    expect(mockUpsert).not.toHaveBeenCalled();
+  });
+
+  it("shows the theme switch on the theme tab and autosaves it", async () => {
+    renderStudio("/settings/prof-studio/theme");
+    await screen.findByText("Студия профиля");
+
+    const toggle = screen.getByRole("switch", { name: "Показывать тему зрителям" });
+    await userEvent.click(toggle);
+
+    await waitFor(() => expect(mockUpsert).toHaveBeenCalled(), { timeout: 2500 });
+    expect(mockUpsert.mock.calls[mockUpsert.mock.calls.length - 1][0].theme_enabled).toBe(true);
+  });
+
+  it("builds a palette from the saved background and publishes a variant", async () => {
+    customizationRow = {
+      background_url: "u1/background.webp",
+      theme_enabled: false,
+      theme_tokens: null,
+    };
+    renderStudio("/settings/prof-studio/theme");
+    await screen.findByText("Студия профиля");
+
+    const swatch = await screen.findByRole("button", { name: "Преобладающий" });
+    await userEvent.click(swatch);
+
+    await waitFor(() => expect(mockUpsert).toHaveBeenCalled(), { timeout: 2500 });
+    const payload = mockUpsert.mock.calls[mockUpsert.mock.calls.length - 1][0];
+    expect(payload.theme_enabled).toBe(true);
+    expect(payload.theme_tokens).toEqual({ "--primary": "0.5 0.1 200" });
+  });
+
+  it("goes back to the owner's profile on a direct visit", async () => {
+    renderStudio();
+    await screen.findByText("Студия профиля");
+
+    await userEvent.click(screen.getByRole("button", { name: "Назад" }));
+    expect(mockNavigate).toHaveBeenCalledWith("/profile/1");
   });
 });

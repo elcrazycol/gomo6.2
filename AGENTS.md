@@ -86,19 +86,20 @@ the backend + Docker infra can stay up across restarts.
 - **`make dev` from a worktree needs two fixes** (dev.sh re-derives everything from
   the repo root; a worktree has no `.env`/`.dev.env` and different compose labels):
   1. Provide the env files — copy the generated ones from the main checkout (they
-     are gitignored, and `generate-keys.sh` preserves the existing `POSTGRES_PASSWORD`
-     so the already-initialised Postgres volume keeps working):
+     are gitignored; the rest of the dev secrets live there):
      ```bash
      WT=$(git rev-parse --show-toplevel)
      cp -p /Users/lesha/codes/gomo6/.env /Users/lesha/codes/gomo6/.dev.env "$WT/"
      ```
+     `generate-keys.sh` no longer aborts on a fresh worktree without them: it takes
+     `POSTGRES_PASSWORD` from the env file when present, otherwise recovers it from
+     the container that mounts the already-initialised `*_postgres_data` volume
+     (matched by the compose project label first, then `working_dir`, then the
+     volume's mount). It fails closed only when the volume exists and neither the
+     env file nor any container knows the password.
   2. Run with a fixed compose project so it **reuses** the existing infra instead of
      starting a second set of containers, and skip the interactive/tmux-agnostic path:
      `COMPOSE_PROJECT_NAME=gomo6 GOMO6_RUNNER=tmux make dev`.
-     Without this, `make dev` aborts with *"PostgreSQL volume exists but its password
-     is not available"* — its container lookup filters by
-     `com.docker.compose.project.working_dir` = the worktree (not the label the
-     running container carries), so it fails to find the password.
 - **Restart from the worktree** (backend binary is built once and reused; Vite is the
   only thing that has to reload for frontend edits). Kill the old session, then fan
   `Procfile.dev` out yourself from the worktree — this bypasses dev.sh's failing
@@ -437,6 +438,44 @@ npx tsc --noEmit -p apps/docs/tsconfig.json
   stack never renders on pages without the rail.
 - **Channel switching**: `channelSlug` must be in the `loadBoard` effect deps in
   `apps/web/src/pages/Board.tsx`. Missing it = stale threads on channel nav.
+- **Profile QR skin belongs to the profile.** The QR page (`components/profile/qr/`)
+  is styled by the profile owner, not the visitor: `profile_customization.qr_color`
+  (light `#rrggbb` only — modules are a deep tint of it, so luminance is floored on
+  write/read) and `qr_emoji_id` (FK to `custom_emojis`, ON DELETE SET NULL) are part
+  of the public customization columns (`/profiles/summary` + `/users/:id/customization`).
+  Visitors get the author's design read-only; palette/emoji controls render only on
+  your own profile and save through the `profile_customization` upsert hook
+  (`upsertProfileCustomization`). `qrColor`/`qrEmojiId` must stay in
+  `publicCustomizationColumns` or every other profile silently falls back to white.
+- **Privacy v2 is one model, two representations.** `privacy_settings.preset` +
+  `visibility` (JSONB) are authoritative; the legacy booleans are kept in sync by
+  `PUT /api/v1/privacy/settings` (`handlers/privacy_settings.go`) and read back by
+  `privacy.parseConfigWithLegacy` when a key is missing. The standalone page is
+  `/settings/privacy` (`pages/PrivacySettings.tsx`), not a Settings section. Every
+  toggle shown there must be enforced server-side — the per-field gates live in
+  `handlers/profiles.go` (`applyProfileVisibility`), `profile_summaries.go`,
+  `profile_customization_public.go`, `user_status.go`, `user_stats.go`,
+  `search.go`, and the content gates use `privacy.ContentHiddenIDs` /
+  `ReplyHiddenIDs`. Anonymous mode redacts authors to `anon` on content surfaces
+  (`handlers/privacy_redaction.go`, feed/wall/search) and hides the profile
+  (`profile_visibility=nobody`); `ProfileVisibility.StaffView` lets moderators
+  see through it. Do not add a switch to the page without a server gate —
+  collections without one (likes/reactions/albums/stories/roles, metadata) are
+  deliberately not rendered.
+- **Avatars have one resolver — never nil an avatar by hand.** How a viewer sees
+  an avatar is decided only by `ProfileVisibility.AvatarFor` (`internal/privacy/
+  avatar_visibility.go`): the real one, the owner's **public avatar**
+  (`public_avatar_url` in the privacy config — the stand-in shown when the avatar
+  is hidden), or nothing when the *identity* is hidden (block, filtered private
+  profile, anonymous mode — a stand-in there would re-link content to a hidden
+  person). Bulk surfaces use `privacy.AvatarReplacements` /
+  `StripHiddenAvatars`. Do not write `AvatarURL = nil` in a new read path: it
+  silently drops the public avatar. `avatar_history_visibility` gates
+  `get_avatar_history` separately from the avatar itself. The client renders the
+  avatar the server returned (`avatarVisible={Boolean(avatarUrl)}`) — it must
+  not re-hide it from `private_hide_avatar`. Saving privacy rebroadcasts
+  `profile_updated` so open profiles reload their row immediately; a new client
+  cache that holds profile rows must listen to `profile-cache:invalidate`.
 - **Releases**: do NOT bump `VERSION`, edit `CHANGELOG.md` or tag by hand — release-please
   does all of it (`release-please.yml`). Merges are **squash-only** (repo setting + ruleset),
   so one PR = one conventional commit on `main`; that commit subject decides the next version

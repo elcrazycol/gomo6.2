@@ -1,10 +1,13 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
-import { motion, useReducedMotion, type Variants } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { formatCompactNumber } from "@/utils/formatNumber";
 import { ActiEye } from "@/components/ActiEye";
-import { CASCADE_VARIANTS, morphOrigin, morphTransition, morphVariants, pressFeedback } from "@/lib/motion";
+
+/** Profile-page ActiEye switch — temporarily off, see the render block below. */
+const SHOW_ACTIEYE = false;
+import { morphOrigin, pressFeedback } from "@/lib/motion";
 import type { Profile } from "./types";
 
 export interface ProfileStatsProps {
@@ -15,7 +18,6 @@ export interface ProfileStatsProps {
   onOpenWall: () => void;
 }
 
-const STAT_ITEM: Variants = morphVariants(0.88, 0);
 
 /** One clickable stat of the inline row — number + label, X-style. */
 function Stat({
@@ -35,8 +37,6 @@ function Stat({
       type="button"
       onClick={onClick}
       title={title}
-      variants={STAT_ITEM}
-      transition={morphTransition(reduceMotion)}
       style={morphOrigin({ y: 0.5 })}
       {...pressFeedback(reduceMotion)}
       className="inline-flex items-baseline gap-1 whitespace-nowrap rounded px-1 py-0.5 transition-[text-shadow] duration-150 hover:[text-shadow:0_2px_3px_rgb(0_0_0_/_0.3)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -56,19 +56,13 @@ function Stat({
 export function ProfileStats({ profile, show, onOpenWall }: ProfileStatsProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const reduceMotion = useReducedMotion();
 
   if (!show) return null;
 
   const posts = (profile.thread_count ?? 0) + (profile.wall_post_count ?? 0);
 
   return (
-    <motion.div
-      initial={reduceMotion ? false : "hidden"}
-      animate="show"
-      variants={CASCADE_VARIANTS}
-      className="flex items-center justify-between gap-2"
-    >
+    <div className="flex items-center justify-between gap-2">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         {/* Записи (сабы + стена) / Комментарии — объединённый счётчик */}
         <Stat
@@ -103,14 +97,14 @@ export function ProfileStats({ profile, show, onOpenWall }: ProfileStatsProps) {
           onClick={() => navigate(`/stats?metric=garma&user=${profile.id}`)}
         />
       </div>
-      {/* ActiEye — круг, прижат к правому краю строки */}
-      <motion.div
-        variants={STAT_ITEM}
-        transition={morphTransition(reduceMotion)}
-        style={morphOrigin({ x: 1 })}
-      >
-        <ActiEye className="mr-1" />
-      </motion.div>
-    </motion.div>
+      {/* ActiEye — круг, прижат к правому краю строки.
+          Скрыт на время редизайна профиля: статистика и так плотная, а виджет
+          вёл себя как второй аватар. Код оставлен целым — вернуть = true. */}
+      {SHOW_ACTIEYE && (
+        <motion.div style={morphOrigin({ x: 1 })}>
+          <ActiEye className="mr-1" />
+        </motion.div>
+      )}
+    </div>
   );
 }

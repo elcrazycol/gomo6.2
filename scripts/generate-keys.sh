@@ -64,59 +64,125 @@ say() {
 # ── Generate candidates ─────────────────────────────────────────────────────
 JWT_SECRET=$(gen_hex 32)
 FEDERATION_KEY=$(gen_hex 16)
+IP_HASH_SECRET=$(gen_hex 32)
 MESSENGER_ENCRYPTION_KEY=$(gen_hex 32)
 REDIS_PASSWORD=$(gen_hex 16)
 GARAGE_RPC_SECRET=$(gen_hex 32)
 GARAGE_ADMIN_TOKEN=$(gen_hex 32)
 MEILI_MASTER_KEY=$(gen_hex 32)
 
-# If this is an existing Docker deployment and .env lost the database secret,
-# preserve the password with which the running PostgreSQL container was
-# initialized. Generating a new value would not change PostgreSQL's role
-# password and would make the backend unable to connect. The value is never
-# printed. A new random password is used only when no existing container can
-# provide one (for example, on a fresh install).
-POSTGRES_PASSWORD_FROM_CONTAINER=""
-if command -v docker >/dev/null 2>&1; then
-    env_dir=$(cd "$(dirname -- "$ENV_FILE")" && pwd)
-    postgres_container=$(docker ps -aq \
-        --filter label=com.docker.compose.service=postgres \
-        --filter label=com.docker.compose.project.working_dir="$env_dir" \
-        | head -n 1 || true)
+# ── PostgreSQL password ─────────────────────────────────────────────────────
+# The password is special: it must match the one the persistent Postgres volume
+# was initialised with. A freshly generated value would not change the role
+# password inside the volume and would leave the backend unable to connect. So:
+#
+#   1. a non-empty POSTGRES_PASSWORD in the target env file wins (it is the
+#      authoritative copy, preserved by set_or_add() below);
+#   2. otherwise recover it from the container that owns our postgres volume;
+#   3. otherwise generate a new one — but never when a persistent volume exists,
+#      because that volume already has a different password (fail closed).
+#
+# The value is never printed.
+env_dir=$(cd "$(dirname -- "$ENV_FILE")" && pwd)
+
+# The password already stored in the env file (unless --force rotates keys).
+EXISTING_POSTGRES_PASSWORD=""
+if [ -f "$ENV_FILE" ] && [ "$FORCE" = false ]; then
+    EXISTING_POSTGRES_PASSWORD=$(awk -F= '$1 == "POSTGRES_PASSWORD" {sub(/^[^=]*=/, ""); print; exit}' "$ENV_FILE")
+fi
+
+# Compose's project name: COMPOSE_PROJECT_NAME, else the directory name
+# lower-cased with invalid characters dropped — the same rule Compose uses.
+compose_project_name() {
+    local name="${COMPOSE_PROJECT_NAME:-}"
+    if [ -z "$name" ] && [ -f "$ENV_FILE" ]; then
+        name=$(awk -F= '$1 == "COMPOSE_PROJECT_NAME" {sub(/^[^=]*=/, ""); print; exit}' "$ENV_FILE")
+    fi
+    if [ -z "$name" ]; then
+        name=$(basename -- "$env_dir" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_-]//g')
+    fi
+    printf '%s' "$name"
+}
+
+# Our persistent Postgres volume, or nothing. A volume is ours when it carries
+# this project's Compose label; when no project matches, only a single
+# postgres_data volume overall is accepted, so a foreign project's database can
+# never block a fresh install.
+our_postgres_volume() {
+    local project="$1" volume volumes
+    if [ -n "$project" ]; then
+        volume=$(docker volume ls -q \
+            --filter label=com.docker.compose.volume=postgres_data \
+            --filter label=com.docker.compose.project="$project" 2>/dev/null | head -n 1 || true)
+        if [ -n "$volume" ]; then
+            printf '%s' "$volume"
+            return 0
+        fi
+    fi
+    volumes=$(docker volume ls -q --filter label=com.docker.compose.volume=postgres_data 2>/dev/null || true)
+    if [ "$(printf '%s\n' "$volumes" | sed '/^$/d' | wc -l | tr -d ' ')" = "1" ]; then
+        printf '%s' "$volumes"
+    fi
+}
+
+container_postgres_password() {
+    docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$1" 2>/dev/null \
+        | awk -F= '$1 == "POSTGRES_PASSWORD" {sub(/^[^=]*=/, ""); print; exit}' || true
+}
+
+docker_available() {
+    command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1
+}
+
+POSTGRES_PASSWORD="$EXISTING_POSTGRES_PASSWORD"
+project=""
+postgres_volume=""
+if docker_available; then
+    project="$(compose_project_name)"
+    postgres_volume="$(our_postgres_volume "$project")"
+fi
+
+if [ -z "$POSTGRES_PASSWORD" ] && [ -n "$postgres_volume" ]; then
+    postgres_container=""
+    # 1. Our Compose project. The project label survives a moved checkout or a
+    #    worktree, unlike working_dir, so a running stack is found from any
+    #    path (the worktree `make dev` trap).
+    if [ -n "$project" ]; then
+        postgres_container=$(docker ps -aq \
+            --filter label=com.docker.compose.service=postgres \
+            --filter label=com.docker.compose.project="$project" 2>/dev/null | head -n 1 || true)
+    fi
+    # 2. Same checkout path (hand-made containers, older Compose versions).
+    if [ -z "$postgres_container" ]; then
+        postgres_container=$(docker ps -aq \
+            --filter label=com.docker.compose.service=postgres \
+            --filter label=com.docker.compose.project.working_dir="$env_dir" 2>/dev/null | head -n 1 || true)
+    fi
+    # 3. Whatever container mounts our volume, even after a rename or a
+    #    `docker compose down` that only removed the container.
+    if [ -z "$postgres_container" ]; then
+        postgres_container=$(docker ps -aq --filter volume="$postgres_volume" 2>/dev/null | head -n 1 || true)
+    fi
     if [ -n "$postgres_container" ]; then
-        POSTGRES_PASSWORD_FROM_CONTAINER=$(docker inspect \
-            --format '{{range .Config.Env}}{{println .}}{{end}}' "$postgres_container" 2>/dev/null \
-            | awk -F= '$1 == "POSTGRES_PASSWORD" {sub(/^[^=]*=/, ""); print; exit}' || true)
+        POSTGRES_PASSWORD="$(container_postgres_password "$postgres_container")"
     fi
 fi
-if [ -n "$POSTGRES_PASSWORD_FROM_CONTAINER" ]; then
-    POSTGRES_PASSWORD="$POSTGRES_PASSWORD_FROM_CONTAINER"
-else
-    # Never silently replace a database password when a persistent Compose
-    # volume already exists. The caller must restore the known password (or
-    # explicitly change it inside PostgreSQL) before starting the stack.
-    postgres_volume=""
-    if command -v docker >/dev/null 2>&1; then
-        # Volume labels do not reliably include the Compose working directory.
-        # Treat any persistent postgres_data volume as production data and fail
-        # closed rather than risk generating an incompatible password.
-        postgres_volume=$(docker volume ls -q \
-            --filter label=com.docker.compose.volume=postgres_data \
-            | head -n 1 || true)
-    fi
-    if [ -n "$postgres_volume" ]; then
-        echo "ERROR: PostgreSQL volume exists but its password is not available in the existing .env/container." >&2
-        echo "Restore the known POSTGRES_PASSWORD before starting the production stack." >&2
-        exit 1
-    fi
+
+if [ -z "$POSTGRES_PASSWORD" ] && [ -n "$postgres_volume" ]; then
+    echo "ERROR: PostgreSQL volume ($postgres_volume) exists but its password is not available in $ENV_FILE and no container is running to recover it." >&2
+    echo "Restore the known POSTGRES_PASSWORD in $ENV_FILE (or start the stack's postgres container) and retry." >&2
+    exit 1
+fi
+if [ -z "$POSTGRES_PASSWORD" ]; then
     POSTGRES_PASSWORD=$(gen_hex 32)
 fi
-unset POSTGRES_PASSWORD_FROM_CONTAINER
+unset EXISTING_POSTGRES_PASSWORD
 
 if [ "$QUIET" = false ]; then
     say "${CYAN}🔑 Generating secure keys...${NC}"
     say "  ${GREEN}✓${NC} JWT_SECRET              (64 hex chars)"
     say "  ${GREEN}✓${NC} FEDERATION_KEY          (32 hex chars)"
+    say "  ${GREEN}✓${NC} IP_HASH_SECRET           (64 hex chars)"
     say "  ${GREEN}✓${NC} MESSENGER_ENCRYPTION_KEY (64 hex chars)"
     say "  ${GREEN}✓${NC} REDIS_PASSWORD           (32 hex chars)"
     say "  ${GREEN}✓${NC} POSTGRES_PASSWORD        (64 hex chars)"
@@ -145,6 +211,9 @@ JWT_SECRET=${JWT_SECRET}
 
 # Federation key for ActivityPub interop (16 bytes)
 FEDERATION_KEY=${FEDERATION_KEY}
+
+# HMAC key for rate-limit buckets — client IPs are never stored raw.
+IP_HASH_SECRET=${IP_HASH_SECRET}
 
 # ── Environment ─────────────────────────────────────────────────────────────
 ENVIRONMENT=production
@@ -199,6 +268,7 @@ ${key}=${value}"
 
 set_or_add "JWT_SECRET" "$JWT_SECRET"
 set_or_add "FEDERATION_KEY" "$FEDERATION_KEY"
+set_or_add "IP_HASH_SECRET" "$IP_HASH_SECRET"
 set_or_add "MESSENGER_ENCRYPTION_KEY" "$MESSENGER_ENCRYPTION_KEY"
 set_or_add "REDIS_PASSWORD" "$REDIS_PASSWORD"
 set_or_add "POSTGRES_PASSWORD" "$POSTGRES_PASSWORD"

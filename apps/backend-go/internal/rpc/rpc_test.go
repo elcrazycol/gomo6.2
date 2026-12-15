@@ -567,16 +567,12 @@ func TestGetAvatarHistory_Success(t *testing.T) {
 	h, mock := setupRPCHandler(t)
 
 	userID := "660e8400-e29b-41d4-a716-446655440001"
-	// Hide-avatar gate first: public profile, avatar visible → not hidden.
+	// Visibility gate: public profile, avatar visible, history public → the
+	// history is returned.
 	mock.ExpectQuery(`SELECT u.id::text, COALESCE\(ps.private_profile, false\),.*FROM users u`).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows([]string{"user_id", "private_profile", "private_hide_avatar", "private_hide_stats", "blocked", "blocked_by_me"}).
-			AddRow(userID, false, false, false, false, false))
-	// Privacy gate: target profile is NOT private, so the history is returned.
-	mock.ExpectQuery(`(?s).*FROM privacy_settings WHERE user_id = \$1`).
-		WithArgs(userID).
-		WillReturnRows(sqlmock.NewRows([]string{"c1", "c2", "c3", "c4", "c5", "c6", "c7", "c8"}).
-			AddRow(false, false, false, false, false, false, false, false))
+		WillReturnRows(sqlmock.NewRows([]string{"user_id", "private_profile", "private_hide_avatar", "private_hide_stats", "show_online_status", "preset", "anonymous_mode", "visibility", "blocked", "blocked_by_me"}).
+			AddRow(userID, false, false, false, true, "public", false, []byte("{}"), false, false))
 
 	mock.ExpectQuery(`(?s).*SELECT id, avatar_url, uploaded_at, is_current, is_animated.*FROM avatar_history.*WHERE user_id = \$1.*ORDER BY uploaded_at DESC`).
 		WithArgs(userID).
@@ -609,8 +605,8 @@ func TestGetAvatarHistory_PublicHideAvatarHiddenFromGuest(t *testing.T) {
 	userID := "660e8400-e29b-41d4-a716-446655440001"
 	mock.ExpectQuery(`SELECT u.id::text, COALESCE\(ps.private_profile, false\),.*FROM users u`).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows([]string{"user_id", "private_profile", "private_hide_avatar", "private_hide_stats", "blocked", "blocked_by_me"}).
-			AddRow(userID, false, true, false, false, false))
+		WillReturnRows(sqlmock.NewRows([]string{"user_id", "private_profile", "private_hide_avatar", "private_hide_stats", "show_online_status", "preset", "anonymous_mode", "visibility", "blocked", "blocked_by_me"}).
+			AddRow(userID, false, true, false, true, "public", false, []byte("{}"), false, false))
 
 	c, w := testutil.NewRPCPostContext(map[string]string{"user_uuid": userID}, nil)
 	h.GetAvatarHistory(c)
@@ -1180,7 +1176,7 @@ func TestCreatePostRPC_AttachmentsOnly(t *testing.T) {
 		"thread_id": threadID,
 		"content":   "",
 		"attachments": []map[string]interface{}{
-			{"type": "image", "url": "https://example.com/image.jpg"},
+			{"type": "image", "url": "u1/image.jpg"},
 		},
 	}, claims)
 	h.CreatePostRPC(c)
@@ -1446,7 +1442,7 @@ func TestCreateThreadRPC_MediaOnlyNoContent(t *testing.T) {
 		"title":    "Media Only",
 		"content":  "",
 		"attachments": []map[string]interface{}{
-			{"url": "https://cdn.example/pic.png", "type": "image"},
+			{"url": "u1/pic.png", "type": "image"},
 		},
 	}, claims)
 	h.CreateThreadRPC(c)
@@ -1491,7 +1487,7 @@ func TestCreateThreadRPC_NoTitleWithMedia(t *testing.T) {
 		"title":    "",
 		"content":  "",
 		"attachments": []map[string]interface{}{
-			{"url": "https://cdn.example/meme.png", "type": "image"},
+			{"url": "u1/meme.png", "type": "image"},
 		},
 	}, claims)
 	h.CreateThreadRPC(c)
@@ -1908,17 +1904,18 @@ func TestGetThreadLikesBatch_WithUser(t *testing.T) {
 	uid := "660e8400-e29b-41d4-a716-446655440001"
 
 	mock.ExpectQuery(`(?s)SELECT tl\.thread_id, COUNT\(\*\) FROM thread_likes tl LEFT JOIN threads t ON tl\.thread_id = t\.id.*WHERE tl\.thread_id IN \(\$1,\$2\) AND \(COALESCE\(b\.visibility, 'public'\) != 'private'.*GROUP BY tl\.thread_id`).
-		WithArgs(t1, t2).
+		WithArgs(t1, t2, uid, uid).
 		WillReturnRows(sqlmock.NewRows([]string{"thread_id", "count"}).AddRow(t1, 3).AddRow(t2, 0))
 
 	mock.ExpectQuery(`(?s)SELECT tl\.thread_id, tl\.reaction_emoji, tl\.custom_emoji_id::text FROM thread_likes tl LEFT JOIN threads t ON tl\.thread_id = t\.id.*WHERE tl\.user_id = \$1 AND tl\.thread_id IN \(\$2,\$3\) AND \(COALESCE\(b\.visibility, 'public'\) != 'private'.*`).
-		WithArgs(uid, t1, t2).
+		WithArgs(uid, t1, t2, uid, uid).
 		WillReturnRows(sqlmock.NewRows([]string{"thread_id", "reaction_emoji", "custom_emoji_id"}).AddRow(t1, "❤️", nil))
 
 	c, w := testutil.NewRPCGETContext(map[string]string{
 		"thread_ids": t1 + "," + t2,
 		"user_uuid":  uid,
 	})
+	c.Set("claims", &auth.Claims{UserID: uid})
 	h.GetThreadLikesBatch(c)
 
 	if w.Code != http.StatusOK {
@@ -1984,17 +1981,18 @@ func TestGetPostLikesBatch_WithUser(t *testing.T) {
 	uid := "660e8400-e29b-41d4-a716-446655440001"
 
 	mock.ExpectQuery(`(?s)SELECT pl\.post_id, COUNT\(\*\) FROM post_likes pl LEFT JOIN posts p ON pl\.post_id = p\.id.*WHERE pl\.post_id IN \(\$1,\$2\) AND \(COALESCE\(b\.visibility, 'public'\) != 'private'.*GROUP BY pl\.post_id`).
-		WithArgs(p1, p2).
+		WithArgs(p1, p2, uid, uid).
 		WillReturnRows(sqlmock.NewRows([]string{"post_id", "count"}).AddRow(p1, 3).AddRow(p2, 0))
 
 	mock.ExpectQuery(`(?s)SELECT pl\.post_id, pl\.reaction_emoji, pl\.custom_emoji_id::text FROM post_likes pl LEFT JOIN posts p ON pl\.post_id = p\.id.*WHERE pl\.user_id = \$1 AND pl\.post_id IN \(\$2,\$3\) AND \(COALESCE\(b\.visibility, 'public'\) != 'private'.*`).
-		WithArgs(uid, p1, p2).
+		WithArgs(uid, p1, p2, uid, uid).
 		WillReturnRows(sqlmock.NewRows([]string{"post_id", "reaction_emoji", "custom_emoji_id"}).AddRow(p1, "🔥", nil))
 
 	c, w := testutil.NewRPCGETContext(map[string]string{
 		"post_ids":  p1 + "," + p2,
 		"user_uuid": uid,
 	})
+	c.Set("claims", &auth.Claims{UserID: uid})
 	h.GetPostLikesBatch(c)
 
 	if w.Code != http.StatusOK {
@@ -2027,8 +2025,8 @@ func TestGetPostLikesBatch_MemberSeesPrivateBoard(t *testing.T) {
 	h, mock := setupRPCHandler(t)
 
 	p1 := "550e8400-e29b-41d4-a716-446655440000"
-	uid := "660e8400-e29b-41d4-a716-446655440001"
 	viewer := "770e8400-e29b-41d4-a716-446655440002"
+	uid := viewer
 
 	mock.ExpectQuery(`(?s)SELECT pl\.post_id, COUNT\(\*\) FROM post_likes pl LEFT JOIN posts p ON pl\.post_id = p\.id.*WHERE pl\.post_id IN \(\$1\) AND \(COALESCE\(b\.visibility, 'public'\) != 'private' OR b\.owner_id::text = \$2.*`).
 		WithArgs(p1, viewer, viewer).
@@ -2118,5 +2116,79 @@ func TestCreatePostRPC_RecomputesThreadAuthor(t *testing.T) {
 	}
 	if len(got) != 2 || got[0] != "u1" || got[1] != "author-9" {
 		t.Fatalf("expected recompute [u1 author-9] (commenter then thread author), got %v", got)
+	}
+}
+
+// TestGetAvatarHistory_FriendsOnlyAudience proves the dedicated
+// avatar_history_visibility audience is enforced: a signed-in non-friend of a
+// public profile with the history set to "friends" gets nothing, and the
+// history query never runs.
+func TestGetAvatarHistory_FriendsOnlyAudience(t *testing.T) {
+	h, mock := setupRPCHandler(t)
+
+	targetID := "660e8400-e29b-41d4-a716-446655440001"
+	viewerID := "660e8400-e29b-41d4-a716-446655440002"
+	payload := []byte(`{"avatar_history_visibility":"friends"}`)
+
+	mock.ExpectQuery(`SELECT u.id::text, COALESCE\(ps.private_profile, false\),.*FROM users u`).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"user_id", "private_profile", "private_hide_avatar", "private_hide_stats", "show_online_status", "preset", "anonymous_mode", "visibility", "blocked", "blocked_by_me"}).
+			AddRow(targetID, false, false, false, true, "custom", false, payload, false, false))
+	// The viewer is not a mutual friend, so the friends-only audience denies.
+	mock.ExpectQuery(`SELECT user1_id::text, user2_id::text FROM friendships`).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"user1_id", "user2_id"}))
+
+	c, w := testutil.NewRPCPostContext(map[string]string{"user_uuid": targetID}, &auth.Claims{UserID: viewerID})
+	h.GetAvatarHistory(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp models.APIResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("failed to parse: %v", err)
+	}
+	if data, ok := resp.Data.([]interface{}); !ok || len(data) != 0 {
+		t.Fatalf("expected empty avatar history for a friends-only audience, got %v", resp.Data)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestGetAvatarHistory_HistoryVisibleToFriend is the positive side of the same
+// audience: a mutual friend still gets the list.
+func TestGetAvatarHistory_HistoryVisibleToFriend(t *testing.T) {
+	h, mock := setupRPCHandler(t)
+
+	targetID := "660e8400-e29b-41d4-a716-446655440001"
+	viewerID := "660e8400-e29b-41d4-a716-446655440002"
+	payload := []byte(`{"avatar_history_visibility":"friends"}`)
+
+	mock.ExpectQuery(`SELECT u.id::text, COALESCE\(ps.private_profile, false\),.*FROM users u`).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"user_id", "private_profile", "private_hide_avatar", "private_hide_stats", "show_online_status", "preset", "anonymous_mode", "visibility", "blocked", "blocked_by_me"}).
+			AddRow(targetID, false, false, false, true, "custom", false, payload, false, false))
+	mock.ExpectQuery(`SELECT user1_id::text, user2_id::text FROM friendships`).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"user1_id", "user2_id"}).AddRow(viewerID, targetID))
+	mock.ExpectQuery(`(?s).*SELECT id, avatar_url, uploaded_at, is_current, is_animated.*FROM avatar_history.*WHERE user_id = \$1.*ORDER BY uploaded_at DESC`).
+		WithArgs(targetID).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "avatar_url", "uploaded_at", "is_current", "is_animated"}).
+			AddRow("a1", "u1/avatar.png", time.Now(), true, false))
+
+	c, w := testutil.NewRPCPostContext(map[string]string{"user_uuid": targetID}, &auth.Claims{UserID: viewerID})
+	h.GetAvatarHistory(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp models.APIResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("failed to parse: %v", err)
+	}
+	if data, ok := resp.Data.([]interface{}); !ok || len(data) != 1 {
+		t.Fatalf("expected 1 avatar history row for a friend, got %v", resp.Data)
 	}
 }

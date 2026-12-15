@@ -63,12 +63,14 @@ func createLoginSession(db *sql.DB, rdb *redis.Client, authService *auth.AuthSer
 // tracking is best-effort and must never break the login itself.
 func insertSessionRow(db *sql.DB, userID, sessionID, refreshHash, accessJTI, userAgent, ip string) {
 	osName, browserName, deviceType := parseUserAgent(userAgent)
+	// Country is derived in memory and stored without the address; the raw IP
+	// is never persisted.
 	countryCode, countryName := geo.Lookup(ip)
 	if _, err := db.Exec(`INSERT INTO user_sessions
-		(id, user_id, refresh_hash, access_jti, user_agent, os_name, browser_name, device_type, ip_address, country_code, country_name)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULLIF($9, '')::inet, $10, $11)
+		(id, user_id, refresh_hash, access_jti, user_agent, os_name, browser_name, device_type, country_code, country_name)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		ON CONFLICT (id) DO NOTHING`,
-		sessionID, userID, refreshHash, accessJTI, userAgent, osName, browserName, deviceType, ip, countryCode, countryName); err != nil {
+		sessionID, userID, refreshHash, accessJTI, userAgent, osName, browserName, deviceType, countryCode, countryName); err != nil {
 		logsafe.Printf("[sessions] failed to insert session row for user %s: %v", userID, err)
 	}
 }
@@ -292,7 +294,6 @@ type sessionResponse struct {
 	OSName       string `json:"os_name"`
 	BrowserName  string `json:"browser_name"`
 	DeviceType   string `json:"device_type"`
-	IPAddress    string `json:"ip_address"`
 	CountryCode  string `json:"country_code"`
 	CountryName  string `json:"country_name"`
 	CreatedAt    string `json:"created_at"`
@@ -329,7 +330,6 @@ func (h *AuthHandler) ListSessions(c *gin.Context) {
 
 	rows, err := h.db.Query(`
 		SELECT id, user_agent, os_name, browser_name, device_type,
-			COALESCE(ip_address::text, '') as ip_address,
 			country_code, country_name,
 			created_at, last_active_at
 		FROM user_sessions
@@ -346,7 +346,7 @@ func (h *AuthHandler) ListSessions(c *gin.Context) {
 	for rows.Next() {
 		var s sessionResponse
 		if err := rows.Scan(&s.ID, &s.UserAgent, &s.OSName, &s.BrowserName,
-			&s.DeviceType, &s.IPAddress, &s.CountryCode, &s.CountryName,
+			&s.DeviceType, &s.CountryCode, &s.CountryName,
 			&s.CreatedAt, &s.LastActiveAt); err != nil {
 			continue
 		}

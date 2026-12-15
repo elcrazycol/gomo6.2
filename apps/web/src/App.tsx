@@ -108,6 +108,7 @@ const EmojiPackEdit = lazyWithRetry(() => import("./pages/EmojiPackEdit"));
 const EmojiMyPacks = lazyWithRetry(() => import("./pages/EmojiMyPacks"));
 const Messages = lazyWithRetry(() => import("./pages/Messages"));
 const Settings = lazyWithRetry(() => import("./pages/Settings"));
+const PrivacySettings = lazyWithRetry(() => import("./pages/PrivacySettings"));
 const ProfileStudio = lazyWithRetry(() => import("./pages/settings/ProfileStudio"));
 const Placeholders = lazyWithRetry(() => import("./pages/settings/Placeholders"));
 const GomoSubs = lazyWithRetry(() => import("./pages/GomoSubs"));
@@ -411,9 +412,12 @@ function AppRoutes() {
           <Route path="emojis/my" element={<AuthGuard><LazyPage component={EmojiMyPacks} /></AuthGuard>} />
           <Route path="emojis/edit/:id" element={<AuthGuard><LazyPage component={EmojiPackEdit} /></AuthGuard>} />
           <Route path="settings/prof-studio" element={<AuthGuard><LazyPage component={ProfileStudio} /></AuthGuard>} />
+          <Route path="settings/prof-studio/theme" element={<AuthGuard><LazyPage component={ProfileStudio} /></AuthGuard>} />
           {/* Legacy URL — the studio replaced /settings/custom */}
           <Route path="settings/custom" element={<AuthGuard><Navigate to="/settings/prof-studio" replace /></AuthGuard>} />
           <Route path="settings/placeholders" element={<AuthGuard><LazyPage component={Placeholders} /></AuthGuard>} />
+          {/* Standalone privacy page: its own layout, not the Settings shell. */}
+          <Route path="settings/privacy" element={<AuthGuard><LazyPage component={PrivacySettings} /></AuthGuard>} />
           {/* Legacy section names from the old tabbed page */}
           <Route path="settings/account" element={<AuthGuard><Navigate to="/settings/security" replace /></AuthGuard>} />
           <Route path="settings/posts" element={<AuthGuard><Navigate to="/settings/profile" replace /></AuthGuard>} />

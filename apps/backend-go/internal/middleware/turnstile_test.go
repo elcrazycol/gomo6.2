@@ -57,8 +57,8 @@ func TestVerifyTurnstile_Success(t *testing.T) {
 		if got := r.PostForm.Get("response"); got != "valid-token" {
 			t.Errorf("expected response valid-token, got %q", got)
 		}
-		if got := r.PostForm.Get("remoteip"); got != "203.0.113.7" {
-			t.Errorf("expected remoteip 203.0.113.7, got %q", got)
+		if got := r.PostForm.Get("remoteip"); got != "" {
+			t.Errorf("remoteip must not be forwarded (privacy), got %q", got)
 		}
 		respondSiteverify(w, map[string]interface{}{
 			"success":  true,

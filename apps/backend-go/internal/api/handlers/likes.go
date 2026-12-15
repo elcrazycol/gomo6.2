@@ -488,14 +488,14 @@ func (h *LikesHandler) GetThreadLikes(c *gin.Context) {
 		}
 	}
 	if len(likerIDs) > 0 {
-		hidden, err := privacy.HiddenAvatarIDs(h.db, httpx.AuthenticatedUserID(c), likerIDs)
+		replacements, err := privacy.AvatarReplacements(h.db, httpx.AuthenticatedUserID(c), likerIDs)
 		if err != nil {
 			httpx.ServerError(c, "handler error", err)
 			return
 		}
 		for i := range likes {
-			if hidden[likes[i].UserID] {
-				likes[i].AvatarURL = nil
+			if replacement, hidden := replacements[likes[i].UserID]; hidden {
+				likes[i].AvatarURL = replacement
 			}
 		}
 	}

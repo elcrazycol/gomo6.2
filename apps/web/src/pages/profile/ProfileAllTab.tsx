@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { motion, useReducedMotion, type Variants } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 
 import { api } from "@/integrations/api/compat";
 import { FeedThreadCard, type FeedThread } from "@/components/FeedThreadCard";
@@ -8,7 +8,7 @@ import { FeedWallPostCard } from "@/components/FeedWallPostCard";
 import { Lightbox, type LightboxItem } from "@/components/Lightbox";
 import { QuietLoading } from "@/components/QuietLoading";
 import { useLoadingBarStore } from "@/stores/loadingBarStore";
-import { CASCADE_VARIANTS, morphOrigin, morphTransition, morphVariants } from "@/lib/motion";
+import { EASE_OUT_EXPO } from "@/lib/motion";
 import { normalizeWallPostRecord, type WallPost } from "@/utils/wallNormalizers";
 import { fetchThreadLikesBatch, toFeedThread, type ThreadApiRow } from "@/utils/threadFeedItem";
 import { PostStream } from "@/components/post/PostCardChrome";
@@ -18,7 +18,9 @@ const PAGE_SIZE = 20;
 /** Pull the next page this far before the sentinel reaches the viewport. */
 const PRELOAD_MARGIN_PX = 600;
 
-const CARD_ITEM: Variants = morphVariants(0.94, 0);
+/** Cards fade in and nothing else: no scale, no stagger — a scroll list must
+ *  not pay for a per-card transform. */
+const CARD_FADE = { duration: 0.16, ease: EASE_OUT_EXPO } as const;
 
 // Same select as ProfileWall so a card renders identically in both places.
 const WALL_POST_SELECT = `
@@ -80,7 +82,6 @@ export const ProfileAllTab = ({
 }: ProfileAllTabProps) => {
   const { t } = useTranslation();
   const reduceMotion = useReducedMotion();
-  const cardTransition = morphTransition(reduceMotion);
 
   const [items, setItems] = useState<MergedItem[] | null>(null);
   const [likes, setLikes] = useState<Map<string, { count: number; isLiked: boolean }>>(new Map());
@@ -246,15 +247,15 @@ export const ProfileAllTab = ({
       return (
         <motion.div
           key={key}
-          variants={CARD_ITEM}
-          transition={cardTransition}
-          style={morphOrigin({ y: 0 })}
+          initial={reduceMotion ? false : { opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={CARD_FADE}
         >
           {card}
         </motion.div>
       );
     });
-  }, [items, likes, currentUserId, currentUsername, currentUserColor, openGallery, cardTransition]);
+  }, [items, likes, currentUserId, currentUsername, currentUserColor, openGallery, reduceMotion]);
 
   return (
     <div>
@@ -268,11 +269,7 @@ export const ProfileAllTab = ({
           </p>
         </div>
       ) : (
-        <motion.div
-          initial={reduceMotion ? false : "hidden"}
-          animate="show"
-      variants={CASCADE_VARIANTS}
-        >
+        <div>
           <PostStream>{body}</PostStream>
           {hasMore && <div ref={sentinelRef} className="h-px" aria-hidden="true" />}
           {loadingMore && (
@@ -280,7 +277,7 @@ export const ProfileAllTab = ({
               <QuietLoading className="min-h-0" />
             </div>
           )}
-        </motion.div>
+        </div>
       )}
 
       {gallery && (

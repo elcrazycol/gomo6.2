@@ -557,6 +557,10 @@ var genericTables = []TableMeta{
 		Writes:       fullWrites(),
 		WriteGroup:   GenericWrite,
 		// user_id is forced to the caller by OwnSingle.
+		// reaction_emoji/custom_emoji_id are server-managed: they are written
+		// only by the reaction endpoints (which validate the emoji and its pack
+		// ownership), never through the generic CRUD body.
+		WritableColumns:  map[string]bool{"post_id": true, "user_id": true},
 		UserScopedRead:   true,
 		PostOwner:        OwnSingle,
 		WriteOwner:       OwnSingle,

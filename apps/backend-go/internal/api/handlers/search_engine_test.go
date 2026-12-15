@@ -254,10 +254,14 @@ func TestSearch_PrivateProfileFallbackMergesForViewer(t *testing.T) {
 	_, srv := newFakeMultiSearch(t, func(uid string) []map[string]interface{} { return []map[string]interface{}{} })
 	handler, mock := engineHandler(t, srv)
 
+	// The fallback query is scoped to the viewer (u.id = $2), so the merged
+	// row is the viewer's own private profile.
 	mock.ExpectQuery(`ps\.private_profile IS TRUE`).
 		WithArgs("hidden", "user-1", 24).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "public_id", "username", "display_name", "avatar_url"}).
-			AddRow("priv-1", 99, "hidden", "Hidden", nil))
+			AddRow("user-1", 99, "hidden", "Hidden", nil))
+	// The per-viewer privacy pass keeps the owner's own row.
+	expectPrivacyBatch(mock, privacyBatchRow{id: "user-1", private: true})
 
 	c, w := newGETContextWithClaims("/api/v1/search", map[string]string{"q": "hidden", "type": "users"}, &auth.Claims{UserID: "user-1"})
 	handler.Search(c)

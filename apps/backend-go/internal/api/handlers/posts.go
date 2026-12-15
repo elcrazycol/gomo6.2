@@ -113,8 +113,10 @@ func (h *PostsHandler) GetPosts(c *gin.Context) {
 	}
 
 	// Handle user_id filter (eq.uuid)
+	var filterAuthorID string
 	if userID := c.Query("user_id"); userID != "" {
 		uid := strings.TrimPrefix(userID, "eq.")
+		filterAuthorID = uid
 		conditions = append(conditions, "p.user_id = $"+strconv.Itoa(len(args)+1))
 		args = append(args, uid)
 	}
@@ -152,6 +154,22 @@ func (h *PostsHandler) GetPosts(c *gin.Context) {
 	viewerID := ""
 	if claims != nil {
 		viewerID = claims.UserID
+	}
+	// A user_id filter must obey the same content rule as /threads?user_id:
+	// a private profile with private_hide_threads on is not a public post
+	// archive. Without this gate, /posts?user_id= returned the entire post
+	// history of a user who explicitly hid it.
+	if filterAuthorID != "" {
+		hidden, err := privacy.ReplyHiddenIDs(h.db, viewerID, []string{filterAuthorID})
+		if err != nil {
+			httpx.ServerError(c, "handler error", err)
+			return
+		}
+		if hidden[filterAuthorID] {
+			emptyCount := 0
+			c.JSON(http.StatusOK, models.APIResponse{Success: true, Data: []models.Post{}, Count: &emptyCount})
+			return
+		}
 	}
 	privacyCond := "(COALESCE(p.is_private, false) = false OR p.user_id::text = $" +
 		strconv.Itoa(len(args)+1) + " OR p.private_recipient_id::text = $" +
@@ -359,34 +377,56 @@ func (h *PostsHandler) GetPosts(c *gin.Context) {
 		posts = append(posts, post)
 	}
 
-	// Author avatars honor private_hide_avatar for non-friends — on public
-	// and private profiles alike. Only authors that actually carry an avatar
-	// need the visibility lookup. Fail-closed on resolution errors.
-	avatarAuthorIDs := make([]string, 0, len(posts))
-	seenAuthors := make(map[string]struct{}, len(posts))
-	postAuthorOf := func(i int) string {
-		if posts[i].AvatarURL == nil || posts[i].UserID == nil {
-			return ""
-		}
-		return *posts[i].UserID
-	}
+	// Hide replies authored by users whose forum content is private
+	// (private_profile + private_hide_threads) unless the viewer is the author
+	// or a mutual friend. This is the listing-level counterpart of the
+	// /posts?user_id gate above: without it a private author's replies were
+	// still readable through /posts?thread_id= and /posts?latest=true.
+	authorIDs := make([]string, 0, len(posts))
+	seenContentAuthors := make(map[string]struct{}, len(posts))
 	for i := range posts {
-		if id := postAuthorOf(i); id != "" {
-			if _, ok := seenAuthors[id]; !ok {
-				seenAuthors[id] = struct{}{}
-				avatarAuthorIDs = append(avatarAuthorIDs, id)
-			}
+		if posts[i].UserID == nil || *posts[i].UserID == "" {
+			continue
 		}
+		if _, ok := seenContentAuthors[*posts[i].UserID]; ok {
+			continue
+		}
+		seenContentAuthors[*posts[i].UserID] = struct{}{}
+		authorIDs = append(authorIDs, *posts[i].UserID)
 	}
-	if len(avatarAuthorIDs) > 0 {
-		hidden, err := privacy.HiddenAvatarIDs(h.db, viewerID, avatarAuthorIDs)
+	if len(authorIDs) > 0 {
+		visMap, err := privacy.ResolveProfileVisibilityBatch(h.db, viewerID, authorIDs)
 		if err != nil {
 			httpx.ServerError(c, "handler error", err)
 			return
 		}
+		if filterAuthorID == "" {
+			hiddenAuthors := privacy.HiddenContentFrom(visMap, viewerID, func(c privacy.Config) privacy.Audience {
+				return c.RepliesVisibility
+			})
+			if len(hiddenAuthors) > 0 {
+				kept := posts[:0]
+				for i := range posts {
+					if posts[i].UserID != nil && hiddenAuthors[*posts[i].UserID] {
+						continue
+					}
+					kept = append(kept, posts[i])
+				}
+				posts = kept
+			}
+		}
+		anon := privacy.AnonymousFrom(visMap, viewerID)
 		for i := range posts {
-			if hidden[postAuthorOf(i)] {
-				posts[i].AvatarURL = nil
+			if posts[i].UserID == nil {
+				continue
+			}
+			id := *posts[i].UserID
+			if anon[id] {
+				anonymizePostAuthor(&posts[i])
+				continue
+			}
+			if vis, ok := visMap[id]; ok {
+				posts[i].AvatarURL = vis.AvatarFor(viewerID, id, posts[i].AvatarURL)
 			}
 		}
 	}
@@ -487,17 +527,25 @@ func (h *PostsHandler) GetPost(c *gin.Context) {
 	if avatarURL.Valid {
 		post.AvatarURL = &avatarURL.String
 	}
-	// The author hid their avatar from non-friends (private_hide_avatar on a
-	// public or private profile): strip it for everyone but the author and
-	// mutual friends. Fail-closed on resolution errors.
-	if post.AvatarURL != nil && post.UserID != nil {
-		hidden, err := privacy.HiddenAvatarIDs(h.db, viewerID, []string{*post.UserID})
+	// A direct link must not bypass the author's content privacy. A private
+	// (DM) post is exempt for its explicit recipient: the setting governs the
+	// author's public posts, not a message addressed to one person.
+	if post.UserID != nil && *post.UserID != viewerID {
+		isDMRecipient := post.IsPrivate && post.PrivateRecipientID != nil && *post.PrivateRecipientID == viewerID
+		visMap, err := privacy.ResolveProfileVisibilityBatch(h.db, viewerID, []string{*post.UserID})
 		if err != nil {
 			httpx.ServerError(c, "handler error", err)
 			return
 		}
-		if hidden[*post.UserID] {
-			post.AvatarURL = nil
+		vis := visMap[*post.UserID]
+		if !isDMRecipient && (vis.Blocked || !vis.AllowsFor(vis.Config.RepliesVisibility, viewerID, *post.UserID)) {
+			c.JSON(http.StatusNotFound, models.ErrorResponse("Post not found"))
+			return
+		}
+		if vis.AnonymousFor(viewerID, *post.UserID) {
+			anonymizePostAuthor(&post)
+		} else {
+			post.AvatarURL = vis.AvatarFor(viewerID, *post.UserID, post.AvatarURL)
 		}
 	}
 	if len(contentJSON) > 0 {

@@ -35,7 +35,7 @@ func TestGetThreads_HidesAvatarForHiddenAuthor(t *testing.T) {
 		WithArgs(50, 0).
 		WillReturnRows(rows)
 
-	// Public profile, avatar hidden from non-friends.
+	// Author content is public, avatar is hidden from non-friends.
 	expectPrivacyBatch(mock, privacyBatchRow{id: "author-1", hideAvatar: true})
 
 	handler.GetThreads(c)
@@ -90,6 +90,7 @@ func TestGetThreads_Success_NoFilter(t *testing.T) {
 		WithArgs(50, 0).
 		WillReturnRows(rows)
 
+	expectContentHidden(mock)
 	handler.GetThreads(c)
 
 	if w.Code != http.StatusOK {
@@ -131,6 +132,7 @@ func TestGetThreads_Success_WithBoardFilter(t *testing.T) {
 		WithArgs("b1", 50, 0).
 		WillReturnRows(rows)
 
+	expectContentHidden(mock)
 	handler.GetThreads(c)
 
 	if w.Code != http.StatusOK {
@@ -194,14 +196,6 @@ var threadRowColumns = []string{
 	"subsection_slug", "subsection_name",
 }
 
-func privacySettingsRow(privateProfile bool) *sqlmock.Rows {
-	return sqlmock.NewRows([]string{
-		"private_profile", "private_hide_avatar", "private_hide_wall",
-		"private_hide_threads", "private_hide_stats", "private_hide_friends",
-		"private_hide_gifts", "private_hide_achievements",
-	}).AddRow(privateProfile, false, false, true, false, true, true, true)
-}
-
 // TestGetThreads_PrivateProfile_NonFriend_GetsEmpty guards the privacy gate in
 // GetThreads: a stranger asking for the threads of a private-profile user must
 // receive an empty list (200, no rows) — not their thread content.
@@ -209,18 +203,8 @@ func TestGetThreads_PrivateProfile_NonFriend_GetsEmpty(t *testing.T) {
 	handler, mock := setupThreadsHandler(t)
 	c, w := newGETContextWithClaims("/api/v1/threads?user_id=eq.privateUser", nil, &auth.Claims{UserID: "stranger"})
 
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM user_blocks WHERE blocker_id = \$1 AND blocked_id = \$2\)`).
-		WithArgs("privateUser", "stranger").
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
-	// GetPrivacySettings: private_profile = true.
-	mock.ExpectQuery(`SELECT COALESCE\(private_profile, false\).*FROM privacy_settings WHERE user_id = \$1`).
-		WithArgs("privateUser").
-		WillReturnRows(privacySettingsRow(true))
-
-	// Not a mutual friend → CanViewUserContent=false → empty response.
-	mock.ExpectQuery(`SELECT EXISTS`).
-		WithArgs("stranger", "privateUser").
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	// Not a mutual friend → hidden → empty response (no list query).
+	expectContentHidden(mock, "privateUser")
 
 	handler.GetThreads(c)
 
@@ -248,17 +232,9 @@ func TestGetThreads_PrivateProfile_MutualFriend_SeesThreads(t *testing.T) {
 	handler, mock := setupThreadsHandler(t)
 	c, w := newGETContextWithClaims("/api/v1/threads?user_id=eq.privateUser", nil, &auth.Claims{UserID: "friend"})
 
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM user_blocks WHERE blocker_id = \$1 AND blocked_id = \$2\)`).
-		WithArgs("privateUser", "friend").
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
-	mock.ExpectQuery(`SELECT COALESCE\(private_profile, false\).*FROM privacy_settings WHERE user_id = \$1`).
-		WithArgs("privateUser").
-		WillReturnRows(privacySettingsRow(true))
-
-	// Mutual friend → CanViewUserContent=true → the thread query runs.
-	mock.ExpectQuery(`SELECT EXISTS`).
-		WithArgs("friend", "privateUser").
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	// Mutual friend → not hidden → the thread query runs. GetThreads resolves
+	// the owner gate and the page redaction in two separate passes.
+	expectContentFriends(mock, "privateUser", [2]string{"privateUser", "friend"})
 
 	rows := sqlmock.NewRows(threadRowColumns).AddRow(
 		"t1", 315, "b1", nil, nil, nil, "privateUser", "Thread Title", "Thread content", nil,
@@ -272,6 +248,7 @@ func TestGetThreads_PrivateProfile_MutualFriend_SeesThreads(t *testing.T) {
 	mock.ExpectQuery(`SELECT t\.id.*FROM threads t.*WHERE t\.user_id = \$1.*ORDER BY t\.updated_at DESC.*LIMIT \$5 OFFSET \$6`).
 		WithArgs("privateUser", "friend", "friend", "friend", 50, 0).
 		WillReturnRows(rows)
+	expectContentFriends(mock, "privateUser", [2]string{"privateUser", "friend"})
 
 	handler.GetThreads(c)
 
@@ -296,13 +273,8 @@ func TestGetThreads_PublicProfile_AnyViewerSeesThreads(t *testing.T) {
 	handler, mock := setupThreadsHandler(t)
 	c, w := newGETContextWithClaims("/api/v1/threads?user_id=eq.publicUser", nil, &auth.Claims{UserID: "viewer"})
 
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM user_blocks WHERE blocker_id = \$1 AND blocked_id = \$2\)`).
-		WithArgs("publicUser", "viewer").
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
-	// GetPrivacySettings: private_profile = false → no friendship check needed.
-	mock.ExpectQuery(`SELECT COALESCE\(private_profile, false\).*FROM privacy_settings WHERE user_id = \$1`).
-		WithArgs("publicUser").
-		WillReturnRows(privacySettingsRow(false))
+	// Public profile → the owner gate resolves to public defaults.
+	expectPrivacyBatch(mock)
 
 	rows := sqlmock.NewRows(threadRowColumns).AddRow(
 		"t1", 315, "b1", nil, nil, nil, "publicUser", "Thread Title", "Thread content", nil,
@@ -315,6 +287,8 @@ func TestGetThreads_PublicProfile_AnyViewerSeesThreads(t *testing.T) {
 	mock.ExpectQuery(`SELECT t\.id.*FROM threads t.*WHERE t\.user_id = \$1.*ORDER BY t\.updated_at DESC.*LIMIT \$5 OFFSET \$6`).
 		WithArgs("publicUser", "viewer", "viewer", "viewer", 50, 0).
 		WillReturnRows(rows)
+	// The page redaction resolves the same author again.
+	expectPrivacyBatch(mock)
 
 	handler.GetThreads(c)
 
@@ -359,6 +333,7 @@ func TestGetThread_Success(t *testing.T) {
 		WithArgs("550e8400-e29b-41d4-a716-446655440000").
 		WillReturnRows(row)
 
+	expectContentHidden(mock)
 	handler.GetThread(c)
 
 	if w.Code != http.StatusOK {
@@ -666,6 +641,7 @@ func TestGetThread_ByPublicID(t *testing.T) {
 		WithArgs(int64(315)).
 		WillReturnRows(row)
 
+	expectContentHidden(mock)
 	handler.GetThread(c)
 
 	if w.Code != http.StatusOK {
@@ -706,6 +682,7 @@ func TestGetThreads_PublicIDFilter(t *testing.T) {
 		WithArgs(int64(315), 50, 0).
 		WillReturnRows(rows)
 
+	expectContentHidden(mock)
 	handler.GetThreads(c)
 
 	if w.Code != http.StatusOK {
@@ -725,5 +702,55 @@ func TestGetThreads_PublicIDFilterInvalid(t *testing.T) {
 
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+// TestGetThreads_RedactsAnonymousAuthor proves the anonymous-preset contract on
+// the listing: the thread survives, but the identity (username, avatar, public
+// number, nickname emoji) is replaced by «anon».
+func TestGetThreads_RedactsAnonymousAuthor(t *testing.T) {
+	handler, mock := setupThreadsHandler(t)
+	c, w := newGETContext("/api/v1/threads", nil)
+
+	rows := sqlmock.NewRows(threadRowColumns).AddRow(
+		"t1", 315, "b1", nil, nil, nil, "author-1", "Thread Title", "Thread content", nil,
+		nil, "[]", "[]", "[]", 5, "localhost:8080",
+		time.Now(), time.Now(), false, "alice", 42, "avatar1.png", false, "Alice", "emoji-1",
+		"general", "General", false, false,
+		nil, nil, nil, false, nil, nil,
+	)
+
+	mock.ExpectQuery(`SELECT t\.id.*FROM threads t.*ORDER BY t\.updated_at DESC.*LIMIT \$1 OFFSET \$2`).
+		WithArgs(50, 0).
+		WillReturnRows(rows)
+
+	mock.ExpectQuery(privacyBatchSettingsRe).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows(privacyContentColumns()).
+			AddRow("author-1", false, false, false, true, "anonymous", true,
+				[]byte(`{"anonymous_mode":true}`), false, false))
+
+	handler.GetThreads(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp models.APIResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("failed to unmarshal: %v", err)
+	}
+	items, ok := resp.Data.([]interface{})
+	if !ok || len(items) != 1 {
+		t.Fatalf("expected 1 thread, got %v", resp.Data)
+	}
+	thread := items[0].(map[string]interface{})
+	if thread["username"] != "anon" {
+		t.Fatalf("expected the anonymous username, got %v", thread["username"])
+	}
+	if thread["avatar_url"] != nil || thread["user_public_id"] != nil || thread["display_name"] != nil {
+		t.Fatalf("anonymous identity fields must be stripped: %#v", thread)
+	}
+	if thread["is_anonymous"] != true {
+		t.Fatalf("expected is_anonymous=true, got %v", thread["is_anonymous"])
 	}
 }

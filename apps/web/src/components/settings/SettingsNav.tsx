@@ -61,14 +61,8 @@ const APPEARANCE_ENTRIES: SearchEntry[] = [
   { section: "appearance", anchor: "set-publish", view: "interface", labelKey: "settings2.publishButton", keywords: "кнопка публикации publish" },
 ];
 
-const PRIVACY_ENTRIES: SearchEntry[] = [
-  { section: "privacy", anchor: "set-private-profile", labelKey: "settings.privateProfile", keywords: "приватный профиль private profile закрытый скрыть" },
-  { section: "privacy", anchor: "set-what-others-see", labelKey: "settings.hideAvatar", keywords: "аватар avatar скрыть wall стена stats статистика от других" },
-  { section: "privacy", anchor: "set-wall", labelKey: "settings.showProfileWall", keywords: "стена wall записи посты другие allow posts" },
-  { section: "privacy", anchor: "set-stats", labelKey: "settings.showProfileStats", keywords: "статистика stats метрики гарма garma подробная" },
-  { section: "privacy", anchor: "set-presence", labelKey: "settings.showOnlineStatus", keywords: "онлайн статус online присутствие в сети" },
-  { section: "privacy", anchor: "set-metadata", labelKey: "settings.removeMetadata", keywords: "метаданные exif метаданные изображений metadata" },
-];
+// Privacy is a standalone page: the section entry alone navigates there, so
+// per-row anchors (which lived in the old inline section) are gone.
 
 const SECURITY_ENTRIES: SearchEntry[] = [
   { section: "security", anchor: "set-password", labelKey: "settings.password", keywords: "пароль password сменить смена" },
@@ -78,7 +72,7 @@ const SECURITY_ENTRIES: SearchEntry[] = [
 ];
 
 const PROFILE_ENTRIES: SearchEntry[] = [
-  { section: "profile", anchor: "set-profile-main", labelKey: "settings.profileStudio", keywords: "студия профиль studio дизайн шапка фон бейдж никнейм" },
+  { section: "profile", anchor: "set-profile-main", labelKey: "settings.profileStudio", keywords: "студия профиль studio дизайн тема никнейм" },
   { section: "profile", anchor: "set-profile-main", labelKey: "settings.mainCustomization", keywords: "кастомизация профиль аватар био никнейм customization" },
   { section: "profile", anchor: "set-placeholders", labelKey: "settings.profilePlaceholders", keywords: "плейсхолдеры placeholders заглушка аватар наведение" },
 ];
@@ -99,7 +93,6 @@ export const SETTINGS_SEARCH_INDEX: SearchEntry[] = [
     keywords: section.id,
   })),
   ...APPEARANCE_ENTRIES,
-  ...PRIVACY_ENTRIES,
   ...SECURITY_ENTRIES,
   ...PROFILE_ENTRIES,
   ...NOTIFICATION_ENTRIES,

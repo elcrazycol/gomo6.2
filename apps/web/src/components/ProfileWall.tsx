@@ -1,12 +1,12 @@
 import { useEffect, useState, useMemo, useCallback, useRef } from "react";
-import { motion, useReducedMotion, type Variants } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { api } from "@/integrations/api/compat";
 import { Lightbox, type LightboxItem } from "@/components/Lightbox";
 import { Lock } from "lucide-react";
 import { toast } from "sonner";
 import { useNavigate } from "react-router-dom";
 import { wsService } from "@/services/websocket";
-import { CASCADE_VARIANTS, morphOrigin, morphTransition, morphVariants } from "@/lib/motion";
+import { EASE_OUT_EXPO } from "@/lib/motion";
 
 import { CreateWallPost } from "@/components/CreateWallPost";
 import { CreateWallPostInline } from "@/components/CreateWallPostInline";
@@ -46,7 +46,8 @@ const WALL_POST_SELECT = `
 // Pinned posts are only returned on the first page.
 const PAGE_SIZE = 10;
 
-const CARD_ITEM: Variants = morphVariants(0.94, 0);
+/** Cards fade in only — no scale and no per-card stagger on a scroll list. */
+const CARD_FADE = { duration: 0.16, ease: EASE_OUT_EXPO } as const;
 
 // Minimum delay between auto-loads triggered by the scroll sentinel. Prevents
 // a burst of page fetches when the sentinel stays visible after an append
@@ -122,7 +123,6 @@ export const ProfileWall = ({
   onCreateOpenChange,
 }: ProfileWallProps) => {
   const reduceMotion = useReducedMotion();
-  const cardTransition = morphTransition(reduceMotion);
   const [posts, setPosts] = useState<WallPost[]>(() => initialPost ? [initialPost] : []);
   const [loading, setLoading] = useState(!initialPost);
   const [internalCreateOpen, setInternalCreateOpen] = useState(false);
@@ -674,20 +674,16 @@ export const ProfileWall = ({
             {!focusedPostId && canPost && <p className="mt-2 text-sm text-muted-foreground">Нажмите `+`, чтобы оставить первую запись.</p>}
           </div>
         ) : (
-          <motion.div
-            initial={reduceMotion ? false : "hidden"}
-            animate="show"
-      variants={CASCADE_VARIANTS}
-          >
+          <div>
             <PostStream>
             {posts
               .filter(post => post.id)
               .map((post, index) => (
               <motion.div
                 key={`${post.id}-${post.created_at}-${index}`}
-                variants={CARD_ITEM}
-                transition={cardTransition}
-                style={morphOrigin({ y: 0 })}
+                initial={reduceMotion ? false : { opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={CARD_FADE}
               >
               <WallPostCard
                 post={post}
@@ -714,7 +710,7 @@ export const ProfileWall = ({
               </motion.div>
             ))}
             </PostStream>
-          </motion.div>
+          </div>
         )}
         {!focusedPostId && hasMore && (
           <div

@@ -210,6 +210,14 @@ describe("LikeButton", () => {
     });
   });
 
+  it("sends the picker plus to the reaction settings page", () => {
+    render(<LikeButton postId="post-settings" currentUserId="user-1" />);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Поставить реакцию" }), { key: "ArrowDown" });
+
+    const link = screen.getByRole("link", { name: "Настроить быстрые реакции" });
+    expect(link).toHaveAttribute("href", "/settings/reactions");
+  });
+
   it("renders pinned custom emojis in the picker and reacts with them", async () => {
     mockEmojiState.subscribedPacks = [{
       id: "pack-1",
@@ -333,6 +341,21 @@ describe("LikeButton", () => {
     await waitFor(() => {
       expect(onLikeChange).toHaveBeenCalled();
     });
+  });
+
+  it("uses the wall surface when kind is wall", async () => {
+    const user = userEvent.setup();
+    render(<LikeButton postId="wall-1" currentUserId="user-1" kind="wall" />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button")).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole("button"));
+
+    await waitFor(() => {
+      expect(mockSetReaction).toHaveBeenCalledWith("wall", "wall-1", { emoji: "❤️" });
+    });
+    expect(mockLoadLikeData).toHaveBeenCalledWith("wall-1", "user-1", false, "wall");
   });
 
   it("uses thread tables when isThread is true", async () => {

@@ -1,10 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isAnimatedAvatarUrl } from "@/components/UserAvatar";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -21,77 +19,112 @@ import type { AvatarHistoryItem } from "./types";
 export interface UsernameDialogProps {
   open: boolean;
   newUsername: string;
-  confirmUsername: string;
   profileUsername: string | undefined;
   onOpenChange: (open: boolean) => void;
   onNewUsernameChange: (value: string) => void;
-  onConfirmUsernameChange: (value: string) => void;
   onCancel: () => void;
   onSave: () => void;
 }
 
-/** Username change dialog — invariant checks mirror handleUsernameChange. */
+/**
+ * Username change dialog, Telegram-style and deliberately sparse: one
+ * underlined field with the «@» prefix, one muted rules block, Cancel / Save.
+ * No repeated confirmation field and no duplicated explanations.
+ */
 export function UsernameDialog({
   open,
   newUsername,
-  confirmUsername,
   profileUsername,
   onOpenChange,
   onNewUsernameChange,
-  onConfirmUsernameChange,
   onCancel,
   onSave,
 }: UsernameDialogProps) {
   const { t } = useTranslation();
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // Focus when the dialog appears (the content unmounts on close).
+  useEffect(() => {
+    if (open) inputRef.current?.focus();
+  }, [open]);
+
+  const value = newUsername.trim();
+  const charsValid = /^[a-zA-Z0-9]*$/.test(value);
+  const lengthValid = value.length >= 3 && value.length <= 20;
+  const changed = value !== (profileUsername ?? "");
+  const canSave = value.length > 0 && charsValid && lengthValid && changed;
+  const error = !value
+    ? null
+    : !charsValid
+      ? t("error.username_chars")
+      : !lengthValid
+        ? t("error.username_length")
+        : null;
+
+  const submit = () => {
+    if (canSave) onSave();
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t("profile.changeUsername")}</DialogTitle>
+      <DialogContent className="gap-0 overflow-hidden p-0 [&>button]:hidden sm:max-w-md">
+        <DialogHeader className="px-5 pb-0 pt-5 text-left">
+          <DialogTitle className="text-lg font-semibold">{t("profile.usernameTitle")}</DialogTitle>
         </DialogHeader>
-        <p className="text-sm text-muted-foreground">
-          {t("profile.usernameDescription")}
-        </p>
-        <div className="space-y-3 mt-2">
-          <div>
-            <Label htmlFor="new-username">{t("profile.newUsername")}</Label>
-            <Input
-              id="new-username"
-              value={newUsername}
-              onChange={(e) => onNewUsernameChange(e.target.value)}
-              placeholder="newuser"
-              maxLength={20}
-            />
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            submit();
+          }}
+        >
+          <div className="px-5 pt-4">
+            <div
+              className={cn(
+                "flex items-baseline gap-1 border-b pb-1.5 transition-colors",
+                error ? "border-destructive" : "border-border/70 focus-within:border-primary",
+              )}
+            >
+              <span className="text-sm text-muted-foreground">@</span>
+              <input
+                ref={inputRef}
+                value={newUsername}
+                onChange={(event) => onNewUsernameChange(event.target.value)}
+                placeholder={profileUsername ?? "username"}
+                maxLength={20}
+                autoComplete="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                aria-label={t("profile.usernameTitle")}
+                className="w-full min-w-0 bg-transparent p-0 text-base font-medium text-foreground outline-none placeholder:text-muted-foreground/45"
+              />
+            </div>
+            {error && <p className="mt-1.5 text-xs text-destructive">{error}</p>}
           </div>
-          <div>
-            <Label htmlFor="confirm-username">{t("profile.repeatUsername")}</Label>
-            <Input
-              id="confirm-username"
-              value={confirmUsername}
-              onChange={(e) => onConfirmUsernameChange(e.target.value)}
-              placeholder="newuser"
-              maxLength={20}
-            />
+
+          <div className="mt-4 space-y-2.5 bg-foreground/[0.035] px-5 py-4 text-[13px] leading-relaxed text-muted-foreground">
+            <p>{t("profile.usernameInfo")}</p>
+            <p>{t("profile.usernameRules")}</p>
           </div>
-          {newUsername && !/^[a-zA-Z0-9]+$/.test(newUsername) && (
-            <p className="text-xs text-destructive">{t("profile.latinOnly")}</p>
-          )}
-          {newUsername && newUsername === confirmUsername && newUsername !== profileUsername && (
-            <p className="text-xs text-green-500">{t("profile.usernamesMatch")}</p>
-          )}
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onCancel}>
-            {t("common.cancel")}
-          </Button>
-          <Button
-            onClick={onSave}
-            disabled={!newUsername.trim() || newUsername !== confirmUsername || newUsername === profileUsername || !/^[a-zA-Z0-9]+$/.test(newUsername)}
-          >
-            {t("common.save")}
-          </Button>
-        </DialogFooter>
+
+          {/* Bare text buttons: no filled pills. The hover tint is a whisper
+              of a rectangle — enough to read as a control, nothing more. */}
+          <div className="flex items-center justify-end gap-1.5 px-4 py-3">
+            <button
+              type="button"
+              onClick={onCancel}
+              className="rounded-md px-3 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              {t("common.cancel")}
+            </button>
+            <button
+              type="submit"
+              disabled={!canSave}
+              className="rounded-md px-3 py-1.5 text-sm font-medium text-primary transition-colors hover:bg-primary/10 disabled:pointer-events-none disabled:opacity-40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              {t("common.save")}
+            </button>
+          </div>
+        </form>
       </DialogContent>
     </Dialog>
   );

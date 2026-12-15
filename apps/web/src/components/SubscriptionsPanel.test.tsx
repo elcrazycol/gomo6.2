@@ -8,6 +8,17 @@ vi.mock("react-i18next", () => ({
       ({
         "profile.subscribers": "Подписчики",
         "profile.subscriptions": "Подписки",
+        "profile.people": "Люди",
+        "profile.peopleSearch": "Поиск",
+        "profile.peopleNoMatches": "Никого не найдено",
+        "profile.peopleError": "Ошибка",
+        "profile.retry": "Повторить",
+        "profile.subscribersEmpty": "Пока нет подписчиков",
+        "profile.subscribersEmptyHint": "…",
+        "profile.subscriptionsEmpty": "Пока нет подписок",
+        "profile.subscriptionsEmptyHint": "…",
+        "profile.morePeople": "и ещё {{count}}",
+        "profile.friends": "Друзья",
       })[key] ?? key,
   }),
 }));
@@ -21,6 +32,10 @@ vi.mock("@/stores/friendsStore", () => ({
       profileSubscriptions: [],
       profileSubscribersFor: "u-1",
       profileSubscriptionsFor: "u-1",
+      profileSubscribersLoading: false,
+      profileSubscriptionsLoading: false,
+      profileSubscribersError: false,
+      profileSubscriptionsError: false,
       fetchProfileSubscribers: () => Promise.resolve(),
       fetchProfileSubscriptions: () => Promise.resolve(),
     }),
@@ -36,7 +51,7 @@ describe("SubscriptionsPanel", () => {
 
     expect(screen.getByTestId("list")).toHaveTextContent("subscribers");
 
-    fireEvent.click(screen.getByRole("button", { name: /Подписки/ }));
+    fireEvent.click(screen.getByRole("tab", { name: /Подписки/ }));
 
     expect(screen.getByTestId("list")).toHaveTextContent("subscriptions");
   });

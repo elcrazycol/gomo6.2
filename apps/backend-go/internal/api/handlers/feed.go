@@ -388,7 +388,8 @@ func (h *FeedHandler) queryFeedPage(userID interface{}, limit int, sinceTS *time
 	if s, ok := userID.(string); ok {
 		feedViewerID = s
 	}
-	if err := stripFeedAuthorAvatars(h.db, feedViewerID, items); err != nil {
+	items, err = stripFeedAuthorPrivacy(h.db, feedViewerID, items)
+	if err != nil {
 		return nil, err
 	}
 
@@ -396,52 +397,67 @@ func (h *FeedHandler) queryFeedPage(userID interface{}, limit int, sinceTS *time
 	return items, nil
 }
 
+// stripFeedAuthorPrivacy applies the author's privacy config to the page in a
+// single batched resolution: content is dropped when the author hides threads
+// from the viewer, the identity is redacted when the author is anonymous, and
+// the avatar is cleared when the author hides it. One query per page — the
+// previous shape resolved the same authors twice.
+func stripFeedAuthorPrivacy(db *sql.DB, viewerID string, items []feedItem) ([]feedItem, error) {
+	authorIDs := make([]string, 0, len(items))
+	seen := make(map[string]struct{}, len(items))
+	for i := range items {
+		if items[i].AuthorID == nil || *items[i].AuthorID == "" {
+			continue
+		}
+		id := *items[i].AuthorID
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		authorIDs = append(authorIDs, id)
+	}
+	if len(authorIDs) == 0 {
+		return items, nil
+	}
+	visMap, err := privacy.ResolveProfileVisibilityBatch(db, viewerID, authorIDs)
+	if err != nil {
+		return nil, err
+	}
+	hidden := privacy.HiddenContentFrom(visMap, viewerID, func(c privacy.Config) privacy.Audience {
+		return c.ThreadsVisibility
+	})
+	anon := privacy.AnonymousFrom(visMap, viewerID)
+	kept := items[:0]
+	for i := range items {
+		id := ""
+		if items[i].AuthorID != nil {
+			id = *items[i].AuthorID
+		}
+		// Only threads are governed by threads_visibility here; a wall post's
+		// visibility follows its wall owner and is filtered in SQL.
+		if items[i].ItemType == "thread" && id != "" && hidden[id] {
+			continue
+		}
+		if items[i].Author != nil && id != "" {
+			if anon[id] {
+				items[i].Author.Username = "anon"
+				items[i].Author.DisplayName = nil
+				items[i].Author.NicknameEmojiID = nil
+				items[i].Author.AvatarURL = nil
+				items[i].Author.PublicID = nil
+				items[i].Author.IsAnonymous = true
+			} else if vis, ok := visMap[id]; ok {
+				items[i].Author.AvatarURL = vis.AvatarFor(viewerID, id, items[i].Author.AvatarURL)
+			}
+		}
+		kept = append(kept, items[i])
+	}
+	return kept, nil
+}
+
 func nullStringPtr(ns sql.NullString) *string {
 	if !ns.Valid {
 		return nil
 	}
 	return &ns.String
-}
-
-// stripFeedAuthorAvatars nils out the embedded author avatar of every feed
-// item whose author hides it from the viewer (private_hide_avatar on a public
-// or private profile; the author and mutual friends are exempt). Only items
-// that actually carry an avatar trigger the visibility lookup, so an
-// all-avatarless page issues no extra queries. Fail-closed: a resolution
-// error is returned and the caller must abort rather than serve unfiltered.
-func stripFeedAuthorAvatars(db *sql.DB, viewerID string, items []feedItem) error {
-	avatarAuthorIDs := make([]string, 0, len(items))
-	seenAuthors := make(map[string]struct{}, len(items))
-	for i := range items {
-		if items[i].Author == nil || items[i].Author.AvatarURL == nil {
-			continue
-		}
-		id := ""
-		if items[i].AuthorID != nil {
-			id = *items[i].AuthorID
-		}
-		if id == "" {
-			continue
-		}
-		if _, ok := seenAuthors[id]; !ok {
-			seenAuthors[id] = struct{}{}
-			avatarAuthorIDs = append(avatarAuthorIDs, id)
-		}
-	}
-	if len(avatarAuthorIDs) == 0 {
-		return nil
-	}
-	hidden, err := privacy.HiddenAvatarIDs(db, viewerID, avatarAuthorIDs)
-	if err != nil {
-		return err
-	}
-	for i := range items {
-		if items[i].Author == nil || items[i].AuthorID == nil {
-			continue
-		}
-		if hidden[*items[i].AuthorID] {
-			items[i].Author.AvatarURL = nil
-		}
-	}
-	return nil
 }

@@ -157,9 +157,7 @@ func TestGetUserStats_PublicProfileWithoutDetailed(t *testing.T) {
 	c.Params = []gin.Param{{Key: "id", Value: statsUID}}
 
 	expectStatsHeader(mock, "alice", 8)
-	expectPrivacyBatch(mock) // public, no toggles → no friend query
-	mock.ExpectQuery(showDetailedRe).WithArgs(statsUID).
-		WillReturnRows(sqlmock.NewRows([]string{"show_detailed_stats"}).AddRow(false))
+	expectPrivacyBatch(mock) // public, no toggles → detailed stays off
 
 	handler.GetUserStats(c)
 
@@ -185,9 +183,13 @@ func TestGetUserStats_PublicProfileWithDetailed(t *testing.T) {
 	c.Params = []gin.Param{{Key: "id", Value: statsUID}}
 
 	expectStatsHeader(mock, "alice", 8)
-	expectPrivacyBatch(mock)
-	mock.ExpectQuery(showDetailedRe).WithArgs(statsUID).
-		WillReturnRows(sqlmock.NewRows([]string{"show_detailed_stats"}).AddRow(true))
+	// show_detailed_stats + every metric enabled lives in the v2 config.
+	mock.ExpectQuery(privacyBatchSettingsRe).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows(privacyContentColumns()).
+			AddRow(statsUID, false, false, false, true, "custom", false,
+				[]byte(`{"show_detailed_stats":true,"stats_metrics":{"garma":true,"posts":true,"threads":true,"postLikes":true,"threadLikes":true,"replies":true,"time":true}}`),
+				false, false))
 	mock.ExpectQuery(breakdownRe).WithArgs(statsUID).
 		WillReturnRows(sqlmock.NewRows([]string{"t", "wp", "cc", "pl", "tl", "wpl", "wcl", "r", "st", "ag"}).
 			AddRow(0, 0, 0, 0, 0, 0, 0, 0, 0, 0))

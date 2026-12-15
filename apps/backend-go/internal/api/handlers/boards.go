@@ -18,6 +18,7 @@ import (
 	"github.com/gomo6/backend/internal/cache"
 	"github.com/gomo6/backend/internal/crud"
 	"github.com/gomo6/backend/internal/gomosubperms"
+	"github.com/gomo6/backend/internal/mediaurl"
 	"github.com/gomo6/backend/internal/models"
 	"github.com/gomo6/backend/internal/search"
 	"github.com/gomo6/backend/internal/websocket"
@@ -300,6 +301,16 @@ func (h *BoardsHandler) CreateBoard(c *gin.Context) {
 
 	userClaims := claims.(*auth.Claims)
 
+	// Board imagery is rendered on the directory, search results and every
+	// thread card. Only our own storage keys are accepted — an external URL
+	// would leak every visitor's IP to that server.
+	for _, media := range []*string{board.GomosubAvatarURL, board.CoverImageURL} {
+		if media != nil && !mediaurl.IsAllowed(*media) {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse(mediaurl.ErrExternalMedia.Error()))
+			return
+		}
+	}
+
 	// Default visibility to public if not set
 	if board.Visibility == "" {
 		board.Visibility = "public"
@@ -354,6 +365,12 @@ func (h *BoardsHandler) UpdateBoard(c *gin.Context) {
 	if err := c.ShouldBindJSON(&updates); err != nil {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
 		return
+	}
+	for _, media := range []*string{updates.GomosubAvatarURL, updates.CoverImageURL} {
+		if media != nil && !mediaurl.IsAllowed(*media) {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse(mediaurl.ErrExternalMedia.Error()))
+			return
+		}
 	}
 
 	sets, args := h.buildBoardUpdateSet(updates, id)

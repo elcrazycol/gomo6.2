@@ -341,3 +341,75 @@ func truncateRunes(value string, limit int) string {
 	}
 	return strings.TrimSpace(string(runes[:limit]))
 }
+
+// ─── Image proxy ────────────────────────────────────────────────────────────
+
+const maxImageBytes = 5 << 20 // 5 MiB
+
+// imageContentTypes is the closed set of image types the proxy will return.
+// SVG is deliberately absent: an SVG is an active document, not a safe image,
+// and the browser must never execute one from our origin.
+var imageContentTypes = map[string]bool{
+	"image/jpeg": true,
+	"image/png":  true,
+	"image/gif":  true,
+	"image/webp": true,
+	"image/avif": true,
+}
+
+// FetchImage downloads an image for the media proxy. It reuses the same
+// http.Client (and therefore the same safeDialContext / redirect validation)
+// as the OpenGraph fetcher, so a user-supplied link-card or avatar URL can
+// never reach a private/internal address. Only a small allow-list of raster
+// image types is returned; everything else (HTML, SVG, JSON) is rejected.
+//
+// This exists so the browser does not request third-party images directly: a
+// post or link card can carry an attacker-controlled URL, and a direct <img>
+// would leak every viewer's IP, User-Agent and timing to that server. The
+// server fetches the bytes instead and serves them same-origin.
+func (f *Fetcher) FetchImage(ctx context.Context, rawURL string) ([]byte, string, error) {
+	target := strings.TrimSpace(rawURL)
+	if !fetchableURLPattern.MatchString(target) {
+		return nil, "", errors.New("invalid url")
+	}
+	parsed, err := url.Parse(target)
+	if err != nil {
+		return nil, "", errors.New("invalid url")
+	}
+	if err := validateURL(parsed); err != nil {
+		return nil, "", err
+	}
+
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
+	if err != nil {
+		return nil, "", err
+	}
+	request.Header.Set("User-Agent", userAgentString)
+	request.Header.Set("Accept", "image/avif,image/webp,image/png,image/jpeg,image/gif")
+
+	resp, err := f.client.Do(request)
+	if err != nil {
+		return nil, "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", errors.New("upstream returned " + resp.Status)
+	}
+	if resp.ContentLength > maxImageBytes {
+		return nil, "", errors.New("image too large")
+	}
+
+	mediaType := strings.ToLower(strings.TrimSpace(strings.SplitN(resp.Header.Get("Content-Type"), ";", 2)[0]))
+	if !imageContentTypes[mediaType] {
+		return nil, "", errors.New("unsupported image type")
+	}
+
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxImageBytes+1))
+	if err != nil {
+		return nil, "", err
+	}
+	if len(data) > maxImageBytes {
+		return nil, "", errors.New("image too large")
+	}
+	return data, mediaType, nil
+}

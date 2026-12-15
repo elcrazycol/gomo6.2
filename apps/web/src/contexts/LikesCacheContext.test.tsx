@@ -74,6 +74,37 @@ describe("LikesCacheContext", () => {
     expect(result.current.getLikeData("id-1", true)!.count).toBe(7);
   });
 
+  it("loads wall likes through the wall batch RPC with their own cache key", async () => {
+    mockRpc.mockImplementation((fn: string) => {
+      if (fn === "get_wall_post_likes_batch") {
+        return Promise.resolve({
+          data: [{ post_id: "id-1", count: 4, is_liked: true, reaction_emoji: "🔥" }],
+        });
+      }
+      return Promise.resolve({ data: null });
+    });
+
+    const { result } = renderHook(() => useLikesCache(), { wrapper });
+
+    let data: any;
+    await act(async () => {
+      const p = result.current.loadLikeData("id-1", "user-1", false, "wall");
+      vi.advanceTimersByTime(1); // flush coalesce timer
+      data = await p;
+    });
+
+    expect(mockRpc).toHaveBeenCalledTimes(1);
+    expect(mockRpc).toHaveBeenCalledWith("get_wall_post_likes_batch", {
+      post_ids: "id-1",
+      user_uuid: "user-1",
+    });
+    expect(data.count).toBe(4);
+    expect(data.reactionEmoji).toBe("🔥");
+    expect(result.current.getLikeData("id-1", false, "wall")!.count).toBe(4);
+    // A wall post never collides with a forum post that shares its id.
+    expect(result.current.getLikeData("id-1", false)).toBeNull();
+  });
+
   it("loadLikeData fetches via batch on next tick", async () => {
     mockRpc.mockImplementation((fn: string) => {
       if (fn === "get_post_likes_batch") {

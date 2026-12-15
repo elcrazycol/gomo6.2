@@ -132,6 +132,24 @@ vi.mock("@/components/UserBadge", () => ({
   UserBadge: ({ username }: any) => <span data-testid="user-badge">{username}</span>,
 }));
 
+// The wall card owns the like button; its reaction behaviour has dedicated
+// tests (LikeButton.test.tsx). Here we assert the wiring (kind + counters).
+vi.mock("@/components/LikeButton", () => ({
+  LikeButton: ({ postId, kind, initialLikesCount = 0, initialUserLiked = false }: any) => (
+    <button
+      type="button"
+      aria-label="Нравится"
+      data-testid="like-button"
+      data-kind={kind}
+      data-post-id={postId}
+      className={initialUserLiked ? "text-primary" : ""}
+      onClick={(event) => event.stopPropagation()}
+    >
+      {initialLikesCount > 0 ? initialLikesCount : null}
+    </button>
+  ),
+}));
+
 vi.mock("@/components/Lightbox", () => ({
   Lightbox: ({ items, initialIndex, onClose }: any) => (
     <div data-testid="image-gallery" data-images={items?.length} data-index={initialIndex}>
@@ -1140,10 +1158,10 @@ describe("ProfileWall", () => {
     });
   });
 
-  // ─── WallPostCard: like toggle ──────────────────────────────────────────────
+  // ─── WallPostCard: like wiring ──────────────────────────────────────────────
 
-  it("toggles like when clicking like button", async () => {
-    setupApiMocks({ posts: [createMockPost()] });
+  it("wires the like button to the wall-post reaction surface", async () => {
+    setupApiMocks({ posts: [createMockPost({ id: "post-1" })] });
 
     render(
       <ProfileWallComponent
@@ -1159,12 +1177,11 @@ describe("ProfileWall", () => {
       expect(screen.getByText("Hello wall!")).toBeInTheDocument();
     });
 
-    // Click "Нравится" (like button)
-    await userEvent.click(screen.getByRole("button", { name: /Нравится/i }));
-
-    await waitFor(() => {
-      expect(mockFrom).toHaveBeenCalledWith("profile_wall_post_likes");
-    });
+    // Reactions are owned by LikeButton, so the card must hand it the wall
+    // kind (not the forum post/thread surface) and the post id.
+    const like = screen.getByTestId("like-button");
+    expect(like).toHaveAttribute("data-kind", "wall");
+    expect(like).toHaveAttribute("data-post-id", "post-1");
   });
 
   // ─── WallPostCard: comments toggle ──────────────────────────────────────────

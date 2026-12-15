@@ -146,9 +146,9 @@ func (h *AuthHandler) Refresh(c *gin.Context) {
 		}
 		res, execErr := h.db.Exec(`UPDATE user_sessions
 			SET refresh_hash = $1, access_jti = $2, user_agent = $3,
-				ip_address = NULLIF($4, '')::inet, last_active_at = NOW()
-			WHERE id = $5 AND user_id = $6`,
-			sha256hex(pair.RefreshToken), pair.AccessJTI, c.GetHeader("User-Agent"), c.ClientIP(), row.ID, claims.UserID)
+				last_active_at = NOW()
+			WHERE id = $4 AND user_id = $5`,
+			sha256hex(pair.RefreshToken), pair.AccessJTI, c.GetHeader("User-Agent"), row.ID, claims.UserID)
 		if execErr == nil {
 			if n, _ := res.RowsAffected(); n == 0 {
 				// The row vanished between lookup and rotation — the session was

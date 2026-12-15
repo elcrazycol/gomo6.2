@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Heart, Plus } from "lucide-react";
-import { useEmojiData, type EmojiData } from "@/contexts/EmojiDataContext";
+import { useEmojiData } from "@/contexts/EmojiDataContext";
 import { EmojiInline } from "@/components/EmojiInline";
+import { CustomEmojiPicker } from "@/components/emoji/CustomEmojiPicker";
 import { useReactionSettings } from "@/hooks/useReactionSettings";
 import type { ReactionSettings } from "@/services/reactionsApi";
 import { cn } from "@/lib/utils";
@@ -14,6 +14,10 @@ import { cn } from "@/lib/utils";
  * picker, circular emoji tiles — no boxed icon tiles, no heavy rounding, no
  * glass. The base reaction defaults to the original heart and can be replaced
  * by any of the viewer's custom emojis.
+ *
+ * Both "pick" affordances open the same panel the messenger composer uses
+ * (`CustomEmojiPicker` → `EmojiPicker`), so packs, recents and gestures are
+ * identical everywhere.
  */
 
 interface Props {
@@ -55,6 +59,13 @@ const Tile = ({
 
 const HeartGlyph = () => <Heart className="h-6 w-6 fill-current" strokeWidth={1.7} aria-hidden="true" />;
 
+const tileSurface = (selected: boolean) =>
+  cn(
+    "relative grid h-11 w-11 place-items-center rounded-full transition-colors",
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+    selected ? "bg-primary/16" : "hover:bg-foreground/[0.06]",
+  );
+
 export const ReactionSettingsSection = ({ userId }: Props) => {
   const { t } = useTranslation();
   const { settings, save } = useReactionSettings(userId);
@@ -72,16 +83,16 @@ export const ReactionSettingsSection = ({ userId }: Props) => {
         if (seen.has(emoji.id)) return false;
         seen.add(emoji.id);
         return true;
-      })
-      .sort((a, b) => a.name.localeCompare(b.name));
+      });
   }, [ownedPacks, subscribedPacks]);
 
   const baseId = draft.base_custom_emoji_id || null;
-  const baseEmoji = baseId ? available.find((emoji) => emoji.id === baseId) ?? null : null;
-  const selected = draft.quick_custom_emoji_ids.filter((id) => id !== baseId);
-  const selectedEmojis = selected
-    .map((id) => available.find((emoji) => emoji.id === id))
-    .filter((emoji): emoji is EmojiData => !!emoji);
+  const quickIds = draft.quick_custom_emoji_ids
+    .filter((id) => id !== baseId)
+    .slice(0, MAX_QUICK);
+
+  const nameOf = (emojiId: string) =>
+    available.find((emoji) => emoji.id === emojiId)?.name ?? t("reactionSettings.customEmojiFallback");
 
   const commit = async (nextBaseId: string | null, nextQuick: string[]) => {
     const previous = draft;
@@ -105,16 +116,24 @@ export const ReactionSettingsSection = ({ userId }: Props) => {
   const chooseBase = (emojiId: string | null) => {
     if (emojiId === baseId) return;
     // One emoji, one job: picking a custom base frees it from the quick row.
-    void commit(emojiId, selected.filter((id) => id !== emojiId));
+    void commit(emojiId, quickIds.filter((id) => id !== emojiId));
   };
 
-  const toggleQuick = (emojiId: string) => {
-    const exists = selected.includes(emojiId);
-    if (!exists && selected.length >= MAX_QUICK) {
+  const addQuick = (emojiId: string) => {
+    if (emojiId === baseId) {
+      toast.error(t("reactionSettings.baseInUse"));
+      return;
+    }
+    if (quickIds.includes(emojiId)) return;
+    if (quickIds.length >= MAX_QUICK) {
       toast.error(t("reactionSettings.quickFull"));
       return;
     }
-    void commit(baseId, exists ? selected.filter((id) => id !== emojiId) : [...selected, emojiId]);
+    void commit(baseId, [...quickIds, emojiId]);
+  };
+
+  const removeQuick = (emojiId: string) => {
+    void commit(baseId, quickIds.filter((id) => id !== emojiId));
   };
 
   return (
@@ -130,11 +149,11 @@ export const ReactionSettingsSection = ({ userId }: Props) => {
           aria-hidden="true"
         >
           <span className="grid h-11 w-11 place-items-center rounded-full bg-primary/16 text-primary">
-            {baseEmoji ? <EmojiInline emojiId={baseEmoji.id} size={24} /> : <HeartGlyph />}
+            {baseId ? <EmojiInline emojiId={baseId} size={24} /> : <HeartGlyph />}
           </span>
-          {selectedEmojis.map((emoji) => (
-            <span key={emoji.id} className="grid h-11 w-11 place-items-center rounded-full">
-              <EmojiInline emojiId={emoji.id} size={24} />
+          {quickIds.map((emojiId) => (
+            <span key={emojiId} className="grid h-11 w-11 place-items-center rounded-full">
+              <EmojiInline emojiId={emojiId} size={24} />
             </span>
           ))}
           <span className="grid h-11 w-11 place-items-center rounded-full text-muted-foreground">
@@ -152,7 +171,7 @@ export const ReactionSettingsSection = ({ userId }: Props) => {
           <p className="mb-3 max-w-sm text-xs leading-5 text-muted-foreground">
             {t("reactionSettings.baseDescription")}
           </p>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <Tile
               selected={!baseId}
               disabled={saving}
@@ -161,20 +180,24 @@ export const ReactionSettingsSection = ({ userId }: Props) => {
             >
               <span className="text-primary"><HeartGlyph /></span>
             </Tile>
-            {available.map((emoji) => (
-              <Tile
-                key={emoji.id}
-                selected={baseId === emoji.id}
-                disabled={saving}
-                label={t("reactionSettings.setBase", { name: emoji.name })}
-                onClick={() => chooseBase(emoji.id)}
+            <CustomEmojiPicker
+              label={t("reactionSettings.pickBaseEmoji")}
+              onSelect={(emoji) => chooseBase(emoji.id)}
+            >
+              <span
+                className={tileSurface(!!baseId)}
+                title={baseId ? t("reactionSettings.changeBaseEmoji") : t("reactionSettings.pickBaseEmoji")}
               >
-                <EmojiInline emojiId={emoji.id} size={24} />
-              </Tile>
-            ))}
+                {baseId ? (
+                  <EmojiInline emojiId={baseId} size={24} />
+                ) : (
+                  <Plus className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />
+                )}
+              </span>
+            </CustomEmojiPicker>
           </div>
           {available.length === 0 && (
-            <p className="mt-3 text-xs text-muted-foreground">{t("reactionSettings.noCustomEmojiBase")}</p>
+            <p className="mt-3 text-xs text-muted-foreground">{t("reactionSettings.noCustomEmoji")}</p>
           )}
         </div>
       </section>
@@ -183,7 +206,7 @@ export const ReactionSettingsSection = ({ userId }: Props) => {
         <div className="flex items-baseline justify-between gap-3 px-4 py-3">
           <h3 className="text-sm font-semibold">{t("reactionSettings.quickTitle")}</h3>
           <span className="text-xs tabular-nums text-muted-foreground">
-            {t("reactionSettings.quickCount", { count: selected.length })}
+            {t("reactionSettings.quickCount", { count: quickIds.length })}
           </span>
         </div>
 
@@ -192,52 +215,38 @@ export const ReactionSettingsSection = ({ userId }: Props) => {
             {t("reactionSettings.quickDescription")}
           </p>
 
-          {available.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-border/70 px-4 py-4">
-              <p className="text-sm">{t("reactionSettings.noCustomEmoji")}</p>
-              <Link
-                to="/emojis"
-                className="mt-1 inline-block text-sm font-medium text-primary hover:text-primary/80"
+          <div className="flex flex-wrap items-center gap-1.5">
+            {quickIds.map((emojiId, index) => (
+              <Tile
+                key={emojiId}
+                selected
+                disabled={saving}
+                label={t("reactionSettings.removeQuick", { name: nameOf(emojiId) })}
+                onClick={() => removeQuick(emojiId)}
               >
-                {t("reactionSettings.openEmojiPacks")}
-              </Link>
-            </div>
-          ) : available.filter((emoji) => emoji.id !== baseId).length === 0 ? (
-            <div className="rounded-lg border border-dashed border-border/70 px-4 py-4">
-              <p className="text-sm">{t("reactionSettings.quickOnlyBase")}</p>
-              <Link
-                to="/emojis"
-                className="mt-1 inline-block text-sm font-medium text-primary hover:text-primary/80"
+                <EmojiInline emojiId={emojiId} size={24} />
+                <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-0.5 text-[10px] font-semibold leading-none text-primary-foreground">
+                  {index + 1}
+                </span>
+              </Tile>
+            ))}
+            {quickIds.length < MAX_QUICK && (
+              <CustomEmojiPicker
+                label={t("reactionSettings.pickQuickEmoji")}
+                onSelect={(emoji) => addQuick(emoji.id)}
               >
-                {t("reactionSettings.openEmojiPacks")}
-              </Link>
-            </div>
-          ) : (
-            <div className="flex flex-wrap gap-1.5">
-              {available.filter((emoji) => emoji.id !== baseId).map((emoji) => {
-                const order = selected.indexOf(emoji.id) + 1;
-                return (
-                  <Tile
-                    key={emoji.id}
-                    selected={order > 0}
-                    disabled={saving}
-                    label={t(order > 0 ? "reactionSettings.removeQuick" : "reactionSettings.addQuick", { name: emoji.name })}
-                    onClick={() => toggleQuick(emoji.id)}
-                  >
-                    <EmojiInline emojiId={emoji.id} size={24} />
-                    {order > 0 && (
-                      <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-primary px-0.5 text-[10px] font-semibold leading-none text-primary-foreground">
-                        {order}
-                      </span>
-                    )}
-                  </Tile>
-                );
-              })}
-            </div>
-          )}
+                <span
+                  className={tileSurface(false)}
+                  title={t("reactionSettings.pickQuickEmoji")}
+                >
+                  <Plus className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />
+                </span>
+              </CustomEmojiPicker>
+            )}
+          </div>
         </div>
 
-        {selected.length > 0 && (
+        {quickIds.length > 0 && (
           <div className="flex items-center justify-between gap-3 border-t border-border/60 px-4 py-2.5">
             <span className="text-xs text-muted-foreground">{t("reactionSettings.quickHint")}</span>
             <button

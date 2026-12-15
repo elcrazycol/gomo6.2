@@ -185,7 +185,7 @@ func (h *OAuthHandler) Authorize(c *gin.Context) {
 
 	// Audit log: user authorized the app
 	h.oauthSvc.LogOAuthAction(claims.UserID, req.ClientID, app.Name, oauth.AuditActionAuthorize,
-		c.ClientIP(), map[string]interface{}{
+		map[string]interface{}{
 			"scopes": oauth.ParseScopeString(req.Scope),
 		})
 
@@ -323,7 +323,7 @@ func (h *OAuthHandler) Revoke(c *gin.Context) {
 
 	// Audit log: token revocation
 	h.oauthSvc.LogOAuthAction("", req.ClientID, "", oauth.AuditActionTokenRevoke,
-		c.ClientIP(), map[string]interface{}{
+		map[string]interface{}{
 			"token_type_hint": req.TokenTypeHint,
 		})
 
@@ -471,7 +471,7 @@ func (h *OAuthHandler) Introspect(c *gin.Context) {
 		tokenPrefix = tokenPrefix[:16]
 	}
 	h.oauthSvc.LogOAuthAction("", clientID, "", oauth.AuditActionTokenIntrospect,
-		c.ClientIP(), map[string]interface{}{
+		map[string]interface{}{
 			"active":       result.Active,
 			"token_type":   req.TokenTypeHint,
 			"token_prefix": tokenPrefix,
@@ -585,7 +585,7 @@ func (h *OAuthHandler) handleAuthorizationCodeGrant(c *gin.Context, req oauth.To
 
 	// Audit log: token exchange
 	h.oauthSvc.LogOAuthAction(userID, req.ClientID, app.Name, oauth.AuditActionTokenExchange,
-		c.ClientIP(), map[string]interface{}{
+		map[string]interface{}{
 			"scopes":      scopes,
 			"has_refresh": refreshTokenStr != "",
 		})
@@ -626,7 +626,7 @@ func (h *OAuthHandler) handleRefreshTokenGrant(c *gin.Context, req oauth.TokenRe
 
 	// Audit log: token refresh (user & client from the refresh token rotation)
 	h.oauthSvc.LogOAuthAction("", req.ClientID, app.Name, oauth.AuditActionTokenRefresh,
-		c.ClientIP(), map[string]interface{}{
+		map[string]interface{}{
 			"has_new_refresh": newRefreshToken != "",
 		})
 

@@ -56,12 +56,9 @@ function formatTimeAgo(dateStr: string) {
   return date.toLocaleDateString(getIntlLanguage());
 }
 
-/** Where the device is: "RU, Москва-стиль" is overkill — flag + country + IP. */
+/** Where the device is: country only — the raw IP is never stored. */
 function formatLocation(session: SessionInfo) {
-  const pieces: string[] = [];
-  if (session.country_name) pieces.push(session.country_name);
-  if (session.ip_address) pieces.push(session.ip_address);
-  return pieces.join(" · ");
+  return session.country_name || "";
 }
 
 export function SessionsSettings({ withHeader = true }: { withHeader?: boolean } = {}) {

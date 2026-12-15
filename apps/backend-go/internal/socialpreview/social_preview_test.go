@@ -68,7 +68,8 @@ func TestRenderWallPostPublic(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT p.title, p.content, p.image_url, p.attachments,
        u.username, COALESCE(u.display_name, ''), COALESCE(u.avatar_url, ''),
        COALESCE(ps.private_profile, false), COALESCE(ps.private_hide_wall, false),
-       COALESCE(author_ps.private_hide_avatar, false)
+       COALESCE(author_ps.private_hide_avatar, false),
+       COALESCE(author_ps.visibility->>'public_avatar_url', '')
 FROM profile_wall_posts p
 LEFT JOIN users u ON u.id = p.author_id
 LEFT JOIN privacy_settings ps ON ps.user_id = p.user_id
@@ -77,11 +78,10 @@ WHERE p.id = $1`)).
 		WithArgs("p1").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"title", "content", "image_url", "attachments",
-			"username", "display_name", "avatar_url", "private_profile", "private_hide_wall", "private_hide_avatar",
+			"username", "display_name", "avatar_url", "private_profile", "private_hide_wall", "private_hide_avatar", "public_avatar_url",
 		}).AddRow(
 			"Мой первый пост", "Смотрите, что я нашёл!", "/storage/v1/object/wall/u1/img.webp", nil,
-			"alice", "Alice", "u1/avatar.webp", false, false, false,
-		))
+			"alice", "Alice", "u1/avatar.webp", false, false, false, ""))
 
 	c, w := newOGContext(http.MethodGet, "/profile/u1/wall/p1", "TelegramBot (like TwitterBot)")
 	h.Render(c)
@@ -112,7 +112,8 @@ func TestRenderWallPostVideo(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT p.title, p.content, p.image_url, p.attachments,
        u.username, COALESCE(u.display_name, ''), COALESCE(u.avatar_url, ''),
        COALESCE(ps.private_profile, false), COALESCE(ps.private_hide_wall, false),
-       COALESCE(author_ps.private_hide_avatar, false)
+       COALESCE(author_ps.private_hide_avatar, false),
+       COALESCE(author_ps.visibility->>'public_avatar_url', '')
 FROM profile_wall_posts p
 LEFT JOIN users u ON u.id = p.author_id
 LEFT JOIN privacy_settings ps ON ps.user_id = p.user_id
@@ -121,12 +122,11 @@ WHERE p.id = $1`)).
 		WithArgs("p1").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"title", "content", "image_url", "attachments",
-			"username", "display_name", "avatar_url", "private_profile", "private_hide_wall", "private_hide_avatar",
+			"username", "display_name", "avatar_url", "private_profile", "private_hide_wall", "private_hide_avatar", "public_avatar_url",
 		}).AddRow(
 			"Мой клип", "Смотрите видео!", nil,
 			[]byte(`[{"url":"/storage/v1/object/wall/u1/clip.mp4","type":"video","mime":"video/mp4","poster":"/storage/v1/object/wall/u1/clip.mp4.poster.jpg"}]`),
-			"alice", "Alice", "u1/avatar.webp", false, false, false,
-		))
+			"alice", "Alice", "u1/avatar.webp", false, false, false, ""))
 
 	c, w := newOGContext(http.MethodGet, "/profile/u1/wall/p1", "TelegramBot")
 	h.Render(c)
@@ -153,7 +153,8 @@ func TestRenderWallPostPrivateDoesNotLeak(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT p.title, p.content, p.image_url, p.attachments,
        u.username, COALESCE(u.display_name, ''), COALESCE(u.avatar_url, ''),
        COALESCE(ps.private_profile, false), COALESCE(ps.private_hide_wall, false),
-       COALESCE(author_ps.private_hide_avatar, false)
+       COALESCE(author_ps.private_hide_avatar, false),
+       COALESCE(author_ps.visibility->>'public_avatar_url', '')
 FROM profile_wall_posts p
 LEFT JOIN users u ON u.id = p.author_id
 LEFT JOIN privacy_settings ps ON ps.user_id = p.user_id
@@ -162,11 +163,10 @@ WHERE p.id = $1`)).
 		WithArgs("p2").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"title", "content", "image_url", "attachments",
-			"username", "display_name", "avatar_url", "private_profile", "private_hide_wall", "private_hide_avatar",
+			"username", "display_name", "avatar_url", "private_profile", "private_hide_wall", "private_hide_avatar", "public_avatar_url",
 		}).AddRow(
 			"Секрет", "нельзя показывать", nil, nil,
-			"alice", "Alice", "u1/avatar.webp", true, false, false,
-		))
+			"alice", "Alice", "u1/avatar.webp", true, false, false, ""))
 
 	c, w := newOGContext(http.MethodGet, "/profile/u1/wall/p2", "TelegramBot")
 	h.Render(c)
@@ -188,7 +188,9 @@ func TestRenderThread(t *testing.T) {
 
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT t.title, t.content, t.image_url, t.image_urls, t.attachments,
        COALESCE(u.display_name, ''), COALESCE(u.username, ''), COALESCE(u.avatar_url, ''),
-       COALESCE(b.visibility, 'public'), COALESCE(author_ps.private_hide_avatar, false)
+       COALESCE(b.visibility, 'public'), COALESCE(author_ps.private_hide_avatar, false),
+       COALESCE(author_ps.private_profile, false), COALESCE(author_ps.private_hide_threads, true),
+       COALESCE(author_ps.visibility->>'public_avatar_url', '')
 FROM threads t
 LEFT JOIN users u ON u.id = t.user_id
 LEFT JOIN boards b ON t.board_id = b.id
@@ -197,11 +199,10 @@ WHERE t.id = $1 AND b.slug = $2`)).
 		WithArgs("t1", "my-sub").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"title", "content", "image_url", "image_urls", "attachments",
-			"display_name", "username", "avatar_url", "visibility", "private_hide_avatar",
+			"display_name", "username", "avatar_url", "visibility", "private_hide_avatar", "private_profile", "private_hide_threads", "public_avatar_url",
 		}).AddRow(
 			"Как дела на планете?", "Тред про всё подряд", "/storage/v1/object/content/u1/thread.webp", nil, nil,
-			"Alice", "alice", "u1/avatar.webp", "public", false,
-		))
+			"Alice", "alice", "u1/avatar.webp", "public", false, false, false, ""))
 
 	c, w := newOGContext(http.MethodGet, "/g/my-sub/thread/t1", "Twitterbot/1.0")
 	h.Render(c)
@@ -228,7 +229,9 @@ func TestRenderThreadVideo(t *testing.T) {
 
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT t.title, t.content, t.image_url, t.image_urls, t.attachments,
        COALESCE(u.display_name, ''), COALESCE(u.username, ''), COALESCE(u.avatar_url, ''),
-       COALESCE(b.visibility, 'public'), COALESCE(author_ps.private_hide_avatar, false)
+       COALESCE(b.visibility, 'public'), COALESCE(author_ps.private_hide_avatar, false),
+       COALESCE(author_ps.private_profile, false), COALESCE(author_ps.private_hide_threads, true),
+       COALESCE(author_ps.visibility->>'public_avatar_url', '')
 FROM threads t
 LEFT JOIN users u ON u.id = t.user_id
 LEFT JOIN boards b ON t.board_id = b.id
@@ -237,12 +240,11 @@ WHERE t.id = $1 AND b.slug = $2`)).
 		WithArgs("t1", "my-sub").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"title", "content", "image_url", "image_urls", "attachments",
-			"display_name", "username", "avatar_url", "visibility", "private_hide_avatar",
+			"display_name", "username", "avatar_url", "visibility", "private_hide_avatar", "private_profile", "private_hide_threads", "public_avatar_url",
 		}).AddRow(
 			"Видео-тред", "Смотрим", nil, nil,
 			[]byte(`[{"url":"u1/clip.mp4","type":"video","mime":"video/mp4","poster":"u1/clip.mp4.poster.jpg"}]`),
-			"Alice", "alice", "u1/avatar.webp", "public", false,
-		))
+			"Alice", "alice", "u1/avatar.webp", "public", false, false, false, ""))
 
 	c, w := newOGContext(http.MethodGet, "/g/my-sub/thread/t1", "Twitterbot/1.0")
 	h.Render(c)
@@ -269,7 +271,9 @@ func TestRenderThreadBareKeyImage(t *testing.T) {
 
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT t.title, t.content, t.image_url, t.image_urls, t.attachments,
        COALESCE(u.display_name, ''), COALESCE(u.username, ''), COALESCE(u.avatar_url, ''),
-       COALESCE(b.visibility, 'public'), COALESCE(author_ps.private_hide_avatar, false)
+       COALESCE(b.visibility, 'public'), COALESCE(author_ps.private_hide_avatar, false),
+       COALESCE(author_ps.private_profile, false), COALESCE(author_ps.private_hide_threads, true),
+       COALESCE(author_ps.visibility->>'public_avatar_url', '')
 FROM threads t
 LEFT JOIN users u ON u.id = t.user_id
 LEFT JOIN boards b ON t.board_id = b.id
@@ -278,11 +282,10 @@ WHERE t.id = $1 AND b.slug = $2`)).
 		WithArgs("t1", "my-sub").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"title", "content", "image_url", "image_urls", "attachments",
-			"display_name", "username", "avatar_url", "visibility", "private_hide_avatar",
+			"display_name", "username", "avatar_url", "visibility", "private_hide_avatar", "private_profile", "private_hide_threads", "public_avatar_url",
 		}).AddRow(
 			"Тред с картинкой", "Текст", "u1/photo.webp", nil, nil,
-			"Alice", "alice", "u1/avatar.webp", "public", false,
-		))
+			"Alice", "alice", "u1/avatar.webp", "public", false, false, false, ""))
 
 	c, w := newOGContext(http.MethodGet, "/g/my-sub/thread/t1", "Twitterbot/1.0")
 	h.Render(c)
@@ -301,16 +304,16 @@ func TestRenderProfile(t *testing.T) {
 
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT COALESCE(u.display_name, ''), u.username, COALESCE(u.avatar_url, ''),
        COALESCE(u.bio, ''), COALESCE(u.is_anonymous, false),
-       COALESCE(ps.private_profile, false), COALESCE(ps.private_hide_avatar, false)
+       COALESCE(ps.private_profile, false), COALESCE(ps.private_hide_avatar, false),
+       COALESCE(ps.visibility->>'public_avatar_url', '')
 FROM users u
 LEFT JOIN privacy_settings ps ON ps.user_id = u.id
 WHERE u.id = $1`)).
 		WithArgs("u1").
 		WillReturnRows(sqlmock.NewRows([]string{
-			"display_name", "username", "avatar_url", "bio", "is_anonymous", "private_profile", "private_hide_avatar",
+			"display_name", "username", "avatar_url", "bio", "is_anonymous", "private_profile", "private_hide_avatar", "public_avatar_url",
 		}).AddRow(
-			"", "alice", "u1/avatar.webp", "Люблю посты и треды", false, false, false,
-		))
+			"", "alice", "u1/avatar.webp", "Люблю посты и треды", false, false, false, ""))
 
 	c, w := newOGContext(http.MethodGet, "/profile/u1", "Discordbot/2.0")
 	h.Render(c)
@@ -341,8 +344,7 @@ WHERE slug = $1`)).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"name", "description", "gomosub_avatar_url", "cover_image_url", "visibility",
 		}).AddRow(
-			"My Sub", "Описание сообщества", "", "u1/cover.webp", "public",
-		))
+			"My Sub", "Описание сообщества", "", "u1/cover.webp", "public"))
 
 	c, w := newOGContext(http.MethodGet, "/g/my-sub", "WhatsApp/2.23")
 	h.Render(c)
@@ -365,13 +367,48 @@ WHERE slug = $1`)).
 // pre-sets writermem.status = 404 before invoking NoRoute handlers. A
 // successful render must still return HTTP 200 — otherwise crawlers treat the
 // preview as a missing page (404 + full body) and drop the card.
+// Crawlers are guests: a profile that hides its avatar shows the public avatar
+// in the card instead of the real photo (and nothing when none is set).
+func TestRenderProfileHiddenAvatarShowsPublic(t *testing.T) {
+	h, mock := setupSocialPreview(t)
+
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT COALESCE(u.display_name, ''), u.username, COALESCE(u.avatar_url, ''),
+       COALESCE(u.bio, ''), COALESCE(u.is_anonymous, false),
+       COALESCE(ps.private_profile, false), COALESCE(ps.private_hide_avatar, false),
+       COALESCE(ps.visibility->>'public_avatar_url', '')
+FROM users u
+LEFT JOIN privacy_settings ps ON ps.user_id = u.id
+WHERE u.id = $1`)).
+		WithArgs("u1").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"display_name", "username", "avatar_url", "bio", "is_anonymous", "private_profile", "private_hide_avatar", "public_avatar_url",
+		}).AddRow(
+			"Alice", "alice", "u1/real.webp", "Био", false, false, true, "u1/public.webp",
+		))
+
+	c, w := newOGContext(http.MethodGet, "/profile/u1", "Discordbot/2.0")
+	h.Render(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, `property="og:image" content="https://gomo6.wtf/storage/v1/object/post-images/u1/public.webp"`) {
+		t.Errorf("expected the public avatar in og:image, got: %s", body)
+	}
+	if strings.Contains(body, "u1/real.webp") {
+		t.Errorf("the hidden avatar leaked into the card")
+	}
+}
+
 func TestRenderViaNoRouteReturns200(t *testing.T) {
 	h, mock := setupSocialPreview(t)
 
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT p.title, p.content, p.image_url, p.attachments,
        u.username, COALESCE(u.display_name, ''), COALESCE(u.avatar_url, ''),
        COALESCE(ps.private_profile, false), COALESCE(ps.private_hide_wall, false),
-       COALESCE(author_ps.private_hide_avatar, false)
+       COALESCE(author_ps.private_hide_avatar, false),
+       COALESCE(author_ps.visibility->>'public_avatar_url', '')
 FROM profile_wall_posts p
 LEFT JOIN users u ON u.id = p.author_id
 LEFT JOIN privacy_settings ps ON ps.user_id = p.user_id
@@ -380,11 +417,10 @@ WHERE p.id = $1`)).
 		WithArgs("p1").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"title", "content", "image_url", "attachments",
-			"username", "display_name", "avatar_url", "private_profile", "private_hide_wall", "private_hide_avatar",
+			"username", "display_name", "avatar_url", "private_profile", "private_hide_wall", "private_hide_avatar", "public_avatar_url",
 		}).AddRow(
 			"Мой первый пост", "Смотрите, что я нашёл!", "/storage/v1/object/wall/u1/img.webp", nil,
-			"alice", "Alice", "u1/avatar.webp", false, false, false,
-		))
+			"alice", "Alice", "u1/avatar.webp", false, false, false, ""))
 
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
@@ -536,16 +572,16 @@ func TestRenderProfileByPublicID(t *testing.T) {
 
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT COALESCE(u.display_name, ''), u.username, COALESCE(u.avatar_url, ''),
        COALESCE(u.bio, ''), COALESCE(u.is_anonymous, false),
-       COALESCE(ps.private_profile, false), COALESCE(ps.private_hide_avatar, false)
+       COALESCE(ps.private_profile, false), COALESCE(ps.private_hide_avatar, false),
+       COALESCE(ps.visibility->>'public_avatar_url', '')
 FROM users u
 LEFT JOIN privacy_settings ps ON ps.user_id = u.id
 WHERE u.public_id = $1`)).
 		WithArgs(int64(42)).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"display_name", "username", "avatar_url", "bio", "is_anonymous", "private_profile", "private_hide_avatar",
+			"display_name", "username", "avatar_url", "bio", "is_anonymous", "private_profile", "private_hide_avatar", "public_avatar_url",
 		}).AddRow(
-			"", "alice", "u1/avatar.webp", "Люблю посты и треды", false, false, false,
-		))
+			"", "alice", "u1/avatar.webp", "Люблю посты и треды", false, false, false, ""))
 
 	c, w := newOGContext(http.MethodGet, "/profile/42", "Discordbot/2.0")
 	h.Render(c)
@@ -570,7 +606,9 @@ func TestRenderThreadByPublicID(t *testing.T) {
 
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT t.title, t.content, t.image_url, t.image_urls, t.attachments,
        COALESCE(u.display_name, ''), COALESCE(u.username, ''), COALESCE(u.avatar_url, ''),
-       COALESCE(b.visibility, 'public'), COALESCE(author_ps.private_hide_avatar, false)
+       COALESCE(b.visibility, 'public'), COALESCE(author_ps.private_hide_avatar, false),
+       COALESCE(author_ps.private_profile, false), COALESCE(author_ps.private_hide_threads, true),
+       COALESCE(author_ps.visibility->>'public_avatar_url', '')
 FROM threads t
 LEFT JOIN users u ON u.id = t.user_id
 LEFT JOIN boards b ON t.board_id = b.id
@@ -579,11 +617,10 @@ WHERE t.public_id = $1 AND b.slug = $2`)).
 		WithArgs(int64(315), "my-sub").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"title", "content", "image_url", "image_urls", "attachments",
-			"display_name", "username", "avatar_url", "visibility", "private_hide_avatar",
+			"display_name", "username", "avatar_url", "visibility", "private_hide_avatar", "private_profile", "private_hide_threads", "public_avatar_url",
 		}).AddRow(
 			"Как дела на планете?", "Тред про всё подряд", "/storage/v1/object/content/u1/thread.webp", nil, nil,
-			"Alice", "alice", "u1/avatar.webp", "public", false,
-		))
+			"Alice", "alice", "u1/avatar.webp", "public", false, false, false, ""))
 
 	c, w := newOGContext(http.MethodGet, "/g/my-sub/thread/315", "Twitterbot/1.0")
 	h.Render(c)
@@ -604,7 +641,8 @@ func TestRenderWallPostByPublicID(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT p.title, p.content, p.image_url, p.attachments,
        u.username, COALESCE(u.display_name, ''), COALESCE(u.avatar_url, ''),
        COALESCE(ps.private_profile, false), COALESCE(ps.private_hide_wall, false),
-       COALESCE(author_ps.private_hide_avatar, false)
+       COALESCE(author_ps.private_hide_avatar, false),
+       COALESCE(author_ps.visibility->>'public_avatar_url', '')
 FROM profile_wall_posts p
 LEFT JOIN users u ON u.id = p.author_id
 LEFT JOIN privacy_settings ps ON ps.user_id = p.user_id
@@ -613,11 +651,10 @@ WHERE p.public_id = $1`)).
 		WithArgs(int64(1337)).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"title", "content", "image_url", "attachments",
-			"username", "display_name", "avatar_url", "private_profile", "private_hide_wall", "private_hide_avatar",
+			"username", "display_name", "avatar_url", "private_profile", "private_hide_wall", "private_hide_avatar", "public_avatar_url",
 		}).AddRow(
 			"Мой первый пост", "Смотрите, что я нашёл!", "/storage/v1/object/wall/u1/img.webp", nil,
-			"alice", "Alice", "u1/avatar.webp", false, false, false,
-		))
+			"alice", "Alice", "u1/avatar.webp", false, false, false, ""))
 
 	c, w := newOGContext(http.MethodGet, "/profile/42/wall/1337", "TelegramBot (like TwitterBot)")
 	h.Render(c)

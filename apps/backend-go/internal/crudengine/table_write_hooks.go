@@ -310,6 +310,18 @@ func upsertProfileCustomization(data map[string]interface{}) (query string, args
 		}
 		add("theme_tokens", themeTokensJSON, "::jsonb")
 	}
+	if v, ok := data["qr_color"]; ok {
+		s, _ := v.(string)
+		add("qr_color", profiles.SanitizeProfileQRColor(s), "")
+	}
+	if v, ok := data["qr_emoji_id"]; ok {
+		// NULL clears the wallpaper (the picker's «убрать», or a deleted emoji).
+		if id := profiles.SanitizeProfileQREmojiID(v); id != "" {
+			add("qr_emoji_id", id, "::uuid")
+		} else {
+			add("qr_emoji_id", nil, "::uuid")
+		}
+	}
 	if v, ok := data["language"]; ok {
 		language, _ := v.(string)
 		language = strings.TrimSpace(language)

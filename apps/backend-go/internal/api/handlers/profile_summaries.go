@@ -171,8 +171,29 @@ func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
 	}
 
 	for i := range summaries {
-		if vis, ok := visibility[summaries[i].ID]; ok && vis.HideAvatar {
+		vis, ok := visibility[summaries[i].ID]
+		if !ok {
+			continue
+		}
+		if vis.AnonymousFor(viewerID, summaries[i].ID) {
+			summaries[i].Username = "anon"
+			summaries[i].DisplayName = nil
 			summaries[i].AvatarURL = nil
+			summaries[i].NicknameEmojiID = nil
+			summaries[i].PublicID = nil
+			summaries[i].IsAdmin = false
+			summaries[i].Roles = nil
+			continue
+		}
+		summaries[i].AvatarURL = vis.AvatarFor(viewerID, summaries[i].ID, summaries[i].AvatarURL)
+		if vis.Blocked || !vis.AllowsFor(vis.Config.BadgesVisibility, viewerID, summaries[i].ID) {
+			summaries[i].NicknameEmojiID = nil
+		}
+		// A blocked profile is an empty shell. A profile the viewer may not
+		// open loses its appearance too (but keeps the bare identity badge).
+		if vis.Blocked || !vis.AllowsFor(vis.Config.ProfileVisibility, viewerID, summaries[i].ID) {
+			summaries[i].IsAdmin = false
+			summaries[i].Roles = nil
 		}
 	}
 
@@ -227,7 +248,26 @@ func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
 			return
 		}
 		for i := range summaries {
-			summaries[i].Customization = customizationByUser[summaries[i].ID]
+			custom := customizationByUser[summaries[i].ID]
+			vis := visibility[summaries[i].ID]
+			id := summaries[i].ID
+			if vis.Blocked || vis.AnonymousFor(viewerID, id) || !vis.AllowsFor(vis.Config.ProfileVisibility, viewerID, id) {
+				// Nothing to render for a profile the viewer cannot see.
+				custom = map[string]interface{}{}
+			} else if custom != nil {
+				if vis.HideAvatar || !vis.AllowsFor(vis.Config.BannerVisibility, viewerID, id) {
+					delete(custom, "background_url")
+				}
+				if !vis.AllowsFor(vis.Config.BadgesVisibility, viewerID, id) {
+					delete(custom, "profile_badge_text")
+					delete(custom, "profile_badge_css")
+				}
+				if !vis.AllowsFor(vis.Config.ThemeVisibility, viewerID, id) {
+					delete(custom, "theme_enabled")
+					delete(custom, "theme_tokens")
+				}
+			}
+			summaries[i].Customization = custom
 		}
 	}
 

@@ -4,7 +4,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
-import { Loader2, Save, Plus, Download } from "lucide-react";
+import { Loader2, Save, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { renderPreviewContent } from "@/utils/emojiUtils";
 import { api } from "@/integrations/api/compat";
@@ -86,7 +86,6 @@ const GeneralPanel = (p: Props) => {
   const { form, setForm } = p;
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
-  const [exporting, setExporting] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -106,35 +105,6 @@ const GeneralPanel = (p: Props) => {
       toast.error((e instanceof Error ? e.message : String(e)) || "Не удалось загрузить");
     } finally {
       if (kind === "avatar") setUploadingAvatar(false); else setUploadingCover(false);
-    }
-  };
-
-  const handleExport = async () => {
-    if (!form.id) return;
-    setExporting(true);
-    try {
-      const { data: { session } } = await api.auth.getSession();
-      const res = await fetch(`/api/v1/boards/${form.id}/backup/export`, {
-        headers: session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {},
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => null);
-        throw new Error(err?.error || `HTTP ${res.status}`);
-      }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `gomosub-${p.slug}-${new Date().toISOString().slice(0, 10)}.tar.gz`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      toast.success("Архив скачан");
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Ошибка экспорта");
-    } finally {
-      setExporting(false);
     }
   };
 
@@ -236,11 +206,6 @@ const GeneralPanel = (p: Props) => {
       )}
 
       <div className="flex justify-end gap-2 pt-1">
-        {p.isOwner && (
-          <Button variant="outline" onClick={handleExport} disabled={exporting}>
-            {exporting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Download className="w-4 h-4 mr-2" />}Экспорт
-          </Button>
-        )}
         <Button onClick={p.onSave} disabled={p.saving}>
           {p.saving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}<Save className="w-4 h-4 mr-2" />Сохранить
         </Button>

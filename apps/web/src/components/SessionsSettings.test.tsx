@@ -41,7 +41,6 @@ function makeSession(overrides: Partial<SessionInfo> = {}): SessionInfo {
     os_name: "Windows",
     browser_name: "Chrome",
     device_type: "desktop",
-    ip_address: "8.8.8.8",
     country_code: "US",
     country_name: "США",
     created_at: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
@@ -93,9 +92,9 @@ describe("SessionsSettings", () => {
     await waitFor(() => {
       expect(screen.getByText("Firefox · Linux")).toBeInTheDocument();
     });
-    // Location: country name + IP, with the US flag emoji
+    // Location: country name only — the raw IP is never stored/served.
     expect(screen.getByText(/🇺🇸/)).toBeInTheDocument();
-    expect(screen.getByText(/США · 8\.8\.8\.8/)).toBeInTheDocument();
+    expect(screen.getByText(/США/)).toBeInTheDocument();
   });
 
   it("marks the current session with 'Это устройство' badge", async () => {

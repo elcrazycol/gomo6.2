@@ -257,15 +257,16 @@ func (h *ThreadsHandler) GetThreads(c *gin.Context) {
 		args = append(args, uid)
 	}
 
-	// Private profile: hide threads from non-friends
+	// Private profile: hide threads from non-friends (unless the owner turned
+	// private_hide_threads off, which the shared helper honours).
 	if threadOwnerID != "" {
 		viewerID := h.getUserIDFromRequest(c)
-		canView, err := privacy.CanViewUserContent(h.db, viewerID, threadOwnerID)
+		hidden, err := privacy.ContentHiddenIDs(h.db, viewerID, []string{threadOwnerID})
 		if err != nil {
 			httpx.ServerError(c, "handler error", err)
 			return
 		}
-		if !canView {
+		if hidden[threadOwnerID] {
 			emptyCount := 0
 			c.JSON(http.StatusOK, models.APIResponse{Success: true, Data: []models.ThreadWithBoards{}, Count: &emptyCount})
 			return
@@ -509,35 +510,56 @@ func (h *ThreadsHandler) GetThreads(c *gin.Context) {
 		threads = append(threads, thread)
 	}
 
-	// Author avatars honor private_hide_avatar for non-friends — on public
-	// and private profiles alike. Only authors that actually carry an avatar
-	// need the visibility lookup; rows without one are skipped entirely.
-	// Fail-closed: a resolution error aborts instead of serving unfiltered.
-	avatarAuthorIDs := make([]string, 0, len(threads))
-	seenAuthors := make(map[string]struct{}, len(threads))
-	threadAuthorOf := func(i int) string {
-		if threads[i].AvatarURL == nil || threads[i].UserID == nil {
-			return ""
-		}
-		return *threads[i].UserID
-	}
+	// Drop threads authored by users whose forum content is private
+	// (private_profile + private_hide_threads). The /threads?user_id gate was
+	// not enough: the same rows were still listed through board feeds, global
+	// sections and public_id lookups.
+	viewerID := h.getUserIDFromRequest(c)
+	threadAuthorIDs := make([]string, 0, len(threads))
+	seenThreadAuthors := make(map[string]struct{}, len(threads))
 	for i := range threads {
-		if id := threadAuthorOf(i); id != "" {
-			if _, ok := seenAuthors[id]; !ok {
-				seenAuthors[id] = struct{}{}
-				avatarAuthorIDs = append(avatarAuthorIDs, id)
-			}
+		if threads[i].UserID == nil || *threads[i].UserID == "" {
+			continue
 		}
+		if _, ok := seenThreadAuthors[*threads[i].UserID]; ok {
+			continue
+		}
+		seenThreadAuthors[*threads[i].UserID] = struct{}{}
+		threadAuthorIDs = append(threadAuthorIDs, *threads[i].UserID)
 	}
-	if len(avatarAuthorIDs) > 0 {
-		hidden, err := privacy.HiddenAvatarIDs(h.db, h.getUserIDFromRequest(c), avatarAuthorIDs)
+	if len(threadAuthorIDs) > 0 {
+		visMap, err := privacy.ResolveProfileVisibilityBatch(h.db, viewerID, threadAuthorIDs)
 		if err != nil {
 			httpx.ServerError(c, "handler error", err)
 			return
 		}
+		if threadOwnerID == "" {
+			hidden := privacy.HiddenContentFrom(visMap, viewerID, func(c privacy.Config) privacy.Audience {
+				return c.ThreadsVisibility
+			})
+			if len(hidden) > 0 {
+				kept := threads[:0]
+				for i := range threads {
+					if threads[i].UserID != nil && hidden[*threads[i].UserID] {
+						continue
+					}
+					kept = append(kept, threads[i])
+				}
+				threads = kept
+			}
+		}
+		anon := privacy.AnonymousFrom(visMap, viewerID)
 		for i := range threads {
-			if hidden[threadAuthorOf(i)] {
-				threads[i].AvatarURL = nil
+			if threads[i].UserID == nil {
+				continue
+			}
+			id := *threads[i].UserID
+			if anon[id] {
+				anonymizeThreadAuthor(&threads[i])
+				continue
+			}
+			if vis, ok := visMap[id]; ok {
+				threads[i].AvatarURL = vis.AvatarFor(viewerID, id, threads[i].AvatarURL)
 			}
 		}
 	}
@@ -620,13 +642,6 @@ func (h *ThreadsHandler) GetThread(c *gin.Context) {
 	// viewer everywhere — a bookmarked direct link must 404 exactly like the
 	// erased profile page.
 	viewerID := h.getUserIDFromRequest(c)
-	if thread.UserID != nil && *thread.UserID != "" && *thread.UserID != viewerID {
-		if blocked, blockErr := privacy.BlockedBy(h.db, *thread.UserID, viewerID); blockErr == nil && blocked {
-			c.JSON(http.StatusNotFound, models.ErrorResponse("Thread not found"))
-			return
-		}
-	}
-
 	// Check board-level access for private boards (global topics have no board).
 	if boardID.Valid && boardID.String != "" {
 		userID := h.getUserIDFromRequest(c)
@@ -657,25 +672,30 @@ func (h *ThreadsHandler) GetThread(c *gin.Context) {
 	if avatarURL.Valid {
 		thread.AvatarURL = &avatarURL.String
 	}
-	// The author hid their avatar from non-friends (private_hide_avatar on a
-	// public or private profile): strip it for everyone but the author and
-	// mutual friends. Fail-closed on resolution errors.
-	if thread.AvatarURL != nil && thread.UserID != nil {
-		hidden, err := privacy.HiddenAvatarIDs(h.db, h.getUserIDFromRequest(c), []string{*thread.UserID})
-		if err != nil {
-			httpx.ServerError(c, "handler error", err)
-			return
-		}
-		if hidden[*thread.UserID] {
-			thread.AvatarURL = nil
-		}
-	}
 	if displayName.Valid {
 		thread.DisplayName = &displayName.String
 	}
 	if nicknameEmojiID.Valid {
 		thread.NicknameEmojiID = &nicknameEmojiID.String
 	}
+	if thread.UserID != nil && *thread.UserID != "" && *thread.UserID != viewerID {
+		visMap, viewErr := privacy.ResolveProfileVisibilityBatch(h.db, viewerID, []string{*thread.UserID})
+		if viewErr != nil {
+			httpx.ServerError(c, "handler error", viewErr)
+			return
+		}
+		vis := visMap[*thread.UserID]
+		if vis.Blocked || !vis.AllowsFor(vis.Config.ThreadsVisibility, viewerID, *thread.UserID) {
+			c.JSON(http.StatusNotFound, models.ErrorResponse("Thread not found"))
+			return
+		}
+		if vis.AnonymousFor(viewerID, *thread.UserID) {
+			anonymizeThreadAuthor(&thread)
+		} else {
+			thread.AvatarURL = vis.AvatarFor(viewerID, *thread.UserID, thread.AvatarURL)
+		}
+	}
+
 	if len(contentJSON) > 0 {
 		var decoded interface{}
 		if err := json.Unmarshal(contentJSON, &decoded); err == nil {

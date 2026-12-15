@@ -147,11 +147,12 @@ func (h *SearchHandler) Search(c *gin.Context) {
 		result = h.searchViaSQL(c.Request.Context(), q, sqlViewerID)
 	}
 
-	// Author avatars honor private_hide_avatar for non-friends — on public
-	// and private profiles alike (the engine index is shared across viewers,
-	// so the strip happens here, per viewer, on both paths). Fail-closed on
-	// resolution errors.
-	if err := h.stripSearchAvatars(result, viewerID); err != nil {
+	// Threads/posts authored by a user who hid their forum content
+	// (private_profile + private_hide_threads) are dropped before the page is
+	// returned. The engine index deliberately excludes private *profiles* but
+	// keeps their public-board content, so this per-viewer pass is the only
+	// correct gate for both the engine and the SQL fallback.
+	if err := h.applySearchPrivacy(&result, viewerID, q); err != nil {
 		httpx.ServerError(c, "handler error", err)
 		return
 	}
@@ -306,7 +307,8 @@ func (h *SearchHandler) searchViaSQL(ctx context.Context, q string, viewerID int
 	// ── Threads ───────────────────────────────────────────────────────
 	result.Threads = h.searchTable(ctx,
 		`SELECT t.id, t.public_id, t.title, t.content, t.created_at, t.updated_at, t.board_id,
-		        b.slug AS board_slug, b.name AS board_name, b.is_gomosub AS board_is_gomosub
+		        b.slug AS board_slug, b.name AS board_name, b.is_gomosub AS board_is_gomosub,
+		        t.user_id AS author_id
 		 FROM threads t
 		 LEFT JOIN boards b ON b.id = t.board_id
 		 WHERE t.search_vector @@ plainto_tsquery('russian', $1) AND COALESCE(b.visibility, 'public') != 'private'
@@ -515,6 +517,7 @@ func normaliseThreads(hits []map[string]interface{}) []map[string]interface{} {
 			"board_slug":       h["board_slug"],
 			"board_name":       h["board_name"],
 			"board_is_gomosub": h["board_is_gomosub"],
+			"author_id":        h["author_id"],
 		})
 	}
 	return out
@@ -559,59 +562,6 @@ func normaliseWallPosts(hits []map[string]interface{}) []map[string]interface{} 
 		})
 	}
 	return out
-}
-
-// stripSearchAvatars nils out the avatar_url of every search hit whose
-// author hides it from the viewer (private_hide_avatar on a public or
-// private profile; the author and mutual friends are exempt). Users carry
-// their own id, posts carry author_id; threads and wall posts embed no avatar
-// and need nothing. Only hits that actually carry an avatar trigger the
-// visibility lookup. Fail-closed: a resolution error is returned and the
-// caller must abort rather than serve unfiltered rows.
-func (h *SearchHandler) stripSearchAvatars(result SearchResult, viewerID string) error {
-	type avatarSlot struct {
-		row map[string]interface{}
-		id  string
-	}
-	var slots []avatarSlot
-	var ids []string
-	seen := make(map[string]struct{})
-	collect := func(row map[string]interface{}, idKey string) {
-		if row == nil {
-			return
-		}
-		if av, _ := row["avatar_url"].(string); av == "" {
-			return
-		}
-		id, _ := row[idKey].(string)
-		if id == "" {
-			return
-		}
-		slots = append(slots, avatarSlot{row: row, id: id})
-		if _, ok := seen[id]; !ok {
-			seen[id] = struct{}{}
-			ids = append(ids, id)
-		}
-	}
-	for _, row := range result.Users {
-		collect(row, "id")
-	}
-	for _, row := range result.Posts {
-		collect(row, "author_id")
-	}
-	if len(ids) == 0 {
-		return nil
-	}
-	hidden, err := privacy.HiddenAvatarIDs(h.db, viewerID, ids)
-	if err != nil {
-		return err
-	}
-	for _, s := range slots {
-		if hidden[s.id] {
-			s.row["avatar_url"] = nil
-		}
-	}
-	return nil
 }
 
 func unixToRFC3339(v interface{}) interface{} {
@@ -688,4 +638,131 @@ func (h *SearchHandler) searchTable(ctx context.Context, query string, args ...i
 		return []map[string]interface{}{}
 	}
 	return results
+}
+
+// applySearchPrivacy applies the whole v2 privacy config to a result page in a
+// single batched resolution: user hits are dropped when their owner is anonymous,
+// hidden from user search, blocked, a private profile the viewer may not open,
+// or found only by a username they excluded; thread/post hits follow
+// threads_visibility / replies_visibility / search_content; anonymous authors
+// are redacted to «anon»; avatars follow avatar_visibility.
+func (h *SearchHandler) applySearchPrivacy(result *SearchResult, viewerID, q string) error {
+	if result == nil {
+		return nil
+	}
+	ids := make([]string, 0, len(result.Users)+len(result.Threads)+len(result.Posts))
+	seen := make(map[string]struct{}, cap(ids))
+	add := func(id string) {
+		if id == "" {
+			return
+		}
+		if _, ok := seen[id]; ok {
+			return
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	for _, row := range result.Users {
+		id, _ := row["id"].(string)
+		add(id)
+	}
+	for _, row := range result.Threads {
+		id, _ := row["author_id"].(string)
+		add(id)
+	}
+	for _, row := range result.Posts {
+		id, _ := row["author_id"].(string)
+		add(id)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+
+	visMap, err := privacy.ResolveProfileVisibilityBatch(h.db, viewerID, ids)
+	if err != nil {
+		return err
+	}
+	threadHidden := privacy.HiddenContentFrom(visMap, viewerID, func(c privacy.Config) privacy.Audience {
+		return c.ThreadsVisibility
+	})
+	postHidden := privacy.HiddenContentFrom(visMap, viewerID, func(c privacy.Config) privacy.Audience {
+		return c.RepliesVisibility
+	})
+	anon := privacy.AnonymousFrom(visMap, viewerID)
+	for id, vis := range visMap {
+		if !vis.Config.SearchContent {
+			threadHidden[id] = true
+			postHidden[id] = true
+		}
+	}
+
+	query := strings.ToLower(strings.TrimSpace(q))
+	users := result.Users[:0]
+	for _, row := range result.Users {
+		id, _ := row["id"].(string)
+		vis, ok := visMap[id]
+		if !ok {
+			users = append(users, row)
+			continue
+		}
+		if vis.Blocked || vis.Filter || vis.AnonymousFor(viewerID, id) ||
+			!vis.AllowsFor(vis.Config.ProfileVisibility, viewerID, id) ||
+			!vis.Config.SearchUsers {
+			continue
+		}
+		if !vis.Config.SearchByUsername && query != "" {
+			username, _ := row["username"].(string)
+			if strings.Contains(strings.ToLower(username), query) {
+				continue
+			}
+		}
+		applyAvatarVisibility(row, vis, viewerID, id)
+		users = append(users, row)
+	}
+	result.Users = users
+
+	filter := func(rows []map[string]interface{}, hidden map[string]bool) []map[string]interface{} {
+		kept := rows[:0]
+		for _, row := range rows {
+			id, _ := row["author_id"].(string)
+			if id != "" && hidden[id] {
+				continue
+			}
+			if id != "" && anon[id] {
+				row["username"] = "anon"
+				row["display_name"] = nil
+				row["avatar_url"] = nil
+				row["public_id"] = nil
+				row["author_username"] = "anon"
+				row["author_avatar_url"] = nil
+				row["is_anonymous"] = true
+			} else if id != "" {
+				if vis, ok := visMap[id]; ok {
+					applyAvatarVisibility(row, vis, viewerID, id)
+				}
+			}
+			kept = append(kept, row)
+		}
+		return kept
+	}
+	result.Threads = filter(result.Threads, threadHidden)
+	result.Posts = filter(result.Posts, postHidden)
+	return nil
+}
+
+// applyAvatarVisibility swaps the avatar fields of one search row for whatever
+// the author's visibility allows the viewer to see: the real avatar, the
+// owner's public stand-in, or nothing.
+func applyAvatarVisibility(row map[string]interface{}, vis privacy.ProfileVisibility, viewerID, id string) {
+	for _, key := range []string{"avatar_url", "author_avatar_url"} {
+		current, ok := row[key].(string)
+		if !ok || current == "" {
+			continue
+		}
+		if replacement := vis.AvatarFor(viewerID, id, &current); replacement == nil {
+			row[key] = nil
+		} else {
+			row[key] = *replacement
+		}
+	}
 }

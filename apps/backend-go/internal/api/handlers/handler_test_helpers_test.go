@@ -10,6 +10,49 @@ import (
 	"github.com/gomo6/backend/internal/testutil"
 )
 
+// privacyContentColumns is the ten-column shape of
+// privacy.ResolveProfileVisibilityBatch's first query, used by the
+// thread/post/feed/search list endpoints.
+func privacyContentColumns() []string {
+	return []string{"user_id", "private_profile", "private_hide_avatar", "private_hide_stats",
+		"show_online_status", "preset", "anonymous_mode", "visibility", "blocked", "blocked_by_me"}
+}
+
+// expectContentHidden stubs the author-content visibility batch used by the
+// thread/post/feed/search list endpoints. With no ids it returns no rows (every
+// author is visible); with ids it marks them as threads/replies hidden from
+// everyone. Ids that should be visible but need a relationship check use
+// expectContentFriends instead.
+func expectContentHidden(mock sqlmock.Sqlmock, hidden ...string) {
+	rows := sqlmock.NewRows(privacyContentColumns())
+	for _, id := range hidden {
+		rows.AddRow(id, false, false, false, true, "custom", false,
+			[]byte(`{"threads_visibility":"nobody","replies_visibility":"nobody"}`), false, false)
+	}
+	mock.ExpectQuery(privacyBatchSettingsRe).WillReturnRows(rows)
+}
+
+// expectContentFriends returns rows whose forum content is friends-only and
+// stubs the mutual-friend read that follows.
+func expectContentFriends(mock sqlmock.Sqlmock, id string, pairs ...[2]string) {
+	rows := sqlmock.NewRows(privacyContentColumns()).
+		AddRow(id, false, false, false, true, "custom", false,
+			[]byte(`{"threads_visibility":"friends","replies_visibility":"friends"}`), false, false)
+	mock.ExpectQuery(privacyBatchSettingsRe).WillReturnRows(rows)
+	expectContentHiddenFriends(mock, pairs...)
+}
+
+// expectContentHiddenFriends stubs the friendship check ContentHiddenIDs runs
+// when at least one private+hidden author is not the viewer.
+func expectContentHiddenFriends(mock sqlmock.Sqlmock, pairs ...[2]string) {
+	rows := sqlmock.NewRows([]string{"user1_id", "user2_id"})
+	for _, p := range pairs {
+		rows.AddRow(p[0], p[1])
+	}
+	mock.ExpectQuery(`SELECT user1_id::text, user2_id::text FROM friendships`).
+		WillReturnRows(rows)
+}
+
 // setupPostsHandler creates a PostsHandler with a mock DB.
 func setupPostsHandler(t *testing.T) (*PostsHandler, sqlmock.Sqlmock) {
 	t.Helper()

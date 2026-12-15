@@ -39,10 +39,8 @@ export interface UseProfileEditingResult {
   isAnonymous: boolean;
   newUsername: string;
   newDisplayName: string;
-  confirmUsername: string;
   setNewDisplayName: (value: string) => void;
   setNewUsername: (value: string) => void;
-  setConfirmUsername: (value: string) => void;
   /** GomoRichEditor onChange — keeps bio (legacy text) and bio_json in sync. */
   onBioChange: (json: unknown, text: string) => void;
   // Avatar / background / dialog state
@@ -94,7 +92,6 @@ export function useProfileEditing({
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [newUsername, setNewUsername] = useState("");
   const [newDisplayName, setNewDisplayName] = useState("");
-  const [confirmUsername, setConfirmUsername] = useState("");
   const [cropImage, setCropImage] = useState<string | null>(null);
   const [avatarUploading, setAvatarUploading] = useState(false);
   const [avatarUploadPercent, setAvatarUploadPercent] = useState(0);
@@ -490,10 +487,6 @@ export function useProfileEditing({
       toast.error(t("error.username_length"));
       return;
     }
-    if (newUsername !== confirmUsername) {
-      toast.error(t("profile.usernamesMismatch"));
-      return;
-    }
     if (newUsername === profile?.username) {
       toast.error(t("profile.usernameUnchanged"));
       return;
@@ -527,17 +520,15 @@ export function useProfileEditing({
       dispatchProfileCacheInvalidate();
       setShowUsernameDialog(false);
       setNewUsername("");
-      setConfirmUsername("");
     } catch (error) {
       toast.error(t("profile.usernameChangeError"));
       console.error(error);
     }
-  }, [newUsername, confirmUsername, profile, userId, t, onProfileUpdate]);
+  }, [newUsername, profile, userId, t, onProfileUpdate]);
 
   const closeUsernameDialog = useCallback(() => {
     setShowUsernameDialog(false);
     setNewUsername("");
-    setConfirmUsername("");
   }, []);
 
   const onBioChange = useCallback((json: unknown, text: string) => {
@@ -553,7 +544,6 @@ export function useProfileEditing({
     isAnonymous,
     newUsername,
     newDisplayName,
-    confirmUsername,
     cropImage,
     avatarUploading,
     avatarUploadPercent,
@@ -573,7 +563,6 @@ export function useProfileEditing({
     handleNicknameEmojiRemove,
     setNewDisplayName,
     setNewUsername,
-    setConfirmUsername,
     onBioChange,
     setShowUsernameDialog,
     closeUsernameDialog,

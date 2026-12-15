@@ -225,10 +225,17 @@ describe("Profile", () => {
     });
   });
 
-  it("shows threads tab when privacy allows", async () => {
+  it("shows threads when privacy allows, inside the «Всё» group row", async () => {
     setupOwnProfile();
     renderWithProviders(<ProfileComponent />);
 
+    await waitFor(() => {
+      expect(screen.getByText("testuser")).toBeInTheDocument();
+    });
+
+    // The feeds are collapsed into one group entry until it is tapped.
+    expect(screen.queryByRole("button", { name: "Записи" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Всё/ }));
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Записи" })).toBeInTheDocument();
     });
@@ -244,24 +251,29 @@ describe("Profile", () => {
 
     // The combined tab is offered and is the landing tab, so the wall body is
     // not mounted until the viewer explicitly asks for it.
-    expect(screen.getByRole("button", { name: "Всё" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Всё/ })).toBeInTheDocument();
     expect(screen.queryByTestId("profile-wall")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Стена" }));
+    // «Стена» is not a bar tab any more — it lives in the group row.
+    expect(screen.queryByRole("button", { name: "Стена" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Всё/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Стена" }));
     await waitFor(() => {
       expect(screen.getByTestId("profile-wall")).toBeInTheDocument();
     });
   });
 
-  it("shows total content views in the profile stats with compact formatting", async () => {
+  it("keeps the stats row parked while the profile redesign is in progress", async () => {
     setupOwnProfile();
     renderWithProviders(<ProfileComponent />);
 
     await waitFor(() => {
-      expect(screen.getByText("Просмотры")).toBeInTheDocument();
+      expect(screen.getByText("testuser")).toBeInTheDocument();
     });
-    // 1243 → compact "1,2К" (the same formatter the wall view badge uses).
-    expect(screen.getByText("1,2К")).toBeInTheDocument();
+    // SHOW_PROFILE_STATS_ROW is off in Profile.tsx: the counters row will return
+    // in a different place. Flip that flag and this expectation together.
+    expect(screen.queryByText("Просмотры")).not.toBeInTheDocument();
+    expect(screen.queryByText("1,2К")).not.toBeInTheDocument();
   });
 
   it("renders bio content", async () => {
@@ -445,7 +457,7 @@ describe("Profile", () => {
     expect(screen.queryByText(/Достижения/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Записи" })).not.toBeInTheDocument();
     expect(screen.queryByText(/Подарки/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/^Подписчики/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Люди/)).not.toBeInTheDocument();
     // Neither threads nor wall content are visible, so «Всё» must not offer an
     // empty stream.
     expect(screen.queryByRole("button", { name: "Всё" })).not.toBeInTheDocument();
@@ -479,11 +491,12 @@ describe("Profile", () => {
       expect(screen.getByText("testuser")).toBeInTheDocument();
     });
 
-    // «Всё» is the default landing tab now, so open the wall tab first — its
-    // chevron reveals the album row.
-    fireEvent.click(screen.getByRole("button", { name: "Стена" }));
+    // «Всё» is the default landing tab now, so open the group row and pick
+    // «Стена» first — albums hang off the wall section.
+    fireEvent.click(screen.getByRole("button", { name: /Всё/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Стена" }));
 
-    // The chevron next to «Стена» (own profile, wall tab open) reveals the row.
+    // The «Альбомы» chip (own profile, wall section) reveals the album row.
     const chevron = await screen.findByTitle("Альбомы");
     fireEvent.click(chevron);
 
@@ -501,9 +514,9 @@ describe("Profile", () => {
       expect(screen.getByText("Стена")).toBeInTheDocument();
     });
 
-    // Lists not hidden → the single subscribers tab shows (it hosts both lists).
+    // Lists not hidden → the «Люди» tab shows (it hosts both lists).
     expect(screen.getByText("Стена")).toBeInTheDocument();
-    expect(screen.getByText(/^Подписчики/)).toBeInTheDocument();
+    expect(screen.getByText(/^Люди/)).toBeInTheDocument();
     // The subscriptions list is reachable only through the in-panel toggle, so
     // its label is not rendered while the tab is closed.
     expect(screen.queryByText(/^Подписки/)).not.toBeInTheDocument();
@@ -512,9 +525,10 @@ describe("Profile", () => {
     expect(screen.queryByText(/Подарки/)).not.toBeInTheDocument();
   });
 
-  it("shows the stats block on a foreign public profile when the owner never set the flag", async () => {
-    // Regression: show_profile_stats used to default to false, so stats were
-    // owner-only. A missing flag must now be treated as "visible".
+  // The stats row is parked (SHOW_PROFILE_STATS_ROW = false in Profile.tsx), so
+  // the «missing flag means visible» regression cannot be observed in the DOM
+  // right now. Re-enable this test together with the row.
+  it.skip("shows the stats block on a foreign public profile when the owner never set the flag", async () => {
     setupForeignPrivateProfile({
       private_profile: false,
       show_profile_stats: undefined,

@@ -327,23 +327,41 @@ SELECT EXISTS(
 	return referenced, false
 }
 
-// CanViewUserContent returns true if the viewer can see the target user's content.
-// Returns true if: profile is not private, viewer is empty/owner, or viewer is mutual friend.
+// CanViewUserContent returns true if the viewer may see the target user's
+// forum content (threads and posts). It is the single Go form of the
+// private_hide_threads rule:
+//
+//   - the owner always sees their own content;
+//   - a block held by the target erases the content for the blocked viewer;
+//   - a public profile is visible;
+//   - a private profile is visible to mutual friends *and* when the owner
+//     turned private_hide_threads off (the sub-toggle exists precisely to let
+//     a private-profile owner publish their posts).
+//
+// Anonymous viewers are never the owner or a friend; they only see content
+// whose author did not hide it.
 func CanViewUserContent(db *sql.DB, viewerID, targetUserID string) (bool, error) {
-	if viewerID != "" && viewerID != targetUserID {
-		blocked, err := BlockedBy(db, targetUserID, viewerID)
-		if err != nil {
-			return false, err
-		}
-		if blocked {
-			return false, nil
-		}
+	if viewerID != "" && viewerID == targetUserID {
+		return true, nil
 	}
-	shouldFilter, _, err := ShouldFilterPrivateProfile(db, viewerID, targetUserID)
+	blocked, err := BlockedBy(db, targetUserID, viewerID)
 	if err != nil {
 		return false, err
 	}
-	return !shouldFilter, nil
+	if blocked {
+		return false, nil
+	}
+	settings, err := GetSettings(db, targetUserID)
+	if err != nil {
+		return false, err
+	}
+	if !settings.PrivateProfile || !settings.PrivateHideThreads {
+		return true, nil
+	}
+	if viewerID == "" {
+		return false, nil
+	}
+	return IsMutualFriend(db, viewerID, targetUserID)
 }
 
 // CanViewUserAchievements applies both profile visibility and the dedicated

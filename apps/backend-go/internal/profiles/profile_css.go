@@ -277,4 +277,14 @@ func SanitizeProfileCustomizationRow(row map[string]interface{}) {
 	if v, ok := row["theme_tokens"]; ok {
 		row["theme_tokens"] = SanitizeProfileThemeTokens(v)
 	}
+	if s, ok := row["qr_color"].(string); ok {
+		row["qr_color"] = SanitizeProfileQRColor(s)
+	}
+	if v, ok := row["qr_emoji_id"]; ok && v != nil {
+		if id := SanitizeProfileQREmojiID(v); id != "" {
+			row["qr_emoji_id"] = id
+		} else {
+			row["qr_emoji_id"] = nil
+		}
+	}
 }

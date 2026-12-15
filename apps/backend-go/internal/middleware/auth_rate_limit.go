@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gomo6/backend/internal/iphash"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -124,19 +125,19 @@ func AuthRateLimitMiddleware(limiter *AuthRateLimiter) gin.HandlerFunc {
 				if claimsTyped, ok := claimsInterface.(ClaimsWithUserID); ok {
 					userID = claimsTyped.GetUserID()
 				} else {
-					// Fallback: use IP address for rate limiting
-					userID = c.ClientIP()
+					// Fallback: use a keyed IP hash for rate limiting
+					userID = iphash.Hash(c.ClientIP())
 				}
 			}
 
 			if userID == "" {
-				userID = c.ClientIP()
+				userID = iphash.Hash(c.ClientIP())
 			}
 			key = "user:" + userID
 		} else {
 			// Pre-auth request: no identity yet — throttle by IP so the
 			// login/register/2FA budgets actually apply.
-			key = "ip:" + c.ClientIP()
+			key = "ip:" + iphash.Hash(c.ClientIP())
 		}
 
 		// Check rate limit

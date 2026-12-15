@@ -55,6 +55,7 @@ const testCustomizationTargetID = "11111111-2222-3333-4444-555555555555"
 // owner-only.
 func TestGetUserCustomization_ReturnsPublicFieldsForForeignViewer(t *testing.T) {
 	h, mock := setupCustomizationHandler(t)
+	expectPrivacyBatch(mock, privacyBatchRow{id: testCustomizationTargetID})
 
 	expectPublicCustomizationQuery(mock, testCustomizationTargetID).AddRow(
 		"color: red; position: fixed; z-index: 999999", // sanitized on the way out
@@ -116,6 +117,7 @@ func TestGetUserCustomization_ReturnsPublicFieldsForForeignViewer(t *testing.T) 
 // relied on: nobody-has-a-row is a 200 with a null payload, not an error.
 func TestGetUserCustomization_NoRowIsNull(t *testing.T) {
 	h, mock := setupCustomizationHandler(t)
+	expectPrivacyBatch(mock, privacyBatchRow{id: testCustomizationTargetID})
 
 	expectPublicCustomizationQuery(mock, testCustomizationTargetID) // no rows
 
@@ -151,6 +153,7 @@ func TestGetUserCustomization_RejectsInvalidUUID(t *testing.T) {
 
 func TestGetUserCustomization_DBErrorIs500(t *testing.T) {
 	h, mock := setupCustomizationHandler(t)
+	expectPrivacyBatch(mock, privacyBatchRow{id: testCustomizationTargetID})
 
 	mock.ExpectQuery(`SELECT username_css, profile_badge_text.*FROM profile_customization WHERE user_id = \$1`).
 		WithArgs(testCustomizationTargetID).
@@ -165,5 +168,24 @@ func TestGetUserCustomization_DBErrorIs500(t *testing.T) {
 
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("expected 500, got %d", w.Code)
+	}
+}
+
+func TestGetUserCustomization_PrivateProfileIsNull(t *testing.T) {
+	h, mock := setupCustomizationHandler(t)
+	expectPrivacyBatch(mock, privacyBatchRow{id: testCustomizationTargetID, private: true})
+
+	c, w := newGETContextWithParams(
+		"/api/v1/users/"+testCustomizationTargetID+"/customization",
+		nil,
+		map[string]string{"id": testCustomizationTargetID},
+	)
+	h.GetUserCustomization(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d (body: %s)", w.Code, w.Body.String())
+	}
+	if body := w.Body.String(); !strings.Contains(body, `"data":null`) {
+		t.Errorf("private profile customization must be null, got %s", body)
 	}
 }

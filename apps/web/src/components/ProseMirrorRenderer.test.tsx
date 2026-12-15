@@ -95,7 +95,10 @@ describe("ProseMirrorRenderer", () => {
   it("renders a youtube embed facade", () => {
     const { container } = renderDoc([{ type: "youtubeEmbed", attrs: { videoId: "dQw4w9WgXcQ" } }]);
     expect(container.querySelector("[data-youtube-embed]")).toBeInTheDocument();
-    expect(container.querySelector("img")?.getAttribute("src")).toContain("i.ytimg.com/vi/dQw4w9WgXcQ");
+    const thumb = container.querySelector("img")?.getAttribute("src") ?? "";
+    expect(thumb).toContain("/api/v1/media/proxy");
+    expect(thumb).toContain("i.ytimg.com");
+    expect(thumb).toContain("dQw4w9WgXcQ");
   });
 
   it("renders a spoiler block collapsed and reveals it on click", () => {

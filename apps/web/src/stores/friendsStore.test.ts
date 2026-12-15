@@ -113,13 +113,63 @@ describe("friendsStore", () => {
     expect(useFriendsStore.getState().profileSubscriptions).toEqual([subscriber]);
   });
 
-  it("fetchProfileSubscribers skips the request for guests", async () => {
-    mockGetSession.mockResolvedValue({ data: { session: null }, error: null });
+  it("fetchProfileSubscribers drops old rows when switching profiles", async () => {
+    useFriendsStore.setState({ profileSubscribers: [subscriber], profileSubscribersFor: "u-1" });
+    let resolveFetch: (value: unknown) => void = () => {};
+    fetchMock.mockImplementationOnce(() => new Promise((resolve) => { resolveFetch = resolve; }));
+
+    const pending = useFriendsStore.getState().fetchProfileSubscribers("u-2");
+
+    await vi.waitFor(() => {
+      expect(fetchMock).toHaveBeenCalled();
+      expect(useFriendsStore.getState().profileSubscribers).toEqual([]);
+      expect(useFriendsStore.getState().profileSubscribersFor).toBe("u-2");
+      expect(useFriendsStore.getState().profileSubscribersLoading).toBe(true);
+    });
+    resolveFetch(jsonResponse({ success: true, data: [] }));
+    await pending;
+  });
+
+  it("fetchProfileSubscribers clears the list and flags the error on failure", async () => {
+    useFriendsStore.setState({ profileSubscribers: [subscriber], profileSubscribersFor: "u-1" });
+    fetchMock.mockResolvedValue(jsonResponse({ success: false, error: "boom" }, false));
 
     await useFriendsStore.getState().fetchProfileSubscribers("u-2");
 
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(useFriendsStore.getState().profileSubscribers).toEqual([]);
+    const state = useFriendsStore.getState();
+    expect(state.profileSubscribers).toEqual([]);
+    expect(state.profileSubscribersError).toBe(true);
+    expect(state.profileSubscribersLoading).toBe(false);
+  });
+
+  it("ignores a late response for a profile the viewer already left", async () => {
+    let resolveSlow: (value: unknown) => void = () => {};
+    fetchMock
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveSlow = resolve; }))
+      .mockResolvedValueOnce(jsonResponse({ success: true, data: [subscriber] }));
+
+    const slow = useFriendsStore.getState().fetchProfileSubscribers("u-old");
+    await Promise.resolve();
+    await useFriendsStore.getState().fetchProfileSubscribers("u-new");
+
+    resolveSlow(jsonResponse({ success: true, data: [{ ...subscriber, user_id: "u-stale" }] }));
+    await slow;
+
+    expect(useFriendsStore.getState().profileSubscribersFor).toBe("u-new");
+    expect(useFriendsStore.getState().profileSubscribers).toEqual([subscriber]);
+  });
+
+  it("fetchProfileSubscribers also loads for guests (public profile lists)", async () => {
+    mockGetSession.mockResolvedValue({ data: { session: null }, error: null });
+    fetchMock.mockResolvedValue(jsonResponse({ success: true, data: [subscriber] }));
+
+    await useFriendsStore.getState().fetchProfileSubscribers("u-2");
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/friends/subscribers?user_id=u-2",
+      expect.anything(),
+    );
+    expect(useFriendsStore.getState().profileSubscribers).toEqual([subscriber]);
   });
 
   it("subscribe marks subscribed and stays on success", async () => {

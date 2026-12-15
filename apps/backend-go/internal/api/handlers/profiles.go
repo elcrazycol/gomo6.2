@@ -6,9 +6,11 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gomo6/backend/internal/httpx"
 	"github.com/gomo6/backend/internal/logsafe"
+	"github.com/gomo6/backend/internal/mediaurl"
 	"github.com/gomo6/backend/internal/privacy"
 
 	"github.com/gin-gonic/gin"
@@ -167,8 +169,13 @@ func (h *ProfilesHandler) GetProfiles(c *gin.Context) {
 	var args []interface{}
 	var conditions []string
 
+	// Identity filters are the only ones that make a lookup safe; `domain` is a
+	// federation qualifier, not a selector (every local row shares it).
+	hasIdentityFilter := false
+
 	// Handle id filter
 	if id := c.Query("id"); id != "" {
+		hasIdentityFilter = true
 		// Support filters: eq.<uuid> and in.(uuid1,uuid2)
 		// The SELECT joins profile_customization (which also has an id column),
 		// so every filter must be qualified with the u. alias.
@@ -196,6 +203,7 @@ func (h *ProfilesHandler) GetProfiles(c *gin.Context) {
 	// An unparseable value is a 404, not a 500: numbers are user-visible, so
 	// typos must not reach PostgreSQL as a bigint cast error.
 	if pid := c.Query("public_id"); pid != "" {
+		hasIdentityFilter = true
 		if strings.HasPrefix(pid, "in.(") && strings.HasSuffix(pid, ")") {
 			raw := strings.TrimSuffix(strings.TrimPrefix(pid, "in.("), ")")
 			ids := strings.Split(raw, ",")
@@ -225,6 +233,7 @@ func (h *ProfilesHandler) GetProfiles(c *gin.Context) {
 
 	// Handle username filter
 	if username := c.Query("username"); username != "" {
+		hasIdentityFilter = true
 		username = strings.TrimPrefix(username, "eq.")
 		conditions = append(conditions, "u.username = $"+strconv.Itoa(len(args)+1))
 		args = append(args, username)
@@ -237,11 +246,19 @@ func (h *ProfilesHandler) GetProfiles(c *gin.Context) {
 		args = append(args, domain)
 	}
 
-	if len(conditions) > 0 {
-		query += " WHERE " + conditions[0]
-		for i := 1; i < len(conditions); i++ {
-			query += " AND " + conditions[i]
-		}
+	// An unfiltered list is a full user-directory dump: id, public_id,
+	// username, created_at, online state and counters for 100 users per
+	// request, anonymous and without a cursor limit. Require an identity
+	// selector (id/public_id/username) — `domain` alone matches every local
+	// row and is not a selector.
+	if !hasIdentityFilter {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("at least one identity filter is required (id, public_id or username)"))
+		return
+	}
+
+	query += " WHERE " + conditions[0]
+	for i := 1; i < len(conditions); i++ {
+		query += " AND " + conditions[i]
 	}
 
 	// Handle ordering
@@ -349,58 +366,17 @@ func (h *ProfilesHandler) GetProfiles(c *gin.Context) {
 	for i := range profiles {
 		p := &profiles[i]
 		// Email is private PII — only the profile owner may ever see it.
-		// Public profiles must not leak it to anonymous visitors or other users.
 		if viewerID != p.ID {
 			p.Email = nil
 		}
 		vis := visibility[p.ID]
-		p.BlockedByMe = vis.BlockedByMe
 		if vis.Blocked {
-			// The owner blocked this viewer: identity only, everything else is
-			// gone and presence is collapsed to «был(а) давно». Checked before
-			// the generic private-profile filter, which would otherwise report a
-			// bare "offline" instead of the old last-seen the empty profile shows.
+			// The owner blocked this viewer — identity only, no hint of why.
 			hideBlockedProfile(p)
 			continue
 		}
-		if vis.Filter {
-			if vis.HideAvatar {
-				p.AvatarURL = nil
-				p.BackgroundURL = nil
-			}
-			p.Bio = nil
-			p.BioJSON = nil
-			p.Garma = nil
-			p.PostCount = nil
-			p.ThreadCount = nil
-			p.WallPostCount = nil
-			p.CommentCount = nil
-			p.LikesReceivedCount = nil
-			p.LikesGivenCount = nil
-			p.ViewsReceivedCount = nil
-			p.IsOnline = false
-			p.LastSeen = nil
-			continue
-		}
-		// H3 (security audit): the avatar/stats toggles must also apply to
-		// PUBLIC profiles — otherwise "hide avatar"/"hide stats" is a no-op
-		// for the majority of users. Owner and mutual friends always see them.
-		if vis.HideAvatar {
-			p.AvatarURL = nil
-			p.BackgroundURL = nil
-		}
-		if vis.HideStats {
-			p.Garma = nil
-			p.PostCount = nil
-			p.ThreadCount = nil
-			p.WallPostCount = nil
-			p.CommentCount = nil
-			p.LikesReceivedCount = nil
-			p.LikesGivenCount = nil
-			p.ViewsReceivedCount = nil
-			p.IsOnline = false
-			p.LastSeen = nil
-		}
+		p.BlockedByMe = vis.BlockedByMe
+		applyProfileVisibility(p, vis, viewerID)
 	}
 
 	profileCount := len(profiles)
@@ -517,41 +493,14 @@ func (h *ProfilesHandler) GetProfile(c *gin.Context) {
 		// The owner blocked this viewer — see hideBlockedProfile for the exact
 		// shape (identity only, «был(а) давно», no hint of the reason).
 		hideBlockedProfile(&profile)
-	} else if vis.Filter {
-		if vis.HideAvatar {
-			profile.AvatarURL = nil
-			profile.BackgroundURL = nil
-		}
-		profile.Bio = nil
-		profile.BioJSON = nil
-		profile.Garma = nil
-		profile.PostCount = nil
-		profile.ThreadCount = nil
-		profile.WallPostCount = nil
-		profile.CommentCount = nil
-		profile.LikesReceivedCount = nil
-		profile.LikesGivenCount = nil
-		profile.ViewsReceivedCount = nil
-		profile.IsOnline = false
-		profile.LastSeen = nil
 	} else {
-		// H3 (security audit): public-profile avatar/stats toggles must not be
-		// no-ops. Owner and mutual friends always see them.
-		if vis.HideAvatar {
-			profile.AvatarURL = nil
-			profile.BackgroundURL = nil
-		}
-		if vis.HideStats {
-			profile.Garma = nil
-			profile.PostCount = nil
-			profile.ThreadCount = nil
-			profile.WallPostCount = nil
-			profile.CommentCount = nil
-			profile.LikesReceivedCount = nil
-			profile.LikesGivenCount = nil
-			profile.ViewsReceivedCount = nil
-			profile.IsOnline = false
-			profile.LastSeen = nil
+		applyProfileVisibility(&profile, vis, viewerID)
+		// "profile_visibility: nobody" (and the anonymous preset) means the
+		// profile page does not exist for other people. Content is still served
+		// by its own surfaces (as "anon" in anonymous mode).
+		if viewerID != profile.ID && !vis.StaffView && vis.Config.ProfileVisibility == privacy.AudienceNobody {
+			c.JSON(http.StatusNotFound, models.ErrorResponse("Profile not found"))
+			return
 		}
 	}
 
@@ -609,6 +558,13 @@ func (h *ProfilesHandler) UpdateProfile(c *gin.Context) {
 	argIndex := 1
 
 	if updates.AvatarURL != nil {
+		// An avatar is loaded on every profile/feed/like/member surface. An
+		// absolute third-party URL here would turn every viewer into a tracking
+		// beacon for that server; only our own storage keys are accepted.
+		if !mediaurl.IsAllowed(*updates.AvatarURL) {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse(mediaurl.ErrExternalMedia.Error()))
+			return
+		}
 		query += ", avatar_url = $" + strconv.Itoa(argIndex)
 		args = append(args, *updates.AvatarURL)
 		argIndex++
@@ -759,4 +715,148 @@ func (h *ProfilesHandler) UpdateProfile(c *gin.Context) {
 
 	// Return updated profile
 	h.GetProfile(c)
+}
+
+// anonymizeUser is the "anonymous author" shell: the account exists (content
+// still has an author id for joins) but every public identity field is gone.
+func anonymizeUser(p *models.User) {
+	if p == nil {
+		return
+	}
+	p.Username = "anon"
+	p.DisplayName = nil
+	p.NicknameEmojiID = nil
+	p.Email = nil
+	p.AvatarURL = nil
+	p.BackgroundURL = nil
+	p.BackgroundVariant = "banner"
+	p.ThemeEnabled = false
+	p.ThemeTokens = nil
+	p.Bio = nil
+	p.BioJSON = nil
+	p.PublicID = nil
+	p.CreatedAt = time.Time{}
+	p.Garma = nil
+	p.Drops = nil
+	p.PostCount = nil
+	p.ThreadCount = nil
+	p.WallPostCount = nil
+	p.CommentCount = nil
+	p.LikesReceivedCount = nil
+	p.LikesGivenCount = nil
+	p.ViewsReceivedCount = nil
+	p.IsOnline = false
+	p.LastSeen = nil
+	p.IsAnonymous = true
+}
+
+// applyProfileVisibility applies the v2 config to one profile row. It keeps the
+// legacy private-profile behavior for rows written before v2, then applies the
+// per-field audiences. The caller has already handled blocks.
+func applyProfileVisibility(p *models.User, vis privacy.ProfileVisibility, viewerID string) {
+	if p == nil {
+		return
+	}
+	if vis.AnonymousFor(viewerID, p.ID) {
+		anonymizeUser(p)
+		return
+	}
+	isOwner := viewerID != "" && viewerID == p.ID
+	cfg := vis.Config
+
+	// Legacy rows (or tests) may not have a visibility payload yet; keep the
+	// old private-profile behavior as a fallback.
+	if vis.Filter && !isOwner {
+		p.Bio = nil
+		p.BioJSON = nil
+		// The avatar is NOT nil here: AvatarFor at the end of this function
+		// substitutes the owner's public avatar (or nothing when none is set).
+		p.BackgroundURL = nil
+		p.BackgroundVariant = "banner"
+		p.ThemeEnabled = false
+		p.ThemeTokens = nil
+		p.Garma = nil
+		p.PostCount = nil
+		p.ThreadCount = nil
+		p.WallPostCount = nil
+		p.CommentCount = nil
+		p.LikesReceivedCount = nil
+		p.LikesGivenCount = nil
+		p.ViewsReceivedCount = nil
+		p.IsOnline = false
+		p.LastSeen = nil
+	}
+	if vis.HideStats && !isOwner {
+		p.Garma = nil
+		p.PostCount = nil
+		p.ThreadCount = nil
+		p.WallPostCount = nil
+		p.CommentCount = nil
+		p.LikesReceivedCount = nil
+		p.LikesGivenCount = nil
+		p.ViewsReceivedCount = nil
+	}
+
+	if !vis.AllowsFor(cfg.BannerVisibility, viewerID, p.ID) {
+		p.BackgroundURL = nil
+		p.BackgroundVariant = "banner"
+	}
+	if !vis.AllowsFor(cfg.ThemeVisibility, viewerID, p.ID) {
+		p.ThemeEnabled = false
+		p.ThemeTokens = nil
+	}
+	if !vis.AllowsFor(cfg.BioVisibility, viewerID, p.ID) {
+		p.Bio = nil
+		p.BioJSON = nil
+	}
+	if !vis.AllowsFor(cfg.CountersVisibility, viewerID, p.ID) {
+		p.Garma = nil
+		p.Drops = nil
+		p.PostCount = nil
+		p.ThreadCount = nil
+		p.WallPostCount = nil
+		p.CommentCount = nil
+		p.LikesReceivedCount = nil
+		p.LikesGivenCount = nil
+		p.ViewsReceivedCount = nil
+	}
+	if !vis.AllowsFor(cfg.JoinDateVisibility, viewerID, p.ID) {
+		p.CreatedAt = time.Time{}
+	}
+	if !vis.AllowsFor(cfg.PublicIDVisibility, viewerID, p.ID) {
+		p.PublicID = nil
+	}
+	if !vis.AllowsFor(cfg.OnlineVisibility, viewerID, p.ID) || vis.HidePresence {
+		p.IsOnline = false
+	}
+	if !vis.AllowsFor(cfg.LastSeenVisibility, viewerID, p.ID) || vis.HidePresence {
+		p.LastSeen = nil
+	}
+
+	// "profile_visibility" is the whole-page gate. When it denies the viewer,
+	// the profile still keeps its bare identity but no content fields.
+	if !vis.AllowsFor(cfg.ProfileVisibility, viewerID, p.ID) {
+		p.Bio = nil
+		p.BioJSON = nil
+		p.BackgroundURL = nil
+		p.ThemeEnabled = false
+		p.ThemeTokens = nil
+		p.Garma = nil
+		p.PostCount = nil
+		p.ThreadCount = nil
+		p.WallPostCount = nil
+		p.CommentCount = nil
+		p.LikesReceivedCount = nil
+		p.LikesGivenCount = nil
+		p.ViewsReceivedCount = nil
+		p.CreatedAt = time.Time{}
+		p.PublicID = nil
+		p.IsOnline = false
+		p.LastSeen = nil
+	}
+
+	// Avatar: the real one, the owner's public stand-in, or nothing. Resolved
+	// last so the identity gates above already decided whether the person is
+	// hidden at all — then there is no stand-in either.
+	p.AvatarURL = vis.AvatarFor(viewerID, p.ID, p.AvatarURL)
 }

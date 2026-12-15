@@ -21,12 +21,16 @@ describe("storageUrl", () => {
     expect(storageUrl("bucket", "  ")).toBeNull();
   });
 
-  it("returns absolute HTTP URL unchanged", () => {
-    expect(storageUrl("bucket", "https://example.com/img.jpg")).toBe("https://example.com/img.jpg");
+  it("proxies absolute HTTP URLs through the media proxy", () => {
+    expect(storageUrl("bucket", "https://example.com/img.jpg")).toBe(
+      "/api/v1/media/proxy?url=https%3A%2F%2Fexample.com%2Fimg.jpg",
+    );
   });
 
-  it("returns absolute HTTP URL unchanged (http)", () => {
-    expect(storageUrl("bucket", "http://example.com/img.jpg")).toBe("http://example.com/img.jpg");
+  it("proxies absolute HTTP URLs through the media proxy (http)", () => {
+    expect(storageUrl("bucket", "http://example.com/img.jpg")).toBe(
+      "/api/v1/media/proxy?url=http%3A%2F%2Fexample.com%2Fimg.jpg",
+    );
   });
 
   it("passes photo-editor data URLs through unchanged", () => {
@@ -133,8 +137,10 @@ describe("giftImageUrl", () => {
     expect(result).toContain("gifts/abc/base.png");
   });
 
-  it("passes absolute URLs through unchanged", () => {
-    expect(giftImageUrl("https://example.com/gift.png")).toBe("https://example.com/gift.png");
+  it("proxies absolute gift URLs through the media proxy", () => {
+    expect(giftImageUrl("https://example.com/gift.png")).toBe(
+      "/api/v1/media/proxy?url=https%3A%2F%2Fexample.com%2Fgift.png",
+    );
   });
 });
 

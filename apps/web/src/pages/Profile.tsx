@@ -12,7 +12,8 @@ import { ProcessedContent } from "@/components/ProcessedContent";
 import { SpotifyNowPlaying } from "@/components/SpotifyNowPlaying";
 import { useUserRealtimeStatus } from "@/hooks/useRealtimeStatus";
 import { dispatchProfileCacheInvalidate, getProfileCustomization, type ProfileCustomization } from "@/utils/profileCustomization";
-import { normalizeProfileBackgroundVariant, type ProfileBackgroundVariant } from "@/utils/profileBackground";
+import { PROFILE_CACHE_INVALIDATE_EVENT } from "@/utils/profileCacheEvents";
+import type { ProfileBackgroundVariant } from "@/utils/profileBackground";
 import { isValidThemeTokens, applyProfileThemeTokens } from "@/utils/profileTheme";
 import { getCurrentUserMeta } from "@/utils/currentUserMeta";
 import { useFriendsStore } from "@/stores/friendsStore";
@@ -45,7 +46,6 @@ import { AvatarMorph } from "@/components/profile/AvatarMorph";
 import { CreateFab } from "@/components/CreateFab";
 import { isAnimatedAvatarUrl } from "@/components/UserAvatar";
 import { SeededPattern } from "@/components/SeededPattern";
-import { RecedeOnScroll } from "@/components/profile/RecedeOnScroll";
 import { toViewportRect, type ViewportRect } from "@/utils/domRect";
 import { readProfileAvatarOrigin } from "@/utils/profileAvatarTransition";
 import { ForumProfilePanel } from "./profile/ForumProfilePanel";
@@ -56,6 +56,11 @@ const isDesktopViewport = () =>
   typeof window !== "undefined" &&
   typeof window.matchMedia === "function" &&
   window.matchMedia("(min-width: 1024px)").matches;
+
+/** The stats row (posts/comments · likes · views · karma) is parked while the
+ *  profile page is being redesigned — it will come back in a different place.
+ *  Flip this to true to render it again; nothing else needs to change. */
+const SHOW_PROFILE_STATS_ROW = false;
 
 /**
  * Profile page — orchestration shell. The loaded row + privacy flags and the
@@ -126,7 +131,6 @@ const Profile = () => {
   // H3 (security audit): hide toggles default to FALSE, matching the new DB
   // defaults (migrations 082/083) — a missing value means "visible", not
   // "hidden", for public profiles.
-  const [privateHideAvatar, setPrivateHideAvatar] = useState(false);
   const [privateHideWall, setPrivateHideWall] = useState(false);
   const [privateHideThreads, setPrivateHideThreads] = useState(true);
   const [privateHideStats, setPrivateHideStats] = useState(false);
@@ -139,10 +143,14 @@ const Profile = () => {
   // «Разблокировать» in the actions menu.
   const [blockedByMe, setBlockedByMe] = useState(false);
   const [blockPending, setBlockPending] = useState(false);
-  // Effective profile-background display variant — the OWNER's choice, set in
-  // the profile studio (profile_customization.background_variant). There is no
-  // per-viewer preference anymore.
-  const [bgVariant, setBgVariant] = useState<ProfileBackgroundVariant>(() => normalizeProfileBackgroundVariant(undefined));
+  // Profile-background display variant. The owner-facing choice («на весь
+  // экран», «карточка», …) is parked while the profile is being redesigned:
+  // every profile renders the single standard banner strip, whatever
+  // profile_customization.background_variant says. Re-enabling the variants is
+  // a one-line change back to the stored value.
+  // State (never updated) instead of a const literal so the parked variant
+  // branches below still type-check and stay easy to re-enable.
+  const [bgVariant] = useState<ProfileBackgroundVariant>("banner");
   // Forum layout ("unfolded" profile). Session-only — resets on navigation and
   // is never persisted. `forumSide` is the side that hosts the panel and is kept
   // while it animates out so the exit keeps its direction/order; `panelVisible`
@@ -163,11 +171,6 @@ const Profile = () => {
   useEffect(() => {
     didPaintRef.current = true;
   }, []);
-
-  // Resolve the effective variant from the owner's stored choice.
-  useEffect(() => {
-    setBgVariant(normalizeProfileBackgroundVariant(profile?.background_variant));
-  }, [profile?.background_variant]);
 
   useEffect(() => {
     const checkAuth = async () => {
@@ -301,7 +304,6 @@ const Profile = () => {
           ...(privacyData.stats_visibility || {}),
         });
         setPrivateProfile(privacyData.private_profile ?? false);
-        setPrivateHideAvatar(privacyData.private_hide_avatar ?? false);
         setPrivateHideWall(privacyData.private_hide_wall ?? false);
         setPrivateHideThreads(privacyData.private_hide_threads ?? true);
         setPrivateHideStats(privacyData.private_hide_stats ?? false);
@@ -601,7 +603,6 @@ const Profile = () => {
       isAnimatedAvatarUrl(profileAvatarOrigin.src) ||
       isAnimatedAvatarUrl(avatarSrc) ||
       !privacyChecked ||
-      (isNonFriendOnPrivate && privateHideAvatar) ||
       entryMorphStartedForRef.current === location.key
     ) return;
 
@@ -630,7 +631,6 @@ const Profile = () => {
     prefersReducedMotion,
     profile?.id,
     avatarSrc,
-    privateHideAvatar,
     privacyChecked,
     isNonFriendOnPrivate,
     location.key,
@@ -790,6 +790,9 @@ const Profile = () => {
     editing.isEditing || bgVariant === "banner" || bgVariant === "card";
   // The "card" variant folds the header + stats into one card over the image.
   const cardVariantActive = bgVariant === 'card' && !!bgUrl && !editing.isEditing;
+  // The banner variant renders the bio inside the header card, so the body
+  // below the tabs must not repeat it.
+  const heroBio = showBannerStrip && !cardVariantActive && !editing.isEditing && Boolean(profile?.bio);
 
   // Forum layout styling — the main column becomes a stack of the same panels
   // as the side column; the owner's background is rendered as a blurred
@@ -799,6 +802,21 @@ const Profile = () => {
   const statsSummaryAllowed = (() => {
     return isOwnProfile || (showProfileStats && canViewSection(privateHideStats));
   })();
+
+  // A profile edit elsewhere (or the owner changing privacy from their own
+  // device) reaches this open page through the server's "profile_updated"
+  // broadcast → profile-cache:invalidate. Re-read the row so the header avatar
+  // (real or the owner's public stand-in), nickname and appearance change now
+  // instead of after a cache TTL. The event carries the changed user id.
+  useEffect(() => {
+    const onInvalidate = (event: Event) => {
+      const changed = (event as CustomEvent<{ userId?: string }>).detail?.userId;
+      if (changed && resolvedUserId && changed !== resolvedUserId) return;
+      void loadProfile();
+    };
+    window.addEventListener(PROFILE_CACHE_INVALIDATE_EVENT, onInvalidate);
+    return () => window.removeEventListener(PROFILE_CACHE_INVALIDATE_EVENT, onInvalidate);
+  }, [loadProfile, resolvedUserId]);
 
   // The profile paints as soon as its row is loaded (the header loading bar
   // covers the wait); the parallel reads (privacy, friendship, achievements,
@@ -813,7 +831,7 @@ const Profile = () => {
       profile={profile}
       isOwnProfile={isOwnProfile}
       isEditing={editing.isEditing}
-      avatarVisible={canViewSection(privateHideAvatar)}
+      avatarVisible={Boolean(avatarUrl)}
       avatarUrl={avatarUrl}
       avatarUploading={editing.avatarUploading}
       avatarUploadPercent={editing.avatarUploadPercent}
@@ -978,10 +996,11 @@ const Profile = () => {
                       <ForumProfilePanel
                         profile={profile}
                         isOwnProfile={isOwnProfile}
-                        avatarVisible={canViewSection(privateHideAvatar)}
+                        avatarVisible={Boolean(avatarUrl)}
                         avatarUrl={avatarUrl}
                         currentUser={currentUser}
                         canViewSubscriptions={canViewSection(privateHideFriends)}
+                        customization={customization}
                         onAvatarClick={openAvatarGallery}
                         avatarRef={setAvatarOrigin}
                         onOpenMessages={() => navigate(`/messages?user=${resolvedUserId}`)}
@@ -1017,7 +1036,7 @@ const Profile = () => {
               duration: prefersReducedMotion ? 0 : forumMode ? 0.2 : 0.12,
               ease: EASE_OUT_EXPO,
             }}
-            className={forumMode ? "space-y-3" : "space-y-6"}
+            className={forumMode ? "space-y-3" : "space-y-4"}
           >
           {forumMode ? (
             <>
@@ -1025,7 +1044,9 @@ const Profile = () => {
               <section className={`${forumPanel} p-4`}>
                 <div className="space-y-3">
                   {headerElement}
-                  <ProfileStats profile={profile} show={statsSummaryAllowed} onOpenWall={() => setActiveTab('wall')} />
+                  {SHOW_PROFILE_STATS_ROW && (
+                    <ProfileStats profile={profile} show={statsSummaryAllowed} onOpenWall={() => setActiveTab('wall')} />
+                  )}
                   {profile.bio && !isNonFriendOnPrivate && (
                     <div className="border-t border-border/50 pt-3 text-sm">
                       <ProcessedContent content={profile.bio} contentJson={(profile as { bio_json?: unknown }).bio_json} currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
@@ -1053,70 +1074,93 @@ const Profile = () => {
             </>
           ) : (
           <>
-          <RecedeOnScroll>
           {cardVariantActive ? (
-            <div className="relative overflow-hidden">
+            <div className="relative -mx-4 -mt-4 -mb-2 overflow-hidden sm:mx-0">
               <div className="absolute inset-0 bg-cover bg-center" style={{ backgroundImage: `url("${bgUrl}")` }} />
               <div className="absolute inset-0 bg-black/25" />
               <div className="relative z-10 space-y-4 p-4 sm:p-5">
                 {headerElement}
-                <ProfileStats profile={profile} show={statsSummaryAllowed} onOpenWall={() => setActiveTab('wall')} />
+                {SHOW_PROFILE_STATS_ROW && (
+                  <ProfileStats profile={profile} show={statsSummaryAllowed} onOpenWall={() => setActiveTab('wall')} />
+                )}
               </div>
             </div>
           ) : showBannerStrip ? (
-            <div className="relative overflow-hidden">
-              <div className={`h-24 sm:h-28 w-full ${bgUrl ? "bg-cover bg-center" : ""}`} style={bgUrl ? { backgroundImage: `url("${bgUrl}")` } : undefined}>
+            // One card: cover, identity and bio read as a single profile header
+            // (X-style) instead of a floating banner with the name on the page.
+            <div className="relative -mx-4 -mt-4 overflow-hidden sm:mx-0">
+              <div className={`relative h-24 sm:h-32 w-full ${bgUrl ? "bg-cover bg-center" : ""}`} style={bgUrl ? { backgroundImage: `url("${bgUrl}")` } : undefined}>
                 {!bgUrl && (
                   <SeededPattern
                     seedKey={bannerSeedKey}
                     className="absolute inset-0 h-full w-full"
                   />
                 )}
-                {bgUrl && !editing.isEditing && <div className="absolute inset-x-0 top-0 h-24 sm:h-28 bg-gradient-to-b from-black/45 via-black/20 to-transparent" aria-hidden="true" />}
-                {/* Legibility scrim over photo or generative pattern alike. */}
-                {!editing.isEditing && (
-                  <div
-                    className="pointer-events-none absolute inset-x-0 top-0 h-24 sm:h-28"
-                    style={{ backgroundImage: 'linear-gradient(to top, rgba(0,0,0,0.65) 0%, rgba(0,0,0,0.35) 24%, transparent 58%)' }}
-                    aria-hidden="true"
-                  />
-                )}
+                {/* The same scrims as the profile view: the banner must read
+                    identically while editing (and keep the identity legible). */}
+                {bgUrl && <div className="absolute inset-x-0 top-0 h-24 sm:h-32 bg-gradient-to-b from-black/45 via-black/20 to-transparent" aria-hidden="true" />}
+                <div
+                  className="pointer-events-none absolute inset-x-0 top-0 h-24 sm:h-32"
+                  style={{ backgroundImage: 'linear-gradient(to top, rgba(0,0,0,0.65) 0%, rgba(0,0,0,0.35) 24%, transparent 58%)' }}
+                  aria-hidden="true"
+                />
                 {isOwnProfile && editing.isEditing && (
-                  <div className="absolute top-2 right-2 flex gap-2">
-                    <label className="flex items-center gap-1.5 h-8 px-3 rounded-full bg-background/85 backdrop-blur cursor-pointer hover:bg-background transition-colors text-xs font-medium">
-                      <ImagePlus className="w-4 h-4" />
-                      {bgUrl ? t("profile.replaceBg") : t("profile.addBg")}
-                      <input type="file" accept="image/*" onChange={editing.handleBackgroundUpload} className="hidden" />
+                  <>
+                    {/* The band itself is the control: tap anywhere on the
+                        background to replace it (the generated default is shown
+                        when there is no upload yet). */}
+                    <label
+                      className="group absolute inset-0 z-10 cursor-pointer"
+                      title={bgUrl ? t("profile.replaceBg") : t("profile.addBg")}
+                    >
+                      <span className="pointer-events-none absolute inset-0 grid place-items-center bg-black/0 transition-colors duration-150 group-hover:bg-black/25">
+                        <ImagePlus className="h-6 w-6 text-white opacity-0 drop-shadow transition-opacity duration-150 group-hover:opacity-90" />
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={editing.handleBackgroundUpload}
+                        className="hidden"
+                      />
                     </label>
+
+                    {/* Bare trash: icon only, no plate — hover tints the glyph. */}
                     {bgUrl && (
                       <button
                         type="button"
                         onClick={editing.handleBackgroundRemove}
-                        className="h-8 w-8 rounded-full bg-background/85 backdrop-blur flex items-center justify-center hover:bg-destructive hover:text-destructive-foreground transition-colors"
+                        className="absolute top-3 right-3 z-20 grid h-8 w-8 place-items-center text-white/70 drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] transition-colors hover:text-destructive"
                         title={t("profile.removeBg")}
+                        aria-label={t("profile.removeBg")}
                       >
-                        <Trash2 className="w-4 h-4" />
+                        <Trash2 className="h-4 w-4" />
                       </button>
                     )}
-                  </div>
+                  </>
                 )}
                 {editing.backgroundUploading && (
-                  <div className="absolute inset-0 flex items-center justify-center bg-background/40">
+                  <div className="absolute inset-0 z-30 flex items-center justify-center bg-background/40">
                     <PentagramLoader size="sm" />
                   </div>
                 )}
               </div>
-              {/* Generative banner is always dark art: flip the identity block
-                  to light text so it stays readable in light themes.
-                  Uploaded photos keep the viewer's own theme. */}
-              <div className={`relative -mt-8 sm:-mt-10 px-4 pb-1.5${bgUrl ? "" : " seeded-scope-dark-text"}`}>
+              {/* Above the band's background picker (z-10) so the avatar,
+                  name and the actions stay clickable in the overlap zone. The
+                  avatar alone overlaps the cover (its own negative margin); the
+                  identity and the bio sit on the card surface, so text keeps the
+                  theme's contrast in both light and dark. */}
+              <div className="relative z-20 px-4 pb-3 pt-0 sm:px-0">
                 {headerElement}
+                {heroBio && (
+                  <div className="mt-3 text-[15px] leading-relaxed">
+                    <ProcessedContent content={profile.bio as string} contentJson={(profile as { bio_json?: unknown }).bio_json} currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
+                  </div>
+                )}
               </div>
             </div>
           ) : (
             headerElement
           )}
-          </RecedeOnScroll>
 
           <AnimatePresence mode="wait">
           {editing.isEditing ? (
@@ -1130,6 +1174,7 @@ const Profile = () => {
             >
               <ProfileEditPanel
                 isOwnProfile={isOwnProfile}
+                onOpenStudio={() => navigate("/settings/prof-studio")}
                 profile={profile}
                 bio={editing.bio}
                 bioJson={editing.bioJson}
@@ -1138,7 +1183,6 @@ const Profile = () => {
                 onBioChange={editing.onBioChange}
                 onCropCancel={() => editing.setCropImage(null)}
                 onCropComplete={editing.handleCropConfirm}
-                onThemeToggle={editing.handleThemeEnabledToggle}
               />
             </motion.div>
           ) : (
@@ -1153,16 +1197,14 @@ const Profile = () => {
             >
               {/** stats visibility logic — moved to the ProfileStats component; the
                   "card" background variant renders it inside the card. */}
-              {!cardVariantActive && statsSummaryAllowed && (
-                <RecedeOnScroll intensity={0.85}>
-                  <ProfileStats profile={profile} show onOpenWall={() => setActiveTab('wall')} />
-                </RecedeOnScroll>
+              {SHOW_PROFILE_STATS_ROW && statsSummaryAllowed && (
+                <ProfileStats profile={profile} show onOpenWall={() => setActiveTab('wall')} />
               )}
 
-              {profile.bio && !isNonFriendOnPrivate && (
-                <RecedeOnScroll intensity={0.85} className="text-sm">
-                  <ProcessedContent content={profile.bio} contentJson={(profile as { bio_json?: unknown }).bio_json} currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
-                </RecedeOnScroll>
+              {profile.bio && !isNonFriendOnPrivate && !heroBio && (
+                <div className="text-sm">
+  <ProcessedContent content={profile.bio} contentJson={(profile as { bio_json?: unknown }).bio_json} currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
+                </div>
               )}
 
               {/* Spotify Now Playing */}
@@ -1172,9 +1214,8 @@ const Profile = () => {
 
               {/* «Закреплённые темы» — up to 3 curated threads, between the
                   identity panel and the tabs (issue #518). Hidden while
-                  editing, together with the tabs it precedes. The block itself
-                  applies RecedeOnScroll, so a profile with no pins renders no
-                  wrapper at all. */}
+                  editing, together with the tabs it precedes. A profile with
+                  no pins renders no wrapper at all. */}
               <ProfilePinnedThreads
                 userId={resolvedUserId}
                 isOwner={isOwnProfile}
@@ -1241,11 +1282,9 @@ const Profile = () => {
         <UsernameDialog
           open={editing.showUsernameDialog}
           newUsername={editing.newUsername}
-          confirmUsername={editing.confirmUsername}
           profileUsername={profile?.username}
           onOpenChange={editing.setShowUsernameDialog}
           onNewUsernameChange={editing.setNewUsername}
-          onConfirmUsernameChange={editing.setConfirmUsername}
           onCancel={editing.closeUsernameDialog}
           onSave={editing.handleUsernameChange}
         />

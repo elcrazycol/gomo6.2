@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gomo6/backend/internal/iphash"
 )
 
 // OAuthRateLimiter implements rate limiting for OAuth endpoints (token, revoke).
@@ -113,8 +114,8 @@ func resolveKey(c *gin.Context) string {
 		}
 	}
 
-	// Fallback to IP
-	return "ip:" + c.ClientIP()
+	// Fallback to a keyed IP hash
+	return "ip:" + iphash.Hash(c.ClientIP())
 }
 
 // OAuthTokenRateLimitMiddleware applies rate limiting to /oauth/token.

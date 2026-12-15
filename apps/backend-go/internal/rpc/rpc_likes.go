@@ -791,6 +791,11 @@ func (h *RPCHandler) GetPostLikesBatch(c *gin.Context) {
 
 	// Bulk is_liked check (only if user is authenticated)
 	userID := c.Query("user_uuid")
+	// A caller-supplied user_uuid must never expose another person's likes:
+	// the bit is personal behavioural data. Only the viewer's own id counts.
+	if userID != "" && userID != viewerID {
+		userID = ""
+	}
 	likedMap := make(map[string]bool)
 	reactionMap := make(map[string]string)
 	customMap := make(map[string]string)
@@ -940,6 +945,9 @@ func (h *RPCHandler) GetThreadLikesBatch(c *gin.Context) {
 
 	// Bulk is_liked check (only if user is authenticated)
 	userID := c.Query("user_uuid")
+	if userID != "" && userID != viewerID {
+		userID = ""
+	}
 	likedMap := make(map[string]bool)
 	reactionMap := make(map[string]string)
 	customMap := make(map[string]string)
@@ -988,6 +996,161 @@ func (h *RPCHandler) GetThreadLikesBatch(c *gin.Context) {
 			IsRecent:      false,
 			ReactionEmoji: stringPointer(reactionMap[tid]),
 			CustomEmojiID: stringPointer(customMap[tid]),
+		})
+	}
+
+	c.JSON(http.StatusOK, models.SuccessResponse(result))
+}
+
+// WallPostLikeBatchItem is a single item in the batch wall-post likes response.
+type WallPostLikeBatchItem struct {
+	PostID        string  `json:"post_id"`
+	Count         int     `json:"count"`
+	IsLiked       bool    `json:"is_liked"`
+	ReactionEmoji *string `json:"reaction_emoji,omitempty"`
+	CustomEmojiID *string `json:"custom_emoji_id,omitempty"`
+}
+
+// wallPostVisibility clause + viewer args for the wall likes batch. Wall posts
+// live on a user's wall, so engagement is gated by the same wall-visibility
+// rule as the wall read surface (privacy.CanViewWall): private/hidden walls
+// never leak like counts or likers to non-friends and guests.
+func wallPostVisibilityArg(viewerID string, argIndex int) (string, []interface{}) {
+	if viewerID == "" {
+		return "NULL", nil
+	}
+	return "$" + strconv.Itoa(argIndex), []interface{}{viewerID}
+}
+
+// GetWallPostLikesBatch returns like counts and viewer-like status for
+// multiple wall posts in one query.
+// GET /api/rpc/get_wall_post_likes_batch?post_ids=uuid1,uuid2,...&user_uuid=uuid
+//
+// GetWallPostLikesBatch godoc
+// @Summary      Get wall post likes batch
+// @Description  Get like counts and user-like status for multiple wall posts
+// @Tags         RPC
+// @Produce      json
+// @Param        post_ids  query string true "Comma-separated wall post UUIDs"
+// @Param        user_uuid query string false "User UUID for is_liked check"
+// @Success      200 {object} models.APIResponse
+// @Failure      400 {object} models.APIResponse
+// @Router       /rpc/get_wall_post_likes_batch [get]
+func (h *RPCHandler) GetWallPostLikesBatch(c *gin.Context) {
+	idsRaw := c.Query("post_ids")
+	if idsRaw == "" {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("post_ids parameter required"))
+		return
+	}
+
+	var postIDs []string
+	for _, p := range strings.Split(idsRaw, ",") {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if _, err := uuid.Parse(p); err != nil {
+			continue // skip invalid UUIDs silently
+		}
+		postIDs = append(postIDs, p)
+	}
+	if len(postIDs) == 0 {
+		c.JSON(http.StatusOK, models.SuccessResponse([]WallPostLikeBatchItem{}))
+		return
+	}
+	if len(postIDs) > 50 {
+		postIDs = postIDs[:50]
+	}
+
+	placeholders := make([]string, len(postIDs))
+	args := make([]interface{}, len(postIDs))
+	for i, id := range postIDs {
+		placeholders[i] = "$" + strconv.Itoa(i+1)
+		args[i] = id
+	}
+	ph := strings.Join(placeholders, ",")
+
+	viewerID := rpcLikesViewerID(c)
+	viewerArg, viewerArgs := wallPostVisibilityArg(viewerID, len(postIDs)+1)
+	clause := privacy.WallVisibilityClause("p.user_id", "ps", viewerArg)
+
+	countArgs := append(append([]interface{}{}, args...), viewerArgs...)
+	countRows, err := h.db.Query(`
+		SELECT wl.post_id, COUNT(*)
+		FROM profile_wall_post_likes wl
+		JOIN profile_wall_posts p ON p.id = wl.post_id
+		LEFT JOIN privacy_settings ps ON ps.user_id = p.user_id
+		WHERE wl.post_id IN (`+ph+`) AND `+clause+`
+		GROUP BY wl.post_id
+	`, countArgs...)
+	if err != nil {
+		httpx.ServerError(c, "handler error", err)
+		return
+	}
+	defer countRows.Close()
+
+	countMap := make(map[string]int)
+	for countRows.Next() {
+		var pid string
+		var cnt int
+		if err := countRows.Scan(&pid, &cnt); err != nil {
+			continue
+		}
+		countMap[pid] = cnt
+	}
+
+	userID := c.Query("user_uuid")
+	likedMap := make(map[string]bool)
+	reactionMap := make(map[string]string)
+	customMap := make(map[string]string)
+	if userID != "" {
+		if _, err := uuid.Parse(userID); err == nil {
+			uArgs := make([]interface{}, 0, len(postIDs)+2)
+			uArgs = append(uArgs, userID)
+			uPlaceholders := make([]string, len(postIDs))
+			for i, id := range postIDs {
+				uPlaceholders[i] = "$" + strconv.Itoa(i+2)
+				uArgs = append(uArgs, id)
+			}
+			uPh := strings.Join(uPlaceholders, ",")
+			lViewerArg, lViewerArgs := wallPostVisibilityArg(viewerID, len(postIDs)+2)
+			uArgs = append(uArgs, lViewerArgs...)
+			likedRows, err := h.db.Query(`
+				SELECT wl.post_id, wl.reaction_emoji, wl.custom_emoji_id::text
+				FROM profile_wall_post_likes wl
+				JOIN profile_wall_posts p ON p.id = wl.post_id
+				LEFT JOIN privacy_settings ps ON ps.user_id = p.user_id
+				WHERE wl.user_id = $1 AND wl.post_id IN (`+uPh+`) AND `+privacy.WallVisibilityClause("p.user_id", "ps", lViewerArg)+`
+			`, uArgs...)
+			if err == nil {
+				defer likedRows.Close()
+				for likedRows.Next() {
+					var pid string
+					var reactionEmoji, customEmojiID sql.NullString
+					if err := likedRows.Scan(&pid, &reactionEmoji, &customEmojiID); err == nil {
+						likedMap[pid] = true
+						// Only the authenticated viewer may learn the selected
+						// reaction; a caller-supplied user_uuid only gets is_liked.
+						if userID == viewerID && reactionEmoji.Valid {
+							reactionMap[pid] = reactionEmoji.String
+						}
+						if userID == viewerID && customEmojiID.Valid {
+							customMap[pid] = customEmojiID.String
+						}
+					}
+				}
+			}
+		}
+	}
+
+	result := make([]WallPostLikeBatchItem, 0, len(postIDs))
+	for _, pid := range postIDs {
+		result = append(result, WallPostLikeBatchItem{
+			PostID:        pid,
+			Count:         countMap[pid],
+			IsLiked:       likedMap[pid],
+			ReactionEmoji: stringPointer(reactionMap[pid]),
+			CustomEmojiID: stringPointer(customMap[pid]),
 		})
 	}
 

@@ -1,10 +1,19 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { ProfileHeader } from "./ProfileHeader";
 import type { Profile } from "./types";
 
 vi.mock("@/components/AdminBadge", () => ({ AdminBadge: () => null }));
-vi.mock("@/components/FriendButton", () => ({ FriendButton: () => null }));
+vi.mock("@/stores/friendsStore", () => ({
+  useFriendsStore: (selector: (state: Record<string, unknown>) => unknown) =>
+    selector({
+      friendStatusMap: {},
+      subscribe: () => Promise.resolve(),
+      unsubscribe: () => Promise.resolve(),
+      checkStatus: () => Promise.resolve("none"),
+    }),
+}));
 vi.mock("@/components/NicknameEmoji", () => ({ NicknameEmoji: () => null }));
 vi.mock("@/components/OnlineStatus", () => ({ OnlineStatus: () => null }));
 vi.mock("@/components/UserAvatar", () => ({ UserAvatar: () => null }));
@@ -69,7 +78,7 @@ describe("ProfileHeader nickname", () => {
 
   it("applies the owner's nickname CSS to the display name", () => {
     renderHeader({
-      customization: { username_css: "color: rgb(255, 45, 149)", profile_badge_text: null, profile_badge_css: null, background_url: null },
+      customization: { username_css: "color: rgb(255, 45, 149)", background_url: null },
     });
 
     expect(name().style.color).toBe("rgb(255, 45, 149)");
@@ -85,8 +94,6 @@ describe("ProfileHeader nickname", () => {
       customization: {
         username_css:
           "background: linear-gradient(90deg, #667eea, #764ba2); -webkit-background-clip: text; -webkit-text-fill-color: transparent",
-        profile_badge_text: null,
-        profile_badge_css: null,
         background_url: null,
       },
     });
@@ -114,5 +121,134 @@ describe("ProfileHeader nickname", () => {
     renderHeader({ profile: { ...baseProfile, display_name: "   " } });
 
     expect(name().textContent).toBe("demo");
+  });
+});
+
+describe("ProfileHeader QR entry", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("no longer puts the QR page in the header on your own profile", () => {
+    renderHeader();
+    expect(screen.queryByTestId("profile-qr-button")).not.toBeInTheDocument();
+    // The pencil is the only header control the owner keeps.
+    expect(screen.getByRole("button", { name: "Редактировать" })).toBeInTheDocument();
+  });
+
+  it("hides it inside the actions menu on someone else's profile", async () => {
+    const user = userEvent.setup();
+    renderHeader({ isOwnProfile: false, currentUser: { id: "u2" } });
+
+    // The foreign header keeps one quiet message icon and the «⋯» menu; the
+    // follow toggle and the QR page live inside that menu.
+    expect(screen.queryByTestId("profile-qr-button")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Действия" }));
+    expect(await screen.findByText("QR-код профиля")).toBeInTheDocument();
+  });
+
+  it("puts no QR button in the header for a guest either", () => {
+    renderHeader({ isOwnProfile: false, currentUser: null });
+    expect(screen.queryByTestId("profile-qr-button")).not.toBeInTheDocument();
+  });
+});
+
+describe("ProfileHeader avatar long-press menu", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("offers story and avatars on a long press when a story exists", () => {
+    vi.useFakeTimers();
+    const onOpenStories = vi.fn();
+    const onAvatarClick = vi.fn();
+    renderHeader({ storyCount: 2, onOpenStories, onAvatarClick });
+
+    const avatar = screen.getByTestId("profile-avatar");
+    fireEvent.pointerDown(avatar, { clientX: 10, clientY: 10, pointerType: "touch" });
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+
+    const story = screen.getByRole("menuitem", { name: /Открыть историю/ });
+    expect(screen.getByRole("menuitem", { name: /Открыть аватары/ })).toBeInTheDocument();
+
+    fireEvent.click(story);
+    expect(onOpenStories).toHaveBeenCalledTimes(1);
+    expect(onAvatarClick).not.toHaveBeenCalled();
+  });
+
+  it("opens the avatar gallery from the menu", () => {
+    vi.useFakeTimers();
+    const onOpenStories = vi.fn();
+    const onAvatarClick = vi.fn();
+    renderHeader({ storyCount: 1, onOpenStories, onAvatarClick });
+
+    fireEvent.pointerDown(screen.getByTestId("profile-avatar"), { clientX: 0, clientY: 0, pointerType: "touch" });
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    fireEvent.click(screen.getByRole("menuitem", { name: /Открыть аватары/ }));
+
+    expect(onAvatarClick).toHaveBeenCalledTimes(1);
+    expect(onOpenStories).not.toHaveBeenCalled();
+  });
+
+  it("keeps a plain tap opening the story, with no menu", () => {
+    vi.useFakeTimers();
+    const onOpenStories = vi.fn();
+    renderHeader({ storyCount: 1, onOpenStories, onAvatarClick: vi.fn() });
+
+    const avatar = screen.getByTestId("profile-avatar");
+    fireEvent.pointerDown(avatar, { clientX: 0, clientY: 0, pointerType: "touch" });
+    fireEvent.pointerUp(avatar, { clientX: 0, clientY: 0, pointerType: "touch" });
+    fireEvent.click(avatar);
+
+    expect(onOpenStories).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  it("does nothing extra on a long press without a story", () => {
+    vi.useFakeTimers();
+    const onAvatarClick = vi.fn();
+    renderHeader({ storyCount: 0, onOpenStories: undefined, onAvatarClick });
+
+    fireEvent.pointerDown(screen.getByTestId("profile-avatar"), { clientX: 0, clientY: 0, pointerType: "touch" });
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(onAvatarClick).not.toHaveBeenCalled();
+  });
+});
+
+describe("ProfileHeader edit mode", () => {
+  it("drops the story ring and makes the avatar open the upload picker", () => {
+    const onOpenStories = vi.fn();
+    const { container } = renderHeader({
+      isEditing: true,
+      isOwnProfile: true,
+      storyCount: 3,
+      onOpenStories,
+      onAvatarClick: vi.fn(),
+    });
+
+    // No story ring while editing.
+    expect(container.querySelector('[data-testid="story-ring-svg"]')).toBeNull();
+
+    // The avatar is the upload control: tapping it clicks the hidden file input.
+    const fileInput = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const onClick = vi.fn();
+    fileInput.addEventListener("click", onClick);
+    fireEvent.click(screen.getByTestId("profile-avatar"));
+
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onOpenStories).not.toHaveBeenCalled();
+  });
+
+  it("keeps the ring for viewers", () => {
+    const { container } = renderHeader({ isEditing: false, storyCount: 3 });
+    expect(container.querySelector('[data-testid="story-ring-svg"]')).not.toBeNull();
   });
 });

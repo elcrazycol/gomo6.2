@@ -172,7 +172,6 @@ type AuditLogEntry struct {
 	AppName   string          `json:"app_name,omitempty"`
 	Action    string          `json:"action"`
 	Details   json.RawMessage `json:"details,omitempty"`
-	IPAddress string          `json:"ip_address,omitempty"`
 	CreatedAt time.Time       `json:"created_at"`
 }
 

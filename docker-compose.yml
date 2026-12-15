@@ -217,6 +217,9 @@ services:
       DATABASE_URL: postgres://gomo6:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/gomo6?sslmode=disable
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      # HMAC key for rate-limit buckets: client IPs are never stored raw.
+      # Optional — falls back to JWT_SECRET when unset.
+      IP_HASH_SECRET: ${IP_HASH_SECRET:-}
       MESSENGER_ENCRYPTION_KEY: ${MESSENGER_ENCRYPTION_KEY:?Set MESSENGER_ENCRYPTION_KEY in .env}
       SERVER_DOMAIN: ${DOMAIN:-localhost}
       DOMAIN: ${DOMAIN:-localhost}

@@ -56,6 +56,37 @@ func newBulkStatusContext(body interface{}) (*gin.Context, *httptest.ResponseRec
 	return newPOSTContext("/users/status/bulk", body, nil, nil)
 }
 
+// statusPrivacyRows builds the v2 privacy batch row for one target.
+func statusPrivacyRows(id string, private, showOnline, anonymous bool) *sqlmock.Rows {
+	preset := "public"
+	vis := []byte("{}")
+	if anonymous {
+		preset = "anonymous"
+		vis = []byte(`{"anonymous_mode":true}`)
+	}
+	return sqlmock.NewRows(privacyContentColumns()).
+		AddRow(id, private, false, false, showOnline, preset, anonymous, vis, false, false)
+}
+
+// expectStatusPrivacy stubs the visibility batch GetUserStatus resolves before
+// reading presence.
+func expectStatusPrivacy(mock sqlmock.Sqlmock, id string, private, showOnline, anonymous bool) {
+	mock.ExpectQuery(privacyBatchSettingsRe).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(statusPrivacyRows(id, private, showOnline, anonymous))
+}
+
+// expectBulkStatusPrivacy stubs the visibility batch for the given ids.
+func expectBulkStatusPrivacy(mock sqlmock.Sqlmock, ids ...string) {
+	rows := sqlmock.NewRows(privacyContentColumns())
+	for _, id := range ids {
+		rows.AddRow(id, false, false, false, true, "public", false, []byte("{}"), false, false)
+	}
+	mock.ExpectQuery(privacyBatchSettingsRe).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(rows)
+}
+
 // ─── GetOnlineUsers ──────────────────────────────────────────────────────────
 
 func TestGetOnlineUsers_EmptyHub(t *testing.T) {
@@ -95,6 +126,7 @@ func TestGetUserStatus_OnlineWithLastSeen(t *testing.T) {
 	userID := "550e8400-e29b-41d4-a716-446655440000"
 	now := time.Date(2025, 6, 1, 12, 0, 0, 0, time.UTC)
 
+	expectStatusPrivacy(mock, userID, false, true, false)
 	mock.ExpectQuery(`SELECT u\.id, u\.is_online, u\.last_seen_at, COALESCE\(ps\.show_online_status, true\) as show_status FROM users u LEFT JOIN privacy_settings ps ON ps\.user_id = u\.id WHERE u\.id = \$1`).
 		WithArgs(userID).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "is_online", "last_seen_at", "show_status"}).
@@ -131,6 +163,7 @@ func TestGetUserStatus_OnlineNoLastSeen(t *testing.T) {
 
 	userID := "550e8400-e29b-41d4-a716-446655440001"
 
+	expectStatusPrivacy(mock, userID, false, true, false)
 	mock.ExpectQuery(`SELECT u\.id, u\.is_online, u\.last_seen_at, COALESCE\(ps\.show_online_status, true\) as show_status FROM users u LEFT JOIN privacy_settings ps ON ps\.user_id = u\.id WHERE u\.id = \$1`).
 		WithArgs(userID).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "is_online", "last_seen_at", "show_status"}).
@@ -162,6 +195,7 @@ func TestGetUserStatus_PrivacyHidden(t *testing.T) {
 	userID := "550e8400-e29b-41d4-a716-446655440002"
 	now := time.Date(2025, 6, 1, 12, 0, 0, 0, time.UTC)
 
+	expectStatusPrivacy(mock, userID, false, true, false)
 	mock.ExpectQuery(`SELECT u\.id, u\.is_online, u\.last_seen_at, COALESCE\(ps\.show_online_status, true\) as show_status FROM users u LEFT JOIN privacy_settings ps ON ps\.user_id = u\.id WHERE u\.id = \$1`).
 		WithArgs(userID).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "is_online", "last_seen_at", "show_status"}).
@@ -193,17 +227,8 @@ func TestGetUserStatus_PrivateProfileNonFriend(t *testing.T) {
 
 	userID := "550e8400-e29b-41d4-a716-446655440009"
 
-	// ShouldFilterPrivateProfile → GetPrivacySettings: private_profile=true
-	mock.ExpectQuery(`SELECT COALESCE\(private_profile, false\),`).
-		WillReturnRows(sqlmock.NewRows([]string{
-			"private_profile", "private_hide_avatar", "private_hide_wall",
-			"private_hide_threads", "private_hide_stats", "private_hide_friends",
-			"private_hide_gifts", "private_hide_achievements",
-		}).AddRow(true, true, true, true, true, true, true, true))
-
-	// IsMutualFriend: viewer is not a friend
-	mock.ExpectQuery(`SELECT EXISTS\(`).
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	expectStatusPrivacy(mock, userID, true, true, false)
+	expectMutualFriends(mock)
 
 	c, w := newStatusGETContext(userID)
 	c.Set("claims", &auth.Claims{UserID: "viewer-999", Username: "stranger"})
@@ -235,14 +260,9 @@ func TestGetUserStatus_PrivateProfileAnonymous(t *testing.T) {
 
 	userID := "550e8400-e29b-41d4-a716-446655440010"
 
-	// Anonymous: GetPrivacySettings says private_profile=true → filter without
-	// friendship lookup (no viewer identity).
-	mock.ExpectQuery(`SELECT COALESCE\(private_profile, false\),`).
-		WillReturnRows(sqlmock.NewRows([]string{
-			"private_profile", "private_hide_avatar", "private_hide_wall",
-			"private_hide_threads", "private_hide_stats", "private_hide_friends",
-			"private_hide_gifts", "private_hide_achievements",
-		}).AddRow(true, true, true, true, true, true, true, true))
+	// Anonymous: a private profile is filtered without a friendship lookup
+	// (no viewer identity).
+	expectStatusPrivacy(mock, userID, true, true, false)
 
 	c, w := newStatusGETContext(userID)
 	h.GetUserStatus(c)
@@ -269,6 +289,7 @@ func TestGetUserStatus_NotFound(t *testing.T) {
 
 	userID := "nonexistent"
 
+	expectStatusPrivacy(mock, userID, false, true, false)
 	mock.ExpectQuery(`SELECT u\.id, u\.is_online, u\.last_seen_at, COALESCE\(ps\.show_online_status, true\) as show_status FROM users u LEFT JOIN privacy_settings ps ON ps\.user_id = u\.id WHERE u\.id = \$1`).
 		WithArgs(userID).
 		WillReturnError(sql.ErrNoRows)
@@ -286,6 +307,7 @@ func TestGetUserStatus_DBError(t *testing.T) {
 
 	userID := "550e8400-e29b-41d4-a716-446655440003"
 
+	expectStatusPrivacy(mock, userID, false, true, false)
 	mock.ExpectQuery(`SELECT u\.id, u\.is_online, u\.last_seen_at, COALESCE\(ps\.show_online_status, true\) as show_status FROM users u LEFT JOIN privacy_settings ps ON ps\.user_id = u\.id WHERE u\.id = \$1`).
 		WithArgs(userID).
 		WillReturnError(sqlmock.ErrCancelled)
@@ -311,6 +333,7 @@ func TestGetBulkUserStatus_Success(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id", "is_online", "last_seen_at", "show_status"}).
 			AddRow("u1", true, now, true).
 			AddRow("u2", false, nil, true))
+	expectBulkStatusPrivacy(mock, "u1", "u2")
 
 	c, w := newBulkStatusContext(map[string]interface{}{
 		"user_ids": userIDs,
@@ -423,6 +446,7 @@ func TestGetBulkUserStatus_WithPrivacyHidden(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id", "is_online", "last_seen_at", "show_status"}).
 			AddRow("u1", true, now, true).  // visible
 			AddRow("u2", true, now, false)) // hidden
+	expectBulkStatusPrivacy(mock, "u1", "u2")
 
 	c, w := newBulkStatusContext(map[string]interface{}{
 		"user_ids": userIDs,
@@ -487,15 +511,6 @@ func setupUserStatusHandlerRedis(t *testing.T) (*UserStatusHandler, sqlmock.Sqlm
 	return handler, mock, client
 }
 
-// privacyRowPublic is a sqlmock row set describing a fully public profile.
-func privacyRowPublic(userID string) *sqlmock.Rows {
-	return sqlmock.NewRows([]string{
-		"private_profile", "private_hide_avatar", "private_hide_wall",
-		"private_hide_threads", "private_hide_stats", "private_hide_friends",
-		"private_hide_gifts", "private_hide_achievements",
-	}).AddRow(false, false, false, false, false, false, false, false)
-}
-
 // ─── GetUserStatus — Redis-first path ────────────────────────────────────────
 
 func TestGetUserStatus_RedisFirst_Online(t *testing.T) {
@@ -505,10 +520,7 @@ func TestGetUserStatus_RedisFirst_Online(t *testing.T) {
 	ctx := context.Background()
 	client.ZAdd(ctx, "presence:online", redis.Z{Score: float64(time.Now().Unix()), Member: userID})
 
-	mock.ExpectQuery(`SELECT COALESCE\(private_profile, false\),`).
-		WillReturnRows(privacyRowPublic(userID))
-	mock.ExpectQuery(`SELECT COALESCE\(show_online_status, true\)`).
-		WillReturnRows(sqlmock.NewRows([]string{"show"}).AddRow(true))
+	expectStatusPrivacy(mock, userID, false, true, false)
 
 	c, w := newStatusGETContext(userID)
 	h.GetUserStatus(c)
@@ -540,10 +552,7 @@ func TestGetUserStatus_RedisFirst_OfflineWithLastSeen(t *testing.T) {
 	ctx := context.Background()
 	client.ZAdd(ctx, "presence:online", redis.Z{Score: float64(stale.Unix()), Member: userID})
 
-	mock.ExpectQuery(`SELECT COALESCE\(private_profile, false\),`).
-		WillReturnRows(privacyRowPublic(userID))
-	mock.ExpectQuery(`SELECT COALESCE\(show_online_status, true\)`).
-		WillReturnRows(sqlmock.NewRows([]string{"show"}).AddRow(true))
+	expectStatusPrivacy(mock, userID, false, true, false)
 
 	c, w := newStatusGETContext(userID)
 	h.GetUserStatus(c)
@@ -570,10 +579,12 @@ func TestGetUserStatus_RedisFirst_PrivacyHidden(t *testing.T) {
 	ctx := context.Background()
 	client.ZAdd(ctx, "presence:online", redis.Z{Score: float64(time.Now().Unix()), Member: userID})
 
-	mock.ExpectQuery(`SELECT COALESCE\(private_profile, false\),`).
-		WillReturnRows(privacyRowPublic(userID))
-	mock.ExpectQuery(`SELECT COALESCE\(show_online_status, true\)`).
-		WillReturnRows(sqlmock.NewRows([]string{"show"}).AddRow(false))
+	// online_visibility=nobody → the presence is hidden before Redis is read.
+	mock.ExpectQuery(privacyBatchSettingsRe).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows(privacyContentColumns()).
+			AddRow(userID, false, false, false, true, "custom", false,
+				[]byte(`{"online_visibility":"nobody","last_seen_visibility":"nobody"}`), false, false))
 
 	c, w := newStatusGETContext(userID)
 	h.GetUserStatus(c)
@@ -603,16 +614,13 @@ func TestGetBulkUserStatus_RedisFirst(t *testing.T) {
 	stale := time.Now().UTC().Add(-time.Hour)
 	client.ZAdd(ctx, "presence:online", redis.Z{Score: float64(stale.Unix()), Member: "u2"})
 
-	// Order inside bulkStatusFromRedis: privacy check per user, then the
-	// show_online_status check per fetched user.
-	mock.ExpectQuery(`SELECT COALESCE\(private_profile, false\),`).
-		WithArgs("u1").WillReturnRows(privacyRowPublic("u1"))
-	mock.ExpectQuery(`SELECT COALESCE\(private_profile, false\),`).
-		WithArgs("u2").WillReturnRows(privacyRowPublic("u2"))
-	mock.ExpectQuery(`SELECT COALESCE\(show_online_status, true\)`).
-		WithArgs("u1").WillReturnRows(sqlmock.NewRows([]string{"show"}).AddRow(true))
-	mock.ExpectQuery(`SELECT COALESCE\(show_online_status, true\)`).
-		WithArgs("u2").WillReturnRows(sqlmock.NewRows([]string{"show"}).AddRow(true))
+	// Order inside bulkStatusFromRedis: one batched privacy resolution, then
+	// the show_online_status check per fetched user.
+	rows := sqlmock.NewRows(privacyContentColumns()).
+		AddRow("u1", false, false, false, true, "public", false, []byte("{}"), false, false).
+		AddRow("u2", false, false, false, true, "public", false, []byte("{}"), false, false)
+	mock.ExpectQuery(privacyBatchSettingsRe).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).WillReturnRows(rows)
 
 	c, w := newBulkStatusContext(map[string]interface{}{
 		"user_ids": []string{"u1", "u2"},
@@ -644,18 +652,15 @@ func TestGetBulkUserStatus_RedisFirst(t *testing.T) {
 func TestGetBulkUserStatus_RedisFirst_FallsBackToSQL(t *testing.T) {
 	h, mock, _ := setupUserStatusHandlerRedis(t)
 
-	// Redis has no data for "u1" → bulkStatusFromRedis returns nil.
-	mock.ExpectQuery(`SELECT COALESCE\(private_profile, false\),`).
-		WithArgs("u1").WillReturnRows(privacyRowPublic("u1"))
-	// Fallback SQL query.
+	// Redis has no data for "u1" → bulkStatusFromRedis returns nil; the SQL
+	// fallback runs first, then resolves privacy once for the whole batch.
 	now := time.Date(2025, 6, 1, 12, 0, 0, 0, time.UTC)
 	mock.ExpectQuery(`SELECT u\.id, u\.is_online, u\.last_seen_at, COALESCE\(ps\.show_online_status, true\) as show_status FROM users u LEFT JOIN privacy_settings ps ON ps\.user_id = u\.id WHERE u\.id = ANY\(\$1\)`).
 		WithArgs(sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "is_online", "last_seen_at", "show_status"}).
 			AddRow("u1", true, now, true))
-	// The SQL path re-checks privacy per row.
-	mock.ExpectQuery(`SELECT COALESCE\(private_profile, false\),`).
-		WithArgs("u1").WillReturnRows(privacyRowPublic("u1"))
+	// The SQL path re-checks privacy.
+	expectBulkStatusPrivacy(mock, "u1")
 
 	c, w := newBulkStatusContext(map[string]interface{}{
 		"user_ids": []string{"u1"},

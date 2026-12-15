@@ -126,7 +126,7 @@ func TestCreateApp_Success(t *testing.T) {
 			`["http://localhost:3000/callback"]`, "{profile}", true, "", "",
 			true, time.Now(), time.Now()))
 	mock.ExpectExec(`(?s).*INSERT INTO oauth_audit_log.*`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "My New App", "app_created", sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "My New App", "app_created", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	c, w := newPOSTContext("/api/v1/developer/apps", oauth.CreateAppRequest{
@@ -229,7 +229,7 @@ func TestCreateApp_PublicClient(t *testing.T) {
 			`["http://localhost:3000/callback"]`, "{profile}", false, "", "",
 			true, time.Now(), time.Now()))
 	mock.ExpectExec(`(?s).*INSERT INTO oauth_audit_log.*`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "Public App", "app_created", sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "Public App", "app_created", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	c, w := newPOSTContext("/api/v1/developer/apps", oauth.CreateAppRequest{
@@ -332,7 +332,7 @@ func TestUpdateApp_Success(t *testing.T) {
 			"is_confidential", "logo_url", "homepage_url", "is_active", "created_at", "updated_at",
 		}).AddRow("app-1", "user-1", "Renamed App", "desc", "client-1", `["https://client.example/callback"]`, "{profile}", true, "", "", true, updatedAt, updatedAt))
 	mock.ExpectExec(`(?s).*INSERT INTO oauth_audit_log.*`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "Renamed App", "app_updated", sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "Renamed App", "app_updated", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	name := "Renamed App"
