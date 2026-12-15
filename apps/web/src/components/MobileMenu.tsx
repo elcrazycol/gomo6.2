@@ -22,7 +22,6 @@ import {
   Settings,
   MessageCircle,
   UsersRound,
-  UserRound,
   Hash,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -123,8 +122,6 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
     location.pathname === "/gomosubs" ||
     location.pathname.startsWith("/g/");
   const chatsActive = location.pathname.startsWith("/messages");
-  const profileActive =
-    isOwnProfile || (!!user && location.pathname.startsWith(`${profileUrl(user)}/`));
 
   const go = (to: string, state?: Record<string, unknown>) => {
     // Menu rows navigate programmatically (no link intent): warm first so
@@ -285,15 +282,8 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
 
   const primaryItems = [
     { key: "feed", label: t('nav.feed'), icon: Home, active: feedActive, to: "/feed" },
-    { key: "gomosub", label: t('nav.gomosub'), icon: UsersRound, active: gomosubActive, to: "/g" },
     { key: "chats", label: t('nav.chats'), icon: MessageCircle, active: chatsActive, to: "/messages", badge: unreadCount },
-    {
-      key: "profile",
-      label: t('common.profile'),
-      icon: UserRound,
-      active: profileActive,
-      to: user ? profileUrl(user) : "/auth",
-    },
+    { key: "gomosub", label: t('nav.gomosub'), icon: UsersRound, active: gomosubActive, to: "/g" },
   ] as const;
 
   const secondaryItems = [
@@ -478,19 +468,8 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
               </button>
             )}
 
-            {/* Create topic + g-subs */}
-            {isModern ? (
-              <button
-                type="button"
-                onClick={() => go(createTopicHref, { backgroundLocation: location })}
-                className="group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-normal text-foreground/85 transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
-              >
-                <span className="grid shrink-0 place-items-center text-muted-foreground/75 transition-colors group-hover:text-foreground">
-                  <Plus className="h-[18px] w-[18px]" strokeWidth={1.6} />
-                </span>
-                <span>{t('nav.createTopic')}</span>
-              </button>
-            ) : (
+            {/* Create topic + g-subs (classic menu) */}
+            {!isModern && (
               <div className="flex items-center gap-2">
                 <Button
                   variant="ghost"

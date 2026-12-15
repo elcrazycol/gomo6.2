@@ -72,7 +72,7 @@ describe("MobileMenu", () => {
 
     fireEvent.click(trigger);
 
-    await waitFor(() => expect(screen.getByText("Создать тему")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Лента")).toBeInTheDocument());
     expect(screen.getByText("Войдите, чтобы увидеть профиль")).toBeInTheDocument();
     expect(screen.queryByText("Войти")).not.toBeInTheDocument();
   });
@@ -82,7 +82,7 @@ describe("MobileMenu", () => {
 
     fireEvent.click(screen.getByTestId("mobile-menu-trigger"));
 
-    await waitFor(() => expect(screen.getByText("Создать тему")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Лента")).toBeInTheDocument());
     expect(screen.queryByText("Войдите, чтобы увидеть профиль")).not.toBeInTheDocument();
   });
 
@@ -91,11 +91,12 @@ describe("MobileMenu", () => {
 
     fireEvent.click(screen.getByTestId("mobile-menu-trigger"));
 
-    await waitFor(() => expect(screen.getByText("Создать тему")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Лента")).toBeInTheDocument());
     expect(screen.getByText("Лента")).toBeInTheDocument();
     expect(screen.getByText("GomoSub")).toBeInTheDocument();
     expect(screen.getByText("Чаты")).toBeInTheDocument();
-    expect(screen.getByText("Профиль")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Профиль" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Создать тему" })).not.toBeInTheDocument();
     expect(screen.queryByText("вкладка")).not.toBeInTheDocument();
   });
 
