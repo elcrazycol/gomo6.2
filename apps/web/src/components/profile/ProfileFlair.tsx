@@ -71,10 +71,10 @@ export function ProfileFlair({
   if (!text) return null;
 
   const textClasses = cn(
-    "inline-block max-w-[min(100%,32rem)] bg-transparent p-0 text-[14px] sm:text-[15px] leading-snug text-muted-foreground [overflow-wrap:anywhere]",
+    "inline-block max-w-[min(100%,34rem)] bg-gradient-to-r from-primary via-foreground to-primary bg-clip-text p-0 text-[17px] font-bold leading-snug tracking-tight text-transparent sm:text-[20px] [overflow-wrap:anywhere]",
     centered ? "text-center" : "text-left",
     onClick &&
-      "cursor-pointer transition-colors hover:text-foreground focus-visible:outline-none focus-visible:underline",
+      "cursor-pointer transition-[filter] hover:brightness-110 focus-visible:outline-none focus-visible:underline",
     className,
   );
 
