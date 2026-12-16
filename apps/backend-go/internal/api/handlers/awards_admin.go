@@ -314,7 +314,7 @@ VALUES ($1, $2, $3, $4, $5) RETURNING id`,
 	// cannot produce a phantom notification. The rich badge_granted card shows
 	// the badge art, title, description and perks; the granter is the staff
 	// member (autoguy handles automatically earned badges).
-	h.notify(req.UserID, "badge_granted", &models.NotificationParams{
+	h.notify(req.UserID, staffID, "badge_granted", &models.NotificationParams{
 		AwardKey:         req.AwardKey,
 		AwardTitle:       awardTitle,
 		BadgeKey:         req.AwardKey,
@@ -371,7 +371,7 @@ RETURNING user_id, award_key`, req.ID, staffID, req.Reason).Scan(&userID, &award
 
 	var awardTitle string
 	_ = h.db.QueryRow(`SELECT COALESCE(title, '') FROM achievements WHERE group_key = $1`, awardKey).Scan(&awardTitle)
-	h.notify(userID, "award_revoked", &models.NotificationParams{
+	h.notify(userID, staffID, "award_revoked", &models.NotificationParams{
 		AwardKey:   awardKey,
 		AwardTitle: awardTitle,
 		Reason:     req.Reason,
@@ -571,13 +571,18 @@ WHERE 1=1`
 }
 
 // notify sends an in-app notification (no toast), best-effort.
-func (h *AwardsAdminHandler) notify(userID, notifType string, params *models.NotificationParams) {
+func (h *AwardsAdminHandler) notify(userID, actorID, notifType string, params *models.NotificationParams) {
 	if h.notif == nil || userID == "" {
 		return
+	}
+	var actor *string
+	if actorID != "" {
+		actor = &actorID
 	}
 	if _, err := h.notif.CreateNotification(notifications.CreateParams{
 		RecipientID: userID,
 		Type:        notifType,
+		ActorID:     actor,
 		Params:      params,
 	}); err != nil {
 		// The grant is already committed; a failed notification must not fail

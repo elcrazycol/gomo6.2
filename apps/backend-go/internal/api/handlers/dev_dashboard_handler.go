@@ -184,18 +184,23 @@ func SeedDevDashboardApp(db *sql.DB) {
 	// so this row is unreachable through /profile/<n>. NULL is possible because
 	// users.public_id is nullable (143); the NOT NULL era with the -1 sentinel
 	// is gone.
+	// This system row doubles as the real public AutoGuy bot account (profile
+	// opens, notifications link to it, avatar falls back to a generated one);
+	// is_service keeps login and messenger closed.
 	_, err = db.Exec(`
-		INSERT INTO users (id, public_id, username, email, password_hash, domain, wallet_address)
-		VALUES ($1, NULL, $3, $4, $5, $6, $7)
+		INSERT INTO users (id, public_id, username, display_name, email, password_hash, domain, wallet_address, is_service, bio)
+		VALUES ($1, NULL, $2, 'AutoGuy', $3, $4, $5, $6, true, 'Системный аккаунт gomo6: выдаёт профильные бейджи и награды.')
 		ON CONFLICT (id) DO UPDATE SET
 			username = EXCLUDED.username,
+			display_name = EXCLUDED.display_name,
 			email = EXCLUDED.email,
 			domain = EXCLUDED.domain,
 			wallet_address = EXCLUDED.wallet_address,
-			public_id = NULL
+			public_id = NULL,
+			is_service = true
 	`,
 		systemUserID,
-		"__system__",
+		"autoguy",
 		"system@gomo6.local",
 		string(hashedPassword),
 		systemDomain,

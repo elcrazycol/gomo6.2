@@ -4,15 +4,20 @@ import (
 	"database/sql"
 	"encoding/json"
 	"strconv"
+	"strings"
 
 	"github.com/gomo6/backend/internal/achievements"
 	"github.com/gomo6/backend/internal/models"
 	"github.com/gomo6/backend/internal/notifications"
 )
 
-// AutoBadgeActor is the friendly system-bot handle shown as the granter of
-// automatically earned profile badges (our answer to WPD's AutoJanny).
-const AutoBadgeActor = "autoguy"
+// AutoBadgeActor is the friendly system-bot display handle shown as the
+// granter of automatically earned profile badges (our answer to WPD's
+// AutoJanny). It maps to the real system user row @autoguy.
+const AutoBadgeActor = "AutoGuy"
+
+// AutoBadgeUsername is the login/username of that real system user row.
+const AutoBadgeUsername = "autoguy"
 
 // AchievementNotifier turns milestone level-ups and automatic award grants
 // into in-app notifications (rows in the notifications panel — no toasts). It
@@ -69,6 +74,19 @@ FROM achievements WHERE group_key = $1`, key).
 	return description, icon, imageURL, perks
 }
 
+// actorID resolves a username to the real users row id used for the actor
+// avatar/username link in notifications. Nil when the DB or the user is absent.
+func (n *AchievementNotifier) actorID(username string) *string {
+	if n == nil || n.db == nil || username == "" {
+		return nil
+	}
+	var id string
+	if err := n.db.QueryRow(`SELECT id FROM users WHERE username = $1`, username).Scan(&id); err != nil {
+		return nil
+	}
+	return &id
+}
+
 // NotifyAwardGranted writes a rich "badge_granted" notification carrying the
 // badge key, title/description, art and perks. It implements
 // achievements.AwardNotifier; the auto-award engine calls it only for newly
@@ -78,14 +96,19 @@ func (n *AchievementNotifier) NotifyAwardGranted(userID, awardKey, actor, title 
 		return
 	}
 	desc, icon, imageURL, perks := n.badgeDetails(awardKey, 1)
-	if actor == "" {
-		actor = AutoBadgeActor
+	actorUsername := actor
+	displayActor := actor
+	auto := actor == "" || strings.EqualFold(actor, "autoguy") || strings.EqualFold(actor, AutoBadgeActor)
+	if auto {
+		actorUsername = AutoBadgeUsername
+		displayActor = AutoBadgeActor
 	}
 	_, _ = n.svc.CreateNotification(notifications.CreateParams{
 		RecipientID: userID,
 		Type:        "badge_granted",
+		ActorID:     n.actorID(actorUsername),
 		Params: &models.NotificationParams{
-			Actor:            actor,
+			Actor:            displayActor,
 			AwardKey:         awardKey,
 			AwardTitle:       title,
 			BadgeKey:         awardKey,
@@ -94,7 +117,7 @@ func (n *AchievementNotifier) NotifyAwardGranted(userID, awardKey, actor, title 
 			BadgeIcon:        icon,
 			BadgeImageURL:    imageURL,
 			Perks:            perks,
-			BadgeAuto:        actor == AutoBadgeActor,
+			BadgeAuto:        auto,
 		},
 	})
 }
@@ -111,6 +134,7 @@ func (n *AchievementNotifier) NotifyMilestone(userID string, g *achievements.Gro
 		_, _ = n.svc.CreateNotification(notifications.CreateParams{
 			RecipientID: userID,
 			Type:        "badge_granted",
+			ActorID:     n.actorID(AutoBadgeUsername),
 			Params: &models.NotificationParams{
 				Actor:         AutoBadgeActor,
 				GroupKey:      g.Key,
