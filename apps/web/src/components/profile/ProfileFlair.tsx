@@ -1,6 +1,5 @@
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
@@ -58,8 +57,9 @@ export interface ProfileFlairProps {
 }
 
 /**
- * Compact tagline pill shown directly underneath `@username · онлайн` and above
- * the profile action buttons. Renders nothing when empty or hidden by privacy.
+ * Plain tagline text shown directly underneath `@username · онлайн` and above
+ * the profile action buttons — no bubble/pill chrome, just the text. Renders
+ * nothing when empty or hidden by privacy.
  */
 export function ProfileFlair({
   flair,
@@ -70,10 +70,11 @@ export function ProfileFlair({
   const text = normalizeFlairText(flair);
   if (!text) return null;
 
-  const pillClasses = cn(
-    "inline-block max-w-[min(100%,30rem)] rounded-2xl border border-border/65 bg-muted/50 px-3 py-1 text-[13px] font-medium leading-snug text-foreground/90 [overflow-wrap:anywhere]",
+  const textClasses = cn(
+    "inline-block max-w-[min(100%,32rem)] bg-transparent p-0 text-[14px] sm:text-[15px] leading-snug text-muted-foreground [overflow-wrap:anywhere]",
     centered ? "text-center" : "text-left",
-    onClick && "cursor-pointer transition-colors hover:border-primary/40 hover:bg-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+    onClick &&
+      "cursor-pointer transition-colors hover:text-foreground focus-visible:outline-none focus-visible:underline",
     className,
   );
 
@@ -84,7 +85,7 @@ export function ProfileFlair({
         dir="auto"
         data-testid="profile-flair"
         onClick={onClick}
-        className={pillClasses}
+        className={textClasses}
       >
         {text}
       </button>
@@ -95,7 +96,7 @@ export function ProfileFlair({
     <div
       dir="auto"
       data-testid="profile-flair"
-      className={pillClasses}
+      className={textClasses}
     >
       {text}
     </div>
@@ -122,20 +123,25 @@ export function ProfileFlairField({
 
   return (
     <div>
-      <div className="mb-1.5 flex items-center justify-between gap-2">
-        <Label htmlFor={inputId}>{t("profile.flair")}</Label>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <Label
+          htmlFor={inputId}
+          className="text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground"
+        >
+          {t("profile.flair")}
+        </Label>
         <span
           data-testid="profile-flair-counter"
           className={cn(
-            "text-xs tabular-nums transition-colors",
-            atLimit ? "font-medium text-primary" : "text-muted-foreground",
+            "text-[11px] tabular-nums transition-colors",
+            atLimit ? "font-medium text-primary" : "text-muted-foreground/70",
           )}
         >
           {count}/{FLAIR_MAX_LENGTH}
         </span>
       </div>
       <div className="relative">
-        <Input
+        <input
           id={inputId}
           type="text"
           dir="auto"
@@ -150,7 +156,10 @@ export function ProfileFlairField({
           }}
           placeholder={t("profile.flairPlaceholder")}
           aria-label={t("profile.flair")}
-          className={cn(value.length > 0 && "pr-9")}
+          className={cn(
+            "h-9 w-full border-0 border-b border-transparent bg-transparent px-0 py-1 text-[15px] leading-relaxed text-foreground outline-none ring-0 shadow-none transition-colors placeholder:text-muted-foreground/45 hover:border-border/40 focus:border-border/70",
+            value.length > 0 && "pr-7",
+          )}
         />
         {value.length > 0 && (
           <button
@@ -158,7 +167,7 @@ export function ProfileFlairField({
             onClick={() => onChange("")}
             title={t("profile.flairClear")}
             aria-label={t("profile.flairClear")}
-            className="absolute right-2 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="absolute right-0 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center text-muted-foreground/60 transition-colors hover:text-foreground focus-visible:text-foreground focus-visible:outline-none"
           >
             <X className="h-3.5 w-3.5" />
           </button>
