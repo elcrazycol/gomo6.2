@@ -42,6 +42,7 @@ func (h *Engine) handleUserAwardsGet(c *gin.Context) {
 
 	rows, err := h.db.Query(`
 SELECT ua.id, ua.user_id, ua.award_key, ua.awarded_by, ua.reason, ua.awarded_at,
+  ua.evidence_url,
   au.username AS awarded_by_username,
   COALESCE(
     json_build_object(
@@ -55,7 +56,9 @@ SELECT ua.id, ua.user_id, ua.award_key, ua.awarded_by, ua.reason, ua.awarded_at,
       'origin', COALESCE(a.origin, 'code'),
       'image_url', a.image_url,
       'level_images', COALESCE(a.level_images, '{}'::jsonb),
-      'owner_share', COALESCE(a.owner_share, '{}'::jsonb)
+      'owner_share', COALESCE(a.owner_share, '{}'::jsonb),
+      'sort_order', COALESCE(a.sort_order, 0),
+      'perks', COALESCE(a.perks, '{}'::jsonb)
     ),
     '{}'::json
   ) AS award

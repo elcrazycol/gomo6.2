@@ -115,6 +115,7 @@ SELECT a.group_key, COALESCE(a.title, a.name, ''), COALESCE(a.category, ''),
 FROM achievements a
 LEFT JOIN user_achievements ua ON ua.achievement_id = a.id AND ua.user_id = $1
 WHERE a.origin = 'code' AND COALESCE(a.kind, 'milestone') = 'milestone'
+  AND COALESCE(a.profile_badge, FALSE) = FALSE
 ORDER BY a.sort_order, a.group_key`, targetID)
 	if qerr != nil {
 		httpx.ServerError(c, "handler error", qerr)
@@ -229,7 +230,7 @@ func recalcOwes(already, current []achievements.Reward) bool {
 func (h *QuestsHandler) catalogUpdatedAt() string {
 	var ts string
 	if err := h.db.QueryRow(
-		"SELECT COALESCE(MAX(updated_at)::text, '') FROM achievements WHERE origin = 'code'").Scan(&ts); err != nil {
+		"SELECT COALESCE(MAX(updated_at)::text, '') FROM achievements WHERE origin = 'code' AND COALESCE(profile_badge, FALSE) = FALSE").Scan(&ts); err != nil {
 		return ""
 	}
 	return ts

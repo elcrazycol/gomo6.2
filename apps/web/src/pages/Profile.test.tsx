@@ -146,11 +146,11 @@ describe("Profile", () => {
           }),
         });
       }
-      if (url.includes("/api/v1/privacy_settings")) {
+      if (url.includes("/api/v1/users/") && url.includes("/privacy")) {
         return Promise.resolve({
           ok: true,
           json: () => Promise.resolve({
-            data: [{ show_last_seen: true, show_online_status: true, show_profile_wall: true, allow_wall_posts_from_others: true, show_threads_tab: true, show_profile_stats: false }],
+            data: { show_last_seen: true, show_online_status: true, show_profile_wall: true, allow_wall_posts_from_others: true, wall_posts_policy: "everyone", show_threads_tab: true, show_profile_stats: false },
           }),
         });
       }
@@ -413,7 +413,7 @@ describe("Profile", () => {
   });
 
   it("fetches the owner's visibility flags from the public privacy endpoint for a foreign profile", async () => {
-    setupForeignPrivateProfile();
+    setupForeignPrivateProfile({ private_hide_wall: true });
     renderWithProviders(<ProfileComponent />);
 
     // The wall tab renders once the friendship/privacy check resolves.
@@ -433,7 +433,7 @@ describe("Profile", () => {
   });
 
   it("keeps the wall tab (with a private notice) and hides sections per privacy settings for a non-friend on a private profile", async () => {
-    setupForeignPrivateProfile();
+    setupForeignPrivateProfile({ private_hide_wall: true });
     renderWithProviders(<ProfileComponent />);
 
     // The wall tab appears once the friendship/privacy check resolves; the
@@ -506,7 +506,7 @@ describe("Profile", () => {
 
   it("shows the subscription tab when the owner keeps it visible on a private profile", async () => {
     // Override privacy: lists NOT hidden → the tab must appear.
-    setupForeignPrivateProfile({ private_hide_friends: false });
+    setupForeignPrivateProfile({ private_hide_friends: false, private_hide_wall: true });
 
     renderWithProviders(<ProfileComponent />);
 

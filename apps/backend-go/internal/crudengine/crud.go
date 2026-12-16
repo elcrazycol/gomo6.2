@@ -281,17 +281,28 @@ func (h *Engine) enforcePostOwnership(c *gin.Context, tableName string, data map
 			if !h.enforceWallTargetPrivacy(c, tableName, data, userID) {
 				return false
 			}
-			var allowed bool
-			err := h.db.QueryRowContext(c.Request.Context(),
-				`SELECT COALESCE(allow_wall_posts_from_others, true) FROM privacy_settings WHERE user_id = $1`,
-				wallOwner).Scan(&allowed)
+			// v2 wall_posts_policy is an audience (everyone / friends / nobody),
+			// with the legacy allow_wall_posts_from_others column as fallback.
+			var policy string
+			var friends bool
+			err := h.db.QueryRowContext(c.Request.Context(), `
+				SELECT COALESCE(ps.visibility->>'wall_posts_policy',
+					CASE WHEN COALESCE(ps.allow_wall_posts_from_others, true) THEN 'everyone' ELSE 'nobody' END),
+					EXISTS(
+						SELECT 1 FROM friendships f
+						WHERE (f.user1_id = $1 AND f.user2_id = $2)
+						   OR (f.user1_id = $2 AND f.user2_id = $1)
+					)
+				FROM users u
+				LEFT JOIN privacy_settings ps ON ps.user_id = u.id
+				WHERE u.id = $1`,
+				wallOwner, userID).Scan(&policy, &friends)
 			if err != nil && err != sql.ErrNoRows {
 				httpx.ServerError(c, "check wall privacy", err)
 				return false
 			}
-			if err == sql.ErrNoRows {
-				allowed = true
-			}
+			allowed := err == sql.ErrNoRows || policy == "everyone" ||
+				(policy == "friends" && friends)
 			if !allowed {
 				c.JSON(http.StatusForbidden, models.ErrorResponse("This user does not allow wall posts from others"))
 				return false
@@ -363,17 +374,23 @@ func enforceWallWriteScope(c *gin.Context, tableName string, clauses []string, a
 // afterWrite runs the shared post-write sequence for every method, with the
 // per-table behavior declared in the registry:
 //
-//  1. the registry AfterWrite hook — wall notifications, WebSocket broadcasts,
+//  1. cache invalidation for the written row — BEFORE any realtime broadcast,
+//     so a client that reacts to the broadcast by refetching can never race
+//     ahead of the invalidation and read the previous version from Redis;
+//  2. the registry AfterWrite hook — wall notifications, WebSocket broadcasts,
 //     unified profile stats and dependent-cache invalidations;
-//  2. achievement events (POST only — handlePut/handleDelete never emitted
+//  3. achievement events (POST only — handlePut/handleDelete never emitted
 //     them, and this template preserves that contract);
-//  3. cache invalidation for the written row (registry InvalidateCache hook
-//     or the generic table invalidation);
 //  4. the enriched wall response for wall tables (registry EnrichedResponse),
 //     which replaces the raw row with the author embed + interaction counts;
 //  5. the default SuccessResponse.
 func (h *Engine) afterWrite(c *gin.Context, tableName, method string, result map[string]interface{}) {
 	meta := GenericTableByName(tableName)
+
+	// Invalidate cache for the written row first: broadcasts below (WS
+	// profile_updated, wall events) make clients refetch immediately, and the
+	// refetch must not hit a stale cached response.
+	h.invalidateCacheForTableResult(c, tableName, result)
 
 	if meta != nil && meta.AfterWrite != nil {
 		meta.AfterWrite(h, c, method, result)
@@ -384,9 +401,6 @@ func (h *Engine) afterWrite(c *gin.Context, tableName, method string, result map
 	if method == "POST" {
 		h.emitAchievementEvents(tableName, result)
 	}
-
-	// Invalidate cache for the written row.
-	h.invalidateCacheForTableResult(c, tableName, result)
 
 	// Product-level counter (only content tables are counted).
 	metrics.App.TableCreated(tableName)

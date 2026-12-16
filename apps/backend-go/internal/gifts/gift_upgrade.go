@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gomo6/backend/internal/achievements"
 	"github.com/gomo6/backend/internal/cache"
 	"github.com/gomo6/backend/internal/httpx"
 	"github.com/gomo6/backend/internal/models"
@@ -190,6 +191,8 @@ func (h *GiftsHandler) performGiftUpgrade(userID, giftRecordID string) (*models.
 	if err := tx.Commit(); err != nil {
 		return nil, &upgradeFailure{http.StatusInternalServerError, "Failed to complete upgrade"}
 	}
+
+	achievements.EmitAchievement(h.achEngine, userID, achievements.EventGiftUpgraded)
 
 	return &models.GiftUpgradeResponse{
 		GiftRecordID:       giftRecordID,

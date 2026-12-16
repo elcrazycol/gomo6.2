@@ -10,34 +10,31 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// privacySettingsRowColumns mirrors the SELECT column order used by
-// GetUserPrivacy (see privacy.go): the 8 private flags plus the display and
-// stats toggles.
-var privacySettingsRowColumns = []string{
+// privacyConfigRowColumns mirrors GetUserVisibilityConfig's SELECT: preset,
+// anonymous_mode, visibility, show_online_status + the 8 legacy flags.
+var privacyConfigRowColumns = []string{
+	"preset", "anonymous_mode", "visibility", "show_online_status",
 	"private_profile", "private_hide_avatar", "private_hide_wall",
 	"private_hide_threads", "private_hide_stats", "private_hide_friends",
 	"private_hide_gifts", "private_hide_achievements",
-	"show_profile_wall", "allow_wall_posts_from_others",
-	"show_profile_stats", "show_detailed_stats", "show_last_seen",
-	"stats_visibility",
-} // fullPrivacyRow builds a 16-column row for the GetUserPrivacy SQL. Values
-// default to the same COALESCE defaults the query applies.
-func fullPrivacyRow(mut func(*[]driver.Value)) []driver.Value {
+}
+
+// privacyConfigRow builds a config row with legacy flags matching the old
+// defaults (private profile, hidden threads/friends/gifts/achievements).
+func privacyConfigRow(mut func(*[]driver.Value)) []driver.Value {
 	row := []driver.Value{
-		true,         // private_profile
-		false,        // private_hide_avatar
-		false,        // private_hide_wall
-		true,         // private_hide_threads
-		false,        // private_hide_stats
-		true,         // private_hide_friends
-		true,         // private_hide_gifts
-		true,         // private_hide_achievements
-		true,         // show_profile_wall
-		true,         // allow_wall_posts_from_others
-		false,        // show_profile_stats
-		false,        // show_detailed_stats
-		true,         // show_last_seen
-		[]byte("{}"), // stats_visibility (jsonb arrives as []byte from the driver)
+		"custom",
+		false,
+		[]byte(`{}`),
+		true,
+		true,  // private_profile
+		false, // private_hide_avatar
+		false, // private_hide_wall
+		true,  // private_hide_threads
+		false, // private_hide_stats
+		true,  // private_hide_friends
+		true,  // private_hide_gifts
+		true,  // private_hide_achievements
 	}
 	if mut != nil {
 		mut(&row)
@@ -62,11 +59,11 @@ func setupPrivacyHandler(t *testing.T) (*PrivacyHandler, sqlmock.Sqlmock) {
 	return NewPrivacyHandler(db), mock
 }
 
-// expectPrivacySettingsQuery registers the GetUserPrivacy SQL expectation and
-// returns the sqlmock.Sqlmock for chaining WillReturnRows.
+// expectPrivacySettingsQuery registers the GetUserVisibilityConfig query and
+// returns a row builder for it.
 func expectPrivacySettingsQuery(mock sqlmock.Sqlmock, userID string) *sqlmock.Rows {
-	r := sqlmock.NewRows(privacySettingsRowColumns)
-	mock.ExpectQuery(`SELECT COALESCE\(private_profile, false\).*FROM privacy_settings WHERE user_id = \$1`).
+	r := sqlmock.NewRows(privacyConfigRowColumns)
+	mock.ExpectQuery(`SELECT COALESCE\(preset, 'public'\).*FROM privacy_settings WHERE user_id = \$1`).
 		WithArgs(userID).
 		WillReturnRows(r)
 	return r
@@ -83,9 +80,9 @@ func TestGetUserPrivacy_PrivateProfile(t *testing.T) {
 	h, mock := setupPrivacyHandler(t)
 
 	expectPrivacySettingsQuery(mock, testPrivacyTargetID).
-		AddRow(fullPrivacyRow(func(row *[]driver.Value) {
-			(*row)[10] = true // show_profile_stats
-			(*row)[11] = true // show_detailed_stats
+		AddRow(privacyConfigRow(func(row *[]driver.Value) {
+			(*row)[0] = "custom"
+			(*row)[2] = []byte(`{"show_detailed_stats":true}`)
 		})...)
 
 	c, w := newGETContextWithParams("/api/v1/users/"+testPrivacyTargetID+"/privacy", nil, map[string]string{"id": testPrivacyTargetID})
@@ -105,17 +102,17 @@ func TestGetUserPrivacy_PrivateProfile(t *testing.T) {
 	if !resp.Data.PrivateProfile {
 		t.Error("expected private_profile=true")
 	}
-	if resp.Data.PrivateHideAvatar {
-		t.Error("expected private_hide_avatar=false")
+	if !resp.Data.PrivateHideAvatar {
+		t.Error("expected private_hide_avatar=true (legacy private profile folds avatar_visibility→friends)")
 	}
-	if resp.Data.PrivateHideWall {
-		t.Error("expected private_hide_wall=false")
+	if !resp.Data.PrivateHideWall {
+		t.Error("expected private_hide_wall=true (legacy private profile folds wall_visibility→friends)")
 	}
 	if !resp.Data.PrivateHideThreads {
 		t.Error("expected private_hide_threads=true")
 	}
-	if resp.Data.PrivateHideStats {
-		t.Error("expected private_hide_stats=false")
+	if !resp.Data.PrivateHideStats {
+		t.Error("expected private_hide_stats=true (legacy private profile folds stats_visibility→friends)")
 	}
 	if !resp.Data.PrivateHideFriends {
 		t.Error("expected private_hide_friends=true")
@@ -140,7 +137,10 @@ func TestGetUserPrivacy_PrivateProfile(t *testing.T) {
 func TestGetUserPrivacy_NoRow_PublicDefaults(t *testing.T) {
 	h, mock := setupPrivacyHandler(t)
 
-	expectPrivacySettingsQuery(mock, testPrivacyTargetID)
+	expectPrivacySettingsQuery(mock, testPrivacyTargetID).AddRow(
+		"public", false, []byte(`{}`), true,
+		false, false, false, false, false, false, false, false,
+	)
 
 	c, w := newGETContextWithParams("/api/v1/users/"+testPrivacyTargetID+"/privacy", nil, map[string]string{"id": testPrivacyTargetID})
 	h.GetUserPrivacy(c)

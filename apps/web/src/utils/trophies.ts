@@ -41,6 +41,8 @@ export interface AchievementLevel {
   name?: string;
   /** Legacy plain-text description. */
   description?: string;
+  /** Per-level permanent badge perks (overrides the group-level perks). */
+  perks?: Record<string, unknown>;
 }
 
 /** Normalized milestone/trophy entry (auto). */
@@ -63,6 +65,12 @@ export interface AchievementData {
   level_images?: Record<string, string>;
   /** Share of active owners per level, in percent: `{ "1": 3.42, "2": 1.1 }`. */
   owner_share?: Record<string, number>;
+  /** Catalog order (progression grouping on the badge wall). */
+  sort_order?: number;
+  /** True for WPD-style collectibles; false for quest milestones. */
+  profile_badge?: boolean;
+  /** Optional permanent badge perks (`award_discount_pct`, …). */
+  perks?: Record<string, unknown> | null;
   level?: number;
   maxLevel?: number;
   max_level?: number;
@@ -90,6 +98,9 @@ export interface UserAchievementRaw {
     image_url?: string | null;
     level_images?: Record<string, string>;
     owner_share?: Record<string, number>;
+    sort_order?: number;
+    profile_badge?: boolean;
+    perks?: Record<string, unknown> | null;
     levels?: AchievementLevel[];
   };
 }
@@ -103,6 +114,7 @@ export interface UserAwardRaw {
   reason?: string;
   awarded_at: string;
   awarded_by_username?: string | null;
+  evidence_url?: string | null;
   award?: {
     id?: string;
     group_key?: string;
@@ -115,6 +127,8 @@ export interface UserAwardRaw {
     image_url?: string | null;
     level_images?: Record<string, string>;
     owner_share?: Record<string, number>;
+    sort_order?: number;
+    perks?: Record<string, unknown> | null;
   } | null;
 }
 
@@ -135,6 +149,9 @@ export interface UserAward {
   imageUrl?: string | null;
   levelImages?: Record<string, string>;
   ownerShare?: Record<string, number>;
+  sortOrder?: number;
+  perks?: Record<string, unknown>;
+  evidenceUrl?: string | null;
 }
 
 /**
@@ -152,6 +169,8 @@ export interface Trophy {
   icon: string;
   /** Resolved artwork URL (per-level → group image → registry → null). */
   artUrl: string | null;
+  /** Artwork uploaded by staff (DB `level_images` / `image_url`), if any. */
+  customArtUrl?: string | null;
   level: number;
   maxLevel: number;
   /** i18n key for the current level name (milestones). */
@@ -168,10 +187,15 @@ export interface Trophy {
   ownerShare: number | null;
   tier: TrophyTier;
   unlockedAt?: string;
-  /** Award-only: who granted it, why, and when. */
+  /** Catalog progression order (lower comes first on the badge wall). */
+  sortOrder?: number;
+  /** Optional permanent badge perks (`award_discount_pct`, …). */
+  perks?: Record<string, unknown>;
+  /** Award-only: who granted it, why, when and an optional proof link. */
   grantedByUsername?: string | null;
   reason?: string;
   grantedAt?: string;
+  evidenceUrl?: string | null;
 }
 
 /** Minimal translator signature; matches the i18next `t` we pass in. */
@@ -211,6 +235,9 @@ export function mapUserAchievementRaw(ua: UserAchievementRaw): AchievementData {
     image_url: a.image_url ?? null,
     level_images: a.level_images || {},
     owner_share: a.owner_share || {},
+    sort_order: a.sort_order ?? 0,
+    profile_badge: a.profile_badge ?? false,
+    perks: a.perks || undefined,
     level: currentLevel,
     current_level: currentLevel,
     maxLevel: levels.length || 1,
@@ -240,6 +267,9 @@ export function mapUserAwardRaw(ua: UserAwardRaw): UserAward {
     imageUrl: a.image_url ?? null,
     levelImages: a.level_images || {},
     ownerShare: a.owner_share || {},
+    sortOrder: a.sort_order ?? 0,
+    perks: a.perks || undefined,
+    evidenceUrl: ua.evidence_url ?? null,
   };
 }
 
@@ -262,6 +292,19 @@ export function trophyArt(
   }
   if (imageUrl) return imageUrl;
   return getTrophyArt(groupKey, level);
+}
+
+/** DB-stored (admin-uploaded) artwork only — excludes the bundled fallback. */
+export function uploadedTrophyArt(
+  level: number,
+  levelImages?: Record<string, string> | null,
+  imageUrl?: string | null,
+): string | null {
+  if (level > 0) {
+    const perLevel = levelImages?.[String(level)];
+    if (perLevel) return perLevel;
+  }
+  return imageUrl || null;
 }
 
 /** Owner share (percent) for a level, or null when unknown/not computed yet. */
@@ -301,30 +344,41 @@ export function compareTrophiesRarestFirst(a: Trophy, b: Trophy): number {
   return (b.unlockedAt ?? "").localeCompare(a.unlockedAt ?? "");
 }
 
-/** Build a trophy from an unlocked milestone. */
-export function trophyFromAchievement(a: AchievementData): Trophy {
-  const level = a.level ?? a.current_level ?? 0;
+/** Build a trophy for one concrete milestone level. */
+export function trophyFromAchievementLevel(
+  a: AchievementData,
+  level: number,
+  keyOverride?: string,
+): Trophy {
   const levelDef = level > 0 ? a.levels?.[level - 1] : undefined;
   const groupKey = a.group_key ?? "";
   const share = ownerShareFor(a.owner_share, level);
   return {
-    key: `a:${a.id}`,
+    key: keyOverride ?? `a:${a.id}`,
     kind: "milestone",
     groupKey,
     achievementId: a.id,
     icon: a.icon,
     artUrl: trophyArt(groupKey, level, a.level_images, a.image_url),
+    customArtUrl: uploadedTrophyArt(level, a.level_images, a.image_url),
     level,
     maxLevel: a.maxLevel ?? a.max_level ?? a.levels?.length ?? 1,
     nameKey: levelDef?.name_key,
     titleKey: a.title,
-    name: a.name,
+    name: levelDef?.name || a.name,
     descriptionKey: levelDef?.description_key,
-    description: a.description,
+    description: levelDef?.description || a.description,
     ownerShare: share,
     tier: trophyTier(share),
     unlockedAt: a.unlocked_at,
+    sortOrder: a.sort_order,
+    perks: (levelDef?.perks && Object.keys(levelDef.perks).length > 0 ? levelDef.perks : a.perks) || undefined,
   };
+}
+
+/** Build a trophy from an unlocked milestone at its current level. */
+export function trophyFromAchievement(a: AchievementData): Trophy {
+  return trophyFromAchievementLevel(a, a.level ?? a.current_level ?? 0);
 }
 
 /** Build a trophy from an active hand-granted award. */
@@ -337,6 +391,7 @@ export function trophyFromAward(w: UserAward): Trophy {
     awardId: w.id,
     icon: w.icon,
     artUrl: trophyArt(w.awardKey, 1, w.levelImages, w.imageUrl),
+    customArtUrl: uploadedTrophyArt(1, w.levelImages, w.imageUrl),
     level: 1,
     maxLevel: 1,
     titleKey: w.title,
@@ -345,10 +400,70 @@ export function trophyFromAward(w: UserAward): Trophy {
     ownerShare: share,
     tier: trophyTier(share),
     unlockedAt: w.awardedAt,
+    sortOrder: w.sortOrder,
+    perks: w.perks,
     grantedByUsername: w.awardedByUsername,
     reason: w.reason,
     grantedAt: w.awardedAt,
+    evidenceUrl: w.evidenceUrl,
   };
+}
+
+/**
+ * Stable profile reference for a badge, persisted in
+ * `profile_customization.featured_badge`:
+ * `milestone:<group_key>:<level>` or `award:<user_award_id>`.
+ */
+export function badgeRef(trophy: Trophy): string {
+  if (trophy.kind === "award") {
+    return `award:${trophy.awardId ?? trophy.key.replace(/^w:/, "")}`;
+  }
+  return `milestone:${trophy.groupKey || trophy.achievementId || ""}:${trophy.level}`;
+}
+
+/** Pick the pinned featured badge, falling back to the first earned badge. */
+export function pickFeaturedBadge(badges: Trophy[], featuredBadge?: string | null): Trophy | null {
+  if (badges.length === 0 || !featuredBadge) return null;
+  return badges.find((b) => badgeRef(b) === featuredBadge) ?? null;
+}
+
+/**
+ * Flatten a profile's unlocked milestones into one tile per earned level
+ * (level 1..current_level) and merge in hand-granted awards — the WPD-style
+ * badge wall. Duplicate-level tiles get unique keys and level-specific text/art.
+ */
+export function buildBadgeWall(milestones: AchievementData[], awards: UserAward[]): Trophy[] {
+  const milestoneBadges: Trophy[] = [];
+  for (const a of milestones) {
+    if (a.locked) continue;
+    // Quest ladders stay on the quests page; the profile wall shows only the
+    // separate WPD-style badge catalog.
+    if (!a.profile_badge) continue;
+    const current = a.level ?? a.current_level ?? 0;
+    if (current <= 0) continue;
+    for (let level = 1; level <= current; level++) {
+      milestoneBadges.push(trophyFromAchievementLevel(a, level, `a:${a.id}:${level}`));
+    }
+  }
+  // Progression order: catalog groups by sort_order, and within a ladder the
+  // levels go 1 → 2 → 3… (First steps 1..9, then each main track). Hand-granted
+  // awards follow as a separate prestige block.
+  milestoneBadges.sort((a, b) => {
+    const orderA = a.sortOrder ?? Number.MAX_SAFE_INTEGER;
+    const orderB = b.sortOrder ?? Number.MAX_SAFE_INTEGER;
+    if (orderA !== orderB) return orderA - orderB;
+    if (a.groupKey !== b.groupKey) return a.groupKey.localeCompare(b.groupKey);
+    return a.level - b.level;
+  });
+  const awardBadges = awards
+    .map(trophyFromAward)
+    .sort((a, b) => {
+      const orderA = a.sortOrder || Number.MAX_SAFE_INTEGER;
+      const orderB = b.sortOrder || Number.MAX_SAFE_INTEGER;
+      if (orderA !== orderB) return orderA - orderB;
+      return (a.unlockedAt ?? "").localeCompare(b.unlockedAt ?? "");
+    });
+  return [...milestoneBadges, ...awardBadges];
 }
 
 /** Merge unlocked milestones and active awards into one rarest-first list. */

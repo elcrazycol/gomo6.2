@@ -106,6 +106,34 @@ func TestSanitizeProfileBadgeText(t *testing.T) {
 	}
 }
 
+func TestSanitizeFeaturedBadge(t *testing.T) {
+	valid := []string{
+		"milestone:entries:1",
+		"milestone:likes_received:12",
+		"award:11111111-2222-3333-4444-555555555555",
+	}
+	for _, in := range valid {
+		if got := SanitizeFeaturedBadge(in); got != in {
+			t.Errorf("SanitizeFeaturedBadge(%q) = %q, want unchanged", in, got)
+		}
+	}
+	invalid := []string{
+		"",
+		"entries:1",
+		"milestone:Entries:1",
+		"milestone:entries:0",
+		"milestone:entries:abc",
+		"award:not-a-uuid",
+		"<script>alert(1)</script>",
+		"milestone:entries:1;DROP TABLE users",
+	}
+	for _, in := range invalid {
+		if got := SanitizeFeaturedBadge(in); got != "" {
+			t.Errorf("SanitizeFeaturedBadge(%q) = %q, want empty", in, got)
+		}
+	}
+}
+
 // ─── SanitizeProfileCustomizationRow (read path, legacy rows) ───────────────
 
 func TestSanitizeProfileCustomizationRow(t *testing.T) {

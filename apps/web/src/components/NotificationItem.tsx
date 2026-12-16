@@ -23,6 +23,7 @@ import {
 import type { Notification } from "@/integrations/api/client";
 import { UserAvatar } from "@/components/UserAvatar";
 import { NotificationThumb } from "@/components/NotificationThumb";
+import { BadgeNotificationCard } from "@/components/BadgeNotificationCard";
 import { useProfileCache } from "@/contexts/ProfileCacheContext";
 import { notificationLink, notificationTitle } from "@/utils/notifications";
 import { storageUrl } from "@/utils/storage";
@@ -48,6 +49,7 @@ const TYPE_STYLES: Record<string, TypeStyle> = {
   friend_mutual: { Icon: UserCheck, text: "text-emerald-500", bg: "bg-emerald-500/15" },
   gift_received: { Icon: Gift, text: "text-purple-500", bg: "bg-purple-500/15" },
   achievement_unlock: { Icon: Trophy, text: "text-amber-500", bg: "bg-amber-500/15" },
+  badge_granted: { Icon: Trophy, text: "text-amber-500", bg: "bg-amber-500/15" },
   award_granted: { Icon: Award, text: "text-amber-500", bg: "bg-amber-500/15" },
   award_revoked: { Icon: Undo2, text: "text-muted-foreground", bg: "bg-muted" },
   sanction: { Icon: Gavel, text: "text-destructive", bg: "bg-destructive/15" },
@@ -149,6 +151,10 @@ export const NotificationItem = ({ notification, threadSlug, onOpen, hideUnreadD
         <p className="mt-0.5 text-xs text-muted-foreground">
           {formatDistanceToNow(safeDate(notification.created_at), { locale: dateLocale, addSuffix: true })}
         </p>
+        {(notification.type === "badge_granted" ||
+          (notification.type === "award_granted" && (notification.params?.badge_key || notification.params?.award_key))) && (
+          <BadgeNotificationCard notification={notification} />
+        )}
       </div>
 
       {notification.related_wall_post_id || notification.related_post_id || notification.related_thread_id ? (

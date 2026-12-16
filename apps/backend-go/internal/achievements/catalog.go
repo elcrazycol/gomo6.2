@@ -62,6 +62,13 @@ const (
 	CategoryCommunity  Category = "community"
 	CategorySocial     Category = "social"
 	CategoryProfile    Category = "profile"
+	// Profile badge (WPD-style collectible) families.
+	CategoryTenure     Category = "tenure"
+	CategoryEconomy    Category = "economy"
+	CategoryCollection Category = "collection"
+	CategoryEvent      Category = "event"
+	CategoryMeta       Category = "meta"
+	CategorySecret     Category = "secret"
 )
 
 // Track selects the UI treatment. First-steps quests render as a checklist;
@@ -94,6 +101,12 @@ var validCategories = map[Category]struct{}{
 	CategoryCommunity:  {},
 	CategorySocial:     {},
 	CategoryProfile:    {},
+	CategoryTenure:     {},
+	CategoryEconomy:    {},
+	CategoryCollection: {},
+	CategoryEvent:      {},
+	CategoryMeta:       {},
+	CategorySecret:     {},
 }
 
 var validKinds = map[StatKind]struct{}{
@@ -111,6 +124,9 @@ type Level struct {
 	NameKey        string   `json:"name_key"`
 	DescriptionKey string   `json:"description_key"`
 	Rewards        []Reward `json:"rewards,omitempty"`
+	// Perks are the permanent badge perks of this concrete level (WPD-style
+	// discounts). They override the group-level Perks on the badge wall.
+	Perks map[string]interface{} `json:"perks,omitempty"`
 }
 
 // Group is one catalog entry: a milestone quest (auto) or an award (manual,
@@ -124,6 +140,13 @@ type Group struct {
 	Kind      Kind     `json:"kind"`
 	Origin    Origin   `json:"origin"`
 	SortOrder int      `json:"sort_order"`
+	// ProfileBadge marks a WPD-style collectible shown on the profile wall.
+	// Quest ladders keep this false and live on the quests page only.
+	ProfileBadge bool `json:"profile_badge,omitempty"`
+	// Secret badges stay hidden from the public catalog until owned.
+	Secret bool `json:"secret,omitempty"`
+	// Perks are permanent perks of this badge (`award_discount_pct`, …).
+	Perks map[string]interface{} `json:"perks,omitempty"`
 	// Milestone fields.
 	Type   Type     `json:"type,omitempty"`
 	Stat   StatKind `json:"stat,omitempty"`
@@ -131,6 +154,16 @@ type Group struct {
 	// Award fields (manual).
 	DescriptionKey string `json:"description_key,omitempty"`
 	ImageURL       string `json:"image_url,omitempty"`
+}
+
+// LevelPerks returns the effective permanent perks of one earned level.
+func (g *Group) LevelPerks(level int) map[string]interface{} {
+	if level > 0 && level <= len(g.Levels) {
+		if len(g.Levels[level-1].Perks) > 0 {
+			return g.Levels[level-1].Perks
+		}
+	}
+	return g.Perks
 }
 
 // IsOnboarding reports whether the group belongs to the first-steps checklist.

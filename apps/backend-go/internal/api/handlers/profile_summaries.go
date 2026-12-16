@@ -251,16 +251,21 @@ func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
 			custom := customizationByUser[summaries[i].ID]
 			vis := visibility[summaries[i].ID]
 			id := summaries[i].ID
-			if vis.Blocked || vis.AnonymousFor(viewerID, id) || !vis.AllowsFor(vis.Config.ProfileVisibility, viewerID, id) {
-				// Nothing to render for a profile the viewer cannot see.
+			if vis.Blocked || vis.AnonymousFor(viewerID, id) {
+				// A blocked/anonymous profile is an empty shell: no appearance.
 				custom = map[string]interface{}{}
 			} else if custom != nil {
-				if vis.HideAvatar || !vis.AllowsFor(vis.Config.BannerVisibility, viewerID, id) {
+				// Each appearance field follows its own v2 audience; a
+				// friends-only profile does not wipe a banner/theme/badge that
+				// was explicitly opened to everyone.
+				if !vis.AllowsFor(vis.Config.BannerVisibility, viewerID, id) {
 					delete(custom, "background_url")
 				}
 				if !vis.AllowsFor(vis.Config.BadgesVisibility, viewerID, id) {
 					delete(custom, "profile_badge_text")
 					delete(custom, "profile_badge_css")
+					delete(custom, "featured_badge")
+					delete(custom, "username_css")
 				}
 				if !vis.AllowsFor(vis.Config.ThemeVisibility, viewerID, id) {
 					delete(custom, "theme_enabled")

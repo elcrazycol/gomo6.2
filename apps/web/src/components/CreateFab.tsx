@@ -16,6 +16,12 @@ interface CreateFabProps {
    * MobileBottomNav.css so the button never slides under the bottom nav.
    */
   right?: string;
+  /**
+   * Render the button in-flow instead of as a fixed corner FAB — used when a
+   * caller places it inside its own fixed action bar (e.g. alongside the
+   * profile wall scroll button).
+   */
+  floating?: boolean;
   className?: string;
 }
 
@@ -29,14 +35,19 @@ export const CreateFab = ({
   label,
   active = false,
   right = "max(1rem, calc(50vw - 388px))",
+  floating = true,
   className = "",
 }: CreateFabProps) => {
   const prefersReducedMotion = useReducedMotion();
 
   return (
     <motion.div
-      className={`create-fab profile-wall-fab fixed z-40 ${className}`.trim()}
-      style={{ right }}
+      className={
+        floating
+          ? `create-fab profile-wall-fab fixed z-40 ${className}`.trim()
+          : `inline-flex ${className}`.trim()
+      }
+      style={floating ? { right } : undefined}
       {...hoverLift(prefersReducedMotion, 1.04)}
       {...pressFeedback(prefersReducedMotion, 0.9)}
       transition={springFor("snappy", prefersReducedMotion)}

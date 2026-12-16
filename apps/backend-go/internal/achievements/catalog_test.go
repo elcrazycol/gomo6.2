@@ -10,11 +10,11 @@ func TestDefaultCatalog_Valid(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Default() error: %v", err)
 	}
-	if cat.Len() != 24 {
-		t.Errorf("expected 24 groups, got %d", cat.Len())
+	if cat.Len() != 24+len(ProfileBadges()) {
+		t.Errorf("expected %d groups, got %d", 24+len(ProfileBadges()), cat.Len())
 	}
 
-	var onboarding, main int
+	var onboarding, main, badges int
 	seen := map[string]struct{}{}
 	for _, g := range cat.Groups() {
 		if _, dup := seen[g.Key]; dup {
@@ -24,8 +24,18 @@ func TestDefaultCatalog_Valid(t *testing.T) {
 		if !g.IsCode() {
 			t.Errorf("group %s: catalog entries must be origin=code", g.Key)
 		}
+		if g.ProfileBadge {
+			badges++
+			if g.IsAward() && g.DescriptionKey == "" {
+				t.Errorf("badge %s: manual award needs a description key", g.Key)
+			}
+			if !g.IsAward() && len(g.Levels) == 0 {
+				t.Errorf("badge %s: milestone badge needs levels", g.Key)
+			}
+			continue
+		}
 		if g.IsAward() {
-			t.Errorf("group %s: MVP catalog must not contain awards", g.Key)
+			t.Errorf("group %s: quest catalog must not contain awards", g.Key)
 		}
 		if g.IsOnboarding() {
 			onboarding++
@@ -34,7 +44,7 @@ func TestDefaultCatalog_Valid(t *testing.T) {
 		}
 		for _, lvl := range g.Levels {
 			if !lvl.HasClaimable() {
-				t.Errorf("group %s level %d: MVP levels must carry rewards", g.Key, lvl.Level)
+				t.Errorf("group %s level %d: quest levels must carry rewards", g.Key, lvl.Level)
 			}
 		}
 	}
@@ -43,6 +53,9 @@ func TestDefaultCatalog_Valid(t *testing.T) {
 	}
 	if main != 14 {
 		t.Errorf("expected 14 main-ladder groups, got %d", main)
+	}
+	if badges != len(ProfileBadges()) || badges < 30 {
+		t.Errorf("expected >= 30 profile badge groups, got %d", badges)
 	}
 }
 

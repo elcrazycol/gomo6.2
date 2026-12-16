@@ -314,12 +314,25 @@ func TestHasLiveConnections(t *testing.T) {
 // canAccessRoom — presence_<userID> ACL (same rules as now-playing)
 // =============================================================================
 
+// privacyConfigRows builds a GetUserVisibilityConfig result row.
+func privacyConfigRows(preset string, visibility string, showOnline bool, privateProfile bool) *sqlmock.Rows {
+	return sqlmock.NewRows([]string{
+		"preset", "anonymous_mode", "visibility", "show_online_status",
+		"private_profile", "private_hide_avatar", "private_hide_wall",
+		"private_hide_threads", "private_hide_stats", "private_hide_friends",
+		"private_hide_gifts", "private_hide_achievements",
+	}).AddRow(preset, false, []byte(visibility), showOnline,
+		privateProfile, false, false, false, false, false, false, false)
+}
+
+const privacyConfigRe = `SELECT COALESCE\(preset, 'public'\)`
+
 func TestCanAccessRoom_Presence_PublicProfile(t *testing.T) {
 	hub, mock := setupHubWithDB(t)
 
-	mock.ExpectQuery(`SELECT COALESCE\(private_profile, false\) FROM privacy_settings WHERE user_id = \$1`).
+	mock.ExpectQuery(privacyConfigRe).
 		WithArgs("user-a").
-		WillReturnRows(sqlmock.NewRows([]string{"private_profile"}).AddRow(false))
+		WillReturnRows(privacyConfigRows("public", "{}", true, false))
 
 	if !hub.canAccessRoom("user-b", "presence_user-a") {
 		t.Fatal("expected access to a public profile's presence room")
@@ -329,9 +342,9 @@ func TestCanAccessRoom_Presence_PublicProfile(t *testing.T) {
 func TestCanAccessRoom_Presence_PrivateProfile_StrangerDenied(t *testing.T) {
 	hub, mock := setupHubWithDB(t)
 
-	mock.ExpectQuery(`SELECT COALESCE\(private_profile, false\) FROM privacy_settings WHERE user_id = \$1`).
+	mock.ExpectQuery(privacyConfigRe).
 		WithArgs("user-a").
-		WillReturnRows(sqlmock.NewRows([]string{"private_profile"}).AddRow(true))
+		WillReturnRows(privacyConfigRows("custom", `{"online_visibility":"friends"}`, true, false))
 	mock.ExpectQuery(`SELECT EXISTS\(\s*SELECT 1 FROM friendships`).
 		WithArgs("user-b", "user-a").
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
@@ -344,9 +357,9 @@ func TestCanAccessRoom_Presence_PrivateProfile_StrangerDenied(t *testing.T) {
 func TestCanAccessRoom_Presence_PrivateProfile_FriendAllowed(t *testing.T) {
 	hub, mock := setupHubWithDB(t)
 
-	mock.ExpectQuery(`SELECT COALESCE\(private_profile, false\) FROM privacy_settings WHERE user_id = \$1`).
+	mock.ExpectQuery(privacyConfigRe).
 		WithArgs("user-a").
-		WillReturnRows(sqlmock.NewRows([]string{"private_profile"}).AddRow(true))
+		WillReturnRows(privacyConfigRows("custom", `{"online_visibility":"friends"}`, true, false))
 	mock.ExpectQuery(`SELECT EXISTS\(\s*SELECT 1 FROM friendships`).
 		WithArgs("user-b", "user-a").
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
@@ -366,7 +379,7 @@ func TestCanAccessRoom_Presence_OwnerAllowed(t *testing.T) {
 func TestCanAccessRoom_Presence_NoPrivacyRow_Allowed(t *testing.T) {
 	hub, mock := setupHubWithDB(t)
 
-	mock.ExpectQuery(`SELECT COALESCE\(private_profile, false\) FROM privacy_settings WHERE user_id = \$1`).
+	mock.ExpectQuery(privacyConfigRe).
 		WithArgs("user-a").
 		WillReturnError(sql.ErrNoRows)
 
@@ -378,7 +391,7 @@ func TestCanAccessRoom_Presence_NoPrivacyRow_Allowed(t *testing.T) {
 func TestCanAccessRoom_Presence_DBError_FailClosed(t *testing.T) {
 	hub, mock := setupHubWithDB(t)
 
-	mock.ExpectQuery(`SELECT COALESCE\(private_profile, false\) FROM privacy_settings WHERE user_id = \$1`).
+	mock.ExpectQuery(privacyConfigRe).
 		WithArgs("user-a").
 		WillReturnError(sqlmock.ErrCancelled)
 
@@ -405,9 +418,9 @@ func TestSendPresenceSnapshot_Online(t *testing.T) {
 
 	viewer := newTestClient(hub, "viewer", "Viewer")
 
-	mock.ExpectQuery(`SELECT COALESCE\(show_online_status, true\) FROM privacy_settings WHERE user_id = \$1`).
+	mock.ExpectQuery(privacyConfigRe).
 		WithArgs("user-42").
-		WillReturnRows(sqlmock.NewRows([]string{"show"}).AddRow(true))
+		WillReturnRows(privacyConfigRows("public", "{}", true, false))
 
 	hub.SendPresenceSnapshot(viewer, "user-42")
 
@@ -431,9 +444,9 @@ func TestSendPresenceSnapshot_PrivacyHidden(t *testing.T) {
 
 	viewer := newTestClient(hub, "viewer", "Viewer")
 
-	mock.ExpectQuery(`SELECT COALESCE\(show_online_status, true\) FROM privacy_settings WHERE user_id = \$1`).
+	mock.ExpectQuery(privacyConfigRe).
 		WithArgs("user-42").
-		WillReturnRows(sqlmock.NewRows([]string{"show"}).AddRow(false))
+		WillReturnRows(privacyConfigRows("custom", `{"online_visibility":"nobody","last_seen_visibility":"nobody"}`, false, false))
 
 	hub.SendPresenceSnapshot(viewer, "user-42")
 

@@ -289,6 +289,18 @@ func TestUnsubscribe_UnfollowsWithoutFriendship(t *testing.T) {
 	}
 }
 
+// friendsPrivacyConfigRows is a legacy private row whose friends visibility is
+// inherited as friends-only (hidden from non-friends).
+func friendsPrivacyConfigRows() *sqlmock.Rows {
+	return sqlmock.NewRows([]string{
+		"preset", "anonymous_mode", "visibility", "show_online_status",
+		"private_profile", "private_hide_avatar", "private_hide_wall",
+		"private_hide_threads", "private_hide_stats", "private_hide_friends",
+		"private_hide_gifts", "private_hide_achievements",
+	}).AddRow("custom", false, []byte("{}"), true,
+		true, false, false, false, false, true, false, false)
+}
+
 // ── GetFriends ───────────────────────────────────────────────────────────────
 
 func TestGetFriends_Success(t *testing.T) {
@@ -296,8 +308,6 @@ func TestGetFriends_Success(t *testing.T) {
 	claims := &auth.Claims{UserID: friendSender}
 
 	// GetPrivacySettings returns no row → defaults (public profile, no filtering)
-	mock.ExpectQuery("SELECT COALESCE\\(private_profile, false\\).*FROM privacy_settings").
-		WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery("SELECT \\s*f\\.id AS friendship_id").WillReturnRows(
 		sqlmock.NewRows([]string{"friendship_id", "friend_id", "username", "public_id", "display_name", "nickname_emoji_id", "avatar_url", "is_online"}).
 			AddRow("fs-1", friendReceiver, "bob", 42, "Bob", nil, "http://a/b.png", true),
@@ -323,12 +333,8 @@ func TestGetFriends_PrivateProfileHidesList(t *testing.T) {
 	handler, mock := setupFriendsHandler(t)
 	claims := &auth.Claims{UserID: friendSender}
 
-	mock.ExpectQuery("SELECT COALESCE\\(private_profile, false\\).*FROM privacy_settings").
-		WillReturnRows(sqlmock.NewRows([]string{
-			"private_profile", "private_hide_avatar", "private_hide_wall",
-			"private_hide_threads", "private_hide_stats", "private_hide_friends",
-			"private_hide_gifts", "private_hide_achievements",
-		}).AddRow(true, false, false, false, false, true, false, false))
+	mock.ExpectQuery("SELECT COALESCE\\(preset, 'public'\\)").
+		WillReturnRows(friendsPrivacyConfigRows())
 	mock.ExpectQuery("SELECT EXISTS\\(\\s*SELECT 1 FROM friendships").
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 
@@ -361,8 +367,6 @@ func TestGetSubscribers_Success(t *testing.T) {
 	handler, mock := setupFriendsHandler(t)
 	claims := &auth.Claims{UserID: friendReceiver}
 
-	mock.ExpectQuery("SELECT COALESCE\\(private_profile, false\\).*FROM privacy_settings").
-		WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery("JOIN profiles p ON p.id = s.subscriber_id").WillReturnRows(
 		sqlmock.NewRows([]string{"user_id", "username", "public_id", "display_name", "nickname_emoji_id", "avatar_url", "is_online", "is_friend", "created_at"}).
 			AddRow(friendSender, "alice", 10, "Alice", nil, nil, false, true, time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)),
@@ -384,12 +388,8 @@ func TestGetSubscribers_PrivateProfileHidesList(t *testing.T) {
 	handler, mock := setupFriendsHandler(t)
 	claims := &auth.Claims{UserID: friendSender}
 
-	mock.ExpectQuery("SELECT COALESCE\\(private_profile, false\\).*FROM privacy_settings").
-		WillReturnRows(sqlmock.NewRows([]string{
-			"private_profile", "private_hide_avatar", "private_hide_wall",
-			"private_hide_threads", "private_hide_stats", "private_hide_friends",
-			"private_hide_gifts", "private_hide_achievements",
-		}).AddRow(true, false, false, false, false, true, false, false))
+	mock.ExpectQuery("SELECT COALESCE\\(preset, 'public'\\)").
+		WillReturnRows(friendsPrivacyConfigRows())
 	mock.ExpectQuery("SELECT EXISTS\\(\\s*SELECT 1 FROM friendships").
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 
@@ -422,7 +422,7 @@ func TestGetSubscribers_InvalidUserIDParam(t *testing.T) {
 func TestGetSubscribers_GuestSeesPublicProfileList(t *testing.T) {
 	handler, mock := setupFriendsHandler(t)
 
-	mock.ExpectQuery("SELECT COALESCE\\(private_profile, false\\).*FROM privacy_settings").
+	mock.ExpectQuery("SELECT COALESCE\\(preset, 'public'\\)").
 		WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery("JOIN profiles p ON p.id = s.subscriber_id").WillReturnRows(
 		sqlmock.NewRows([]string{"user_id", "username", "public_id", "display_name", "nickname_emoji_id", "avatar_url", "is_online", "is_friend", "created_at"}).
@@ -443,12 +443,8 @@ func TestGetSubscribers_GuestSeesPublicProfileList(t *testing.T) {
 func TestGetSubscribers_GuestPrivateProfileHidden(t *testing.T) {
 	handler, mock := setupFriendsHandler(t)
 
-	mock.ExpectQuery("SELECT COALESCE\\(private_profile, false\\).*FROM privacy_settings").
-		WillReturnRows(sqlmock.NewRows([]string{
-			"private_profile", "private_hide_avatar", "private_hide_wall",
-			"private_hide_threads", "private_hide_stats", "private_hide_friends",
-			"private_hide_gifts", "private_hide_achievements",
-		}).AddRow(true, false, false, false, false, true, false, false))
+	mock.ExpectQuery("SELECT COALESCE\\(preset, 'public'\\)").
+		WillReturnRows(friendsPrivacyConfigRows())
 
 	c, w := newGETContextWithClaims("/api/v1/friends/subscribers", map[string]string{"user_id": friendReceiver}, nil)
 	handler.GetSubscribers(c)
@@ -476,8 +472,6 @@ func TestGetSubscriptions_Success(t *testing.T) {
 	handler, mock := setupFriendsHandler(t)
 	claims := &auth.Claims{UserID: friendSender}
 
-	mock.ExpectQuery("SELECT COALESCE\\(private_profile, false\\).*FROM privacy_settings").
-		WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery("JOIN profiles p ON p.id = s.target_id").WillReturnRows(
 		sqlmock.NewRows([]string{"user_id", "username", "public_id", "display_name", "nickname_emoji_id", "avatar_url", "is_online", "is_friend", "created_at"}).
 			AddRow(friendReceiver, "bob", 42, "Bob", nil, nil, true, false, time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)),

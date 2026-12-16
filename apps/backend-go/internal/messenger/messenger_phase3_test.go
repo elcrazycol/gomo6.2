@@ -72,7 +72,7 @@ func TestSendMessage_FriendsOnlyInboxAllowsFriend(t *testing.T) {
 	// allow_private_messages=false BUT they are mutual friends → allowed.
 	mock.ExpectQuery(`FROM user_blocks`).
 		WithArgs(testUser1, testUser2).
-		WillReturnRows(sqlmock.NewRows([]string{"blocked", "friends", "allow_dm"}).AddRow(false, true, false))
+		WillReturnRows(sqlmock.NewRows([]string{"blocked", "friends", "dm_policy"}).AddRow(false, true, "friends"))
 
 	now := time.Now()
 	msgRows := sqlmock.NewRows(insertMessageRowColumns).

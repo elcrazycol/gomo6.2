@@ -40,6 +40,13 @@ const (
 	EventIntegrationConnected EventType = "integration_connected" // retired
 	EventFollowAdded          EventType = "follow_added"          // subscription to a user
 	EventDailyVisit           EventType = "daily_visit"           // distinct visit day (visits + tenure)
+	EventChestOpened          EventType = "chest_opened"          // quest or daily chest opened
+	EventGiftUpgraded         EventType = "gift_upgraded"         // gift upgraded to unique layers
+	EventPollVoted            EventType = "poll_voted"            // vote in a poll
+	EventEmojiCreated         EventType = "emoji_created"         // custom emoji contributed
+	EventSocialGraphChanged   EventType = "social_graph_changed"  // follow / unfollow / friend change
+	EventBadgeGranted         EventType = "badge_granted"         // a manual/auto award was granted or revoked
+	EventGemsSpent            EventType = "gems_spent"            // gem transfer / purchase spend
 )
 
 // Event is a user action handed to the engine. Handlers emit it after the
@@ -60,18 +67,25 @@ type Event struct {
 // anything else (thread, legacy empty target) feeds the thread first-step;
 // both feed the combined entries ladder.
 var eventCounters = map[EventType][]string{
-	EventCommentCreated: {"qs_first_comment", "comments"},
-	EventLikeGiven:      {"qs_like_given", "likes_given"},
-	EventLikeReceived:   {"likes_received"},
-	EventSubJoined:      {"qs_sub_join", "subs_joined"},
-	EventSubCreated:     {"sub_created"},
-	EventGiftSent:       {"gifts_sent"},
-	EventGiftReceived:   {"gifts_received"},
-	EventDailyVisit:     {"visits_total", "visit_streak", "tenure_days"},
-	EventFollowAdded:    {"qs_follow", "follows", "friends_mutual"},
-	EventAvatarUpdated:  {"qs_avatar"},
-	EventBioUpdated:     {"qs_bio"},
-	EventProfileStyled:  {"qs_style"},
+	EventCommentCreated:     {"qs_first_comment", "comments", "b_comments_1000", "b_night_watch", "b_media_100"},
+	EventLikeGiven:          {"qs_like_given", "likes_given", "b_likes_given_1000"},
+	EventLikeReceived:       {"likes_received", "b_likes_received_1000"},
+	EventSubJoined:          {"qs_sub_join", "subs_joined", "b_subs_joined_20"},
+	EventSubCreated:         {"sub_created", "b_sub_created"},
+	EventGiftSent:           {"gifts_sent", "b_gifts_sent", "b_spend_gems", "b_anon_gift"},
+	EventGiftReceived:       {"gifts_received", "b_gifts_received"},
+	EventDailyVisit:         {"visits_total", "visit_streak", "tenure_days", "b_tenure", "b_streak_30", "b_grass"},
+	EventFollowAdded:        {"qs_follow", "follows", "friends_mutual", "b_friends_10"},
+	EventAvatarUpdated:      {"qs_avatar", "b_avatar_history", "b_profile_styled"},
+	EventBioUpdated:         {"qs_bio", "b_profile_styled"},
+	EventProfileStyled:      {"qs_style", "b_profile_styled", "b_featured"},
+	EventChestOpened:        {"b_chests"},
+	EventGiftUpgraded:       {"b_gift_upgrade", "b_spend_gems"},
+	EventPollVoted:          {"b_polls"},
+	EventEmojiCreated:       {"b_emoji_creator"},
+	EventSocialGraphChanged: {"b_friends_10", "b_followers_100"},
+	EventBadgeGranted:       {"b_badge_count"},
+	EventGemsSpent:          {"b_spend_gems"},
 }
 
 // firstStepsEvents marks the events that can complete an onboarding quest —
@@ -163,6 +177,10 @@ func (e *Engine) HandleEvent(ev Event) {
 	}
 
 	for _, key := range counterKeys(ev) {
+		if g, ok := e.catalog.Get(key); ok && g.Stat == StatDerived {
+			e.handleDerived(ev.UserID, key)
+			continue
+		}
 		e.handleCounter(ev.UserID, key)
 	}
 	if firstStepsEvents[ev.Type] {
@@ -176,9 +194,9 @@ func (e *Engine) HandleEvent(ev Event) {
 func counterKeys(ev Event) []string {
 	if ev.Type == EventEntryCreated {
 		if ev.TargetType == "wall_post" {
-			return []string{"qs_first_wall", "entries", "media_uploads"}
+			return []string{"qs_first_wall", "entries", "media_uploads", "b_wall_posts_500", "b_media_100", "b_night_watch"}
 		}
-		return []string{"qs_first_thread", "entries", "media_uploads"}
+		return []string{"qs_first_thread", "entries", "media_uploads", "b_first_thread", "b_threads_100", "b_media_100", "b_night_watch"}
 	}
 	return eventCounters[ev.Type]
 }
@@ -305,9 +323,16 @@ func (e *Engine) ruleHash(g *Group) string {
 // there is nothing to apply — the notification is written by the notifier hook
 // (`Notifier`), wired in routes, and the achievements page reads progress on
 // demand.
-func (e *Engine) onLevelUp(_ context.Context, userID string, g *Group, prevLevel, newLevel int) {
+func (e *Engine) onLevelUp(ctx context.Context, userID string, g *Group, prevLevel, newLevel int) {
 	if e.Notifier != nil {
 		e.Notifier.NotifyMilestone(userID, g, prevLevel, newLevel)
+	}
+	// Meta badges (badge count, full family) depend on every other badge, so
+	// re-evaluate them after a profile badge rises. The meta group itself is
+	// excluded to stop the recursion; applyLevelExact's current-level check
+	// also makes it a no-op when nothing new was crossed.
+	if g.ProfileBadge && g.Key != "b_badge_count" {
+		e.handleDerived(userID, "b_badge_count")
 	}
 }
 
@@ -384,22 +409,29 @@ func (e *Engine) upsertMirror(ctx context.Context, g *Group, hash string) error 
 	if g.IsAward() {
 		description = g.DescriptionKey
 	}
+	perks := "{}"
+	if len(g.Perks) > 0 {
+		if b, err := json.Marshal(g.Perks); err == nil {
+			perks = string(b)
+		}
+	}
 	_, err := e.db.ExecContext(ctx, `
 INSERT INTO achievements (id, group_key, name, title, description, category, icon,
                           achievement_type, kind, origin, image_url, hidden, sort_order,
-                          levels, definition_hash, updated_at)
+                          levels, definition_hash, perks, profile_badge, updated_at)
 VALUES ($1, $2, $3::text, $3::text, $4, $5::text, $6,
-        $7, $8, 'code', $9, FALSE, $10,
-        $11::jsonb, $12, NOW())
+        $7, $8, 'code', $9, $10, $11,
+        $12::jsonb, $13, $14::jsonb, $15, NOW())
 ON CONFLICT (group_key)
 DO UPDATE SET
 	name = EXCLUDED.name, title = EXCLUDED.title, description = EXCLUDED.description,
 	category = EXCLUDED.category, icon = EXCLUDED.icon,
 	achievement_type = EXCLUDED.achievement_type, kind = EXCLUDED.kind,
-	-- image_url is NOT synced: artwork is uploaded from the admin panel and must
-	-- survive every boot (the Go catalog leaves it empty).
+	-- image_url / level_images are NOT synced: artwork is uploaded from the admin
+	-- panel and must survive every boot (the Go catalog leaves it empty).
 	hidden = EXCLUDED.hidden,
 	sort_order = EXCLUDED.sort_order, levels = EXCLUDED.levels,
+	perks = EXCLUDED.perks, profile_badge = EXCLUDED.profile_badge,
 	definition_hash = EXCLUDED.definition_hash,
 	-- updated_at is the "catalog changed" signal the frontend compares
 	-- against its seen version: bump it only when the definition hash
@@ -407,7 +439,7 @@ DO UPDATE SET
 	updated_at = CASE WHEN achievements.definition_hash IS DISTINCT FROM EXCLUDED.definition_hash
 		THEN NOW() ELSE achievements.updated_at END`,
 		GroupID(g.Key), g.Key, g.TitleKey, description, string(g.Category), g.Icon,
-		atype, string(g.Kind), g.ImageURL, g.SortOrder, levels, hash)
+		atype, string(g.Kind), g.ImageURL, g.Secret, g.SortOrder, levels, hash, perks, g.ProfileBadge)
 	if err != nil {
 		return fmt.Errorf("achievements: upsert mirror %s: %w", g.Key, err)
 	}

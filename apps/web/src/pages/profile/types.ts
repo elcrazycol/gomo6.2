@@ -56,6 +56,7 @@ export interface ProfilePrivacyData {
   show_online_status?: boolean;
   show_profile_wall?: boolean;
   allow_wall_posts_from_others?: boolean;
+  wall_posts_policy?: "everyone" | "friends" | "nobody";
   show_threads_tab?: boolean;
   show_profile_stats?: boolean;
   show_detailed_stats?: boolean;

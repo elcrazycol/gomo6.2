@@ -328,11 +328,58 @@ func parseConfigWithLegacy(preset string, anonymous bool, raw []byte, s Settings
 	if !has("stats_visibility") && (s.PrivateProfile || s.PrivateHideStats) {
 		c.StatsVisibility = AudienceFriends
 	}
-	if !has("online_visibility") && !showOnline {
-		c.OnlineVisibility = AudienceNobody
+	if !has("online_visibility") {
+		if !showOnline {
+			c.OnlineVisibility = AudienceNobody
+		} else if s.PrivateProfile {
+			c.OnlineVisibility = AudienceFriends
+		}
 	}
-	if !has("last_seen_visibility") && !showOnline {
-		c.LastSeenVisibility = AudienceNobody
+	if !has("last_seen_visibility") {
+		if !showOnline {
+			c.LastSeenVisibility = AudienceNobody
+		} else if s.PrivateProfile {
+			c.LastSeenVisibility = AudienceFriends
+		}
+	}
+	// Badges legacy fallback matches migration 162: a private profile defaulted
+	// its badge/nick-style audience to friends; an explicit v2 key always wins.
+	if !has("badges_visibility") && s.PrivateProfile {
+		c.BadgesVisibility = AudienceFriends
+	}
+	// Wall / threads / gifts / social graph / achievements legacy fallback
+	// matches the old boolean gates and migration 162.
+	if !has("wall_visibility") && (s.PrivateProfile || s.PrivateHideWall) {
+		c.WallVisibility = AudienceFriends
+	}
+	if !has("threads_visibility") && s.PrivateProfile && s.PrivateHideThreads {
+		c.ThreadsVisibility = AudienceFriends
+		if !has("replies_visibility") {
+			c.RepliesVisibility = AudienceFriends
+		}
+	}
+	if !has("gifts_visibility") {
+		if s.PrivateHideGifts {
+			c.GiftsVisibility = AudienceNobody
+		} else if s.PrivateProfile {
+			c.GiftsVisibility = AudienceFriends
+		}
+	}
+	if !has("friends_visibility") && s.PrivateProfile && s.PrivateHideFriends {
+		c.FriendsVisibility = AudienceFriends
+		if !has("subscribers_visibility") {
+			c.SubscribersVisibility = AudienceFriends
+		}
+		if !has("subscriptions_visibility") {
+			c.SubscriptionsVisibility = AudienceFriends
+		}
+	}
+	if !has("achievements_visibility") {
+		if s.PrivateHideAchievements {
+			c.AchievementsVisibility = AudienceNobody
+		} else if s.PrivateProfile {
+			c.AchievementsVisibility = AudienceFriends
+		}
 	}
 	return c
 }

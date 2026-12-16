@@ -322,6 +322,17 @@ func upsertProfileCustomization(data map[string]interface{}) (query string, args
 			add("qr_emoji_id", nil, "::uuid")
 		}
 	}
+	if v, ok := data["featured_badge"]; ok {
+		s, _ := v.(string)
+		sanitized := profiles.SanitizeFeaturedBadge(s)
+		if sanitized == "" {
+			// Clearing the featured badge writes NULL so the cosmetic joins can
+			// treat "not set" the same as a missing row.
+			add("featured_badge", nil, "")
+		} else {
+			add("featured_badge", sanitized, "")
+		}
+	}
 	if v, ok := data["language"]; ok {
 		language, _ := v.(string)
 		language = strings.TrimSpace(language)

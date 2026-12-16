@@ -63,8 +63,8 @@ func (h *RPCHandler) GetAvatarHistory(c *gin.Context) {
 			return
 		}
 		vis := visMap[req.UserUUID]
-		hidden := vis.Blocked || vis.Filter || vis.HideAvatar ||
-			vis.AnonymousFor(viewerID, req.UserUUID) ||
+		hidden := vis.Blocked || vis.AnonymousFor(viewerID, req.UserUUID) ||
+			!vis.AllowsFor(vis.Config.AvatarVisibility, viewerID, req.UserUUID) ||
 			!vis.AllowsFor(vis.Config.AvatarHistoryVisibility, viewerID, req.UserUUID)
 		if hidden {
 			c.JSON(http.StatusOK, models.SuccessResponse([]map[string]interface{}{}))

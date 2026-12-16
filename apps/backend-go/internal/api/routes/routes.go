@@ -225,9 +225,9 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	// path instead of a package-level global.
 	notifService := notifications.New(db, redis, wsHub, pushService)
 	// Milestone unlocks land in the notifications panel (no toast).
-	achEngine.Notifier = handlers.NewAchievementNotifier(notifService)
+	achEngine.Notifier = handlers.NewAchievementNotifier(notifService, db)
 	// Automatic award grants notify "@curator вручил награду".
-	achEngine.AwardNotifier = handlers.NewAchievementNotifier(notifService)
+	achEngine.AwardNotifier = handlers.NewAchievementNotifier(notifService, db)
 	likesHandler.SetNotifier(notifService)
 
 	rpcHandler := rpc.NewRPCHandler(db)
@@ -306,6 +306,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	giftsHandler.SetMessenger(messengerHandler)
 	giftAdminHandler := gifts.NewGiftAdminHandler(db)
 	dropsHandler := drops.NewDropsHandler(db)
+	dropsHandler.SetAchievementEngine(achEngine)
 	friendsHandler := handlers.NewFriendsHandler(db)
 	friendsHandler.SetRedis(redis)
 	friendsHandler.SetWebSocketHub(wsHub)
@@ -1410,7 +1411,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	// flat and a restart stops it cleanly; per-user recompute is idempotent, so
 	// an interrupted pass converges on the next run or lazily via live events.
 	if redis != nil {
-		backfillKey := "achievements:backfill:v4"
+		backfillKey := "achievements:backfill:v5"
 		claimed, err := redis.SetNX(context.Background(), backfillKey, "1", 0).Result()
 		if err == nil && claimed {
 			go func() {

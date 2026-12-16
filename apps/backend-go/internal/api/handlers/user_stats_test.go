@@ -74,7 +74,9 @@ func TestGetUserStats_UnknownUser(t *testing.T) {
 	}
 }
 
-// A private profile seen by a non-friend leaks nothing but the username.
+// A private profile seen by a non-friend: the stats page still opens (fields
+// are independent in v2), but stats_visibility inherited as friends hides the
+// numbers (stats_hidden=true, no totals).
 func TestGetUserStats_PrivateProfileForStranger(t *testing.T) {
 	handler, mock := setupProfilesHandler(t)
 	c, w := newGETContextWithClaims("/api/v1/users/"+statsUID+"/stats", nil,
@@ -91,14 +93,17 @@ func TestGetUserStats_PrivateProfileForStranger(t *testing.T) {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
 	}
 	out := statsFromResponse(t, w.Body.Bytes())
-	if out.CanView {
-		t.Fatal("expected can_view=false for a private stranger profile")
+	if !out.CanView {
+		t.Fatal("expected can_view=true: stats visibility is per-field, not gated by the profile page")
+	}
+	if !out.StatsHidden {
+		t.Fatal("expected stats_hidden=true for a non-friend of a legacy private profile")
 	}
 	if out.Username != "alice" {
 		t.Fatalf("username should still be present, got %q", out.Username)
 	}
 	if out.Totals != nil || len(out.GarmaBreakdown) != 0 || len(out.ActivitySeries) != 0 {
-		t.Fatalf("private profile must expose no stats, got %+v", out)
+		t.Fatalf("hidden stats must expose no numbers, got %+v", out)
 	}
 }
 

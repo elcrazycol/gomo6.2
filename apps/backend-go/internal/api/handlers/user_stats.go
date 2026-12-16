@@ -149,9 +149,8 @@ func (h *ProfilesHandler) GetUserStats(c *gin.Context) {
 		ComputedAt:   time.Now().UTC(),
 	}
 
-	if vis.Blocked || vis.AnonymousFor(viewerID, userID) || !vis.AllowsFor(vis.Config.ProfileVisibility, viewerID, userID) {
-		// Private/anonymous profile, viewer is not the owner or a friend:
-		// nothing leaks.
+	if vis.Blocked || vis.AnonymousFor(viewerID, userID) {
+		// Blocked or anonymous: nothing leaks.
 		c.JSON(http.StatusOK, models.SuccessResponse(resp))
 		return
 	}

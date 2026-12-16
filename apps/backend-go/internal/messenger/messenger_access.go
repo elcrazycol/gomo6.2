@@ -345,16 +345,18 @@ func (h *MessengerHandler) publishBlockState(blockerID, blockedID string, blocke
 
 // directMessageDecision is the result of the 1:1 write gate.
 type directMessageDecision struct {
-	Blocked        bool
-	Friends        bool
-	AllowPrivateDM bool
+	Blocked bool
+	Friends bool
+	// DMPolicy is the recipient's v2 dm_policy audience ("everyone" |
+	// "friends" | "nobody"), with the legacy column as fallback.
+	DMPolicy string
 }
 
 // canSendDirect reports whether senderID may write to recipientID, plus a
 // human-readable reason when not. It is one query:
 //
 //   - a block in EITHER direction forbids the message;
-//   - a recipient who disabled allow_private_messages accepts only friends.
+//   - the recipient's v2 dm_policy audience decides who may write.
 //
 // A missing privacy row means the defaults (DM allowed).
 func (h *MessengerHandler) canSendDirect(c *gin.Context, senderID, recipientID string) (bool, string, error) {
@@ -375,17 +377,24 @@ func (h *MessengerHandler) canSendDirect(c *gin.Context, senderID, recipientID s
 				   OR (user1_id = $2 AND user2_id = $1)
 			),
 			COALESCE((
-				SELECT allow_private_messages FROM privacy_settings WHERE user_id = $2
-			), true)
-	`, senderID, recipientID).Scan(&d.Blocked, &d.Friends, &d.AllowPrivateDM)
+				SELECT COALESCE(ps.visibility->>'dm_policy',
+					CASE WHEN COALESCE(ps.allow_private_messages, true) THEN 'everyone' ELSE 'friends' END)
+				FROM privacy_settings ps WHERE ps.user_id = $2
+			), 'everyone')
+	`, senderID, recipientID).Scan(&d.Blocked, &d.Friends, &d.DMPolicy)
 	if err != nil {
 		return false, "", err
 	}
 	if d.Blocked {
 		return false, "Messaging is not available", nil
 	}
-	if !d.AllowPrivateDM && !d.Friends {
-		return false, "This user accepts messages from friends only", nil
+	switch d.DMPolicy {
+	case "nobody":
+		return false, "This user does not accept messages", nil
+	case "friends":
+		if !d.Friends {
+			return false, "This user accepts messages from friends only", nil
+		}
 	}
 	return true, "", nil
 }

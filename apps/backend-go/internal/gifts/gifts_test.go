@@ -65,15 +65,20 @@ func TestGetUserGifts_MissingRecipientID(t *testing.T) {
 	}
 }
 
-func TestGetUserGifts_Success(t *testing.T) {
-	handler, mock := setupGiftsHandler(t)
-
-	// CanViewUserGifts → GetPrivacySettings (public profile, gifts not hidden)
-	mock.ExpectQuery("SELECT (.+) FROM privacy_settings").WillReturnRows(sqlmock.NewRows([]string{
+func giftPrivacyRows(hideGifts bool) *sqlmock.Rows {
+	return sqlmock.NewRows([]string{
+		"preset", "anonymous_mode", "visibility", "show_online_status",
 		"private_profile", "private_hide_avatar", "private_hide_wall",
 		"private_hide_threads", "private_hide_stats", "private_hide_friends",
 		"private_hide_gifts", "private_hide_achievements",
-	}).AddRow(false, true, true, true, true, true, false, true))
+	}).AddRow("custom", false, []byte(`{}`), true, false, false, false, false, false, false, hideGifts, false)
+}
+
+func TestGetUserGifts_Success(t *testing.T) {
+	handler, mock := setupGiftsHandler(t)
+
+	// CanViewUserGifts → v2 visibility config (public profile, gifts not hidden)
+	mock.ExpectQuery("SELECT (.+) FROM privacy_settings").WillReturnRows(giftPrivacyRows(false))
 
 	mock.ExpectQuery("SELECT COUNT").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 
@@ -94,12 +99,8 @@ func TestGetUserGifts_Success(t *testing.T) {
 func TestGetUserGifts_PrivateHideGifts(t *testing.T) {
 	handler, mock := setupGiftsHandler(t)
 
-	// private_hide_gifts=true on a public profile: gifts hidden from non-friends
-	mock.ExpectQuery("SELECT (.+) FROM privacy_settings").WillReturnRows(sqlmock.NewRows([]string{
-		"private_profile", "private_hide_avatar", "private_hide_wall",
-		"private_hide_threads", "private_hide_stats", "private_hide_friends",
-		"private_hide_gifts", "private_hide_achievements",
-	}).AddRow(false, true, true, true, true, true, true, true))
+	// legacy private_hide_gifts=true without a v2 key: gifts hidden
+	mock.ExpectQuery("SELECT (.+) FROM privacy_settings").WillReturnRows(giftPrivacyRows(true))
 
 	c, w := testutil.NewGETContext("/api/v1/user_gifts", map[string]string{"recipient_id": "user-123"})
 	handler.GetUserGifts(c)
@@ -115,12 +116,8 @@ func TestGetUserGifts_PrivateHideGifts(t *testing.T) {
 func TestGetUserGifts_LimitZero(t *testing.T) {
 	handler, mock := setupGiftsHandler(t)
 
-	// CanViewUserGifts → GetPrivacySettings (public profile, gifts not hidden)
-	mock.ExpectQuery("SELECT (.+) FROM privacy_settings").WillReturnRows(sqlmock.NewRows([]string{
-		"private_profile", "private_hide_avatar", "private_hide_wall",
-		"private_hide_threads", "private_hide_stats", "private_hide_friends",
-		"private_hide_gifts", "private_hide_achievements",
-	}).AddRow(false, true, true, true, true, true, false, true))
+	// CanViewUserGifts → v2 visibility config (public profile, gifts not hidden)
+	mock.ExpectQuery("SELECT (.+) FROM privacy_settings").WillReturnRows(giftPrivacyRows(false))
 
 	mock.ExpectQuery("SELECT COUNT").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(5))
 

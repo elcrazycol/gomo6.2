@@ -761,42 +761,10 @@ func applyProfileVisibility(p *models.User, vis privacy.ProfileVisibility, viewe
 		anonymizeUser(p)
 		return
 	}
-	isOwner := viewerID != "" && viewerID == p.ID
 	cfg := vis.Config
 
-	// Legacy rows (or tests) may not have a visibility payload yet; keep the
-	// old private-profile behavior as a fallback.
-	if vis.Filter && !isOwner {
-		p.Bio = nil
-		p.BioJSON = nil
-		// The avatar is NOT nil here: AvatarFor at the end of this function
-		// substitutes the owner's public avatar (or nothing when none is set).
-		p.BackgroundURL = nil
-		p.BackgroundVariant = "banner"
-		p.ThemeEnabled = false
-		p.ThemeTokens = nil
-		p.Garma = nil
-		p.PostCount = nil
-		p.ThreadCount = nil
-		p.WallPostCount = nil
-		p.CommentCount = nil
-		p.LikesReceivedCount = nil
-		p.LikesGivenCount = nil
-		p.ViewsReceivedCount = nil
-		p.IsOnline = false
-		p.LastSeen = nil
-	}
-	if vis.HideStats && !isOwner {
-		p.Garma = nil
-		p.PostCount = nil
-		p.ThreadCount = nil
-		p.WallPostCount = nil
-		p.CommentCount = nil
-		p.LikesReceivedCount = nil
-		p.LikesGivenCount = nil
-		p.ViewsReceivedCount = nil
-	}
-
+	// Every appearance/content field follows its own v2 audience. A private
+	// profile page no longer overrides fields explicitly opened to everyone.
 	if !vis.AllowsFor(cfg.BannerVisibility, viewerID, p.ID) {
 		p.BackgroundURL = nil
 		p.BackgroundVariant = "banner"
@@ -826,32 +794,10 @@ func applyProfileVisibility(p *models.User, vis privacy.ProfileVisibility, viewe
 	if !vis.AllowsFor(cfg.PublicIDVisibility, viewerID, p.ID) {
 		p.PublicID = nil
 	}
-	if !vis.AllowsFor(cfg.OnlineVisibility, viewerID, p.ID) || vis.HidePresence {
+	if !vis.AllowsFor(cfg.OnlineVisibility, viewerID, p.ID) {
 		p.IsOnline = false
 	}
-	if !vis.AllowsFor(cfg.LastSeenVisibility, viewerID, p.ID) || vis.HidePresence {
-		p.LastSeen = nil
-	}
-
-	// "profile_visibility" is the whole-page gate. When it denies the viewer,
-	// the profile still keeps its bare identity but no content fields.
-	if !vis.AllowsFor(cfg.ProfileVisibility, viewerID, p.ID) {
-		p.Bio = nil
-		p.BioJSON = nil
-		p.BackgroundURL = nil
-		p.ThemeEnabled = false
-		p.ThemeTokens = nil
-		p.Garma = nil
-		p.PostCount = nil
-		p.ThreadCount = nil
-		p.WallPostCount = nil
-		p.CommentCount = nil
-		p.LikesReceivedCount = nil
-		p.LikesGivenCount = nil
-		p.ViewsReceivedCount = nil
-		p.CreatedAt = time.Time{}
-		p.PublicID = nil
-		p.IsOnline = false
+	if !vis.AllowsFor(cfg.LastSeenVisibility, viewerID, p.ID) {
 		p.LastSeen = nil
 	}
 

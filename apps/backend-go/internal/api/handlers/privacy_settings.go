@@ -259,8 +259,9 @@ func (h *PrivacySettingsHandler) invalidate(userID string) {
 	}
 	patterns := []string{
 		"data:/api/v1/privacy_settings*user_id=eq." + userID + "*",
-		"data:/api/v1/profiles*id=eq." + userID + "*",
-		"data:/api/v1/profiles/summaries*",
+		// Profiles are cached under several shapes: /profiles?..., /profiles/<uuid>,
+		// /profiles/<public_id> and the batched /profiles/summary?ids=...
+		"data:/api/v1/profiles*",
 		"data:/api/v1/profile_customization*",
 		"data:/api/v1/threads*",
 		"data:/api/v1/posts*",
@@ -269,11 +270,13 @@ func (h *PrivacySettingsHandler) invalidate(userID string) {
 		"data:/api/v1/profile_wall_post_comments*",
 		"data:/api/v1/friends*",
 		"data:/api/v1/user_gifts*",
+		"data:/api/v1/user_achievements*",
+		"data:/api/v1/user_awards*",
 		"data:/api/v1/search*",
 		"data:/api/v1/random*",
 		"data:/api/v1/history*",
 		"data:/api/v1/gomosubchat*",
-		"data:/api/v1/users/" + userID + "/*",
+		"data:/api/v1/users/" + userID + "*",
 		"data:/api/v1/users/online*",
 	}
 	for _, pattern := range patterns {

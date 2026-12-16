@@ -59,7 +59,6 @@ function renderHeader(overrides: Partial<HeaderProps> = {}) {
     onAvatarUpload: vi.fn(),
     onNicknameEmojiSelect: vi.fn(),
     onNicknameEmojiRemove: vi.fn(),
-    onEditClick: vi.fn(),
     onUsernameClick: vi.fn(),
     onOpenMessages: vi.fn(),
     ...overrides,
@@ -132,8 +131,9 @@ describe("ProfileHeader QR entry", () => {
   it("no longer puts the QR page in the header on your own profile", () => {
     renderHeader();
     expect(screen.queryByTestId("profile-qr-button")).not.toBeInTheDocument();
-    // The pencil is the only header control the owner keeps.
-    expect(screen.getByRole("button", { name: "Редактировать" })).toBeInTheDocument();
+    // The edit/save pencil now lives at the page's top-right corner, not in
+    // the header next to the nickname.
+    expect(screen.queryByRole("button", { name: "Редактировать" })).not.toBeInTheDocument();
   });
 
   it("hides it inside the actions menu on someone else's profile", async () => {

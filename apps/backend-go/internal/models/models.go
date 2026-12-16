@@ -310,6 +310,16 @@ type NotificationParams struct {
 	AwardTitle string `json:"award_title,omitempty"`
 	// Reason is the grant/revoke reason shown for award_granted/award_revoked.
 	Reason string `json:"reason,omitempty"`
+	// Badge fields for badge_granted: the rich WPD-style notification card
+	// renders the badge face, title, description and permanent perks without
+	// an extra catalogue fetch.
+	BadgeKey         string                 `json:"badge_key,omitempty"`
+	BadgeTitle       string                 `json:"badge_title,omitempty"`
+	BadgeDescription string                 `json:"badge_description,omitempty"`
+	BadgeIcon        string                 `json:"badge_icon,omitempty"`
+	BadgeImageURL    string                 `json:"badge_image_url,omitempty"`
+	Perks            map[string]interface{} `json:"perks,omitempty"`
+	BadgeAuto        bool                   `json:"badge_auto,omitempty"`
 }
 
 // Achievement — multi-level grouped achievement definition.

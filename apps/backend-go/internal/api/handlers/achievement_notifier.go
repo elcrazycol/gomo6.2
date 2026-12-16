@@ -1,10 +1,18 @@
 package handlers
 
 import (
+	"database/sql"
+	"encoding/json"
+	"strconv"
+
 	"github.com/gomo6/backend/internal/achievements"
 	"github.com/gomo6/backend/internal/models"
 	"github.com/gomo6/backend/internal/notifications"
 )
+
+// AutoBadgeActor is the friendly system-bot handle shown as the granter of
+// automatically earned profile badges (our answer to WPD's AutoJanny).
+const AutoBadgeActor = "autoguy"
 
 // AchievementNotifier turns milestone level-ups and automatic award grants
 // into in-app notifications (rows in the notifications panel — no toasts). It
@@ -13,36 +21,107 @@ import (
 // idempotent.
 type AchievementNotifier struct {
 	svc *notifications.Service
+	db  *sql.DB
 }
 
 // NewAchievementNotifier wires the notifier. A nil service disables delivery.
-func NewAchievementNotifier(svc *notifications.Service) *AchievementNotifier {
-	return &AchievementNotifier{svc: svc}
+// The DB is optional: it is only used to read admin-uploaded badge art for the
+// rich notification card.
+func NewAchievementNotifier(svc *notifications.Service, db *sql.DB) *AchievementNotifier {
+	return &AchievementNotifier{svc: svc, db: db}
 }
 
-// NotifyAwardGranted writes an "award_granted" notification carrying the award
-// key, its display title and the granter's username. It implements
+// resolveBadgeImage returns the per-level upload when present, else the group
+// image from level_images JSON / image_url.
+func resolveBadgeImage(imageURL, levelImages string, level int) string {
+	if level > 0 && levelImages != "" {
+		var m map[string]string
+		if err := json.Unmarshal([]byte(levelImages), &m); err == nil {
+			if v := m[strconv.Itoa(level)]; v != "" {
+				return v
+			}
+		}
+	}
+	return imageURL
+}
+
+// badgeDetails loads the display fields of one badge row for a notification.
+func (n *AchievementNotifier) badgeDetails(key string, level int) (description, icon, imageURL string, perks map[string]interface{}) {
+	if n == nil || n.db == nil || key == "" {
+		return "", "", "", nil
+	}
+	var rawPerks, levelImages string
+	err := n.db.QueryRow(`
+SELECT COALESCE(description, ''), COALESCE(icon, 'sparkles'),
+       COALESCE(image_url, ''), COALESCE(level_images, '{}'::jsonb)::text,
+       COALESCE(perks, '{}'::jsonb)::text
+FROM achievements WHERE group_key = $1`, key).
+		Scan(&description, &icon, &imageURL, &levelImages, &rawPerks)
+	if err != nil {
+		return "", "", "", nil
+	}
+	imageURL = resolveBadgeImage(imageURL, levelImages, level)
+	if rawPerks != "" {
+		_ = json.Unmarshal([]byte(rawPerks), &perks)
+	}
+	// The catalog stores group-level perks separately from per-level perks;
+	// the caller may override with the level's perks from the Go catalog.
+	return description, icon, imageURL, perks
+}
+
+// NotifyAwardGranted writes a rich "badge_granted" notification carrying the
+// badge key, title/description, art and perks. It implements
 // achievements.AwardNotifier; the auto-award engine calls it only for newly
 // inserted grants, so notifications are naturally idempotent per (award, user).
 func (n *AchievementNotifier) NotifyAwardGranted(userID, awardKey, actor, title string) {
 	if n == nil || n.svc == nil || userID == "" {
 		return
 	}
+	desc, icon, imageURL, perks := n.badgeDetails(awardKey, 1)
+	if actor == "" {
+		actor = AutoBadgeActor
+	}
 	_, _ = n.svc.CreateNotification(notifications.CreateParams{
 		RecipientID: userID,
-		Type:        "award_granted",
+		Type:        "badge_granted",
 		Params: &models.NotificationParams{
-			AwardKey:   awardKey,
-			AwardTitle: title,
-			Actor:      actor,
+			Actor:            actor,
+			AwardKey:         awardKey,
+			AwardTitle:       title,
+			BadgeKey:         awardKey,
+			BadgeTitle:       title,
+			BadgeDescription: desc,
+			BadgeIcon:        icon,
+			BadgeImageURL:    imageURL,
+			Perks:            perks,
+			BadgeAuto:        actor == AutoBadgeActor,
 		},
 	})
 }
 
-// NotifyMilestone writes an "achievement_unlock" notification carrying the group
-// key and reached level; the frontend localizes the title from the catalog.
+// NotifyMilestone writes a notification when a milestone level rises.
+// Profile badges get the rich WPD-style "badge_granted" card from @autoguy;
+// legacy quest milestones keep the compact "achievement_unlock" notification.
 func (n *AchievementNotifier) NotifyMilestone(userID string, g *achievements.Group, _, newLevel int) {
 	if n == nil || n.svc == nil || userID == "" || g == nil {
+		return
+	}
+	if g.ProfileBadge {
+		_, _, imageURL, _ := n.badgeDetails(g.Key, newLevel)
+		_, _ = n.svc.CreateNotification(notifications.CreateParams{
+			RecipientID: userID,
+			Type:        "badge_granted",
+			Params: &models.NotificationParams{
+				Actor:         AutoBadgeActor,
+				GroupKey:      g.Key,
+				BadgeKey:      g.Key,
+				Level:         newLevel,
+				BadgeIcon:     g.Icon,
+				BadgeImageURL: imageURL,
+				Perks:         g.LevelPerks(newLevel),
+				BadgeAuto:     true,
+			},
+		})
 		return
 	}
 	_, _ = n.svc.CreateNotification(notifications.CreateParams{

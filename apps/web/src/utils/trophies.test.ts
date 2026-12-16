@@ -1,12 +1,16 @@
 import { describe, it, expect } from "vitest";
 import {
+  badgeRef,
+  buildBadgeWall,
   buildTrophies,
   compareTrophiesRarestFirst,
   formatOwnerShare,
   mapUserAchievementRaw,
   mapUserAwardRaw,
   ownerShareFor,
+  pickFeaturedBadge,
   trophyArt,
+  uploadedTrophyArt,
   trophyDescription,
   trophyFromAchievement,
   trophyFromAward,
@@ -26,6 +30,7 @@ function makeAchievement(overrides: Partial<AchievementData> = {}): AchievementD
     description: "25 записей",
     icon: "message-square",
     category: "content",
+    profile_badge: true,
     level: 1,
     ...overrides,
   };
@@ -49,6 +54,7 @@ describe("mapUserAchievementRaw", () => {
         category: "content",
         kind: "milestone",
         origin: "code",
+        profile_badge: true,
         image_url: "/img/group.png",
         level_images: { "1": "/img/1.png", "2": "/img/2.png" },
         owner_share: { "1": 10, "2": 2.5 },
@@ -77,6 +83,7 @@ describe("mapUserAchievementRaw", () => {
     expect(a.locked).toBe(false);
     expect(a.level_images).toEqual({ "1": "/img/1.png", "2": "/img/2.png" });
     expect(a.owner_share).toEqual({ "1": 10, "2": 2.5 });
+    expect(a.profile_badge).toBe(true);
     expect(a.unlocked_at).toBe("2026-01-02T00:00:00Z");
   });
 
@@ -137,6 +144,19 @@ describe("trophyArt", () => {
   });
 });
 
+describe("uploadedTrophyArt", () => {
+  it("prefers the per-level upload and falls back to the group image", () => {
+    expect(uploadedTrophyArt(2, { "2": "/storage/lvl2.png" }, "/storage/group.png")).toBe("/storage/lvl2.png");
+    expect(uploadedTrophyArt(3, { "2": "/storage/lvl2.png" }, "/storage/group.png")).toBe("/storage/group.png");
+  });
+
+  it("ignores the bundled legacy fallback and empty URLs", () => {
+    expect(uploadedTrophyArt(1, undefined, "")).toBeNull();
+    expect(uploadedTrophyArt(1, undefined, null)).toBeNull();
+    expect(trophyArt("likes_received", 1)).toBe("/trophies/likes_received-1.webp");
+  });
+});
+
 describe("owner share", () => {
   it("reads the share for a level", () => {
     expect(ownerShareFor({ "1": 0, "2": 2.5 }, 1)).toBe(0);
@@ -188,6 +208,97 @@ describe("buildTrophies", () => {
     const b = trophyFromAchievement(makeAchievement({ id: "b", level: 3, owner_share: { "3": 5 } }));
     // Same share, higher level wins.
     expect(compareTrophiesRarestFirst(a, b)).toBeGreaterThan(0);
+  });
+});
+
+describe("buildBadgeWall", () => {
+  it("expands each milestone into one tile per earned level and keeps awards", () => {
+    const milestone = makeAchievement({
+      id: "ach-entries",
+      group_key: "entries",
+      level: 3,
+      sort_order: 20,
+      owner_share: { "1": 40, "2": 12, "3": 2 },
+      level_images: { "1": "/1.png", "2": "/2.png", "3": "/3.png" },
+      levels: [
+        { level: 1, threshold: 1, name_key: "achievements.entries.1.name", description_key: "achievements.entries.1.description" },
+        { level: 2, threshold: 10, name_key: "achievements.entries.2.name", description_key: "achievements.entries.2.description" },
+        { level: 3, threshold: 25, name_key: "achievements.entries.3.name", description_key: "achievements.entries.3.description" },
+      ],
+    });
+    const award = mapUserAwardRaw({
+      id: "g1",
+      award_key: "award_ktitor",
+      awarded_at: "2026-01-01T00:00:00Z",
+      award: { group_key: "award_ktitor", owner_share: { "1": 0.5 }, perks: { award_discount_pct: 2 } },
+    });
+
+    const wall = buildBadgeWall([milestone], [award]);
+    const entries = wall.filter((t) => t.groupKey === "entries");
+    expect(entries.map((t) => t.key)).toEqual(["a:ach-entries:1", "a:ach-entries:2", "a:ach-entries:3"]);
+    expect(entries.map((t) => t.level)).toEqual([1, 2, 3]);
+    expect(entries.find((t) => t.level === 3)?.ownerShare).toBe(2);
+    expect(entries.find((t) => t.level === 1)?.artUrl).toBe("/1.png");
+    const wallAward = wall.find((t) => t.kind === "award");
+    expect(wallAward?.perks).toEqual({ award_discount_pct: 2 });
+  });
+
+  it("excludes quest ladders from the profile badge wall", () => {
+    const quest = makeAchievement({ id: "q1", group_key: "entries", profile_badge: false, level: 2 });
+    const badge = makeAchievement({ id: "b1", group_key: "b_tenure", profile_badge: true, level: 1 });
+    const wall = buildBadgeWall([quest, badge], []);
+    expect(wall.map((t) => t.key)).toEqual(["a:b1:1"]);
+  });
+
+  it("uses per-level perks over the group-level perks", () => {
+    const milestone = makeAchievement({
+      id: "b",
+      group_key: "b_tenure",
+      profile_badge: true,
+      level: 2,
+      perks: { award_discount_pct: 1 },
+      levels: [
+        { level: 1, threshold: 180, name_key: "n1", description_key: "d1" },
+        { level: 2, threshold: 365, name_key: "n2", description_key: "d2", perks: { award_discount_pct: 3 } },
+      ],
+    });
+    const wall = buildBadgeWall([milestone], []);
+    expect(wall.find((t) => t.level === 2)?.perks).toEqual({ award_discount_pct: 3 });
+  });
+
+  it("orders badges by catalog progression, not by rarity", () => {
+    const first = makeAchievement({ id: "a1", group_key: "first", level: 1, sort_order: 1, owner_share: { "1": 90 } });
+    const second = makeAchievement({ id: "a2", group_key: "second", level: 1, sort_order: 2, owner_share: { "1": 1 } });
+    const ladder = makeAchievement({
+      id: "a3",
+      group_key: "ladder",
+      level: 2,
+      sort_order: 20,
+      owner_share: { "1": 50, "2": 5 },
+      levels: [
+        { level: 1, threshold: 1, name_key: "l.1", description_key: "d1" },
+        { level: 2, threshold: 10, name_key: "l.2", description_key: "d2" },
+      ],
+    });
+    const wall = buildBadgeWall([ladder, second, first], []);
+    expect(wall.map((t) => t.key)).toEqual(["a:a1:1", "a:a2:1", "a:a3:1", "a:a3:2"]);
+  });
+
+  it("produces stable featured-badge refs", () => {
+    const milestone = trophyFromAchievement(makeAchievement({ id: "a", group_key: "likes_received", level: 2 }));
+    const award = trophyFromAward(mapUserAwardRaw({ id: "g1", award_key: "x", awarded_at: "2026-01-01T00:00:00Z" }));
+    expect(badgeRef(milestone)).toBe("milestone:likes_received:2");
+    expect(badgeRef(award)).toBe("award:g1");
+  });
+
+  it("shows a featured badge only when the owner actually picked it", () => {
+    const first = trophyFromAchievement(makeAchievement({ id: "a1", group_key: "first", level: 1 }));
+    const second = trophyFromAchievement(makeAchievement({ id: "a2", group_key: "second", level: 1 }));
+    expect(pickFeaturedBadge([first, second], "milestone:second:1")?.key).toBe("a:a2");
+    expect(pickFeaturedBadge([first, second], "milestone:missing:1")).toBeNull();
+    expect(pickFeaturedBadge([first, second], null)).toBeNull();
+    expect(pickFeaturedBadge([first, second], "")).toBeNull();
+    expect(pickFeaturedBadge([], "milestone:first:1")).toBeNull();
   });
 });
 
