@@ -31,10 +31,10 @@ type Param struct {
 // ParseParam resolves a raw route parameter into the column/value pair a read
 // query should use.
 //
-// A public_id is ASCII digits with no leading zero (public ids are allocated
-// from a sequence starting at 1, so "0123" can only be a typo — it is rejected
-// rather than silently treated as 123, which would make two different URLs
-// resolve to the same row).
+// A public_id is ASCII digits with no leading zero ("0123" can only be a typo
+// — it is rejected rather than silently treated as 123, which would make two
+// different URLs resolve to the same row). 0 is reserved for the AutoGuy
+// system account; the sequence allocates human numbers starting at 1.
 //
 // Anything else is passed through as the legacy id lookup: /profiles/:id never
 // validated its parameter, and rejecting a malformed value here would change
@@ -68,20 +68,22 @@ func ParseParamStrict(raw string) Param {
 
 // Parse reports whether raw is a public_id and returns its value.
 //
-// Public ids are strictly positive decimals: every line numbers from 1 up, so
-// "0" and anything non-positive can only be a typo or garbage — never a URL a
-// row can be addressed by. Service rows carry NULL instead of a number and
-// never reach this function.
+// Public ids are non-negative decimals without leading zeros: "0" is the
+// reserved AutoGuy system number, the sequence allocates human numbers from 1
+// up, and "0123" is rejected rather than silently normalized.
 func Parse(raw string) (int64, bool) {
 	if raw == "" || len(raw) > 18 {
 		return 0, false
+	}
+	if raw == "0" {
+		return 0, true
 	}
 	for i := 0; i < len(raw); i++ {
 		if raw[i] < '0' || raw[i] > '9' {
 			return 0, false
 		}
 	}
-	// No leading zeros: "0" and "0123" are not public ids.
+	// No leading zeros: "0123" is not a public id.
 	if raw[0] == '0' {
 		return 0, false
 	}
@@ -97,7 +99,7 @@ func Parse(raw string) (int64, bool) {
 // public_id (e.g. a service row) degrades to the legacy UUID link instead of an
 // empty one.
 func Normalize(publicID *int64, uuid string) string {
-	if publicID != nil && *publicID > 0 {
+	if publicID != nil && *publicID >= 0 {
 		return strconv.FormatInt(*publicID, 10)
 	}
 	return uuid

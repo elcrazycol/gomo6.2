@@ -14,7 +14,7 @@ func TestParse(t *testing.T) {
 		{"single digit", "7", 7, true},
 		{"large id", "9007199254740993", 9007199254740993, true},
 		{"empty", "", 0, false},
-		{"zero is not a public id", "0", 0, false},
+		{"zero is the reserved AutoGuy system id", "0", 0, true},
 		{"leading zero is rejected, not normalized", "0123", 0, false},
 		{"uuid is not a number", "20d1f4de-8094-44af-ac52-56247311b7d8", 0, false},
 		{"signed", "-5", 0, false},
@@ -110,13 +110,18 @@ func TestNormalize(t *testing.T) {
 	}
 }
 
-// Non-positive numbers are not addressable and must never be rendered as a
-// link parameter — Normalize falls back to the UUID for them.
+// Negative numbers are the legacy service sentinel and are never addressable;
+// 0 is the reserved AutoGuy system number and must render as "0".
 func TestNormalize_NonPositive(t *testing.T) {
-	for _, n := range []int64{-1, 0, -100} {
+	if got := Normalize(ptrInt64(0), "uuid-here"); got != "0" {
+		t.Errorf("Normalize(0) = %q, want \"0\"", got)
+	}
+	for _, n := range []int64{-1, -100} {
 		v := n
 		if got := Normalize(&v, "uuid-here"); got != "uuid-here" {
 			t.Errorf("Normalize(%d) = %q, want the UUID fallback", n, got)
 		}
 	}
 }
+
+func ptrInt64(v int64) *int64 { return &v }

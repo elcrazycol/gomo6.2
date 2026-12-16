@@ -26,17 +26,17 @@ export interface Identifiable {
  * pick the `public_id=eq.` filter instead of `id=eq.`.
  */
 export const isPublicId = (value: string | null | undefined): boolean =>
-  typeof value === 'string' && /^[1-9][0-9]*$/.test(value);
+  typeof value === 'string' && /^(0|[1-9][0-9]*)$/.test(value);
 
 /**
  * entityParam returns the URL parameter for a row: its public number, else its
  * UUID, else an empty string when the row carries neither.
  */
 export const entityParam = (row: Identifiable | null | undefined): string => {
-  // Only positive numbers are addressable: zero and negatives are never
-  // allocated (service rows carry NULL), so such a value must fall back to
-  // the UUID instead of emitting a bogus /profile/-1.
-  if (row && typeof row.public_id === 'number' && Number.isFinite(row.public_id) && row.public_id > 0) {
+  // 0 is the reserved AutoGuy system number; negatives are the legacy
+  // service sentinel and must fall back to the UUID instead of emitting
+  // /profile/-1.
+  if (row && typeof row.public_id === 'number' && Number.isFinite(row.public_id) && row.public_id >= 0) {
     return String(row.public_id);
   }
   return row?.id ?? '';
