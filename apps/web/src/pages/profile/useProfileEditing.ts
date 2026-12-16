@@ -9,6 +9,10 @@ import { useFileDrop } from "@/hooks/useFileDrop";
 import { openVideoEditor } from "@/stores/videoEditorStore";
 import { isLocalAvatarUrl, useAvatarOverrideStore } from "@/stores/avatarOverrideStore";
 import { normalizeFlairText } from "@/components/profile/ProfileFlair";
+import { ensureAttachmentIds, type MediaAttachment } from "@/components/editor/media/mediaSchema";
+import { collectMediaAttachmentIds, hasUploadPlaceholders, stripUploadPlaceholders } from "@/components/editor/media/mediaSchema";
+import { stripEdgeEmptyParagraphs, prosemirrorToPlainText } from "@/utils/contentConverter";
+import type { AttachmentMeta } from "@/utils/mediaUpload";
 import type { AvatarDragHandlers, AvatarHistoryItem, Profile } from "./types";
 
 /** How long the completed ring lingers before the loader is removed (ms). */
@@ -39,6 +43,8 @@ export interface UseProfileEditingResult {
   bioEditorResetKey: number;
   flair: string;
   setFlair: (value: string) => void;
+  bioAttachments: MediaAttachment[];
+  setBioAttachments: (attachments: MediaAttachment[]) => void;
   isAnonymous: boolean;
   newUsername: string;
   newDisplayName: string;
@@ -93,6 +99,7 @@ export function useProfileEditing({
   const [bioJson, setBioJson] = useState<unknown>(null);
   const [bioEditorResetKey, setBioEditorResetKey] = useState(0);
   const [flair, setFlair] = useState("");
+  const [bioAttachments, setBioAttachments] = useState<MediaAttachment[]>([]);
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [newUsername, setNewUsername] = useState("");
   const [newDisplayName, setNewDisplayName] = useState("");
@@ -139,6 +146,13 @@ export function useProfileEditing({
     setBio(profile.bio || "");
     setBioJson(profile.bio_json ?? null);
     setBioEditorResetKey((prev) => prev + 1);
+    setBioAttachments(
+      ensureAttachmentIds(
+        Array.isArray(profile.bio_attachments)
+          ? (profile.bio_attachments as AttachmentMeta[])
+          : [],
+      ),
+    );
     setFlair(profile.flair || "");
     setIsAnonymous(profile.is_anonymous);
     setIsEditing(true);
@@ -434,9 +448,29 @@ export function useProfileEditing({
         const prevBioJson = profile.bio_json ?? null;
         const bioJsonChanged =
           JSON.stringify(bioJson ?? null) !== JSON.stringify(prevBioJson);
-        if (bio !== (profile.bio || "") || bioJsonChanged) {
-          updates.bio = bio;
-          updates.bio_json = bioJson;
+        const bioHasUploads = hasUploadPlaceholders(bioJson);
+        if ((bio !== (profile.bio || "") || bioJsonChanged)) {
+          if (bioHasUploads) {
+            toast.error("Дождитесь загрузки изображений");
+            return;
+          }
+          const cleanedBioJson = stripEdgeEmptyParagraphs(stripUploadPlaceholders(bioJson));
+          const cleanedText = cleanedBioJson
+            ? prosemirrorToPlainText(cleanedBioJson, "").replace(/\u200b/g, "").trim()
+            : bio;
+          updates.bio = cleanedText;
+          updates.bio_json = cleanedBioJson;
+
+          const usedIds = new Set(collectMediaAttachmentIds(cleanedBioJson));
+          const usedAttachments = bioAttachments.filter((att) => usedIds.has(att.id));
+          const prevAttachments = ensureAttachmentIds(
+            Array.isArray(profile.bio_attachments)
+              ? (profile.bio_attachments as AttachmentMeta[])
+              : [],
+          );
+          if (JSON.stringify(usedAttachments) !== JSON.stringify(prevAttachments)) {
+            updates.bio_attachments = usedAttachments;
+          }
         }
 
         const normalizedFlair = normalizeFlairText(flair);
@@ -504,7 +538,7 @@ export function useProfileEditing({
       toast.error(t("profile.changesSaveError"));
       console.error(error);
     }
-  }, [userId, profile, bio, bioJson, flair, newDisplayName, isAnonymous, t, onProfileUpdate, onReload]);
+  }, [userId, profile, bio, bioJson, bioAttachments, flair, newDisplayName, isAnonymous, t, onProfileUpdate, onReload]);
 
   const handleUsernameChange = useCallback(async () => {
     if (!newUsername.trim()) {
@@ -575,6 +609,8 @@ export function useProfileEditing({
     bioEditorResetKey,
     flair,
     setFlair,
+    bioAttachments,
+    setBioAttachments,
     isAnonymous,
     newUsername,
     newDisplayName,

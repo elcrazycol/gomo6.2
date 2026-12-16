@@ -9,6 +9,7 @@ export interface Profile {
   nickname_emoji_id?: string | null;
   bio: string | null;
   bio_json?: unknown;
+  bio_attachments?: unknown;
   flair?: string | null;
   is_anonymous: boolean;
   /** Official notification account: no DMs, read-only thread. */

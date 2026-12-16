@@ -27,6 +27,9 @@ import { ProfileTabs, type ProfileTab } from "./profile/ProfileTabs";
 import { ProfileBadgeShowcase } from "@/components/profile/ProfileBadgeShowcase";
 import { pickFeaturedBadge } from "@/utils/trophies";
 import { ProfilePinnedThreads } from "./profile/ProfilePinnedThreads";
+import { MediaAttachmentsProvider } from "@/components/editor/media/mediaViewContext";
+import { ensureAttachmentIds, type MediaAttachment } from "@/components/editor/media/mediaSchema";
+import type { AttachmentMeta } from "@/utils/mediaUpload";
 import { HiddenProfileView } from "./profile/HiddenProfileView";
 import { messengerApi } from "@/services/messengerApi";
 import { wsService } from "@/services/websocket";
@@ -825,7 +828,20 @@ const Profile = () => {
   const cardVariantActive = bgVariant === 'card' && !!bgUrl && !editing.isEditing;
   // The banner variant renders the bio inside the header card, so the body
   // below the tabs must not repeat it.
-  const heroBio = showBannerStrip && !cardVariantActive && !editing.isEditing && Boolean(profile?.bio);
+  const hasBioContent = Boolean(profile?.bio || profile?.bio_json);
+  const heroBio = showBannerStrip && !cardVariantActive && !editing.isEditing && hasBioContent;
+
+  // Bio media blocks resolve their attachmentId against this pool (same pool
+  // as post attachments, stripped server-side together with the bio).
+  const bioAttachments = useMemo<MediaAttachment[]>(
+    () =>
+      ensureAttachmentIds(
+        Array.isArray(profile?.bio_attachments)
+          ? (profile!.bio_attachments as AttachmentMeta[])
+          : [],
+      ),
+    [profile?.bio_attachments],
+  );
 
   // Forum layout styling — the main column becomes a stack of the same panels
   // as the side column; the owner's background is rendered as a blurred
@@ -1137,9 +1153,13 @@ const Profile = () => {
                   {SHOW_PROFILE_STATS_ROW && (
                     <ProfileStats profile={profile} show={statsSummaryAllowed} onOpenWall={() => setActiveTab('wall')} />
                   )}
-                  {profile.bio && (
+                  {hasBioContent && (
                     <div className="border-t border-border/50 pt-3 text-sm">
-                      <ProcessedContent content={profile.bio} contentJson={(profile as { bio_json?: unknown }).bio_json} defaultTextAlign="center" currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
+                      <MediaAttachmentsProvider
+                        value={{ attachments: bioAttachments, inlineMedia: true, galleryKey: `bio-${profile.id}` }}
+                      >
+                        <ProcessedContent content={profile.bio || ""} contentJson={(profile as { bio_json?: unknown }).bio_json} defaultTextAlign="center" currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
+                      </MediaAttachmentsProvider>
                     </div>
                   )}
                 </div>
@@ -1245,7 +1265,11 @@ const Profile = () => {
                 {headerElement}
                 {heroBio && (
                   <div className="mt-3 text-[15px] leading-relaxed">
-                    <ProcessedContent content={profile.bio as string} contentJson={(profile as { bio_json?: unknown }).bio_json} defaultTextAlign="center" currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
+                    <MediaAttachmentsProvider
+                      value={{ attachments: bioAttachments, inlineMedia: true, galleryKey: `bio-${profile.id}` }}
+                    >
+                      <ProcessedContent content={profile.bio as string} contentJson={(profile as { bio_json?: unknown }).bio_json} defaultTextAlign="center" currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
+                    </MediaAttachmentsProvider>
                   </div>
                 )}
               </div>
@@ -1270,6 +1294,8 @@ const Profile = () => {
                 profile={profile}
                 flair={editing.flair}
                 onFlairChange={editing.setFlair}
+                bioAttachments={editing.bioAttachments}
+                onBioAttachmentsChange={editing.setBioAttachments}
                 bio={editing.bio}
                 bioJson={editing.bioJson}
                 bioEditorResetKey={editing.bioEditorResetKey}
@@ -1295,9 +1321,13 @@ const Profile = () => {
                 <ProfileStats profile={profile} show onOpenWall={() => setActiveTab('wall')} />
               )}
 
-              {profile.bio && !heroBio && (
+              {hasBioContent && !heroBio && (
                 <div className="text-sm">
-  <ProcessedContent content={profile.bio} contentJson={(profile as { bio_json?: unknown }).bio_json} defaultTextAlign="center" currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
+                  <MediaAttachmentsProvider
+                    value={{ attachments: bioAttachments, inlineMedia: true, galleryKey: `bio-${profile.id}` }}
+                  >
+                    <ProcessedContent content={profile.bio} contentJson={(profile as { bio_json?: unknown }).bio_json} defaultTextAlign="center" currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
+                  </MediaAttachmentsProvider>
                 </div>
               )}
 

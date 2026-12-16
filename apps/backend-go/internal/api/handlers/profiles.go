@@ -155,7 +155,7 @@ func (h *ProfilesHandler) invalidateAuthorContentCache(c *gin.Context, userID st
 // @Router       /profiles [get]
 func (h *ProfilesHandler) GetProfiles(c *gin.Context) {
 	query := `
-		SELECT u.id, u.public_id, u.username, u.display_name, u.nickname_emoji_id, u.email, u.domain, u.avatar_url, u.avatar_animated, u.bio, u.bio_json, u.flair, u.garma, u.post_count,
+		SELECT u.id, u.public_id, u.username, u.display_name, u.nickname_emoji_id, u.email, u.domain, u.avatar_url, u.avatar_animated, u.bio, u.bio_json, u.bio_attachments, u.flair, u.garma, u.post_count,
 		       u.thread_count, u.wall_post_count, u.comment_count, u.likes_received_count, u.likes_given_count, u.views_received_count,
 		       u.is_online, u.last_seen_at, u.created_at, u.is_remote, u.is_anonymous, u.is_service,
 		       COALESCE(pc.background_url, '') AS background_url,
@@ -294,11 +294,12 @@ func (h *ProfilesHandler) GetProfiles(c *gin.Context) {
 	for rows.Next() {
 		var profile models.User
 		var bioJSON sql.NullString
+		var bioAttachmentsJSON sql.NullString
 		var backgroundURL sql.NullString
 		var themeTokensJSON sql.NullString
 		err := rows.Scan(
 			&profile.ID, &profile.PublicID, &profile.Username, &profile.DisplayName, &profile.NicknameEmojiID, &profile.Email, &profile.Domain,
-			&profile.AvatarURL, &profile.AvatarAnimated, &profile.Bio, &bioJSON, &profile.Flair, &profile.Garma, &profile.PostCount,
+			&profile.AvatarURL, &profile.AvatarAnimated, &profile.Bio, &bioJSON, &bioAttachmentsJSON, &profile.Flair, &profile.Garma, &profile.PostCount,
 			&profile.ThreadCount, &profile.WallPostCount, &profile.CommentCount, &profile.LikesReceivedCount, &profile.LikesGivenCount, &profile.ViewsReceivedCount,
 			&profile.IsOnline, &profile.LastSeen, &profile.CreatedAt,
 			&profile.IsRemote, &profile.IsAnonymous, &profile.IsService,
@@ -313,6 +314,9 @@ func (h *ProfilesHandler) GetProfiles(c *gin.Context) {
 		}
 		if bioJSON.Valid && len(bioJSON.String) > 0 {
 			profile.BioJSON = json.RawMessage([]byte(bioJSON.String))
+		}
+		if bioAttachmentsJSON.Valid && len(bioAttachmentsJSON.String) > 0 && bioAttachmentsJSON.String != "null" {
+			profile.BioAttachments = json.RawMessage([]byte(bioAttachmentsJSON.String))
 		} // L6: only sanitized storage keys ever reach the client — legacy or
 		// forged rows are neutralized before they render as an <img> src.
 		if backgroundURL.Valid && backgroundURL.String != "" {
@@ -402,7 +406,7 @@ func (h *ProfilesHandler) GetProfile(c *gin.Context) {
 	}
 
 	query := `
-		SELECT u.id, u.public_id, u.username, u.display_name, u.nickname_emoji_id, u.email, u.domain, u.avatar_url, u.avatar_animated, u.bio, u.bio_json, u.flair, u.garma, u.post_count,
+		SELECT u.id, u.public_id, u.username, u.display_name, u.nickname_emoji_id, u.email, u.domain, u.avatar_url, u.avatar_animated, u.bio, u.bio_json, u.bio_attachments, u.flair, u.garma, u.post_count,
 		       u.thread_count, u.wall_post_count, u.comment_count, u.likes_received_count, u.likes_given_count, u.views_received_count,
 		       u.is_online, u.last_seen_at, u.created_at, u.is_remote, u.is_anonymous, u.is_service,
 	       COALESCE(pc.background_url, '') AS background_url,
@@ -416,11 +420,12 @@ func (h *ProfilesHandler) GetProfile(c *gin.Context) {
 
 	var profile models.User
 	var bioJSON sql.NullString
+	var bioAttachmentsJSON sql.NullString
 	var backgroundURL sql.NullString
 	var themeTokensJSON sql.NullString
 	err := h.db.QueryRow(query, param.Value).Scan(
 		&profile.ID, &profile.PublicID, &profile.Username, &profile.DisplayName, &profile.NicknameEmojiID, &profile.Email, &profile.Domain,
-		&profile.AvatarURL, &profile.AvatarAnimated, &profile.Bio, &bioJSON, &profile.Flair, &profile.Garma, &profile.PostCount,
+		&profile.AvatarURL, &profile.AvatarAnimated, &profile.Bio, &bioJSON, &bioAttachmentsJSON, &profile.Flair, &profile.Garma, &profile.PostCount,
 		&profile.ThreadCount, &profile.WallPostCount, &profile.CommentCount, &profile.LikesReceivedCount, &profile.LikesGivenCount, &profile.ViewsReceivedCount,
 		&profile.IsOnline, &profile.LastSeen, &profile.CreatedAt,
 		&profile.IsRemote, &profile.IsAnonymous, &profile.IsService,
@@ -441,6 +446,9 @@ func (h *ProfilesHandler) GetProfile(c *gin.Context) {
 
 	if bioJSON.Valid && len(bioJSON.String) > 0 {
 		profile.BioJSON = json.RawMessage([]byte(bioJSON.String))
+	}
+	if bioAttachmentsJSON.Valid && len(bioAttachmentsJSON.String) > 0 && bioAttachmentsJSON.String != "null" {
+		profile.BioAttachments = json.RawMessage([]byte(bioAttachmentsJSON.String))
 	}
 	// L6: see GetProfiles — only sanitized storage keys reach the client.
 	if backgroundURL.Valid && backgroundURL.String != "" {
@@ -541,6 +549,7 @@ func (h *ProfilesHandler) UpdateProfile(c *gin.Context) {
 		AvatarAnimated  *bool            `json:"avatar_animated"`
 		Bio             *string          `json:"bio"`
 		BioJSON         *json.RawMessage `json:"bio_json"`
+		BioAttachments  *json.RawMessage `json:"bio_attachments"`
 		Flair           *string          `json:"flair"`
 		DisplayName     *string          `json:"display_name"`
 		NicknameEmojiID *string          `json:"nickname_emoji_id"`
@@ -589,6 +598,31 @@ func (h *ProfilesHandler) UpdateProfile(c *gin.Context) {
 			query += ", bio_json = NULL"
 		} else {
 			query += ", bio_json = $" + strconv.Itoa(argIndex)
+			args = append(args, raw)
+			argIndex++
+		}
+	}
+
+	if updates.BioAttachments != nil {
+		raw := []byte(*updates.BioAttachments)
+		trimmed := strings.TrimSpace(string(raw))
+		if len(raw) == 0 || trimmed == "null" || trimmed == "[]" {
+			query += ", bio_attachments = NULL"
+		} else {
+			var list []interface{}
+			if err := json.Unmarshal(raw, &list); err != nil {
+				c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid bio attachments"))
+				return
+			}
+			if len(list) > 20 {
+				c.JSON(http.StatusBadRequest, models.ErrorResponse("Too many bio attachments"))
+				return
+			}
+			if err := mediaurl.ValidateAttachments(list); err != nil {
+				c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
+				return
+			}
+			query += ", bio_attachments = $" + strconv.Itoa(argIndex) + "::jsonb"
 			args = append(args, raw)
 			argIndex++
 		}
@@ -756,6 +790,7 @@ func anonymizeUser(p *models.User) {
 	p.ThemeTokens = nil
 	p.Bio = nil
 	p.BioJSON = nil
+	p.BioAttachments = nil
 	p.Flair = nil
 	p.PublicID = nil
 	p.CreatedAt = time.Time{}
@@ -799,6 +834,7 @@ func applyProfileVisibility(p *models.User, vis privacy.ProfileVisibility, viewe
 	if !vis.AllowsFor(cfg.BioVisibility, viewerID, p.ID) {
 		p.Bio = nil
 		p.BioJSON = nil
+		p.BioAttachments = nil
 	}
 	if !vis.AllowsFor(cfg.FlairVisibility, viewerID, p.ID) {
 		p.Flair = nil

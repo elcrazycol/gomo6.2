@@ -5,12 +5,15 @@ import { Button } from "@/components/ui/button";
 import { Palette } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ProfileFlairField } from "@/components/profile/ProfileFlair";
+import type { MediaAttachment } from "@/components/editor/media/mediaSchema";
 import type { Profile } from "./types";
 
 // Heavy interaction-only components — split into separate chunks so the
 // profile page's initial JS is small on mobile. Loaded on first use (edit
 // mode) instead of on every visit.
-const GomoRichEditor = lazy(() => import("@/components/GomoRichEditor").then((m) => ({ default: m.GomoRichEditor })));
+const BioEditor = lazy(() =>
+  import("@/components/profile/BioEditor").then((m) => ({ default: m.BioEditor })),
+);
 const AvatarCropper = lazy(() => import("@/components/AvatarCropper").then((m) => ({ default: m.AvatarCropper })));
 
 export interface ProfileEditPanelProps {
@@ -20,6 +23,8 @@ export interface ProfileEditPanelProps {
   profile: Profile | null;
   flair: string;
   onFlairChange: (value: string) => void;
+  bioAttachments: MediaAttachment[];
+  onBioAttachmentsChange: (attachments: MediaAttachment[]) => void;
   bio: string;
   bioJson: unknown;
   bioEditorResetKey: number;
@@ -36,6 +41,8 @@ export function ProfileEditPanel({
   profile,
   flair,
   onFlairChange,
+  bioAttachments,
+  onBioAttachmentsChange,
   bio,
   bioJson,
   bioEditorResetKey,
@@ -67,17 +74,15 @@ export function ProfileEditPanel({
       <div>
         <Label>{t("profile.about")}</Label>
         <Suspense fallback={null}>
-          <GomoRichEditor
+          <BioEditor
             resetKey={bioEditorResetKey}
             contentJson={bioJson}
             legacyContent={bio}
+            initialAttachments={bioAttachments}
+            onAttachmentsChange={onBioAttachmentsChange}
             onChange={({ json, text }) => {
               onBioChange(json, text);
             }}
-            placeholder={t("profile.aboutPlaceholder")}
-            minHeightClassName="min-h-[120px]"
-            enableTextAlign
-            defaultTextAlign="center"
           />
         </Suspense>
       </div>
