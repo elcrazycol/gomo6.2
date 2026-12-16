@@ -1303,6 +1303,7 @@ const Profile = () => {
                 onBioChange={editing.onBioChange}
                 onCropCancel={() => editing.setCropImage(null)}
                 onCropComplete={editing.handleCropConfirm}
+                onSaveAndExit={editing.handleSaveAndExit}
               />
             </motion.div>
           ) : (

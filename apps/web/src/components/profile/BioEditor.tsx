@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, Paperclip } from "lucide-react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiClient } from "@/integrations/api/client";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { InkButton } from "@/components/ui/ink-bar";
 import { GomoRichEditor, type GomoRichEditorHandle } from "@/components/GomoRichEditor";
 import { mediaExtensions } from "@/components/editor/media/mediaExtensions";
 import { createSlashCommand } from "@/components/editor/slash/slashCommands";
@@ -40,6 +39,12 @@ export interface BioEditorProps {
   initialAttachments?: MediaAttachment[];
   onAttachmentsChange: (attachments: MediaAttachment[]) => void;
   onChange: (value: { json: unknown; text: string }) => void;
+  onUploadingChange?: (uploading: boolean) => void;
+}
+
+export interface BioEditorHandle {
+  openFilePicker: () => void;
+  insertSlash: () => void;
 }
 
 const previewKind = (file: File): MediaKind => {
@@ -56,14 +61,15 @@ const BIO_MEDIA_BUCKET = "content";
  * cards, spoilers, YouTube embeds and drag/drop uploads as regular posts, with
  * per-paragraph alignment enabled and the centered default.
  */
-export function BioEditor({
+export const BioEditor = forwardRef<BioEditorHandle, BioEditorProps>(function BioEditor({
   contentJson,
   legacyContent,
   resetKey,
   initialAttachments,
   onAttachmentsChange,
   onChange,
-}: BioEditorProps) {
+  onUploadingChange,
+}: BioEditorProps, ref) {
   const editorRef = useRef<GomoRichEditorHandle>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [attachments, setAttachmentsState] = useState<MediaAttachment[]>(() =>
@@ -80,6 +86,9 @@ export function BioEditor({
   const [youtubeDialogOpen, setYoutubeDialogOpen] = useState(false);
   const [youtubeUrl, setYoutubeUrl] = useState("");
   const [uploadingCount, setUploadingCount] = useState(0);
+  useEffect(() => {
+    onUploadingChange?.(uploadingCount > 0);
+  }, [uploadingCount, onUploadingChange]);
 
   const setAttachments = useCallback(
     (updater: (prev: MediaAttachment[]) => MediaAttachment[]) => {
@@ -200,6 +209,15 @@ export function BioEditor({
     editorRef.current?.insertText("/");
   }, []);
 
+  useImperativeHandle(
+    ref,
+    () => ({
+      openFilePicker: () => fileInputRef.current?.click(),
+      insertSlash: () => insertSlashCommand(),
+    }),
+    [insertSlashCommand],
+  );
+
   const handleCreateLinkCard = async () => {
     const editor = editorRef.current?.getEditor();
     const raw = linkUrl.trim();
@@ -258,8 +276,6 @@ export function BioEditor({
     setYoutubeUrl("");
   };
 
-  const uploading = uploadingCount > 0;
-
   return (
     <div>
       <MediaAttachmentsProvider value={{ attachments, inlineMedia: true, galleryKey: "bio-edit" }}>
@@ -271,7 +287,7 @@ export function BioEditor({
             legacyContent={legacyContent}
             onChange={onChange}
             placeholder=""
-            minHeightClassName="min-h-[120px]"
+            minHeightClassName="min-h-[40dvh]"
             extraExtensions={editorExtensions}
             enableTextAlign
             defaultTextAlign="center"
@@ -282,37 +298,15 @@ export function BioEditor({
         </MediaEditorProvider>
       </MediaAttachmentsProvider>
 
-      <div className="mt-2 flex items-center gap-1">
-        <InkButton
-          title="Добавить изображение"
-          aria-label="Добавить изображение"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => fileInputRef.current?.click()}
-        >
-          {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Paperclip className="h-4 w-4" />}
-        </InkButton>
-        <InkButton
-          title="Команды (/)"
-          aria-label="Открыть меню команд"
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={insertSlashCommand}
-        >
-          <span aria-hidden="true" className="text-[19px] font-bold leading-none">
-            /
-          </span>
-        </InkButton>
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          className="hidden"
-          data-testid="bio-media-file-input"
-          onChange={handleFiles}
-        />
-        <span className="ml-1 text-[11px] text-muted-foreground">
-          Картинки, галереи и команды «/»
-        </span>
-      </div>
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        className="hidden"
+        data-testid="bio-media-file-input"
+        onChange={handleFiles}
+        aria-hidden="true"
+      />
 
       <Dialog open={linkDialogOpen} onOpenChange={(open) => { if (!linkLoading) setLinkDialogOpen(open); }}>
         <DialogContent className="z-[80] w-[calc(100vw-2rem)] max-w-sm !gap-0 !p-0 border-border/60 bg-background">
@@ -407,6 +401,6 @@ export function BioEditor({
       </Dialog>
     </div>
   );
-}
+});
 
 export default BioEditor;
