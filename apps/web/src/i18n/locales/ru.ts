@@ -678,6 +678,7 @@ const ru: LocaleResources = {
   },
   error: {
     username_length: "Юзернейм должен быть от 3 до 20 символов",
+    flair_too_long: "Флейр не может быть длиннее {{max}} символов",
     username_chars: "Юзернейм может содержать только буквы латиницы и цифры (a-z, A-Z, 0-9)",
     username_taken: "Этот юзернейм уже занят",
     invalid_credentials: "Неверный логин или пароль",
@@ -896,6 +897,9 @@ const ru: LocaleResources = {
     views: "Просмотры",
     karma: "Гарма",
     studio: "Студия",
+    flair: "Флейр",
+    flairPlaceholder: "Короткая подпись под ником (до 100 символов)…",
+    flairClear: "Очистить флейр",
     about: "О себе",
     avatarCrop: "Кадрирование аватара",
     noAchievements: "Наград пока нет",

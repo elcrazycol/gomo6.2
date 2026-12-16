@@ -258,6 +258,7 @@ func (h *PrivacySettingsHandler) invalidate(userID string) {
 		return
 	}
 	patterns := []string{
+		"data:/api/v1/privacy/settings*",
 		"data:/api/v1/privacy_settings*user_id=eq." + userID + "*",
 		// Profiles are cached under several shapes: /profiles?..., /profiles/<uuid>,
 		// /profiles/<public_id> and the batched /profiles/summary?ids=...

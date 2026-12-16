@@ -46,6 +46,7 @@ type User struct {
 	ThemeTokens        json.RawMessage `json:"theme_tokens,omitempty" db:"theme_tokens"`
 	Bio                *string         `json:"bio" db:"bio"`
 	BioJSON            json.RawMessage `json:"bio_json,omitempty" db:"bio_json"`
+	Flair              *string         `json:"flair" db:"flair"`
 	Garma              *int            `json:"garma" db:"garma"`
 	Drops              *int            `json:"drops" db:"drops"`
 	WalletAddress      string          `json:"wallet_address" db:"wallet_address"`

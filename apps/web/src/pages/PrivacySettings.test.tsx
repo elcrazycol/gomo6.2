@@ -17,6 +17,7 @@ const settings = {
   avatar_visibility: "everyone",
   banner_visibility: "everyone",
   bio_visibility: "everyone",
+  flair_visibility: "everyone",
   counters_visibility: "everyone",
   join_date_visibility: "everyone",
   public_id_visibility: "everyone",
@@ -92,6 +93,7 @@ describe("PrivacySettings", () => {
     await waitFor(() => expect(screen.getByText("Приватность")).toBeInTheDocument());
     expect(screen.getByRole("button", { name: /^Пресет приватности/ })).toHaveTextContent("Публичный");
     expect(screen.getByRole("button", { name: /^Аватар/ })).toHaveTextContent("Все");
+    expect(screen.getByRole("button", { name: /^Флейр/ })).toHaveTextContent("Все");
     expect(screen.getByRole("button", { name: /^История аватаров/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Записи/ })).toBeInTheDocument();
     expect(requestMock).toHaveBeenCalledWith("/api/v1/privacy/settings");
@@ -118,6 +120,30 @@ describe("PrivacySettings", () => {
     });
     // Back on the list, with the new value shown.
     await waitFor(() => expect(screen.getByText("Приватность")).toBeInTheDocument());
+  });
+
+  it("saves the flair visibility audience independently", async () => {
+    const user = userEvent.setup();
+    requestMock.mockResolvedValueOnce({ success: true, data: payload });
+    requestMock.mockResolvedValue({
+      success: true,
+      data: { ...payload, preset: "custom", settings: { ...settings, flair_visibility: "friends" } },
+    });
+
+    renderPage();
+    await waitFor(() => expect(screen.getByText("Приватность")).toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: /^Флейр/ }));
+    expect(screen.getByText("Кто видит мой флейр")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("radio", { name: "Друзья" }));
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+
+    await waitFor(() => {
+      const body = lastBody();
+      expect(body.preset).toBe("custom");
+      expect(body.settings?.flair_visibility).toBe("friends");
+    });
   });
 
   it("applies a preset from its own screen", async () => {

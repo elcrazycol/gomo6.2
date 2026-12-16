@@ -37,6 +37,7 @@ func hideBlockedProfile(p *models.User) {
 	p.ThemeTokens = nil
 	p.Bio = nil
 	p.BioJSON = nil
+	p.Flair = nil
 	p.Email = nil
 	p.NicknameEmojiID = nil
 	p.Garma = nil

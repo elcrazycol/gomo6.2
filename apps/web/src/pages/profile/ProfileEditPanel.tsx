@@ -4,6 +4,7 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Palette } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ProfileFlairField } from "@/components/profile/ProfileFlair";
 import type { Profile } from "./types";
 
 // Heavy interaction-only components — split into separate chunks so the
@@ -17,6 +18,8 @@ export interface ProfileEditPanelProps {
   /** Edit mode only: opens the profile studio (icon-only, above «О себе»). */
   onOpenStudio?: () => void;
   profile: Profile | null;
+  flair: string;
+  onFlairChange: (value: string) => void;
   bio: string;
   bioJson: unknown;
   bioEditorResetKey: number;
@@ -26,13 +29,13 @@ export interface ProfileEditPanelProps {
   onCropComplete: (croppedImage?: Blob) => void;
 }
 
-/** Edit-mode section: bio editor and the avatar crop dialog. The auto-theme
- *  switch and the Studio shortcut moved out — the studio now lives in the
- *  header actions, and the profile always renders the single standard banner. */
+/** Edit-mode section: flair input, bio editor and the avatar crop dialog. */
 export function ProfileEditPanel({
   isOwnProfile,
   onOpenStudio,
   profile,
+  flair,
+  onFlairChange,
   bio,
   bioJson,
   bioEditorResetKey,
@@ -60,6 +63,7 @@ export function ProfileEditPanel({
           </Button>
         </div>
       )}
+      <ProfileFlairField value={flair} onChange={onFlairChange} />
       <div>
         <Label>{t("profile.about")}</Label>
         <Suspense fallback={null}>

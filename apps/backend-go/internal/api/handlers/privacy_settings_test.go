@@ -7,9 +7,11 @@ import (
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gomo6/backend/internal/auth"
 	"github.com/gomo6/backend/internal/models"
 	"github.com/gomo6/backend/internal/privacy"
+	"github.com/redis/go-redis/v9"
 )
 
 const privacyV2UserID = "550e8400-e29b-41d4-a716-446655440077"
@@ -339,5 +341,105 @@ func TestApplyProfileVisibility_NoFallbackWhenIdentityHidden(t *testing.T) {
 	applyProfileVisibility(&viewer, vis, "blocked-viewer")
 	if viewer.AvatarURL != nil {
 		t.Fatalf("expected no avatar for a blocked viewer, got %q", *viewer.AvatarURL)
+	}
+}
+
+// TestApplyProfileVisibility_FlairAudience: flair follows its own v2 audience
+// independently of profile_visibility (owner always sees it; friends/nobody
+// gate non-owners; anonymous mode strips it).
+func TestPrivacySettingsInvalidate_ClearsStandaloneSettingsCache(t *testing.T) {
+	mr, err := miniredis.Run()
+	if err != nil {
+		t.Fatalf("failed to start miniredis: %v", err)
+	}
+	t.Cleanup(mr.Close)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { client.Close() })
+
+	// The standalone GET /api/v1/privacy/settings response is cached under the
+	// slash-separated path, not the generic privacy_settings table path. If the
+	// invalidation misses it, saving settings and reloading the page shows the
+	// previous values (e.g. a newly added flair_visibility).
+	mr.Set("data:/api/v1/privacy/settings?|viewer="+privacyV2UserID, `{"data":{}}`)
+	mr.Set("data:/api/v1/profiles?id=eq."+privacyV2UserID+"|viewer="+privacyV2UserID, `{"data":[]}`)
+	mr.Set("data:/api/v1/privacy_settings?user_id=eq."+privacyV2UserID+"|viewer="+privacyV2UserID, `{"data":[]}`)
+
+	handler := NewPrivacySettingsHandler(nil)
+	handler.SetRedis(client)
+	handler.invalidate(privacyV2UserID)
+
+	for _, key := range []string{
+		"data:/api/v1/privacy/settings?|viewer=" + privacyV2UserID,
+		"data:/api/v1/profiles?id=eq." + privacyV2UserID + "|viewer=" + privacyV2UserID,
+		"data:/api/v1/privacy_settings?user_id=eq." + privacyV2UserID + "|viewer=" + privacyV2UserID,
+	} {
+		if mr.Exists(key) {
+			t.Errorf("cache key %q should have been invalidated", key)
+		}
+	}
+}
+
+func TestApplyProfileVisibility_FlairAudience(t *testing.T) {
+	flair := "постироничный шиз"
+
+	// Private profile with flair explicitly open to everyone: guests still see flair.
+	openFlairOnPrivate := privacy.ProfileVisibility{
+		Filter: true,
+		Config: privacy.Config{
+			ProfileVisibility: privacy.AudienceFriends,
+			FlairVisibility:   privacy.AudienceEveryone,
+		},
+	}
+	guestRow := models.User{ID: "u1", Flair: &flair}
+	applyProfileVisibility(&guestRow, openFlairOnPrivate, "")
+	if guestRow.Flair == nil || *guestRow.Flair != flair {
+		t.Fatalf("expected flair visible to guest when flair_visibility=everyone, got %v", guestRow.Flair)
+	}
+
+	// Friends-only flair: hidden from stranger, visible to friend and owner.
+	friendsVisStranger := privacy.ProfileVisibility{
+		IsFriend: false,
+		Config:   privacy.Config{FlairVisibility: privacy.AudienceFriends},
+	}
+	strangerRow := models.User{ID: "u1", Flair: &flair}
+	applyProfileVisibility(&strangerRow, friendsVisStranger, "stranger")
+	if strangerRow.Flair != nil {
+		t.Fatalf("expected flair hidden from stranger, got %q", *strangerRow.Flair)
+	}
+
+	friendsVisFriend := privacy.ProfileVisibility{
+		IsFriend: true,
+		Config:   privacy.Config{FlairVisibility: privacy.AudienceFriends},
+	}
+	friendRow := models.User{ID: "u1", Flair: &flair}
+	applyProfileVisibility(&friendRow, friendsVisFriend, "friend")
+	if friendRow.Flair == nil || *friendRow.Flair != flair {
+		t.Fatalf("expected flair visible to friend, got %v", friendRow.Flair)
+	}
+
+	// Nobody: hidden from friend, still visible to owner.
+	nobodyVis := privacy.ProfileVisibility{
+		IsFriend: true,
+		Config:   privacy.Config{FlairVisibility: privacy.AudienceNobody},
+	}
+	friendOnNobody := models.User{ID: "u1", Flair: &flair}
+	applyProfileVisibility(&friendOnNobody, nobodyVis, "friend")
+	if friendOnNobody.Flair != nil {
+		t.Fatalf("expected flair hidden when flair_visibility=nobody, got %q", *friendOnNobody.Flair)
+	}
+	ownerOnNobody := models.User{ID: "u1", Flair: &flair}
+	applyProfileVisibility(&ownerOnNobody, nobodyVis, "u1")
+	if ownerOnNobody.Flair == nil || *ownerOnNobody.Flair != flair {
+		t.Fatalf("expected owner to see own flair even when flair_visibility=nobody, got %v", ownerOnNobody.Flair)
+	}
+
+	// Anonymous mode redacts flair along with the rest of identity.
+	anonVis := privacy.ProfileVisibility{
+		Config: privacy.Config{Anonymous: true, FlairVisibility: privacy.AudienceEveryone},
+	}
+	anonRow := models.User{ID: "u1", Flair: &flair}
+	applyProfileVisibility(&anonRow, anonVis, "stranger")
+	if anonRow.Flair != nil {
+		t.Fatalf("expected anonymous mode to strip flair, got %q", *anonRow.Flair)
 	}
 }

@@ -121,6 +121,79 @@ describe("ProfileHeader nickname", () => {
 
     expect(name().textContent).toBe("demo");
   });
+
+  it("renders flair directly underneath @username and above foreign profile actions", () => {
+    renderHeader({
+      profile: { ...baseProfile, flair: "главный постиронист" },
+      isOwnProfile: false,
+      currentUser: { id: "u2" },
+    });
+
+    const handle = usernameButton();
+    const flair = screen.getByTestId("profile-flair");
+    const writeBtn = screen.getByRole("button", { name: "Написать" });
+
+    expect(flair).toHaveTextContent("главный постиронист");
+    expect(handle.compareDocumentPosition(flair) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(flair.compareDocumentPosition(writeBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("omits flair when null and previews flairDraft live while editing", () => {
+    const { rerender } = render(
+      <ProfileHeader
+        profile={{ ...baseProfile, flair: null }}
+        isOwnProfile
+        isEditing={false}
+        avatarVisible
+        avatarUrl={null}
+        avatarUploading={false}
+        avatarUploadPercent={0}
+        isAvatarDragging={false}
+        avatarDragHandlers={{} as HeaderProps["avatarDragHandlers"]}
+        newDisplayName=""
+        onNewDisplayNameChange={vi.fn()}
+        customization={null}
+        nicknameEmojiId={null}
+        showOnlineStatus={false}
+        currentUser={{ id: "u1" }}
+        onAvatarClick={vi.fn()}
+        onAvatarUpload={vi.fn()}
+        onNicknameEmojiSelect={vi.fn()}
+        onNicknameEmojiRemove={vi.fn()}
+        onUsernameClick={vi.fn()}
+        onOpenMessages={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId("profile-flair")).not.toBeInTheDocument();
+
+    rerender(
+      <ProfileHeader
+        profile={{ ...baseProfile, flair: null }}
+        isOwnProfile
+        isEditing
+        flairDraft="живой предпросмотр"
+        avatarVisible
+        avatarUrl={null}
+        avatarUploading={false}
+        avatarUploadPercent={0}
+        isAvatarDragging={false}
+        avatarDragHandlers={{} as HeaderProps["avatarDragHandlers"]}
+        newDisplayName="Демо Аккаунт"
+        onNewDisplayNameChange={vi.fn()}
+        customization={null}
+        nicknameEmojiId={null}
+        showOnlineStatus={false}
+        currentUser={{ id: "u1" }}
+        onAvatarClick={vi.fn()}
+        onAvatarUpload={vi.fn()}
+        onNicknameEmojiSelect={vi.fn()}
+        onNicknameEmojiRemove={vi.fn()}
+        onUsernameClick={vi.fn()}
+        onOpenMessages={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("profile-flair")).toHaveTextContent("живой предпросмотр");
+  });
 });
 
 describe("ProfileHeader QR entry", () => {

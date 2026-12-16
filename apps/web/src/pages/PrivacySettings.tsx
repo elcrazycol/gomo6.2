@@ -25,6 +25,7 @@ interface PrivacyConfig {
   avatar_visibility: Audience;
   banner_visibility: Audience;
   bio_visibility: Audience;
+  flair_visibility: Audience;
   counters_visibility: Audience;
   join_date_visibility: Audience;
   public_id_visibility: Audience;
@@ -92,6 +93,7 @@ const FIELDS: FieldDef[] = [
   { key: "avatar_visibility", group: "profile", extra: "avatar" },
   { key: "avatar_history_visibility", group: "profile" },
   { key: "banner_visibility", group: "profile" },
+  { key: "flair_visibility", group: "profile" },
   { key: "bio_visibility", group: "profile" },
   { key: "counters_visibility", group: "profile" },
   { key: "join_date_visibility", group: "profile" },
@@ -180,6 +182,9 @@ const COPY = {
     banner_visibility: "Баннер",
     banner_visibility_question: "Кто видит баннер",
     banner_visibility_hint: "Фоновая картинка профиля.",
+    flair_visibility: "Флейр",
+    flair_visibility_question: "Кто видит мой флейр",
+    flair_visibility_hint: "Короткая подпись под ником в шапке профиля.",
     bio_visibility: "О себе",
     bio_visibility_question: "Кто видит «О себе»",
     bio_visibility_hint: "Био и оформленное описание.",
@@ -302,6 +307,9 @@ const COPY = {
     banner_visibility: "Banner",
     banner_visibility_question: "Who can see my banner",
     banner_visibility_hint: "The profile background image.",
+    flair_visibility: "Flair",
+    flair_visibility_question: "Who can see my flair",
+    flair_visibility_hint: "Short tagline under your handle in the profile header.",
     bio_visibility: "Bio",
     bio_visibility_question: "Who can see my bio",
     bio_visibility_hint: "Bio and rich description.",

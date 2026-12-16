@@ -658,6 +658,7 @@ const en: LocaleResources = {
   },
   error: {
     username_length: "Username must be 3-20 characters",
+    flair_too_long: "Flair must be at most {{max}} characters",
     username_chars: "Username may contain only Latin letters and digits (a-z, A-Z, 0-9)",
     username_taken: "This username is already taken",
     invalid_credentials: "Invalid username or password",
@@ -870,6 +871,9 @@ const en: LocaleResources = {
     views: "Views",
     karma: "Karma",
     studio: "Studio",
+    flair: "Flair",
+    flairPlaceholder: "Short line under your handle (up to 100 characters)…",
+    flairClear: "Clear flair",
     about: "About",
     avatarCrop: "Crop avatar",
     noAchievements: "No awards yet",

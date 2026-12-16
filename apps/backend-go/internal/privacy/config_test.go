@@ -110,3 +110,50 @@ func TestPresets_AreMutuallyExclusive(t *testing.T) {
 		t.Fatalf("anonymous content must stay readable as anon, got %q", anonymous.ThreadsVisibility)
 	}
 }
+
+func TestFlairVisibility_ConfigSemantics(t *testing.T) {
+	if PublicPreset().FlairVisibility != AudienceEveryone {
+		t.Fatalf("public preset flair_visibility = %q, want everyone", PublicPreset().FlairVisibility)
+	}
+	if PrivatePreset().FlairVisibility != AudienceFriends {
+		t.Fatalf("private preset flair_visibility = %q, want friends", PrivatePreset().FlairVisibility)
+	}
+	if AnonymousPreset().FlairVisibility != AudienceNobody {
+		t.Fatalf("anonymous preset flair_visibility = %q, want nobody", AnonymousPreset().FlairVisibility)
+	}
+
+	// Pre-flair v2 rows inherit profile_visibility when flair_visibility is absent.
+	inherited := ParseConfig("custom", false, []byte(`{"profile_visibility":"friends"}`))
+	if inherited.FlairVisibility != AudienceFriends {
+		t.Fatalf("missing flair_visibility should inherit profile_visibility=friends, got %q", inherited.FlairVisibility)
+	}
+
+	// Legacy private_profile row without v2 keys also folds flair_visibility to friends.
+	legacyFolded := parseConfigWithLegacy("public", false, []byte(`{}`), Settings{PrivateProfile: true}, true)
+	if legacyFolded.FlairVisibility != AudienceFriends {
+		t.Fatalf("legacy private_profile should fold flair_visibility to friends, got %q", legacyFolded.FlairVisibility)
+	}
+
+	// Explicit flair_visibility wins over profile_visibility.
+	explicit := parseConfigWithLegacy("custom", false, []byte(`{"profile_visibility":"friends","flair_visibility":"everyone"}`), Settings{PrivateProfile: true}, true)
+	if explicit.FlairVisibility != AudienceEveryone {
+		t.Fatalf("explicit flair_visibility must win, got %q", explicit.FlairVisibility)
+	}
+
+	// HasFriendsAudience must trigger friendship lookup when only flair_visibility is friends.
+	onlyFlairFriends := DefaultConfig()
+	if onlyFlairFriends.HasFriendsAudience() {
+		t.Fatal("default config should have no friends audience")
+	}
+	onlyFlairFriends.FlairVisibility = AudienceFriends
+	if !onlyFlairFriends.HasFriendsAudience() {
+		t.Fatal("HasFriendsAudience must return true when flair_visibility=friends")
+	}
+
+	// Validate rejects bogus flair_visibility.
+	invalid := DefaultConfig()
+	invalid.FlairVisibility = Audience("vip")
+	if err := invalid.Validate(); err == nil {
+		t.Fatal("expected Validate to reject invalid flair_visibility")
+	}
+}

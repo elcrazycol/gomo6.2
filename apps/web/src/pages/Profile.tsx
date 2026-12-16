@@ -889,6 +889,7 @@ const Profile = () => {
       avatarDragHandlers={editing.avatarDragHandlers}
       newDisplayName={editing.newDisplayName}
       onNewDisplayNameChange={editing.setNewDisplayName}
+      flairDraft={editing.flair}
       customization={customization}
       nicknameEmojiId={nicknameEmojiId}
       featuredBadge={featuredTrophy}
@@ -1267,6 +1268,8 @@ const Profile = () => {
                 isOwnProfile={isOwnProfile}
                 onOpenStudio={() => navigate("/settings/prof-studio")}
                 profile={profile}
+                flair={editing.flair}
+                onFlairChange={editing.setFlair}
                 bio={editing.bio}
                 bioJson={editing.bioJson}
                 bioEditorResetKey={editing.bioEditorResetKey}

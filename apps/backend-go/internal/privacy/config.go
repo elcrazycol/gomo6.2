@@ -40,6 +40,7 @@ type Config struct {
 	AvatarVisibility   Audience `json:"avatar_visibility"`
 	BannerVisibility   Audience `json:"banner_visibility"`
 	BioVisibility      Audience `json:"bio_visibility"`
+	FlairVisibility    Audience `json:"flair_visibility"`
 	CountersVisibility Audience `json:"counters_visibility"`
 	JoinDateVisibility Audience `json:"join_date_visibility"`
 	PublicIDVisibility Audience `json:"public_id_visibility"`
@@ -120,6 +121,7 @@ func DefaultConfig() Config {
 		AvatarVisibility:        AudienceEveryone,
 		BannerVisibility:        AudienceEveryone,
 		BioVisibility:           AudienceEveryone,
+		FlairVisibility:         AudienceEveryone,
 		CountersVisibility:      AudienceEveryone,
 		JoinDateVisibility:      AudienceEveryone,
 		PublicIDVisibility:      AudienceEveryone,
@@ -177,6 +179,7 @@ func PrivatePreset() Config {
 	c.AvatarVisibility = AudienceFriends
 	c.BannerVisibility = AudienceFriends
 	c.BioVisibility = AudienceFriends
+	c.FlairVisibility = AudienceFriends
 	c.CountersVisibility = AudienceFriends
 	c.JoinDateVisibility = AudienceFriends
 	c.PublicIDVisibility = AudienceFriends
@@ -227,6 +230,7 @@ func AnonymousPreset() Config {
 	c.AvatarVisibility = AudienceNobody
 	c.BannerVisibility = AudienceNobody
 	c.BioVisibility = AudienceNobody
+	c.FlairVisibility = AudienceNobody
 	c.CountersVisibility = AudienceNobody
 	c.JoinDateVisibility = AudienceNobody
 	c.PublicIDVisibility = AudienceNobody
@@ -281,10 +285,22 @@ func ParseConfig(preset string, anonymous bool, raw []byte) Config {
 	if name := strings.ToLower(strings.TrimSpace(preset)); name != "" {
 		c.Preset = name
 	}
+	var present map[string]json.RawMessage
 	if len(raw) > 0 && string(raw) != "{}" && string(raw) != "null" {
 		_ = json.Unmarshal(raw, &c)
+		_ = json.Unmarshal(raw, &present)
 	}
 	c.Anonymous = anonymous || c.Anonymous
+	// Rows persisted before flair_visibility existed inherit the profile's own
+	// audience so a closed profile never exposes a newly added flair to strangers
+	// until the owner explicitly opens flair_visibility.
+	if _, ok := present["flair_visibility"]; !ok {
+		if _, hasProfileVis := present["profile_visibility"]; !hasProfileVis && c.Preset == PresetPrivate {
+			c.FlairVisibility = AudienceFriends
+		} else {
+			c.FlairVisibility = c.ProfileVisibility
+		}
+	}
 	c.normalize()
 	return c
 }
@@ -309,6 +325,9 @@ func parseConfigWithLegacy(preset string, anonymous bool, raw []byte, s Settings
 	}
 	if !has("profile_visibility") && s.PrivateProfile {
 		c.ProfileVisibility = AudienceFriends
+	}
+	if !has("flair_visibility") {
+		c.FlairVisibility = c.ProfileVisibility
 	}
 	if !has("avatar_visibility") && (s.PrivateProfile || s.PrivateHideAvatar) {
 		c.AvatarVisibility = AudienceFriends
@@ -395,7 +414,7 @@ func (c *Config) normalize() {
 	}
 	for _, a := range []*Audience{
 		&c.ProfileVisibility, &c.AvatarVisibility, &c.BannerVisibility,
-		&c.BioVisibility, &c.CountersVisibility, &c.JoinDateVisibility,
+		&c.BioVisibility, &c.FlairVisibility, &c.CountersVisibility, &c.JoinDateVisibility,
 		&c.PublicIDVisibility, &c.BadgesVisibility, &c.ThemeVisibility,
 		&c.OnlineVisibility, &c.LastSeenVisibility,
 		&c.ThreadsVisibility, &c.RepliesVisibility, &c.WallVisibility,
@@ -429,6 +448,7 @@ func (c *Config) normalize() {
 		c.AvatarVisibility = AudienceNobody
 		c.BannerVisibility = AudienceNobody
 		c.BioVisibility = AudienceNobody
+		c.FlairVisibility = AudienceNobody
 		c.CountersVisibility = AudienceNobody
 		c.JoinDateVisibility = AudienceNobody
 		c.PublicIDVisibility = AudienceNobody
@@ -460,7 +480,7 @@ func (c Config) Validate() error {
 	}
 	for _, a := range []Audience{
 		c.ProfileVisibility, c.AvatarVisibility, c.BannerVisibility,
-		c.BioVisibility, c.CountersVisibility, c.JoinDateVisibility,
+		c.BioVisibility, c.FlairVisibility, c.CountersVisibility, c.JoinDateVisibility,
 		c.PublicIDVisibility, c.BadgesVisibility, c.ThemeVisibility,
 		c.OnlineVisibility, c.LastSeenVisibility,
 		c.ThreadsVisibility, c.RepliesVisibility, c.WallVisibility,
@@ -486,7 +506,7 @@ func (c Config) Validate() error {
 func (c Config) HasFriendsAudience() bool {
 	for _, a := range []Audience{
 		c.ProfileVisibility, c.AvatarVisibility, c.BannerVisibility,
-		c.BioVisibility, c.CountersVisibility, c.JoinDateVisibility,
+		c.BioVisibility, c.FlairVisibility, c.CountersVisibility, c.JoinDateVisibility,
 		c.PublicIDVisibility, c.BadgesVisibility, c.ThemeVisibility,
 		c.OnlineVisibility, c.LastSeenVisibility,
 		c.ThreadsVisibility, c.RepliesVisibility, c.WallVisibility,

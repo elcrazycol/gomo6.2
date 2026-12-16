@@ -8,6 +8,7 @@ import { dispatchProfileCacheInvalidate } from "@/utils/profileCustomization";
 import { useFileDrop } from "@/hooks/useFileDrop";
 import { openVideoEditor } from "@/stores/videoEditorStore";
 import { isLocalAvatarUrl, useAvatarOverrideStore } from "@/stores/avatarOverrideStore";
+import { normalizeFlairText } from "@/components/profile/ProfileFlair";
 import type { AvatarDragHandlers, AvatarHistoryItem, Profile } from "./types";
 
 /** How long the completed ring lingers before the loader is removed (ms). */
@@ -36,6 +37,8 @@ export interface UseProfileEditingResult {
   bio: string;
   bioJson: unknown;
   bioEditorResetKey: number;
+  flair: string;
+  setFlair: (value: string) => void;
   isAnonymous: boolean;
   newUsername: string;
   newDisplayName: string;
@@ -89,6 +92,7 @@ export function useProfileEditing({
   const [bio, setBio] = useState("");
   const [bioJson, setBioJson] = useState<unknown>(null);
   const [bioEditorResetKey, setBioEditorResetKey] = useState(0);
+  const [flair, setFlair] = useState("");
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [newUsername, setNewUsername] = useState("");
   const [newDisplayName, setNewDisplayName] = useState("");
@@ -135,6 +139,7 @@ export function useProfileEditing({
     setBio(profile.bio || "");
     setBioJson(profile.bio_json ?? null);
     setBioEditorResetKey((prev) => prev + 1);
+    setFlair(profile.flair || "");
     setIsAnonymous(profile.is_anonymous);
     setIsEditing(true);
   }, [profile]);
@@ -423,45 +428,72 @@ export function useProfileEditing({
       const token = (await api.auth.getSession()).data.session?.access_token;
       const headers = { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' };
 
-      const prevBioJson = profile?.bio_json ?? null;
-      const bioJsonChanged =
-        JSON.stringify(bioJson ?? null) !== JSON.stringify(prevBioJson);
-      if (userId && profile && (bio !== profile.bio || bioJsonChanged)) {
-        const bioRes = await fetch(`/api/v1/profiles/${encodeURIComponent(userId!)}`, {
-          method: 'PUT',
-          headers,
-          body: JSON.stringify({ bio, bio_json: bioJson }),
-        });
-        if (!bioRes.ok) throw new Error('Failed to save bio');
-      }
+      if (userId && profile) {
+        const updates: Record<string, unknown> = {};
 
-      // Save display_name changes
-      if (userId && profile && newDisplayName.trim() && newDisplayName !== (profile.display_name || profile.username)) {
-        const displayNameRes = await fetch(`/api/v1/profiles/${encodeURIComponent(userId!)}`, {
-          method: 'PUT',
-          headers,
-          body: JSON.stringify({ display_name: newDisplayName.trim() }),
-        });
-        if (!displayNameRes.ok) throw new Error('Failed to save display name');
+        const prevBioJson = profile.bio_json ?? null;
+        const bioJsonChanged =
+          JSON.stringify(bioJson ?? null) !== JSON.stringify(prevBioJson);
+        if (bio !== (profile.bio || "") || bioJsonChanged) {
+          updates.bio = bio;
+          updates.bio_json = bioJson;
+        }
 
-        onProfileUpdate(prev => prev ? { ...prev, display_name: newDisplayName.trim() } : null);
-      }
+        const normalizedFlair = normalizeFlairText(flair);
+        const prevFlair = normalizeFlairText(profile.flair);
+        if (normalizedFlair !== prevFlair) {
+          updates.flair = normalizedFlair;
+        }
 
-      // Save anonymity setting
-      if (userId && profile && isAnonymous !== profile.is_anonymous) {
-        const anonRes = await fetch(`/api/v1/profiles/${encodeURIComponent(userId!)}`, {
-          method: 'PUT',
-          headers,
-          body: JSON.stringify({ is_anonymous: isAnonymous }),
-        });
-        if (!anonRes.ok) throw new Error('Failed to save anonymity');
+        const trimmedDisplayName = newDisplayName.trim();
+        if (trimmedDisplayName && trimmedDisplayName !== (profile.display_name || profile.username)) {
+          updates.display_name = trimmedDisplayName;
+        }
+
+        if (isAnonymous !== profile.is_anonymous) {
+          updates.is_anonymous = isAnonymous;
+        }
+
+        if (Object.keys(updates).length > 0) {
+          const res = await fetch(`/api/v1/profiles/${encodeURIComponent(userId)}`, {
+            method: 'PUT',
+            headers,
+            body: JSON.stringify(updates),
+          });
+          if (!res.ok) {
+            let errBody: { code?: string; params?: unknown; error?: string } | null = null;
+            try {
+              errBody = await res.json();
+            } catch {
+              errBody = null;
+            }
+            toast.error(
+              apiErrorMessage(
+                { code: errBody?.code, params: errBody?.params, message: errBody?.error },
+                t,
+                "profile.changesSaveError",
+              ),
+            );
+            return;
+          }
+
+          onProfileUpdate((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  ...(updates.display_name !== undefined ? { display_name: trimmedDisplayName } : {}),
+                  ...(updates.flair !== undefined ? { flair: normalizedFlair || null } : {}),
+                }
+              : null,
+          );
+        }
       }
 
       setIsEditing(false);
       setNewDisplayName("");
       setNewUsername("");
 
-      // Bio/display_name/anonymity changed — reset all profile caches.
+      // Bio/flair/display_name/anonymity changed — reset all profile caches.
       dispatchProfileCacheInvalidate();
 
       // Reload profile to show updated bio with processed tags
@@ -472,7 +504,7 @@ export function useProfileEditing({
       toast.error(t("profile.changesSaveError"));
       console.error(error);
     }
-  }, [userId, profile, bio, bioJson, newDisplayName, isAnonymous, t, onProfileUpdate, onReload]);
+  }, [userId, profile, bio, bioJson, flair, newDisplayName, isAnonymous, t, onProfileUpdate, onReload]);
 
   const handleUsernameChange = useCallback(async () => {
     if (!newUsername.trim()) {
@@ -541,6 +573,8 @@ export function useProfileEditing({
     bio,
     bioJson,
     bioEditorResetKey,
+    flair,
+    setFlair,
     isAnonymous,
     newUsername,
     newDisplayName,

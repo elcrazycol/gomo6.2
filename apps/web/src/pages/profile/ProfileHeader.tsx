@@ -10,6 +10,7 @@ import { AvatarUploadProgress } from "@/components/AvatarUploadProgress";
 import { NicknameEmoji } from "@/components/NicknameEmoji";
 import { BadgeFace, badgeSearchText } from "@/components/profile/BadgeFace";
 import { BadgeDetailDialog } from "@/components/profile/BadgeDetailDialog";
+import { ProfileFlair, normalizeFlairText } from "@/components/profile/ProfileFlair";
 import { badgeRef, trophyName, type Trophy } from "@/utils/trophies";
 import { UserAvatar } from "@/components/UserAvatar";
 import { StoryRing } from "@/components/stories/StoryRing";
@@ -51,6 +52,8 @@ export interface ProfileHeaderProps {
   /** Display-name editing field (shown next to the emoji picker in edit mode). */
   newDisplayName: string;
   onNewDisplayNameChange: (value: string) => void;
+  /** Live flair draft while editing own profile (previews underneath @username). */
+  flairDraft?: string;
   customization: ProfileCustomization | null;
   nicknameEmojiId: string | null;
   showOnlineStatus: boolean;
@@ -100,6 +103,7 @@ export function ProfileHeader({
   avatarDragHandlers,
   newDisplayName,
   onNewDisplayNameChange,
+  flairDraft,
   customization,
   nicknameEmojiId,
   showOnlineStatus,
@@ -509,6 +513,23 @@ export function ProfileHeader({
     </div>
   );
 
+  const activeFlair = normalizeFlairText(
+    isEditing && isOwnProfile && flairDraft !== undefined ? flairDraft : profile.flair,
+  );
+  const flairElement = activeFlair ? (
+    <div className={forumMode ? "mt-1.5" : "mt-1.5 flex max-w-full justify-center"}>
+      <ProfileFlair
+        flair={activeFlair}
+        centered={!forumMode}
+        onClick={
+          isEditing && isOwnProfile
+            ? () => document.getElementById("profile-flair-input")?.focus()
+            : undefined
+        }
+      />
+    </div>
+  ) : null;
+
   return (
     <div className="flex flex-col gap-2">
       {forumMode ? (
@@ -522,6 +543,7 @@ export function ProfileHeader({
                 </div>
               </div>
               {usernameRow}
+              {flairElement}
             </motion.div>
           </div>
         </div>
@@ -540,6 +562,7 @@ export function ProfileHeader({
             <div className="mt-0.5 flex justify-center">
               {usernameRow}
             </div>
+            {flairElement}
             {profileActionsElement}
           </motion.div>
         </div>

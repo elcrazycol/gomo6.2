@@ -8,7 +8,10 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
 // Types — re-exported from auto-generated OpenAPI spec (api.d.ts)
 import type { components } from '@/api';
 
-export type User = components['schemas']['User'] & { public_id?: number | null };
+export type User = components['schemas']['User'] & {
+  public_id?: number | null;
+  flair?: string | null;
+};
 export type Board = components['schemas']['Board'];
 export type Thread = components['schemas']['Thread'] & { public_id?: number | null };
 export type ThreadWithBoards = components['schemas']['ThreadWithBoards'] & {
