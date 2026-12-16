@@ -76,6 +76,8 @@ export function ProfileEditPanel({
             }}
             placeholder={t("profile.aboutPlaceholder")}
             minHeightClassName="min-h-[120px]"
+            enableTextAlign
+            defaultTextAlign="center"
           />
         </Suspense>
       </div>

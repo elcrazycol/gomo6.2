@@ -1139,7 +1139,7 @@ const Profile = () => {
                   )}
                   {profile.bio && (
                     <div className="border-t border-border/50 pt-3 text-sm">
-                      <ProcessedContent content={profile.bio} contentJson={(profile as { bio_json?: unknown }).bio_json} currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
+                      <ProcessedContent content={profile.bio} contentJson={(profile as { bio_json?: unknown }).bio_json} defaultTextAlign="center" currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
                     </div>
                   )}
                 </div>
@@ -1245,7 +1245,7 @@ const Profile = () => {
                 {headerElement}
                 {heroBio && (
                   <div className="mt-3 text-[15px] leading-relaxed">
-                    <ProcessedContent content={profile.bio as string} contentJson={(profile as { bio_json?: unknown }).bio_json} currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
+                    <ProcessedContent content={profile.bio as string} contentJson={(profile as { bio_json?: unknown }).bio_json} defaultTextAlign="center" currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
                   </div>
                 )}
               </div>
@@ -1297,7 +1297,7 @@ const Profile = () => {
 
               {profile.bio && !heroBio && (
                 <div className="text-sm">
-  <ProcessedContent content={profile.bio} contentJson={(profile as { bio_json?: unknown }).bio_json} currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
+  <ProcessedContent content={profile.bio} contentJson={(profile as { bio_json?: unknown }).bio_json} defaultTextAlign="center" currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
                 </div>
               )}
 
