@@ -23,6 +23,7 @@ import {
   MessageCircle,
   UsersRound,
   Hash,
+  ScrollText,
 } from "lucide-react";
 import { toast } from "sonner";
 import { HeaderUsername } from "@/components/HeaderUsername";
@@ -38,6 +39,7 @@ import { AddTabDialog } from "@/components/AddTabDialog";
 import { useThreadSections } from "@/hooks/useThreadSections";
 import { useSidebarTabsStore } from "@/stores/sidebarTabsStore";
 import { useMessengerStore } from "@/stores/messengerStore";
+import { useUnclaimedCount } from "@/hooks/useUnclaimedRewards";
 import { cn } from "@/lib/utils";
 import type { NavigationStyle } from "@/lib/navigationStyle";
 
@@ -80,6 +82,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
   const sidebarTabs = useSidebarTabsStore((state) => state.tabs);
   const removeSidebarTab = useSidebarTabsStore((state) => state.removeTab);
   const unreadCount = useMessengerStore(unreadCountSelector);
+  const unclaimedCount = useUnclaimedCount(user?.id);
   const scrollIdleTimerRef = useRef<number | null>(null);
 
   // Compare against the same URL the link below builds, so a numeric profile
@@ -290,6 +293,16 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
     { key: "mine", label: t('nav.myPosts'), icon: FileText, active: explicitView === "mine", to: "/mine" },
     { key: "history", label: t('nav.history'), icon: History, active: explicitView === "history", to: "/history" },
     { key: "favorites", label: t('nav.favorites'), icon: Bookmark, active: explicitView === "favorites", to: "/favorites" },
+    ...(user
+      ? [{
+          key: "quests",
+          label: t('nav.quests'),
+          icon: ScrollText,
+          active: location.pathname.startsWith("/achievements"),
+          to: `/achievements/${user.id}`,
+          badge: unclaimedCount,
+        }]
+      : []),
   ] as const;
 
   const renderMenuRow = (
@@ -504,7 +517,9 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                 <div className="mx-3 my-2 h-px bg-border/50" />
 
                 {secondaryItems.map((item) =>
-                  renderMenuRow(item.key, item.label, item.icon, item.active, item.to),
+                  renderMenuRow(item.key, item.label, item.icon, item.active, item.to, {
+                    badge: "badge" in item ? item.badge : undefined,
+                  }),
                 )}
 
                 {sidebarTabs.length > 0 && (
@@ -584,6 +599,28 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                     {label}
                   </button>
                 ))}
+
+                {user && (
+                  <button
+                    type="button"
+                    aria-current={location.pathname.startsWith("/achievements") ? "page" : undefined}
+                    onClick={() => go(`/achievements/${user.id}`)}
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-sm transition-colors ${
+                      location.pathname.startsWith("/achievements") ? ROW_ACTIVE : ROW_IDLE
+                    }`}
+                  >
+                    <ScrollText className="h-4 w-4 shrink-0 text-muted-foreground/40" />
+                    <span className="min-w-0 flex-1 truncate text-left">{t('nav.quests')}</span>
+                    {unclaimedCount > 0 && (
+                      <span
+                        aria-label={`${unclaimedCount} наград к получению`}
+                        className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-primary/15 px-1.5 text-[11px] font-medium tabular-nums leading-none text-primary"
+                      >
+                        {unclaimedCount > 99 ? "99+" : unclaimedCount}
+                      </span>
+                    )}
+                  </button>
+                )}
 
                 {sidebarTabs.map((tab) => {
                   const isActiveTab = matchedTab?.id === tab.id;
@@ -849,8 +886,8 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                   </NavigationLink>
                 )}
 
-                {/* Quests live in the header on every form factor (with the
-                    unclaimed badge), so the burger keeps no duplicate row. */}
+                {/* Quests live in the nav list above on mobile (the header
+                    entry is desktop-only), keeping a single row per menu. */}
 
                 {/* Moderation */}
                 {isModerator && (
