@@ -1118,3 +1118,27 @@ html.perf-lite .gomo-mark-breathe,
 html.perf-lite .gomo-mark-halo {
   animation: none;
 }
+
+/* Slash ("/") command popup: on phones the caret-anchored floating menu does
+   not fit the narrow viewport — pin it centered on screen instead. Desktop
+   keeps the Floating UI caret placement. */
+@media (max-width: 639px) {
+  .slash-popup-root {
+    position: fixed !important;
+    left: 50% !important;
+    top: 50% !important;
+    right: auto !important;
+    bottom: auto !important;
+    transform: translate(-50%, -50%) !important;
+    width: calc(100vw - 20px) !important;
+    max-width: calc(100vw - 20px) !important;
+    margin: 0 !important;
+  }
+
+  .slash-popup-root > [data-slash-menu="true"] {
+    width: 100% !important;
+    max-height: min(72dvh, 26rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
