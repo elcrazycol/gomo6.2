@@ -390,7 +390,7 @@ export function ProfileHeader({
             className="-m-1 inline-flex items-center p-1 text-xl leading-none sm:text-2xl"
           >
             {nicknameEmojiId ? (
-              <NicknameEmoji emojiId={nicknameEmojiId} />
+              <NicknameEmoji emojiId={nicknameEmojiId} sizeClassName="h-7 w-7 sm:h-8 sm:w-8" />
             ) : (
               <Smile className="h-[0.82em] w-[0.82em] text-muted-foreground/50" />
             )}
@@ -406,8 +406,10 @@ export function ProfileHeader({
       >
         {profile.display_name?.trim() || profile.username}
       </h1>
-      {(nicknameEmojiId || profile.nickname_emoji_id) && <NicknameEmoji emojiId={nicknameEmojiId || profile.nickname_emoji_id} />}
-      <AdminBadge userId={profile.id} />
+      {(nicknameEmojiId || profile.nickname_emoji_id) && (
+        <NicknameEmoji emojiId={nicknameEmojiId || profile.nickname_emoji_id} sizeClassName="h-7 w-7 sm:h-8 sm:w-8" />
+      )}
+      <AdminBadge userId={profile.id} iconClassName="h-7 w-7 sm:h-8 sm:w-8" />
       {/* Featured badge — only when the owner actually picked one. It sits
           inline with the nickname, like the nickname emoji / admin mark. */}
       {featuredBadge && !(isOwnProfile && isEditing) && (
