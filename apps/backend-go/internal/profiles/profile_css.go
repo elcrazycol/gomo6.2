@@ -280,6 +280,9 @@ func SanitizeProfileCustomizationRow(row map[string]interface{}) {
 	if s, ok := row["username_css"].(string); ok {
 		row["username_css"] = SanitizeProfileCSS(s)
 	}
+	if s, ok := row["flair_css"].(string); ok {
+		row["flair_css"] = SanitizeProfileCSS(s)
+	}
 	if s, ok := row["profile_badge_css"].(string); ok {
 		row["profile_badge_css"] = SanitizeProfileCSS(s)
 	}

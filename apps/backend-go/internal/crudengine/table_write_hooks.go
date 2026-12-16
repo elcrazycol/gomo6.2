@@ -280,6 +280,10 @@ func upsertProfileCustomization(data map[string]interface{}) (query string, args
 		s, _ := v.(string)
 		add("username_css", profiles.SanitizeProfileCSS(s), "")
 	}
+	if v, ok := data["flair_css"]; ok {
+		s, _ := v.(string)
+		add("flair_css", profiles.SanitizeProfileCSS(s), "")
+	}
 	if v, ok := data["profile_badge_text"]; ok {
 		s, _ := v.(string)
 		add("profile_badge_text", profiles.SanitizeProfileBadgeText(s), "")

@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import { parseCssToStyle } from "@/utils/profileCustomization";
 
 /**
  * Hard cap on profile flair length in Unicode code points.
@@ -51,6 +52,8 @@ export function normalizeFlairText(raw: string | null | undefined): string {
 
 export interface ProfileFlairProps {
   flair?: string | null;
+  /** Owner's flair paint from the Profile Studio (solid colour or gradient CSS). */
+  css?: string | null;
   centered?: boolean;
   onClick?: () => void;
   className?: string;
@@ -58,11 +61,13 @@ export interface ProfileFlairProps {
 
 /**
  * Plain tagline text shown directly underneath `@username · онлайн` and above
- * the profile action buttons — no bubble/pill chrome, just the text. Renders
- * nothing when empty or hidden by privacy.
+ * the profile action buttons — no bubble/pill chrome, just the text. Default
+ * paint is plain foreground (white, like the bio); the owner can restyle it in
+ * the Profile Studio. Renders nothing when empty or hidden by privacy.
  */
 export function ProfileFlair({
   flair,
+  css,
   centered = true,
   onClick,
   className,
@@ -71,12 +76,13 @@ export function ProfileFlair({
   if (!text) return null;
 
   const textClasses = cn(
-    "inline-block max-w-[min(100%,34rem)] bg-gradient-to-r from-primary via-foreground to-primary bg-clip-text p-0 text-[17px] font-bold leading-snug tracking-tight text-transparent sm:text-[20px] [overflow-wrap:anywhere]",
+    "inline-block max-w-[min(100%,34rem)] p-0 text-[17px] font-bold leading-snug tracking-tight text-foreground sm:text-[20px] [overflow-wrap:anywhere]",
     centered ? "text-center" : "text-left",
     onClick &&
       "cursor-pointer transition-[filter] hover:brightness-110 focus-visible:outline-none focus-visible:underline",
     className,
   );
+  const style = css ? parseCssToStyle(css) : undefined;
 
   if (onClick) {
     return (
@@ -85,6 +91,7 @@ export function ProfileFlair({
         dir="auto"
         data-testid="profile-flair"
         onClick={onClick}
+        style={style}
         className={textClasses}
       >
         {text}
@@ -96,6 +103,7 @@ export function ProfileFlair({
     <div
       dir="auto"
       data-testid="profile-flair"
+      style={style}
       className={textClasses}
     >
       {text}

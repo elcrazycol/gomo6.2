@@ -17,6 +17,8 @@ import {
 interface UsernameEditorProps {
   value: string;
   onChange: (css: string) => void;
+  title?: string;
+  themeHint?: string;
 }
 
 /**
@@ -26,7 +28,7 @@ interface UsernameEditorProps {
  * accepts any 2–5 colours at any angle. Presets at the bottom are just quick
  * starting points; every stop stays editable.
  */
-export function UsernameEditor({ value, onChange }: UsernameEditorProps) {
+export function UsernameEditor({ value, onChange, title = "Цвет имени", themeHint }: UsernameEditorProps) {
   const paint = useMemo(() => parseNameCss(value), [value]);
   const emit = (next: NamePaint) => onChange(buildNameCss(next));
 
@@ -52,7 +54,7 @@ export function UsernameEditor({ value, onChange }: UsernameEditorProps) {
   return (
     <div className="space-y-6">
       <div>
-        <p className="text-sm font-medium">Цвет имени</p>
+        <p className="text-sm font-medium">{title}</p>
         {/* Type — flat text tabs with a hairline indicator, no pills */}
         <div className="mt-2 flex gap-6 border-b border-border/60">
         {NAME_MODE_OPTIONS.map((option) => {
@@ -79,7 +81,7 @@ export function UsernameEditor({ value, onChange }: UsernameEditorProps) {
 
       {paint.mode === "theme" && (
         <p className="text-xs leading-relaxed text-muted-foreground">
-          Имя наследует цвет текста темы — по умолчанию так во всём приложении.
+          {themeHint ?? "Имя наследует цвет текста темы — по умолчанию так во всём приложении."}
         </p>
       )}
 

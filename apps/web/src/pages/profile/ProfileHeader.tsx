@@ -520,6 +520,7 @@ export function ProfileHeader({
     <div className={forumMode ? "mt-1.5" : "mt-1.5 flex max-w-full justify-center"}>
       <ProfileFlair
         flair={activeFlair}
+        css={customization?.flair_css}
         centered={!forumMode}
         onClick={
           isEditing && isOwnProfile

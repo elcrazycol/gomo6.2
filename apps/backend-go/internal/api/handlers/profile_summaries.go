@@ -267,6 +267,9 @@ func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
 					delete(custom, "featured_badge")
 					delete(custom, "username_css")
 				}
+				if !vis.AllowsFor(vis.Config.FlairVisibility, viewerID, id) {
+					delete(custom, "flair_css")
+				}
 				if !vis.AllowsFor(vis.Config.ThemeVisibility, viewerID, id) {
 					delete(custom, "theme_enabled")
 					delete(custom, "theme_tokens")

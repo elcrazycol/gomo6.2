@@ -139,6 +139,7 @@ func TestSanitizeFeaturedBadge(t *testing.T) {
 func TestSanitizeProfileCustomizationRow(t *testing.T) {
 	row := map[string]interface{}{
 		"username_css":       "color: red; position: fixed",
+		"flair_css":          "background-image: linear-gradient(90deg, #a78bfa, #f472b6); position: fixed",
 		"profile_badge_css":  "background: url(https://evil.example/x)",
 		"profile_badge_text": "B\tADGE",
 		"background_url":     "https://evil.example/tracker.png",
@@ -147,6 +148,9 @@ func TestSanitizeProfileCustomizationRow(t *testing.T) {
 	SanitizeProfileCustomizationRow(row)
 	if row["username_css"] != "color: red" {
 		t.Fatalf("unexpected username_css: %v", row["username_css"])
+	}
+	if row["flair_css"] != "background-image: linear-gradient(90deg, #a78bfa, #f472b6)" {
+		t.Fatalf("unexpected flair_css: %v", row["flair_css"])
 	}
 	if row["profile_badge_css"] != "" {
 		t.Fatalf("unexpected badge_css: %v", row["profile_badge_css"])

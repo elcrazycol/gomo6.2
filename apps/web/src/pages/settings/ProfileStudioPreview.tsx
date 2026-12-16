@@ -13,6 +13,8 @@ interface ProfileStudioPreviewProps {
   backgroundUrl: string | null;
   usernameCss: string;
   nicknameEmojiId: string | null;
+  flair?: string | null;
+  flairCss?: string | null;
 }
 
 /**
@@ -31,11 +33,14 @@ export function ProfileStudioPreview({
   backgroundUrl,
   usernameCss,
   nicknameEmojiId,
+  flair,
+  flairCss,
 }: ProfileStudioPreviewProps) {
   const avatarSrc = avatarUrl ? storageUrl("post-images", avatarUrl) || avatarUrl : null;
   const bgSrc = backgroundUrl ? storageUrl("post-images", backgroundUrl) || backgroundUrl : null;
   const patternKey = seedKey || username || "anon";
   const usernameStyle = parseCssToStyle(usernameCss);
+  const flairStyle = parseCssToStyle(flairCss);
 
   return (
     <section className="overflow-hidden border-b border-border/50 pb-4">
@@ -81,6 +86,15 @@ export function ProfileStudioPreview({
                 онлайн
               </span>
             </div>
+            {flair && (
+              <div
+                dir="auto"
+                className="mt-1.5 max-w-full text-[15px] font-bold leading-snug tracking-tight text-foreground [overflow-wrap:anywhere]"
+                style={flairStyle}
+              >
+                {flair}
+              </div>
+            )}
           </div>
         </div>
       </div>

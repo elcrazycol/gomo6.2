@@ -19,7 +19,7 @@ import (
 // profile background. Owner-only columns are deliberately absent — custom_css
 // and language are settings, not appearance, and nothing outside the owner's own
 // screens ever reads them.
-const publicCustomizationColumns = `username_css, profile_badge_text, profile_badge_css,
+const publicCustomizationColumns = `username_css, flair_css, profile_badge_text, profile_badge_css,
 	background_url, background_variant, background_color, card_background,
 	text_color, theme_color, theme_enabled, theme_tokens, font_family,
 	font_size, layout_type, qr_color, qr_emoji_id, featured_badge`
@@ -75,7 +75,8 @@ func (h *ProfilesHandler) GetUserCustomization(c *gin.Context) {
 	// the appearance groups is allowed there is nothing to return.
 	if !vis.AllowsFor(vis.Config.BannerVisibility, viewerID, userID) &&
 		!vis.AllowsFor(vis.Config.BadgesVisibility, viewerID, userID) &&
-		!vis.AllowsFor(vis.Config.ThemeVisibility, viewerID, userID) {
+		!vis.AllowsFor(vis.Config.ThemeVisibility, viewerID, userID) &&
+		!vis.AllowsFor(vis.Config.FlairVisibility, viewerID, userID) {
 		c.JSON(http.StatusOK, models.SuccessResponse(json.RawMessage("null")))
 		return
 	}
@@ -116,6 +117,9 @@ func (h *ProfilesHandler) GetUserCustomization(c *gin.Context) {
 		delete(row, "profile_badge_css")
 		delete(row, "featured_badge")
 		delete(row, "username_css")
+	}
+	if !vis.AllowsFor(vis.Config.FlairVisibility, viewerID, userID) {
+		delete(row, "flair_css")
 	}
 	if !vis.AllowsFor(vis.Config.ThemeVisibility, viewerID, userID) {
 		delete(row, "theme_enabled")
