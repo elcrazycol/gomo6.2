@@ -303,7 +303,7 @@ export const WallCommentTree = ({
   const [loading, setLoading] = useState(true);
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [sort, setSort] = useState<CommentSort>("oldest");
+  const [sort, setSort] = useState<CommentSort>("hot");
 
   const loadComments = useCallback(async () => {
     try {

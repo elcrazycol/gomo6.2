@@ -9,8 +9,8 @@ import {
 export type CommentSort = "newest" | "hot" | "oldest";
 
 const OPTIONS: Array<{ value: CommentSort; label: string }> = [
-  { value: "newest", label: "Новые" },
   { value: "hot", label: "Горячие" },
+  { value: "newest", label: "Новые" },
   { value: "oldest", label: "Старые" },
 ];
 
