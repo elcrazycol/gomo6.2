@@ -1,6 +1,6 @@
 import { parseCssToStyle } from "@/utils/profileCustomization";
 import { storageUrl } from "@/utils/storage";
-import { NicknameEmoji } from "@/components/NicknameEmoji";
+import { UserInlineBadges } from "@/components/UserInlineBadges";
 import { SeededPattern } from "@/components/SeededPattern";
 
 interface ProfileStudioPreviewProps {
@@ -76,7 +76,11 @@ export function ProfileStudioPreview({
               >
                 {displayName.trim() || username || "Ваше имя"}
               </span>
-              {nicknameEmojiId && <NicknameEmoji emojiId={nicknameEmojiId} className="shrink-0" />}
+              <UserInlineBadges
+                userId={seedKey ?? ""}
+                emojiId={nicknameEmojiId}
+                className="contents"
+              />
             </div>
             <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
               <span className="truncate">@{username}</span>

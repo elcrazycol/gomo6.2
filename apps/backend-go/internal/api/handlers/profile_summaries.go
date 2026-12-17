@@ -41,6 +41,9 @@ type ProfileSummary struct {
 	IsAdmin         bool                   `json:"is_admin"`
 	Roles           []string               `json:"roles,omitempty"`
 	Customization   map[string]interface{} `json:"customization"`
+	// FeaturedBadge is the resolved display projection of the user's pinned
+	// badge (nil when none is set or its audience hides it).
+	FeaturedBadge *FeaturedBadgeSummary `json:"featured_badge,omitempty"`
 }
 
 // GetProfileSummaries returns the public display data for up to 100 users in
@@ -276,6 +279,32 @@ func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
 				}
 			}
 			summaries[i].Customization = custom
+		}
+	}
+
+	// Resolve the pinned badge into a render-ready summary in the same batch,
+	// so every inline UserBadge can draw it without a second achievements
+	// request. Privacy was already applied above: a hidden badge ref was
+	// deleted from the customization map and therefore never reaches here.
+	badgeRefs := make(map[string]string)
+	for i := range summaries {
+		if summaries[i].Customization == nil {
+			continue
+		}
+		if ref, ok := summaries[i].Customization["featured_badge"].(string); ok && strings.TrimSpace(ref) != "" {
+			badgeRefs[summaries[i].ID] = strings.TrimSpace(ref)
+		}
+	}
+	if len(badgeRefs) > 0 {
+		resolvedBadges, err := h.resolveFeaturedBadges(badgeRefs)
+		if err != nil {
+			httpx.ServerError(c, "handler error", err)
+			return
+		}
+		for i := range summaries {
+			if badge := resolvedBadges[summaries[i].ID]; badge != nil {
+				summaries[i].FeaturedBadge = badge
+			}
 		}
 	}
 

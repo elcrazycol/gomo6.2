@@ -9,8 +9,7 @@ import { useDateLocale } from "@/i18n/dateLocale";
 import { safeDate } from "@/utils/safeDate";
 import { getProfileCustomization, parseCssToStyle } from "@/utils/profileCustomization";
 import { profileCacheInvalidateUserId } from "@/utils/profileCacheEvents";
-import { AdminBadge } from "./AdminBadge";
-import { NicknameEmoji } from "./NicknameEmoji";
+import { UserInlineBadges } from "./UserInlineBadges";
 import { processProfileBio } from "@/utils/profileBio";
 import { pluralRu } from "@/utils/pluralRu";
 import { storageUrl } from "@/utils/storage";
@@ -265,8 +264,11 @@ export const ProfileHoverCard = ({ userId, children, disabled = false, showDrops
                 <span className={usernameClassName} style={usernameStyle}>
                   {(p.display_name as string)?.trim() || (p.username as string)}
                 </span>
-                {p.nickname_emoji_id && <NicknameEmoji emojiId={p.nickname_emoji_id as string} />}
-                <AdminBadge userId={userId} />
+                <UserInlineBadges
+                  userId={userId}
+                  emojiId={p.nickname_emoji_id as string | undefined}
+                  className="contents"
+                />
               </div>
               <div className="text-sm text-muted-foreground">
                 @{p.username as string}

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/gin-gonic/gin"
@@ -281,6 +282,20 @@ func TestGetProfileSummaries_PrivateProfileKeepsBadgesWhenAudienceEveryone(t *te
 		"#000000", "#000000", true, []byte(`{"--primary":"265 85% 62%"}`), "system-ui", 16, "default",
 		"#ffffff", nil, "milestone:b_featured:1",
 	)
+	// The featured badge ref is resolved in the same summary request so the
+	// inline badge never waits for a separate achievements fetch.
+	badgeRows := sqlmock.NewRows([]string{
+		"user_id", "group_key", "current_level", "unlocked_at", "achievement_id",
+		"title", "name", "description", "icon", "image_url", "level_images",
+		"owner_share", "sort_order", "levels",
+	})
+	mock.ExpectQuery(`FROM user_achievements ua`).WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).WillReturnRows(badgeRows)
+	badgeRows.AddRow(
+		summaryTargetID, "b_featured", 1, time.Now(), "ach-1",
+		"achievements.b_featured.title", "Featured", "desc", "crown", nil,
+		`{"1":"/storage/v1/object/awards/b_featured/art.png"}`, `{"1":33.33}`, 5,
+		`[{"name_key":"achievements.b_featured.title","name":"Featured","description":"desc"}]`,
+	)
 
 	c, w := testutil.NewGETContext("/api/v1/profiles/summary", map[string]string{"ids": summaryTargetID})
 	h.GetProfileSummaries(c)
@@ -300,5 +315,13 @@ func TestGetProfileSummaries_PrivateProfileKeepsBadgesWhenAudienceEveryone(t *te
 	}
 	if _, leaked := got.Customization["theme_enabled"]; leaked {
 		t.Fatalf("private profile theme must stay hidden, got %v", got.Customization)
+	}
+	if got.FeaturedBadge == nil {
+		t.Fatal("featured_badge summary must be resolved in the same response")
+	}
+	if got.FeaturedBadge.Kind != "milestone" || got.FeaturedBadge.Icon != "crown" ||
+		got.FeaturedBadge.Tier != "common" || got.FeaturedBadge.Level != 1 ||
+		got.FeaturedBadge.CustomArtURL == nil || *got.FeaturedBadge.CustomArtURL != "/storage/v1/object/awards/b_featured/art.png" {
+		t.Fatalf("unexpected featured badge summary: %+v", got.FeaturedBadge)
 	}
 }

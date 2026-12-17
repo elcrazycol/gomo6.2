@@ -2,15 +2,8 @@ import { Link } from "react-router-dom";
 import { ProfileHoverCard } from "./ProfileHoverCard";
 import { parseCssToStyle } from "@/utils/profileCustomization";
 import { useProfileCustomization } from "@/hooks/useProfileCustomization";
-import { AdminBadge } from "./AdminBadge";
-import { NicknameEmoji } from "./NicknameEmoji";
+import { UserInlineBadges } from "./UserInlineBadges";
 
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { profileUrl } from "@/utils/entityUrl";
 
 interface UserBadgeProps {
@@ -69,23 +62,12 @@ export const UserBadge = ({
       <span className={usernameClassName} style={usernameStyle}>
         {displayName?.trim() || username}
       </span>
-      {emojiId && <NicknameEmoji emojiId={emojiId} />}
-      {userId && <AdminBadge userId={userId} />}
-      {/* Thread Opener Badge */}
-      {isThreadOpener && (
-        <TooltipProvider>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span className="px-1.5 py-0.5 text-[10px] font-bold bg-primary text-primary-foreground rounded cursor-help">
-                TO
-              </span>
-            </TooltipTrigger>
-            <TooltipContent>
-              <p>открыватель записи:D</p>
-            </TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
-      )}
+      <UserInlineBadges
+        userId={userId}
+        emojiId={emojiId}
+        isThreadOpener={isThreadOpener}
+        className="contents"
+      />
     </span>
   );
 

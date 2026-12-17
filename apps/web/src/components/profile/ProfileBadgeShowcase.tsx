@@ -12,6 +12,9 @@ export interface ProfileBadgeShowcaseProps {
   badges: Trophy[];
   /** "milestone:<group_key>:<level>" | "award:<user_award_id>" | null. */
   featuredBadge?: string | null;
+  /** Already-resolved featured badge (e.g. from the profile summary) so the
+   *  pinned badge paints immediately, before the full badge wall loads. */
+  featuredTrophy?: Trophy | null;
   /** Forum layout wraps every block in a surface panel. */
   panel?: boolean;
   /** Apply the new featured badge to the page state immediately after save. */
@@ -28,6 +31,7 @@ export function ProfileBadgeShowcase({
   isOwnProfile,
   badges,
   featuredBadge,
+  featuredTrophy: featuredTrophyOverride = null,
   panel = false,
   onFeaturedSaved,
 }: ProfileBadgeShowcaseProps) {
@@ -36,12 +40,12 @@ export function ProfileBadgeShowcase({
   const { tooltip, showTooltip, hideTooltip } = useBadgeTooltip();
 
   const featured = useMemo(
-    () => pickFeaturedBadge(badges, featuredBadge),
-    [badges, featuredBadge],
+    () => pickFeaturedBadge(badges, featuredBadge) ?? featuredTrophyOverride,
+    [badges, featuredBadge, featuredTrophyOverride],
   );
-  const featuredRef = featured ? badgeRef(featured) : "";
+  const featuredRef = (featured ? badgeRef(featured) : featuredBadge) ?? "";
 
-  if (badges.length === 0) return null;
+  if (badges.length === 0 && !featured) return null;
 
   return (
     <section
@@ -80,12 +84,14 @@ export function ProfileBadgeShowcase({
         </>
       )}
 
-      <h2 className={cn("text-xl font-semibold tracking-tight text-foreground sm:text-2xl", featured ? "mt-4" : "mt-1")}>
-        {t("profile.badgeShowcaseHeading", { count: badges.length })}
-      </h2>
+      {badges.length > 0 && (
+        <>
+          <h2 className={cn("text-xl font-semibold tracking-tight text-foreground sm:text-2xl", featured ? "mt-4" : "mt-1")}>
+            {t("profile.badgeShowcaseHeading", { count: badges.length })}
+          </h2>
 
-      <div className="mt-4 flex w-full flex-wrap justify-center gap-1.5 sm:gap-2">
-        {badges.map((badge) => (
+          <div className="mt-4 flex w-full flex-wrap justify-center gap-1.5 sm:gap-2">
+            {badges.map((badge) => (
           <button
             key={badge.key}
             type="button"
@@ -105,8 +111,10 @@ export function ProfileBadgeShowcase({
               className="h-full w-full transition-transform duration-200 ease-out group-hover:-translate-y-0.5 group-hover:scale-[1.07]"
             />
           </button>
-        ))}
-      </div>
+            ))}
+          </div>
+        </>
+      )}
 
       <BadgeTooltipPortal tooltip={tooltip} />
 

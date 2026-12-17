@@ -8,7 +8,7 @@ import { api } from "@/integrations/api/compat";
 import { useDateLocale } from "@/i18n/dateLocale";
 import { UserAvatar } from "@/components/UserAvatar";
 import { ProcessedContent } from "@/components/ProcessedContent";
-import { NicknameEmoji } from "@/components/NicknameEmoji";
+import { UserInlineBadges } from "@/components/UserInlineBadges";
 import { ReportTrigger } from "@/components/moderation/ReportTrigger";
 import { CommentComposer } from "@/components/comments/CommentComposer";
 import { CommentSortControl, type CommentSort } from "@/components/comments/CommentSortControl";
@@ -154,7 +154,11 @@ const WallCommentNode = ({
               >
                 {authorLabel}
               </Link>
-              {comment.author?.nickname_emoji_id && <NicknameEmoji emojiId={comment.author.nickname_emoji_id} />}
+              <UserInlineBadges
+                userId={comment.user_id}
+                emojiId={comment.author?.nickname_emoji_id}
+                className="contents"
+              />
               <span>{formatDistanceToNow(safeDate(comment.created_at), { locale: dateLocale, addSuffix: true })}</span>
               {comment.updated_at && comment.updated_at !== comment.created_at && <span>(ред.)</span>}
             </div>

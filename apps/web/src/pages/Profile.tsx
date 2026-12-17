@@ -13,6 +13,7 @@ import { ProcessedContent } from "@/components/ProcessedContent";
 import { SpotifyNowPlaying } from "@/components/SpotifyNowPlaying";
 import { useUserRealtimeStatus } from "@/hooks/useRealtimeStatus";
 import { dispatchProfileCacheInvalidate, getProfileCustomization, type ProfileCustomization } from "@/utils/profileCustomization";
+import { getCachedProfileSummary, type FeaturedBadgeSummary } from "@/utils/profileSummaryLoader";
 import { PROFILE_CACHE_INVALIDATE_EVENT } from "@/utils/profileCacheEvents";
 import type { ProfileBackgroundVariant } from "@/utils/profileBackground";
 import { isValidThemeTokens, applyProfileThemeTokens } from "@/utils/profileTheme";
@@ -26,7 +27,7 @@ import { ProfileStats } from "./profile/ProfileStats";
 import { ProfileEditPanel } from "./profile/ProfileEditPanel";
 import { ProfileTabs, type ProfileTab } from "./profile/ProfileTabs";
 import { ProfileBadgeShowcase } from "@/components/profile/ProfileBadgeShowcase";
-import { pickFeaturedBadge } from "@/utils/trophies";
+import { featuredBadgeToTrophy, pickFeaturedBadge } from "@/utils/trophies";
 import { ProfilePinnedThreads } from "./profile/ProfilePinnedThreads";
 import { MediaAttachmentsProvider } from "@/components/editor/media/mediaViewContext";
 import { ensureAttachmentIds, type MediaAttachment } from "@/components/editor/media/mediaSchema";
@@ -124,8 +125,18 @@ const Profile = () => {
       .rawRequest(`/api/v1/profiles/${encodeURIComponent(profileID)}/view`, { method: "POST" })
       .catch(() => {});
   }, [profile?.id, currentUser?.id]);
-  const [customization, setCustomization] = useState<ProfileCustomization | null>(null);
-  const [nicknameEmojiId, setNicknameEmojiId] = useState<string | null>(null);
+  // Peek the warmed profile summary synchronously: the route preloader fetches
+  // it alongside the profile row, so nickname styling and the pinned badge are
+  // already known on the very first painted frame.
+  const peekSummary = () => (userId ? getCachedProfileSummary(userId) : null);
+  const [customization, setCustomization] = useState<ProfileCustomization | null>(() => {
+    const summary = peekSummary();
+    return (summary?.customization as ProfileCustomization | null) ?? null;
+  });
+  const [featuredBadgeSummary, setFeaturedBadgeSummary] = useState<FeaturedBadgeSummary | null>(
+    () => peekSummary()?.featured_badge ?? null,
+  );
+  const [nicknameEmojiId, setNicknameEmojiId] = useState<string | null>(() => peekSummary()?.nickname_emoji_id ?? null);
   const [showLastSeen, setShowLastSeen] = useState(true);
   const [showOnlineStatus, setShowOnlineStatus] = useState(true);
   const [showProfileWall, setShowProfileWall] = useState(true);
@@ -350,7 +361,7 @@ const Profile = () => {
       // is read-scoped to the viewer).
       setCustomization(customization);
       setNicknameEmojiId((data as { nickname_emoji_id?: string | null }).nickname_emoji_id || null);
-
+      setFeaturedBadgeSummary(getCachedProfileSummary(profileId)?.featured_badge ?? null);
     }
   }, [userId]);
 
@@ -902,9 +913,18 @@ const Profile = () => {
   }, []);
 
   // Owner-picked featured badge shown next to the nickname (null until chosen).
+  // Prefer the summary-resolved descriptor so it paints immediately with the
+  // header; upgrade to the full trophy once the achievements/awards wall loads.
+  const summaryFeaturedTrophy = useMemo(() => {
+    const ref = customization?.featured_badge ?? null;
+    if (!featuredBadgeSummary || !ref || featuredBadgeSummary.ref !== ref) return null;
+    return featuredBadgeToTrophy(featuredBadgeSummary);
+  }, [featuredBadgeSummary, customization?.featured_badge]);
   const featuredTrophy = useMemo(
-    () => pickFeaturedBadge(data.badges, customization?.featured_badge ?? null),
-    [data.badges, customization?.featured_badge],
+    () =>
+      pickFeaturedBadge(data.badges, customization?.featured_badge ?? null) ??
+      summaryFeaturedTrophy,
+    [data.badges, customization?.featured_badge, summaryFeaturedTrophy],
   );
 
   const headerElement = profile ? (
@@ -950,13 +970,16 @@ const Profile = () => {
   // the «Награды» tab. Hidden when achievements are private for this viewer or
   // when the profile has no earned badges yet.
   const showBadgeShowcase =
-    canViewSection(privateHideAchievements) && data.badgesLoaded && data.badges.length > 0;
+    privacyChecked &&
+    canViewSection(privateHideAchievements) &&
+    (featuredTrophy != null || (data.badgesLoaded && data.badges.length > 0));
   const badgeShowcaseElement = showBadgeShowcase ? (
     <ProfileBadgeShowcase
       userId={resolvedUserId}
       isOwnProfile={isOwnProfile}
       badges={data.badges}
       featuredBadge={customization?.featured_badge ?? null}
+      featuredTrophy={featuredTrophy}
       panel={forumMode}
       onFeaturedSaved={handleFeaturedBadgeSaved}
     />

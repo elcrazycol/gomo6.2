@@ -2,6 +2,7 @@ import { api } from "@/integrations/api/compat";
 import { getCached, peekCached } from "@/integrations/api/queryCache";
 import { registerRouteData } from "@/lib/routeData";
 import { profileLookupUrl } from "@/utils/entityUrl";
+import { requestProfileSummary } from "@/utils/profileSummaryLoader";
 import type { Profile } from "@/pages/profile/types";
 
 /**
@@ -39,16 +40,34 @@ export const fetchProfilePageRow = async (param: string): Promise<Profile | null
   return (json.data?.[0] as Profile | undefined) ?? null;
 };
 
+/** Kick off the browser fetch for the badge art so it is cached before paint. */
+const preloadFeaturedBadgeImage = (summary: Awaited<ReturnType<typeof requestProfileSummary>>): void => {
+  const url = summary?.featured_badge?.custom_art_url;
+  if (!url || typeof Image === "undefined") return;
+  const image = new Image();
+  image.src = url;
+};
+
 /** Warm the profile row through the same viewer-scoped key the page reads. */
 export const warmProfilePageRow = async (viewerId: string | undefined, param: string): Promise<Profile | null> => {
   warmedViewerId = viewerId;
-  return getCached<Profile | null>(
-    profilePageCacheKey(viewerId, param),
-    () => fetchProfilePageRow(param),
-    // Fresh for a minute, then served stale (instantly) for up to five more
-    // while a background revalidation runs — so back-navigation never blocks.
-    { ttlMs: 60_000, staleTtlMs: 5 * 60_000 },
-  );
+  // Warm the display summary (nickname style + resolved featured badge) in
+  // the same parallel pass as the row, so the page can peek both
+  // synchronously and the featured badge paints with the header instead of
+  // popping in after a follow-up request. The summary endpoint accepts a
+  // public number as well as a UUID.
+  const [row, summary] = await Promise.all([
+    getCached<Profile | null>(
+      profilePageCacheKey(viewerId, param),
+      () => fetchProfilePageRow(param),
+      // Fresh for a minute, then served stale (instantly) for up to five more
+      // while a background revalidation runs — so back-navigation never blocks.
+      { ttlMs: 60_000, staleTtlMs: 5 * 60_000 },
+    ),
+    requestProfileSummary(param).catch(() => null),
+  ]);
+  preloadFeaturedBadgeImage(summary);
+  return row;
 };
 
 export function registerProfileRouteData(): void {

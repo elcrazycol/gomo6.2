@@ -23,7 +23,32 @@ export interface ProfileSummaryCustomization {
   flair_css?: string | null;
   background_url?: string | null;
   background_variant?: string | null;
+  /** Ref of the owner's pinned badge (`milestone:…` / `award:…`). */
+  featured_badge?: string | null;
   [key: string]: unknown;
+}
+
+/** Resolved pinned badge (milestone or award) returned with the summary. */
+export interface FeaturedBadgeSummary {
+  ref: string;
+  kind: "milestone" | "award" | string;
+  group_key?: string | null;
+  achievement_id?: string | null;
+  award_id?: string | null;
+  icon?: string | null;
+  custom_art_url?: string | null;
+  level?: number;
+  max_level?: number;
+  tier?: string;
+  name_key?: string | null;
+  title?: string | null;
+  name?: string | null;
+  description_key?: string | null;
+  description?: string | null;
+  sort_order?: number;
+  owner_share?: number | null;
+  unlocked_at?: string | null;
+  granted_at?: string | null;
 }
 
 export interface ProfileSummary {
@@ -37,6 +62,8 @@ export interface ProfileSummary {
   /** Present only for the viewer's own row; other rows carry `is_admin`. */
   roles?: string[] | null;
   customization?: ProfileSummaryCustomization | null;
+  /** Owner's pinned badge, already resolved by the server (null when hidden). */
+  featured_badge?: FeaturedBadgeSummary | null;
 }
 
 interface CacheEntry {
@@ -251,6 +278,9 @@ export const getCachedProfileSummary = (userId: string): ProfileSummary | null =
   if (!userId) return null;
   return readEntry(normalizeKey(userId)) ?? null;
 };
+
+/** Alias with an explicit name for synchronous first-render peeks. */
+export const peekProfileSummary = getCachedProfileSummary;
 
 /**
  * Drops one user (scoped invalidation) or the whole cache (unscoped/editor

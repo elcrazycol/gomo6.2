@@ -2,8 +2,7 @@ import { useEffect, useState, memo } from "react";
 import { useNavigate } from "react-router-dom";
 import { ProfileHoverCard } from "./ProfileHoverCard";
 import { parseCssToStyle } from "@/utils/profileCustomization";
-import { AdminBadge } from "./AdminBadge";
-import { NicknameEmoji } from "./NicknameEmoji";
+import { UserInlineBadges } from "./UserInlineBadges";
 import { useProfileCache } from "@/contexts/ProfileCacheContext";
 import { profileUrl } from "@/utils/entityUrl";
 import { warmRouteIntent } from "@/lib/routeChunks";
@@ -65,15 +64,11 @@ export const HeaderUsername = memo(({ userId, className = "" }: HeaderUsernamePr
         <span className={`${usernameClassName} inline-block hover:text-foreground`} style={usernameStyle}>
           {profileData.display_name?.trim() || profileData.username || 'Профиль'}
         </span>
-        {profileData.nickname_emoji_id && (
-          <NicknameEmoji
-            emojiId={profileData.nickname_emoji_id}
-            className="inline-flex items-center"
-          />
-        )}
-        <span className="inline-flex items-center">
-          <AdminBadge userId={userId} />
-        </span>
+        <UserInlineBadges
+          userId={userId}
+          emojiId={profileData.nickname_emoji_id}
+          className="contents"
+        />
       </span>
     </ProfileHoverCard>
   );

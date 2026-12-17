@@ -15,7 +15,7 @@ import { parseAttachments } from "@/components/ThreadAttachments";
 import { Lightbox, type LightboxItem } from "@/components/Lightbox";
 import { UserAvatar } from "@/components/UserAvatar";
 import { ProcessedContent } from "@/components/ProcessedContent";
-import { NicknameEmoji } from "@/components/NicknameEmoji";
+import { UserInlineBadges } from "@/components/UserInlineBadges";
 import { ReportTrigger } from "@/components/moderation/ReportTrigger";
 import { WallAttachments } from "@/components/WallAttachments";
 import { CommentComposer } from "@/components/comments/CommentComposer";
@@ -172,9 +172,11 @@ const ThreadPostNode = ({
               >
                 {authorLabel}
               </Link>
-              {post.profiles?.nickname_emoji_id && (
-                <NicknameEmoji emojiId={post.profiles.nickname_emoji_id} />
-              )}
+              <UserInlineBadges
+                userId={post.user_id}
+                emojiId={post.profiles?.nickname_emoji_id}
+                className="contents"
+              />
               <span>{formatDistanceToNow(safeDate(post.created_at), { locale: dateLocale, addSuffix: true })}</span>
               {post.updated_at && post.updated_at !== post.created_at && <span>(ред.)</span>}
             </div>

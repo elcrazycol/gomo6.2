@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { AlertCircle, ChevronRight, RotateCw, Users, UserX } from "lucide-react";
 import { useFriendsStore, type SubscriptionUser } from "@/stores/friendsStore";
 import { UserAvatar } from "@/components/UserAvatar";
-import { NicknameEmoji } from "@/components/NicknameEmoji";
+import { UserInlineBadges } from "@/components/UserInlineBadges";
 import { useRealtimeOnlineStatus, type UserStatus } from "@/hooks/useRealtimeStatus";
 import { profileUrl } from "@/utils/entityUrl";
 import { cn } from "@/lib/utils";
@@ -55,7 +55,11 @@ const SubscriptionItem = ({ user, liveStatus }: { user: SubscriptionUser; liveSt
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-1 text-sm font-medium">
           <span className="truncate">{user.display_name || user.username}</span>
-          {user.nickname_emoji_id && <NicknameEmoji emojiId={user.nickname_emoji_id} />}
+          <UserInlineBadges
+            userId={user.user_id}
+            emojiId={user.nickname_emoji_id}
+            className="contents"
+          />
         </span>
         <span className="block truncate text-xs text-muted-foreground">@{user.username}</span>
       </span>

@@ -4,14 +4,13 @@ import { useTranslation } from "react-i18next";
 import { motion, useReducedMotion } from "motion/react";
 import { MessageSquare, Plus, QrCode, Smile, UserMinus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { AdminBadge } from "@/components/AdminBadge";
 import { PostActionsMenu } from "@/components/PostActionsMenu";
 import { AvatarUploadProgress } from "@/components/AvatarUploadProgress";
 import { NicknameEmoji } from "@/components/NicknameEmoji";
-import { BadgeFace, badgeSearchText } from "@/components/profile/BadgeFace";
 import { BadgeDetailDialog } from "@/components/profile/BadgeDetailDialog";
 import { ProfileFlair, normalizeFlairText } from "@/components/profile/ProfileFlair";
-import { badgeRef, trophyName, type Trophy } from "@/utils/trophies";
+import { badgeRef, type Trophy } from "@/utils/trophies";
+import { UserInlineBadges } from "@/components/UserInlineBadges";
 import { UserAvatar } from "@/components/UserAvatar";
 import { StoryRing } from "@/components/stories/StoryRing";
 import { useQrDesign } from "@/components/profile/qr/ProfileQrButton";
@@ -410,23 +409,6 @@ export function ProfileHeader({
       >
         {profile.display_name?.trim() || profile.username}
       </h1>
-      {(nicknameEmojiId || profile.nickname_emoji_id) && (
-        <NicknameEmoji emojiId={nicknameEmojiId || profile.nickname_emoji_id} sizeClassName="h-[25px] w-[25px]" />
-      )}
-      <AdminBadge userId={profile.id} iconClassName="h-[25px] w-[25px]" />
-      {/* Featured badge — only when the owner actually picked one. It sits
-          inline with the nickname, like the nickname emoji / admin mark. */}
-      {featuredBadge && !(isOwnProfile && isEditing) && (
-        <button
-          type="button"
-          onClick={() => setFeaturedDialogOpen(true)}
-          title={trophyName(t, featuredBadge)}
-          aria-label={badgeSearchText(t, featuredBadge)}
-          className="inline-flex shrink-0 items-center justify-center rounded-md transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-        >
-          <BadgeFace trophy={featuredBadge} className="h-[25px] w-[25px]" />
-        </button>
-      )}
       {profile.is_service && (
         <span
           className="px-2 py-1 rounded text-xs font-medium ml-2 bg-primary/10 text-primary"
@@ -435,6 +417,19 @@ export function ProfileHeader({
           {t("profile.serviceBadge")}
         </span>
       )}
+      <UserInlineBadges
+        userId={profile.id}
+        emojiId={nicknameEmojiId || profile.nickname_emoji_id}
+        sizeClassName="h-[25px] w-[25px]"
+        featuredTrophy={featuredBadge}
+        hideFeatured={Boolean(isOwnProfile && isEditing)}
+        onFeaturedClick={
+          featuredBadge && !(isOwnProfile && isEditing)
+            ? () => setFeaturedDialogOpen(true)
+            : undefined
+        }
+        className="contents"
+      />
     </div>
   );
 
