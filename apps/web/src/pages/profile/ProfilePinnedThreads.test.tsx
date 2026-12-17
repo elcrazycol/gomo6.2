@@ -86,7 +86,7 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
 }));
 
 vi.mock("@/utils/threadFeedItem", () => ({
-  fetchThreadLikesBatch: vi.fn(async () => new Map()),
+  fetchThreadVotesBatch: vi.fn(async () => new Map()),
 }));
 
 const toastError = vi.fn();

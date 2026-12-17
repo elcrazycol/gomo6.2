@@ -183,7 +183,7 @@ func StatsSweepLoop(ctx context.Context, db *sql.DB, interval, fullEvery time.Du
 //	Записи:        threads + profile_wall_posts (by author_id — a post written
 //	               on someone else's wall counts for the AUTHOR)
 //	Комментарии:   posts (inside threads) + profile_wall_post_comments
-//	Лайки:         post_likes + thread_likes + profile_wall_post_likes +
+//	Лайки:         post_likes + thread_likes + profile_wall_post_reactions +
 //	               profile_wall_comment_likes (received / given)
 //	Просмотры:     profile_wall_post_views of the author's wall posts (one row
 //	               per unique viewer per post, by author_id)
@@ -215,17 +215,17 @@ FROM (
     (SELECT
         (SELECT COUNT(*)::int FROM post_likes pl
            INNER JOIN posts po ON po.id = pl.post_id WHERE po.user_id = t.id)
-      + (SELECT COUNT(*)::int FROM thread_likes tl
-           INNER JOIN threads th ON th.id = tl.thread_id WHERE th.user_id = t.id)
-      + (SELECT COUNT(*)::int FROM profile_wall_post_likes wl
-           INNER JOIN profile_wall_posts wp ON wp.id = wl.post_id WHERE wp.author_id = t.id)
+      + (SELECT COUNT(*)::int FROM thread_votes tl
+           INNER JOIN threads th ON th.id = tl.thread_id WHERE th.user_id = t.id AND tl.value = 1)
+      + (SELECT COUNT(*)::int FROM profile_wall_post_votes wl
+           INNER JOIN profile_wall_posts wp ON wp.id = wl.post_id WHERE wp.author_id = t.id AND wl.value = 1)
       + (SELECT COUNT(*)::int FROM profile_wall_comment_likes cl
            INNER JOIN profile_wall_post_comments wc ON wc.id = cl.comment_id WHERE wc.user_id = t.id)
     )::int AS lrc,
     (SELECT
         (SELECT COUNT(*)::int FROM post_likes WHERE user_id = t.id)
-      + (SELECT COUNT(*)::int FROM thread_likes WHERE user_id = t.id)
-      + (SELECT COUNT(*)::int FROM profile_wall_post_likes WHERE user_id = t.id)
+      + (SELECT COUNT(*)::int FROM thread_votes WHERE user_id = t.id AND value = 1)
+      + (SELECT COUNT(*)::int FROM profile_wall_post_votes WHERE user_id = t.id AND value = 1)
       + (SELECT COUNT(*)::int FROM profile_wall_comment_likes WHERE user_id = t.id)
     )::int AS lgc,
     (SELECT COUNT(*)::int FROM profile_wall_post_views v
@@ -238,10 +238,10 @@ FROM (
       (SELECT COUNT(*)::numeric FROM profile_wall_post_comments WHERE user_id = t.id) * 0.5 +
       (SELECT COUNT(*)::numeric FROM post_likes pl
          INNER JOIN posts po ON po.id = pl.post_id WHERE po.user_id = t.id) * 2 +
-      (SELECT COUNT(*)::numeric FROM thread_likes tl
-         INNER JOIN threads th ON th.id = tl.thread_id WHERE th.user_id = t.id) * 3 +
-      (SELECT COUNT(*)::numeric FROM profile_wall_post_likes wl
-         INNER JOIN profile_wall_posts wp ON wp.id = wl.post_id WHERE wp.author_id = t.id) * 2 +
+      (SELECT COUNT(*)::numeric FROM thread_votes tl
+         INNER JOIN threads th ON th.id = tl.thread_id WHERE th.user_id = t.id AND tl.value = 1) * 3 +
+      (SELECT COUNT(*)::numeric FROM profile_wall_post_votes wl
+         INNER JOIN profile_wall_posts wp ON wp.id = wl.post_id WHERE wp.author_id = t.id AND wl.value = 1) * 2 +
       (SELECT COUNT(*)::numeric FROM profile_wall_comment_likes cl
          INNER JOIN profile_wall_post_comments wc ON wc.id = cl.comment_id WHERE wc.user_id = t.id) * 1 +
       (SELECT COUNT(*)::numeric FROM posts p2

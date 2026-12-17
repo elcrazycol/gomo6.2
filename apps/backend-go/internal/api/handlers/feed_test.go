@@ -43,7 +43,7 @@ func feedColumnNames() []string {
 		"subsection_id", "subsection_slug", "subsection_name",
 		"wall_user_id",
 		"likes_count", "comments_count", "reposts_count", "liked_by_viewer", "views_count",
-		"public_id", "user_public_id", "author_public_id",
+		"public_id", "user_public_id", "author_public_id", "vote_score", "my_vote", "upvotes_count", "downvotes_count",
 	}
 }
 
@@ -67,7 +67,7 @@ func TestGetUserFeed_AuthenticatedWithThreadAndWall(t *testing.T) {
 			"sec-1", "general", "Общее", "hash", nil, nil, nil,
 			nil,
 			5, 3, 0, true, 42,
-			315, nil, 10,
+			315, nil, 10, 4, 1, 5, 1,
 		).
 		AddRow(
 			"wall_post", "post-1", 8.5, now, now,
@@ -78,7 +78,7 @@ func TestGetUserFeed_AuthenticatedWithThreadAndWall(t *testing.T) {
 			nil, nil, nil, nil, nil, nil, nil,
 			"wall-owner-2",
 			2, 1, 0, false, 7,
-			1337, 42, 11,
+			1337, 42, 11, -2, -1, 1, 3,
 		)
 
 	mock.ExpectQuery(`SELECT item_type, item_id.*FROM get_user_feed\(\$1, \$2, \$3, \$4, \$5\)`).
@@ -159,7 +159,7 @@ func TestGetUserFeed_AnonymousPassesNull(t *testing.T) {
 			nil, nil, nil, nil, nil, nil, nil,
 			nil,
 			9, 1, 0, false, 13,
-			900, nil, 90,
+			900, nil, 90, 4, 1, 5, 1,
 		)
 
 	mock.ExpectQuery(`SELECT item_type, item_id.*FROM get_user_feed\(\$1, \$2, \$3, \$4, \$5\)`).
@@ -243,7 +243,7 @@ func TestGetUserFeed_HidesAvatarForHiddenAuthor(t *testing.T) {
 			"sec-1", "general", "Общее", "hash", nil, nil, nil,
 			nil,
 			5, 3, 0, true, 42,
-			315, nil, 10,
+			315, nil, 10, 4, 1, 5, 1,
 		).
 		AddRow(
 			"wall_post", "post-1", 8.5, now, now,
@@ -254,7 +254,7 @@ func TestGetUserFeed_HidesAvatarForHiddenAuthor(t *testing.T) {
 			nil, nil, nil, nil, nil, nil, nil,
 			"wall-owner-2",
 			2, 1, 0, false, 7,
-			1337, 42, 11,
+			1337, 42, 11, -2, -1, 1, 3,
 		)
 
 	mock.ExpectQuery(`SELECT item_type, item_id.*FROM get_user_feed\(\$1, \$2, \$3, \$4, \$5\)`).
@@ -310,7 +310,7 @@ func TestGetUserFeed_PublicIDsFromSingleQuery(t *testing.T) {
 			"sec-1", "general", "Общее", "hash", nil, nil, nil,
 			nil,
 			5, 3, 0, true, 42,
-			315, nil, 10,
+			315, nil, 10, 4, 1, 5, 1,
 		).
 		AddRow(
 			"wall_post", "post-1", 8.5, now, now,
@@ -321,7 +321,7 @@ func TestGetUserFeed_PublicIDsFromSingleQuery(t *testing.T) {
 			nil, nil, nil, nil, nil, nil, nil,
 			"wall-owner-2",
 			2, 1, 0, false, 7,
-			1337, 42, 11,
+			1337, 42, 11, -2, -1, 1, 3,
 		)
 
 	mock.ExpectQuery(`SELECT item_type, item_id.*FROM get_user_feed\(\$1, \$2, \$3, \$4, \$5\)`).

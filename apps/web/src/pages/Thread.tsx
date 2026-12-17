@@ -24,7 +24,8 @@ import { getContentTagLabel, getFormatTagLabel, getAtmosphereTagLabel } from "@/
 import { parseAttachments } from "@/components/ThreadAttachments";
 import { ProcessedContent } from "@/components/ProcessedContent";
 import { PentagramLoader } from "@/components/PentagramLoader";
-import { LikeButton } from "@/components/LikeButton";
+import { VoteButtons } from "@/components/VoteButtons";
+import { PostReactions } from "@/components/PostReactions";
 import { getCurrentUserMeta } from "@/utils/currentUserMeta";
 import { recordContentView } from "@/utils/viewHistory";
 import { GomoRichEditor } from "@/components/GomoRichEditor";
@@ -37,7 +38,8 @@ import { isFeatureEnabled } from "@/lib/featureFlags";
 import { ActionButton } from "@/components/WallActionButton";
 import { ShareSheet } from "@/components/share/ShareSheet";
 import { ThreadCommentTree } from "@/components/thread/ThreadCommentTree";
-import { SectionIcon } from "@/components/topic/sectionIcons";
+import { TagChips } from "@/components/tags/TagChips";
+import { parseTopicTags } from "@/utils/tags";
 import type { AttachmentMeta } from "@/types/forum";
 import { entityParam } from "@/utils/entityUrl";
 import {
@@ -53,9 +55,7 @@ interface ThreadWithExtras extends ThreadModel {
   display_name?: string | null;
   nickname_emoji_id?: string | null;
   avatar_url?: string;
-  tags?: { content?: string; format?: string; atmosphere?: string; flag?: string };
-  section?: { id: string; slug: string; name: string; icon?: string | null; is_nsfw: boolean } | null;
-  subsection?: { id: string; slug: string; name: string } | null;
+  tags?: { content?: string; format?: string; atmosphere?: string; flag?: string; topic_tags?: unknown };
 }
 
 // Record a thread visit at most once per browser session. The backend upsert
@@ -439,13 +439,7 @@ const Thread = () => {
                         # {channelSlug}
                       </NavigationLink>
                     )}
-                    {tx.section ? (
-                      <span className="inline-flex items-center gap-1 border border-border/60 bg-muted/40 px-2 py-0.5 text-[11px] text-muted-foreground">
-                        <SectionIcon name={tx.section.icon} className="h-3 w-3" />
-                        {tx.section.name}
-                        {tx.subsection ? ` · ${tx.subsection.name}` : ""}
-                      </span>
-                    ) : slug ? (
+                    {slug ? (
                       <NavigationLink
                         to={threadPath}
                         onClick={(e) => e.stopPropagation()}
@@ -519,7 +513,10 @@ const Thread = () => {
             {/* Title */}
             <h1 className="break-words text-xl sm:text-2xl font-bold leading-snug">{thread.title}</h1>
 
-            {/* Tags / ephemeral */}
+            {/* Topic tags (trusted = clickable accent, pending = grey non-clickable) */}
+            <TagChips tags={parseTopicTags(tx.tags)} size="md" />
+
+            {/* Legacy tags / ephemeral */}
             {tx.tags && (
               <div className="flex flex-wrap gap-1.5">
                 {tx.ephemeral_type && (
@@ -638,12 +635,11 @@ const Thread = () => {
 
             {/* Actions */}
             <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
-              <LikeButton
-                postId={thread.id}
+              <VoteButtons
+                targetId={thread.id}
+                kind="thread"
                 currentUserId={user?.id || null}
-                postAuthorId={thread.user_id}
-                isThread
-                isDetailPage
+                size="detail"
               />
               <ActionButton
                 icon={<MessageCircle className="h-4 w-4" />}
@@ -662,6 +658,13 @@ const Thread = () => {
                 onClick={() => setShareOpen(true)}
               />
             </div>
+            <PostReactions
+              kind="thread"
+              targetId={resolvedThreadId}
+              currentUserId={user?.id || null}
+              postAuthorId={thread.user_id}
+              className="mt-3"
+            />
           </div>
         </div>
 

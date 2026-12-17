@@ -1,6 +1,10 @@
 package search
 
-import "database/sql"
+import (
+	"database/sql"
+
+	"github.com/lib/pq"
+)
 
 // The base queries are the single source of truth for how a Postgres row maps
 // to an index document and — critically — for the privacy clauses that decide
@@ -31,7 +35,13 @@ const threadsBaseQuery = `
 	       COALESCE(EXTRACT(EPOCH FROM t.updated_at)::bigint, 0),
 	       COALESCE(t.board_id::text, ''), COALESCE(b.slug, ''), COALESCE(b.name, ''),
 	       COALESCE(b.is_gomosub, false), COALESCE(b.visibility, 'public'),
-	       COALESCE(t.user_id::text, ''), COALESCE(u.username, ''), COALESCE(u.avatar_url, '')
+	       COALESCE(t.user_id::text, ''), COALESCE(u.username, ''), COALESCE(u.avatar_url, ''),
+	       COALESCE((
+	           SELECT array_agg(tg.name ORDER BY tg.name)
+	           FROM thread_tags tt
+	           JOIN tags tg ON tg.id = tt.tag_id
+	           WHERE tt.thread_id = t.id AND tg.status = 'trusted'
+	       ), '{}'::text[]) AS tags
 	FROM threads t
 	LEFT JOIN boards b ON b.id = t.board_id
 	LEFT JOIN users u ON u.id = t.user_id
@@ -95,15 +105,20 @@ func scanBoardDoc(s rowScanner) (BoardDoc, error) {
 func scanThreadDoc(s rowScanner) (ThreadDoc, error) {
 	var doc ThreadDoc
 	var publicID sql.NullInt64
+	var tagNames pq.StringArray
 	if err := s.Scan(
 		&doc.ID, &publicID, &doc.Title, &doc.Content,
 		&doc.CreatedAt, &doc.UpdatedAt,
 		&doc.BoardID, &doc.BoardSlug, &doc.BoardName, &doc.BoardIsGomosub, &doc.BoardVisibility,
 		&doc.AuthorID, &doc.AuthorUsername, &doc.AuthorAvatarURL,
+		&tagNames,
 	); err != nil {
 		return doc, err
 	}
 	doc.PublicID = nullInt64Ptr(publicID)
+	if len(tagNames) > 0 {
+		doc.Tags = []string(tagNames)
+	}
 	return doc, nil
 }
 

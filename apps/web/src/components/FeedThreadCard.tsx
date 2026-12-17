@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Forward, Hash } from "lucide-react";
 
-import { LikeButton } from "@/components/LikeButton";
+import { VoteButtons } from "@/components/VoteButtons";
 import { ProcessedContent } from "@/components/ProcessedContent";
 import { WallAttachments } from "@/components/WallAttachments";
 import { MediaAttachmentsProvider } from "@/components/editor/media/mediaViewContext";
@@ -21,7 +21,8 @@ import {
   PostSourceChip,
 } from "@/components/post/PostCardChrome";
 import { renderTags } from "@/components/ThreadCard";
-import { SectionIcon } from "@/components/topic/sectionIcons";
+import { TagChips } from "@/components/tags/TagChips";
+import { parseTopicTags } from "@/utils/tags";
 import { buildThreadAttachments } from "@/utils/threadAttachments";
 import { pauseAllInlineMedia } from "@/utils/mediaPlayback";
 import type { LightboxItem } from "@/components/Lightbox";
@@ -46,7 +47,7 @@ export interface FeedThread {
   user_id: string | null;
   board_id: string;
   post_count: number;
-  tags?: Record<string, string>;
+  tags?: Record<string, unknown>;
   profiles: {
     username: string;
     public_id?: number | null;
@@ -79,8 +80,10 @@ interface FeedThreadCardProps {
   currentUserId: string | null;
   currentUsername: string;
   currentUserColor?: string;
-  initialLikesCount?: number;
-  initialUserLiked?: boolean;
+  initialVoteScore?: number;
+  initialMyVote?: number;
+  initialUpvotesCount?: number;
+  initialDownvotesCount?: number;
   onImageClick: (items: LightboxItem[], index: number) => void;
 }
 
@@ -97,8 +100,10 @@ export const FeedThreadCard = ({
   currentUserId,
   currentUsername,
   currentUserColor,
-  initialLikesCount = 0,
-  initialUserLiked = false,
+  initialVoteScore = 0,
+  initialMyVote = 0,
+  initialUpvotesCount,
+  initialDownvotesCount,
   onImageClick,
 }: FeedThreadCardProps) => {
   const navigate = useNavigate();
@@ -129,15 +134,11 @@ export const FeedThreadCard = ({
     navigate(threadPath);
   }, [navigate, threadPath]);
 
-  // Source marker: a global topic shows its section (· subsection); a g-sub
-  // thread shows a link to its board. Both render through the same chip as
-  // the wall post's "стена".
-  const sourceChip = thread.section ? (
-    <PostSourceChip
-      icon={<SectionIcon name={thread.section.icon} className="shrink-0 text-primary" />}
-      label={thread.subsection ? `${thread.section.name} · ${thread.subsection.name}` : thread.section.name}
-    />
-  ) : boardSlug ? (
+  const topicTags = useMemo(() => parseTopicTags(thread.tags), [thread.tags]);
+
+  // Source marker: a g-sub thread shows a link to its board; a global topic has
+  // no container (topics are organised by tags, not sections).
+  const sourceChip = boardSlug ? (
     <PostSourceChip
       to={`${boardPrefix}/${boardSlug}`}
       icon={<Hash className="shrink-0 text-primary" />}
@@ -165,8 +166,10 @@ export const FeedThreadCard = ({
           {thread.title}
         </h3>
 
+        {topicTags.length > 0 && <TagChips tags={topicTags} className="mt-0.5" />}
+
         {thread.tags && Object.keys(thread.tags).length > 0 &&
-          renderTags(thread.tags, "inline")}
+          renderTags(thread.tags as Record<string, string>, "inline")}
       </PostCardHeading>
 
       <MediaAttachmentsProvider
@@ -215,13 +218,14 @@ export const FeedThreadCard = ({
         />
         {currentUserId && <FavoriteButton itemType="thread" itemId={thread.id} />}
         <div className="ml-auto">
-          <LikeButton
-            postId={thread.id}
+          <VoteButtons
+            targetId={thread.id}
+            kind="thread"
             currentUserId={currentUserId}
-            postAuthorId={thread.user_id}
-            isThread
-            initialLikesCount={initialLikesCount}
-            initialUserLiked={initialUserLiked}
+            initialVoteScore={initialVoteScore}
+            initialMyVote={initialMyVote}
+            initialUpvotesCount={initialUpvotesCount}
+            initialDownvotesCount={initialDownvotesCount}
           />
         </div>
       </PostCardActions>

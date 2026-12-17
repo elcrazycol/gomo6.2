@@ -10,6 +10,8 @@ export interface LocaleResources {
   settings: Record<string, string>;
   settings2: Record<string, string>;
   reactionSettings: Record<string, string>;
+  reactions: Record<string, string>;
+  vote: Record<string, string>;
   time: Record<string, string>;
   notif: Record<string, string>;
   notifTypes: Record<string, string>;

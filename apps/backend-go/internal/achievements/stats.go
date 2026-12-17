@@ -46,8 +46,8 @@ var sourceCountQueries = map[string]string{
 )`,
 	"qs_like_given": `SELECT (
   (SELECT COUNT(*)::int FROM post_likes pl WHERE pl.user_id = $1)
-  + (SELECT COUNT(*)::int FROM thread_likes tl WHERE tl.user_id = $1)
-  + (SELECT COUNT(*)::int FROM profile_wall_post_likes wl WHERE wl.user_id = $1)
+  + (SELECT COUNT(*)::int FROM thread_votes tl WHERE tl.user_id = $1 AND tl.value = 1)
+  + (SELECT COUNT(*)::int FROM profile_wall_post_votes wl WHERE wl.user_id = $1 AND wl.value = 1)
   + (SELECT COUNT(*)::int FROM profile_wall_comment_likes cl WHERE cl.user_id = $1)
 )`,
 	"qs_sub_join": `SELECT COUNT(*)::int FROM gomosub_memberships gm WHERE gm.user_id = $1`,
@@ -65,14 +65,14 @@ var sourceCountQueries = map[string]string{
 )`,
 	"likes_given": `SELECT (
   (SELECT COUNT(*)::int FROM post_likes pl WHERE pl.user_id = $1)
-  + (SELECT COUNT(*)::int FROM thread_likes tl WHERE tl.user_id = $1)
-  + (SELECT COUNT(*)::int FROM profile_wall_post_likes wl WHERE wl.user_id = $1)
+  + (SELECT COUNT(*)::int FROM thread_votes tl WHERE tl.user_id = $1 AND tl.value = 1)
+  + (SELECT COUNT(*)::int FROM profile_wall_post_votes wl WHERE wl.user_id = $1 AND wl.value = 1)
   + (SELECT COUNT(*)::int FROM profile_wall_comment_likes cl WHERE cl.user_id = $1)
 )`,
 	"likes_received": `SELECT (
   (SELECT COUNT(*)::int FROM post_likes pl JOIN posts po ON po.id = pl.post_id WHERE po.user_id = $1)
-  + (SELECT COUNT(*)::int FROM thread_likes tl JOIN threads th ON th.id = tl.thread_id WHERE th.user_id = $1)
-  + (SELECT COUNT(*)::int FROM profile_wall_post_likes wl JOIN profile_wall_posts wp ON wp.id = wl.post_id WHERE wp.author_id = $1)
+  + (SELECT COUNT(*)::int FROM thread_votes tl JOIN threads th ON th.id = tl.thread_id WHERE th.user_id = $1 AND tl.value = 1)
+  + (SELECT COUNT(*)::int FROM profile_wall_post_votes wl JOIN profile_wall_posts wp ON wp.id = wl.post_id WHERE wp.author_id = $1 AND wl.value = 1)
   + (SELECT COUNT(*)::int FROM profile_wall_comment_likes cl JOIN profile_wall_post_comments wc ON wc.id = cl.comment_id WHERE wc.user_id = $1)
 )`,
 	"subs_joined": `SELECT COUNT(*)::int FROM gomosub_memberships gm WHERE gm.user_id = $1`,
@@ -168,14 +168,14 @@ JOIN emoji_packs ep ON ep.id = ce.pack_id WHERE ep.author_id = $1`,
 )`,
 	"b_likes_given_1000": `SELECT (
   (SELECT COUNT(*)::int FROM post_likes pl WHERE pl.user_id = $1)
-  + (SELECT COUNT(*)::int FROM thread_likes tl WHERE tl.user_id = $1)
-  + (SELECT COUNT(*)::int FROM profile_wall_post_likes wl WHERE wl.user_id = $1)
+  + (SELECT COUNT(*)::int FROM thread_votes tl WHERE tl.user_id = $1 AND tl.value = 1)
+  + (SELECT COUNT(*)::int FROM profile_wall_post_votes wl WHERE wl.user_id = $1 AND wl.value = 1)
   + (SELECT COUNT(*)::int FROM profile_wall_comment_likes cl WHERE cl.user_id = $1)
 )`,
 	"b_likes_received_1000": `SELECT (
   (SELECT COUNT(*)::int FROM post_likes pl JOIN posts po ON po.id = pl.post_id WHERE po.user_id = $1)
-  + (SELECT COUNT(*)::int FROM thread_likes tl JOIN threads th ON th.id = tl.thread_id WHERE th.user_id = $1)
-  + (SELECT COUNT(*)::int FROM profile_wall_post_likes wl JOIN profile_wall_posts wp ON wp.id = wl.post_id WHERE wp.author_id = $1)
+  + (SELECT COUNT(*)::int FROM thread_votes tl JOIN threads th ON th.id = tl.thread_id WHERE th.user_id = $1 AND tl.value = 1)
+  + (SELECT COUNT(*)::int FROM profile_wall_post_votes wl JOIN profile_wall_posts wp ON wp.id = wl.post_id WHERE wp.author_id = $1 AND wl.value = 1)
   + (SELECT COUNT(*)::int FROM profile_wall_comment_likes cl JOIN profile_wall_post_comments wc ON wc.id = cl.comment_id WHERE wc.user_id = $1)
 )`,
 	"b_media_100": `SELECT (

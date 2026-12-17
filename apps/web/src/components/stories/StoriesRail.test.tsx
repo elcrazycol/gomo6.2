@@ -1,7 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StoriesRail } from "./StoriesRail";
 import { isStoriesRailMounted, storiesRailCollapse } from "./storiesRailMotion";
+import { STORIES_RAIL_HIDDEN_KEY, getStoriesRailHidden, setStoriesRailHidden } from "@/lib/storiesRailPref";
 import { useStoriesStore } from "@/stores/storiesStore";
 import type { Story, StoryGroup } from "@/types/stories";
 
@@ -51,11 +52,17 @@ function group(name: string, ownerId = `id-${name}`, overrides: Partial<Story> =
 beforeEach(() => {
   useStoriesStore.getState().reset();
   storiesRailCollapse.set(0);
+  setStoriesRailHidden(false);
 });
 
 afterEach(() => {
   storiesRailCollapse.set(0);
   useStoriesStore.getState().reset();
+  try {
+    localStorage.removeItem(STORIES_RAIL_HIDDEN_KEY);
+  } catch {
+    // ignore
+  }
 });
 
 describe("StoriesRail", () => {
@@ -109,5 +116,46 @@ describe("StoriesRail", () => {
     );
 
     expect(mirrored).toEqual(["false", "true", "true"]);
+  });
+});
+
+describe("StoriesRail hide panel", () => {
+  it("opens the minimal menu on long press and suppresses the story click", async () => {
+    useStoriesStore.setState({
+      rail: [group("me", "me"), group("Alice")],
+      railLoaded: true,
+    });
+    const { container } = render(<StoriesRail />);
+    const otherSlot = container.querySelector<HTMLElement>('[data-rail-slot="1"]')!;
+    const avatarButton = otherSlot.querySelector<HTMLElement>("button")!;
+
+    fireEvent.pointerDown(otherSlot, { button: 0, pointerType: "touch", clientX: 10, clientY: 10 });
+    const menu = await screen.findByRole("menu", {}, { timeout: 1500 });
+    expect(within(menu).getByRole("menuitem", { name: "Скрыть панель" })).toBeInTheDocument();
+
+    fireEvent.pointerUp(otherSlot, { button: 0, pointerType: "touch", clientX: 10, clientY: 10 });
+    fireEvent.click(avatarButton);
+    expect(useStoriesStore.getState().viewer).toBeNull();
+  });
+
+  it("hides the rail with the fly-to-header sequence and persists the preference", async () => {
+    useStoriesStore.setState({
+      rail: [group("me", "me"), group("Alice")],
+      railLoaded: true,
+    });
+    const { container } = render(<StoriesRail />);
+    const ownSlot = container.querySelector<HTMLElement>('[data-rail-slot="0"]')!;
+
+    fireEvent.contextMenu(ownSlot);
+    const menu = await screen.findByRole("menu");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Скрыть панель" }));
+
+    await act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 60));
+    });
+    expect(container.querySelector("[data-hiding='true']")).toBeInTheDocument();
+
+    await waitFor(() => expect(getStoriesRailHidden()).toBe(true), { timeout: 2500 });
+    expect(screen.queryByRole("navigation", { name: "Истории" })).not.toBeInTheDocument();
   });
 });

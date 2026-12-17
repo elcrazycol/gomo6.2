@@ -9,7 +9,7 @@ import { MediaAttachmentsProvider } from "@/components/editor/media/mediaViewCon
 import { docHasMediaNodes, getDocCover } from "@/components/editor/media/mediaSchema";
 import { isFeatureEnabled } from "@/lib/featureFlags";
 import { ActionButton } from "@/components/WallActionButton";
-import { LikeButton } from "@/components/LikeButton";
+import { VoteButtons } from "@/components/VoteButtons";
 import { ShareSheet } from "@/components/share/ShareSheet";
 import { FavoriteButton } from "@/components/FavoriteButton";
 import {
@@ -43,7 +43,7 @@ interface FeedWallPostCardProps {
  * Lightweight wall-post card for the unified feed. Reuses the same rendering
  * primitives as the full WallPostCard (author, processed content, progressive
  * attachments) but stays read-only: no editor, no pin, no repost flow. The
- * like button is live; everything else navigates to the post's own page.
+ * vote control is live; everything else navigates to the post's own page.
  */
 export const FeedWallPostCard = ({
   post,
@@ -153,13 +153,14 @@ export const FeedWallPostCard = ({
         />
         {currentUserId && <FavoriteButton itemType="wall_post" itemId={post.id} />}
         <div className="ml-auto">
-          <LikeButton
+          <VoteButtons
             kind="wall"
-            postId={post.id}
+            targetId={post.id}
             currentUserId={currentUserId}
-            postAuthorId={post.author_id}
-            initialLikesCount={post.likes_count ?? 0}
-            initialUserLiked={Boolean(post.liked_by_viewer)}
+            initialVoteScore={Number(post.vote_score ?? 0)}
+            initialMyVote={Number(post.my_vote ?? 0)}
+            initialUpvotesCount={typeof post.upvotes_count === "number" ? post.upvotes_count : undefined}
+            initialDownvotesCount={typeof post.downvotes_count === "number" ? post.downvotes_count : undefined}
           />
         </div>
       </PostCardActions>

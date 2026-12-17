@@ -45,10 +45,14 @@ SELECT * FROM (
     t.subsection_id, tss.slug::text, tss.name::text,
     NULL::uuid AS wall_user_id,
     NULL::bigint AS user_public_id,
-    t.likes_count::bigint AS likes_count,
+    t.upvotes_count::bigint AS likes_count,
     t.post_count::bigint AS comments_count,
     0::bigint AS reposts_count,
-    EXISTS(SELECT 1 FROM thread_likes tl WHERE tl.thread_id = t.id AND tl.user_id = $1) AS liked_by_viewer,
+    EXISTS(SELECT 1 FROM thread_votes tl WHERE tl.thread_id = t.id AND tl.user_id = $1 AND tl.value = 1) AS liked_by_viewer,
+    (COALESCE(t.upvotes_count, 0) - COALESCE(t.downvotes_count, 0))::bigint AS vote_score,
+    COALESCE((SELECT tv.value FROM thread_votes tv WHERE tv.thread_id = t.id AND tv.user_id = $1), 0)::smallint AS my_vote,
+    COALESCE(t.upvotes_count, 0)::bigint AS upvotes_count,
+    COALESCE(t.downvotes_count, 0)::bigint AS downvotes_count,
     0::bigint AS views_count,
     h.viewed_at
   FROM content_view_history h
@@ -74,10 +78,14 @@ SELECT * FROM (
     NULL::uuid, NULL::text, NULL::text,
     p.user_id,
     ow.public_id,
-    p.likes_count::bigint,
+    p.upvotes_count::bigint,
     p.comments_count::bigint,
     p.reposts_count::bigint,
-    EXISTS(SELECT 1 FROM profile_wall_post_likes l WHERE l.post_id = p.id AND l.user_id = $1),
+    EXISTS(SELECT 1 FROM profile_wall_post_votes v WHERE v.post_id = p.id AND v.user_id = $1 AND v.value = 1),
+    (COALESCE(p.upvotes_count, 0) - COALESCE(p.downvotes_count, 0))::bigint,
+    COALESCE((SELECT v.value FROM profile_wall_post_votes v WHERE v.post_id = p.id AND v.user_id = $1), 0)::smallint,
+    COALESCE(p.upvotes_count, 0)::bigint,
+    COALESCE(p.downvotes_count, 0)::bigint,
     p.views_count::bigint,
     h.viewed_at
   FROM content_view_history h
@@ -212,7 +220,7 @@ func (h *HistoryHandler) GetHistory(c *gin.Context) {
 			&subsectionID, &subsectionSlug, &subsectionName,
 			&wallUserID, &it.UserPublicID,
 			&it.LikesCount, &it.CommentsCount, &it.RepostsCount, &it.LikedByViewer,
-			&it.ViewsCount, &viewedAt,
+			&it.VoteScore, &it.MyVote, &it.UpvotesCount, &it.DownvotesCount, &it.ViewsCount, &viewedAt,
 		); err != nil {
 			httpx.ServerError(c, "history row scan failed", err)
 			return

@@ -21,6 +21,7 @@ import (
 	"github.com/gomo6/backend/internal/profiles"
 	"github.com/gomo6/backend/internal/publicid"
 	"github.com/gomo6/backend/internal/search"
+	tagging "github.com/gomo6/backend/internal/tags"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 )
@@ -185,16 +186,14 @@ func (h *ThreadsHandler) GetThreads(c *gin.Context) {
 		}
 	}
 
-	// Handle section_id / subsection_id filters (global topics)
-	if sectionID := c.Query("section_id"); sectionID != "" {
-		sid := strings.TrimPrefix(sectionID, "eq.")
-		conditions = append(conditions, "t.section_id = $"+strconv.Itoa(len(args)+1))
-		args = append(args, sid)
-	}
-	if subsectionID := c.Query("subsection_id"); subsectionID != "" {
-		sid := strings.TrimPrefix(subsectionID, "eq.")
-		conditions = append(conditions, "t.subsection_id = $"+strconv.Itoa(len(args)+1))
-		args = append(args, sid)
+	// Topic tag filter: ?tag=<slug> lists threads carrying a trusted tag.
+	if tagSlug := c.Query("tag"); tagSlug != "" {
+		conditions = append(conditions, `EXISTS (
+			SELECT 1 FROM thread_tags tt
+			JOIN tags tg ON tg.id = tt.tag_id
+			WHERE tt.thread_id = t.id AND tg.slug = $`+strconv.Itoa(len(args)+1)+` AND tg.status = 'trusted'
+		)`)
+		args = append(args, tagging.Normalize(tagSlug))
 	}
 
 	// Handle id filter

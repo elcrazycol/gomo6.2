@@ -223,10 +223,10 @@ func autoGrantQuery(r AutoRule) (string, []interface{}) {
 		p := next(r.MinLikesGiven)
 		conds = append(conds, `((SELECT COUNT(*) FROM post_likes pl
    WHERE pl.user_id = u.id AND pl.created_at >= $2 AND pl.created_at <= $3)
-  + (SELECT COUNT(*) FROM thread_likes tl
-   WHERE tl.user_id = u.id AND tl.created_at >= $2 AND tl.created_at <= $3)
-  + (SELECT COUNT(*) FROM profile_wall_post_likes wl
-   WHERE wl.user_id = u.id AND wl.created_at >= $2 AND wl.created_at <= $3)
+  + (SELECT COUNT(*) FROM thread_votes tl
+   WHERE tl.user_id = u.id AND tl.value = 1 AND tl.created_at >= $2 AND tl.created_at <= $3)
+  + (SELECT COUNT(*) FROM profile_wall_post_votes wl
+   WHERE wl.user_id = u.id AND wl.value = 1 AND wl.created_at >= $2 AND wl.created_at <= $3)
   + (SELECT COUNT(*) FROM profile_wall_comment_likes cl
    WHERE cl.user_id = u.id AND cl.created_at >= $2 AND cl.created_at <= $3)) >= `+p)
 	}
@@ -235,12 +235,12 @@ func autoGrantQuery(r AutoRule) (string, []interface{}) {
 		conds = append(conds, `((SELECT COUNT(*) FROM post_likes pl
    JOIN posts po ON po.id = pl.post_id
    WHERE po.user_id = u.id AND pl.created_at >= $2 AND pl.created_at <= $3)
-  + (SELECT COUNT(*) FROM thread_likes tl
+  + (SELECT COUNT(*) FROM thread_votes tl
    JOIN threads th ON th.id = tl.thread_id
-   WHERE th.user_id = u.id AND tl.created_at >= $2 AND tl.created_at <= $3)
-  + (SELECT COUNT(*) FROM profile_wall_post_likes wl
+   WHERE th.user_id = u.id AND tl.value = 1 AND tl.created_at >= $2 AND tl.created_at <= $3)
+  + (SELECT COUNT(*) FROM profile_wall_post_votes wl
    JOIN profile_wall_posts wp ON wp.id = wl.post_id
-   WHERE wp.author_id = u.id AND wl.created_at >= $2 AND wl.created_at <= $3)
+   WHERE wp.author_id = u.id AND wl.value = 1 AND wl.created_at >= $2 AND wl.created_at <= $3)
   + (SELECT COUNT(*) FROM profile_wall_comment_likes cl
    JOIN profile_wall_post_comments wc ON wc.id = cl.comment_id
    WHERE wc.user_id = u.id AND cl.created_at >= $2 AND cl.created_at <= $3)) >= `+p)

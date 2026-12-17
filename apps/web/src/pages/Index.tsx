@@ -1,19 +1,16 @@
 import React, { useEffect, useState } from "react";
-import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { PrefetchLink } from "@/components/PrefetchLink";
 import { api } from "@/integrations/api/compat";
 import { useProfileCache } from "@/contexts/ProfileCacheContext";
 import { useAuth } from "@/hooks/useAuth";
 import { toast } from "sonner";
-import { Bookmark, ChevronRight, FileText, Hash, History, Home, Plus, Users, X } from "lucide-react";
+import { Bookmark, ChevronRight, FileText, Hash, History, Home, Plus, Users } from "lucide-react";
 import { LegalConsentGate } from "@/components/legal/LegalConsentGate";
 import { LEGAL_VERSIONS } from "@/lib/legal/config";
 import { ThreadFeed } from "@/components/ThreadFeed";
 import { StoriesRail } from "@/components/stories/StoriesRail";
 import { useSessionTime } from "@/hooks/useSessionTime";
-import { useThreadSections, type SectionWithSubsections, type ThreadSubsection } from "@/hooks/useThreadSections";
-import { SectionIcon } from "@/components/topic/sectionIcons";
-import { SectionThreads } from "@/components/SectionThreads";
 import { QuietLoading } from "@/components/QuietLoading";
 import { StoriesRailSkeleton, ThreadFeedSkeleton } from "@/components/skeletons/ContentSkeletons";
 import { MyPosts } from "@/components/MyPosts";
@@ -21,13 +18,12 @@ import { HistoryView } from "@/components/HistoryView";
 import { FavoritesView } from "@/components/FavoritesView";
 import { MrRandom } from "@/components/MrRandom";
 import { ModerationNavCard } from "@/components/ModerationNavCard";
-import { AddTabDialog } from "@/components/AddTabDialog";
 import { CreateFab } from "@/components/CreateFab";
 import { Spotlight } from "@/components/Spotlight";
-import { useSidebarTabsStore } from "@/stores/sidebarTabsStore";
 import { usePendingView } from "@/hooks/usePendingView";
 import { PendingViewEnter } from "@/components/motion/ContentEnter";
 import { useTransitionStyle } from "@/hooks/useTransitionStyle";
+import { useStoriesRailHidden } from "@/hooks/useStoriesRailHidden";
 
 interface GomoSub {
   id: string;
@@ -37,11 +33,12 @@ interface GomoSub {
 }
 
 /** The mutually-exclusive views the main page can show. */
-type MainView = "feed" | "section" | "mine" | "history" | "favorites";
+type MainView = "feed" | "mine" | "history" | "favorites";
 
 
 const Index = () => {
   const { loadProfile } = useProfileCache();
+  const storiesHidden = useStoriesRailHidden();
   // AppLayout owns the shared auth query. On an SPA return it already has the
   // viewer, so the feed can pick its viewer-scoped cache before its local
   // profile/terms bootstrap finishes.
@@ -61,27 +58,16 @@ const Index = () => {
   // Ранее принятая версия документов (null — записи нет).
   const [acceptedTermsVersion, setAcceptedTermsVersion] = useState<string | null>(null);
   const [loading, setLoading] = useState(authLoading);
-  // Sidebar «Разделы»: which section is expanded to show its subsections.
-  const [expandedSection, setExpandedSection] = useState<string | null>(null);
-  const { sections, loading: sectionsLoading } = useThreadSections();
-  // Custom sidebar tabs (localStorage-backed) + their add-panel.
-  const sidebarTabs = useSidebarTabsStore((state) => state.tabs);
-  const removeSidebarTab = useSidebarTabsStore((state) => state.removeTab);
-  const [addTabOpen, setAddTabOpen] = useState(false);
   // ── URL → view ────────────────────────────────────────────────────────────
   // Everything is path-driven:
-  //   /                       feed (or the pinned «домашняя» tab, if any)
+  //   /                       feed
   //   /feed                   feed, explicitly
   //   /mine /history /favorites
-  //   /c/<раздел>[/<подраздел>]
-  // Legacy ?section=&sub=&view=&tab= URLs are redirected below.
+  // Legacy ?section=&view= URLs are normalised below.
   const [searchParams] = useSearchParams();
   const location = useLocation();
   const { pathname } = location;
-  const routeParams = useParams<{ sectionSlug?: string; subSlug?: string }>();
-  const routeSectionSlug = routeParams.sectionSlug ?? null;
-  const routeSubSlug = routeParams.subSlug ?? null;
-  const isSectionRoute = Boolean(routeSectionSlug);
+  const createTopicHref = "/create";
 
   const explicitView: "feed" | "mine" | "history" | "favorites" | null =
     pathname === "/feed"
@@ -94,113 +80,30 @@ const Index = () => {
             ? "favorites"
             : null;
 
-  const activeSection = routeSectionSlug
-    ? sections.find((s) => s.slug === routeSectionSlug) ?? null
-    : null;
-  const activeSubsection =
-    activeSection && routeSubSlug
-      ? activeSection.subsections.find((ss) => ss.slug === routeSubSlug) ?? null
-      : null;
-
-  // On the bare «/» a pinned «домашняя» tab opens instead of the feed.
-  const homeTab = sidebarTabs.find((t) => t.isHome) ?? null;
-  const useHomeTab = pathname === "/" && !explicitView && !isSectionRoute;
-  const tabSection =
-    useHomeTab && homeTab
-      ? sections.find((s) => s.slug === homeTab.sectionSlug) ?? null
-      : null;
-  const tabSubsection =
-    tabSection && homeTab?.subsectionSlug
-      ? tabSection.subsections.find((ss) => ss.slug === homeTab.subsectionSlug) ?? null
-      : null;
-
-  // The section view actually shown: an explicitly picked раздел, or a tab's.
-  const displaySection = activeSection ?? tabSection;
-  const displaySubsection = activeSection ? activeSubsection : tabSubsection;
-
-  // A custom tab is a shortcut to its target раздел, so the tab whose target
-  // matches the current path is the active one.
-  const matchedTab = isSectionRoute
-    ? sidebarTabs.find(
-        (t) =>
-          t.sectionSlug === routeSectionSlug && (t.subsectionSlug ?? null) === (routeSubSlug ?? null),
-      ) ?? null
-    : useHomeTab
-      ? homeTab
-      : null;
-
-  // «Создать тему» keeps the текущий раздел/подраздел so the composer opens
-  // already placed there.
-  const createTopicHref = displaySection
-    ? `/create?section=${encodeURIComponent(displaySection.slug)}${
-        displaySubsection ? `&sub=${encodeURIComponent(displaySubsection.slug)}` : ""
-      }`
-    : "/create";
-
   // Which view is actually on screen. The URL names the target; the previous
   // view stays visible until the new one reports ready (see usePendingView), so
   // switching never flashes a skeleton — the header's loading bar is the cue.
-  const targetMode: MainView = isSectionRoute || displaySection ? "section" : explicitView ?? "feed";
-  // The target is known synchronously from the path, so it is the initial view:
-  // the feed never mounts (and never fetches) when landing straight on a раздел.
-  const initialMode: MainView = isSectionRoute ? "section" : explicitView ?? "feed";
+  const targetMode: MainView = explicitView ?? "feed";
+  const initialMode: MainView = targetMode;
   const view = usePendingView<MainView>(targetMode, initialMode);
   const transitionStyle = useTransitionStyle();
   const navigate = useNavigate();
 
-  // Remember the last resolved раздел so it stays on screen while the feed
-  // loads behind it: on /feed the URL no longer names a раздел, and without
-  // this the transition would render «Раздел не найден» for a moment.
-  const [lastSection, setLastSection] = useState<{
-    section: SectionWithSubsections;
-    subsection: ThreadSubsection | null;
-  } | null>(null);
-  useEffect(() => {
-    if (displaySection) setLastSection({ section: displaySection, subsection: displaySubsection });
-  }, [displaySection, displaySubsection]);
-  const keepLastSection =
-    !displaySection && view.shown === "section" && targetMode !== "section";
-  const renderedSection = displaySection ?? (keepLastSection ? lastSection?.section ?? null : null);
-  const renderedSubsection = displaySection
-    ? displaySubsection
-    : keepLastSection
-      ? lastSection?.subsection ?? null
-      : null;
-
   // Legacy query URLs → path forms (old bookmarks and links).
   useEffect(() => {
-    if (isSectionRoute || explicitView) return;
+    if (explicitView) return;
 
-    const legacySection = searchParams.get("section");
-    if (legacySection) {
-      const sub = searchParams.get("sub");
-      navigate(
-        `/c/${encodeURIComponent(legacySection)}${sub ? `/${encodeURIComponent(sub)}` : ""}`,
-        { replace: true },
-      );
+    // Sections were retired: old ?section= links land on the unified feed.
+    if (searchParams.get("section")) {
+      navigate("/feed", { replace: true });
       return;
     }
 
     const legacyView = searchParams.get("view");
     if (legacyView) {
       navigate(legacyView === "feed" ? "/feed" : `/${legacyView}`, { replace: true });
-      return;
     }
-
-    // Re-runs once the tabs arrive, so a ?tab= link still resolves.
-    const legacyTab = searchParams.get("tab");
-    if (legacyTab) {
-      const tab = sidebarTabs.find((t) => t.id === legacyTab);
-      if (tab) {
-        navigate(
-          `/c/${encodeURIComponent(tab.sectionSlug)}${
-            tab.subsectionSlug ? `/${encodeURIComponent(tab.subsectionSlug)}` : ""
-          }`,
-          { replace: true },
-        );
-      }
-    }
-  }, [isSectionRoute, explicitView, searchParams, sidebarTabs, navigate]);
+  }, [explicitView, searchParams, navigate]);
   
   useSessionTime(user?.id);
 
@@ -322,7 +225,7 @@ const Index = () => {
             <div className="min-w-0">
               {targetMode === "feed" ? (
                 <>
-                  <StoriesRailSkeleton />
+                  {!storiesHidden && <StoriesRailSkeleton />}
                   <ThreadFeedSkeleton />
                 </>
               ) : (
@@ -364,27 +267,6 @@ const Index = () => {
                   animateEntrance={transitionStyle !== "none"}
                   onReady={view.readyFor("feed")}
                 />
-              </PendingViewEnter>
-            )}
-            {view.isRendered("section") && (
-              <PendingViewEnter shown={view.isShown("section")}>
-                {renderedSection ? (
-                  <SectionThreads
-                    section={renderedSection}
-                    subsection={renderedSubsection}
-                    currentUserId={user?.id ?? null}
-                    currentUsername={currentUserUsername}
-                    currentUserColor={currentUserColor}
-                    onReady={view.readyFor("section")}
-                  />
-                ) : sectionsLoading ? (
-                  <QuietLoading />
-                ) : (
-                  <div className="rounded-[var(--card-radius)] border border-dashed border-border/70 bg-muted/20 py-12 text-center">
-                    <p className="text-lg font-medium">Раздел не найден</p>
-                    <p className="mt-2 text-sm text-muted-foreground">Возможно, ссылка устарела.</p>
-                  </div>
-                )}
               </PendingViewEnter>
             )}
             {view.isRendered("mine") && (
@@ -468,58 +350,6 @@ const Index = () => {
                   </Spotlight>
                 ))}
 
-                {/* Custom tabs (localStorage) + the add button. */}
-                {sidebarTabs.map((tab) => {
-                  const isActiveTab = matchedTab?.id === tab.id;
-                  return (
-                    <Spotlight
-                      key={tab.id}
-                      className={`flex items-center gap-0.5 rounded-lg transition-colors ${
-                        isActiveTab ? "bg-primary/10" : "hover:bg-muted/60"
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        aria-current={isActiveTab ? "page" : undefined}
-                        onClick={() =>
-                          navigate(
-                            `/c/${tab.sectionSlug}${tab.subsectionSlug ? `/${tab.subsectionSlug}` : ""}`,
-                          )
-                        }
-                        className={`flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-2 text-sm transition-colors ${
-                          isActiveTab
-                            ? "font-semibold text-primary"
-                            : "text-foreground/80 hover:text-foreground"
-                        }`}
-                      >
-                        {tab.isHome && <Home className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />}
-                        <span className="min-w-0 flex-1 truncate text-left">{tab.label}</span>
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Удалить вкладку"
-                        onClick={() => {
-                          void removeSidebarTab(tab.id);
-                        }}
-                        className="pointer-events-none grid h-8 w-8 shrink-0 place-items-center text-muted-foreground opacity-0 transition-[opacity,color] duration-200 hover:text-destructive group-hover/spot:pointer-events-auto group-hover/spot:opacity-100 group-focus-within/spot:pointer-events-auto group-focus-within/spot:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 motion-reduce:transition-none"
-                      >
-                        <X className="h-4 w-4" />
-                      </button>
-                    </Spotlight>
-                  );
-                })}
-
-                <Spotlight className="block">
-                  <button
-                    type="button"
-                    onClick={() => setAddTabOpen(true)}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-                  >
-                    <Plus className="h-4 w-4 shrink-0" />
-                    вкладка
-                  </button>
-                </Spotlight>
-
                 <div className="mx-2.5 my-2 border-t border-border/50" />
 
                 <Spotlight className="block">
@@ -559,108 +389,6 @@ const Index = () => {
                 </div>
               </nav>
 
-              {/* Разделы тредов — click loads the section's threads below; the
-                  chevron row also expands it to its подразделы. */}
-              {sections.length > 0 && (
-                <div className="overflow-clip rounded-[var(--card-radius)] border border-border/70 bg-surface">
-                  <h3 className="px-3 pt-3 text-[13px] font-semibold text-muted-foreground sm:px-4 sm:pt-4">
-                    Разделы
-                  </h3>
-                  <div className="p-1.5">
-                    {sections.map((section) => {
-                      const hasSubsections = section.subsections.length > 0;
-                      const isActive = activeSection?.id === section.id;
-                      // A section is open when toggled, or when one of its
-                      // подразделы is the active view (so it stays visible).
-                      const expanded = expandedSection === section.id || (isActive && Boolean(activeSubsection));
-                      return (
-                        <div key={section.id}>
-                          <Spotlight
-                            className={`flex items-center gap-0.5 rounded-lg transition-colors ${
-                              isActive ? "bg-primary/10" : "hover:bg-muted/60"
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              aria-current={isActive ? "page" : undefined}
-                              onClick={() => navigate(`/c/${section.slug}`)}
-                              className={`flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-2 text-sm transition-colors ${
-                                isActive
-                                  ? "font-semibold text-primary"
-                                  : "text-foreground/80 hover:text-foreground"
-                              }`}
-                            >
-                              <SectionIcon name={section.icon} className="h-4 w-4 shrink-0 text-muted-foreground/40" />
-                              <span
-                                className="min-w-0 flex-1 truncate text-left"
-                                // Shared element with the раздел header: while no
-                                // раздел is on screen this label owns the name, so
-                                // opening the раздел morphs the label into its title
-                                // (see SectionThreads). Once a раздел IS shown the
-                                // header owns it — two elements with one name would
-                                // abort the whole transition.
-                              >
-                                {section.name}
-                              </span>
-                            </button>
-                            {hasSubsections && (
-                              <button
-                                type="button"
-                                aria-label={expanded ? "Свернуть подразделы" : "Показать подразделы"}
-                                aria-expanded={expanded}
-                                onClick={() => setExpandedSection(expanded ? null : section.id)}
-                                className="pointer-events-none grid h-8 w-8 shrink-0 place-items-center text-muted-foreground opacity-0 transition-[opacity,color] duration-200 hover:text-foreground group-hover/spot:pointer-events-auto group-hover/spot:opacity-100 group-focus-within/spot:pointer-events-auto group-focus-within/spot:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 motion-reduce:transition-none"
-                              >
-                                <ChevronRight
-                                  className={`h-4 w-4 transition-transform duration-300 ease-out motion-reduce:transition-none ${
-                                    expanded ? "rotate-90" : ""
-                                  }`}
-                                />
-                              </button>
-                            )}
-                          </Spotlight>
-                          {hasSubsections && (
-                            <div
-                              className={`grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none ${
-                                expanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]"
-                              }`}
-                            >
-                              <div
-                                className={`min-h-0 overflow-clip transition-[opacity,visibility] duration-300 ease-out motion-reduce:transition-none ${
-                                  expanded ? "opacity-100" : "invisible opacity-0"
-                                }`}
-                              >
-                                <div className="mb-1 ml-[22px] border-l border-border/60 pl-2">
-                                  {section.subsections.map((subsection) => {
-                                    const subActive = activeSubsection?.id === subsection.id;
-                                    return (
-                                      <Spotlight key={subsection.id} className="block">
-                                        <button
-                                          type="button"
-                                          aria-current={subActive ? "page" : undefined}
-                                          onClick={() => navigate(`/c/${section.slug}/${subsection.slug}`)}
-                                          className={`flex w-full items-center rounded-lg px-2.5 py-1.5 text-[13px] transition-colors ${
-                                            subActive
-                                              ? "bg-primary/10 font-semibold text-primary"
-                                              : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                                          }`}
-                                        >
-                                          <span className="truncate">{subsection.name}</span>
-                                        </button>
-                                      </Spotlight>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
               {/* Mr. рандомность — random thread / post / profile / comment / g-sub */}
               <MrRandom />
 
@@ -672,16 +400,8 @@ const Index = () => {
           </div>
         </div>
 
-      <AddTabDialog
-        open={addTabOpen}
-        onOpenChange={setAddTabOpen}
-        sections={sections}
-        loading={sections.length === 0}
-      />
-
       {/* Mobile-first «+» for the feed — same look/animation as the profile
-          wall button, but it opens the topic composer. Shown only over the
-          feed itself; sections/boards have their own create entry points. */}
+          wall button, but it opens the topic composer. */}
       {view.isShown("feed") && (
         <CreateFab
           onClick={() => navigate(createTopicHref, { state: { backgroundLocation: location } })}

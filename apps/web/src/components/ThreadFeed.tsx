@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
-import { motion, useReducedMotion } from "motion/react";
+import { useReducedMotion } from "motion/react";
 import { useProfileInvalidation } from "@/hooks/useProfileInvalidation";
 import { FeedThreadCard, type FeedThread } from "@/components/FeedThreadCard";
 import { FeedWallPostCard } from "@/components/FeedWallPostCard";
@@ -7,10 +7,9 @@ import { PostStream } from "@/components/post/PostCardChrome";
 import { PentagramLoader } from "@/components/PentagramLoader";
 import { Lightbox, type LightboxItem } from "@/components/Lightbox";
 import type { WallPost } from "@/utils/wallNormalizers";
-import { wsService, type WebSocketMessageType } from "@/services/websocket";
+import { wsService } from "@/services/websocket";
 import { useLoadingBarStore } from "@/stores/loadingBarStore";
 import { feedItemToThread, feedItemToWallPost } from "@/utils/threadFeedItem";
-import { STREAM_CASCADE_VARIANTS, STREAM_ITEM_VARIANTS } from "@/lib/motion";
 import { ThreadFeedSkeleton } from "@/components/skeletons/ContentSkeletons";
 import {
   readFeedPageCache,
@@ -34,7 +33,7 @@ interface FeedItem {
   image_url?: string | null;
   image_urls?: string[] | null;
   attachments?: unknown;
-  tags?: Record<string, string> | null;
+  tags?: Record<string, unknown> | null;
   post_count?: number | null;
   author_id?: string | null;
   author?: {
@@ -68,6 +67,10 @@ interface FeedItem {
   comments_count: number;
   reposts_count: number;
   liked_by_viewer: boolean;
+  vote_score?: number;
+  my_vote?: number;
+  upvotes_count?: number;
+  downvotes_count?: number;
   views_count: number;
 }
 
@@ -85,7 +88,6 @@ interface ThreadFeedProps {
   animateEntrance?: boolean;
 }
 
-const PULL_THRESHOLD = 60;
 const INITIAL_CASCADE_LIMIT = 3;
 
 /**
@@ -94,8 +96,10 @@ const INITIAL_CASCADE_LIMIT = 3;
  * GET /api/v1/feed returns a reverse-chronological mix (with light
  * personalization + popularity fallback, see migration 104_feed_v2.sql) scored
  * per viewer. Pagination is keyset-based via a `before=<score>:<item_id>`
- * cursor, and pull-to-refresh / focus / websocket events fetch newer items via
- * `since=<RFC3339>`, surfaced as an X-style "N новых постов" pill.
+ * cursor. A cached first page paints instantly and is replaced by the fresh
+ * response on mount; there is no pull-to-refresh gesture and no stale "new
+ * posts" pill (both were removed: the pill re-appeared after reloads and
+ * prepending rows produced blank cards).
  */
 export const ThreadFeed = ({
   currentUserId,
@@ -112,17 +116,12 @@ export const ThreadFeed = ({
   const [initialPageReady, setInitialPageReady] = useState(Boolean(cachedPage));
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(cachedPage?.hasMore ?? true);
-  const [pendingNew, setPendingNew] = useState<FeedItem[]>([]);
-  const [refreshing, setRefreshing] = useState(false);
-  const [pullDistance, setPullDistance] = useState(0);
   const [galleryItems, setGalleryItems] = useState<LightboxItem[] | null>(null);
   const [galleryIndex, setGalleryIndex] = useState(0);
 
-  // Latest-value refs so the long-lived websocket/observer/focus handlers never
+  // Latest-value refs so the long-lived websocket/observer handlers never
   // close over stale state.
   const itemsRef = useRef<FeedItem[]>(cachedPage?.items ?? []);
-  const pendingRef = useRef<FeedItem[]>([]);
-  const newestMsRef = useRef<number | null>(null);
   const loadingRef = useRef(true);
   const loadingMoreRef = useRef(false);
   const hasMoreRef = useRef(cachedPage?.hasMore ?? true);
@@ -131,29 +130,13 @@ export const ThreadFeed = ({
   const onReadyRef = useRef(onReady);
   const initialPagePendingRef = useRef(!cachedPage);
   const readyReportedRef = useRef(false);
-  const warmCachePendingRef = useRef(Boolean(cachedPage));
-  const cachedItemIdsRef = useRef(new Set((cachedPage?.items ?? []).map((item) => item.item_id)));
-  const cachedNewestMsRef = useRef(
-    cachedPage?.items.reduce(
-      (newest, item) => {
-        const createdAt = Date.parse(item.created_at);
-        return Number.isFinite(createdAt) ? Math.max(newest, createdAt) : newest;
-      },
-      0,
-    ) ?? 0,
-  );
 
   const observerRef = useRef<IntersectionObserver>();
   const loadMoreRef = useRef<HTMLDivElement>(null);
   const nextLoadMoreAtRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
-  const touchStartYRef = useRef<number | null>(null);
-  const newCheckTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const createdMs = useCallback((it: FeedItem) => Date.parse(it.created_at), []);
 
   useEffect(() => { itemsRef.current = items; }, [items]);
-  useEffect(() => { pendingRef.current = pendingNew; }, [pendingNew]);
   useEffect(() => { loadingRef.current = loading; }, [loading]);
   useEffect(() => { loadingMoreRef.current = loadingMore; }, [loadingMore]);
   useEffect(() => { hasMoreRef.current = hasMore; }, [hasMore]);
@@ -166,28 +149,6 @@ export const ThreadFeed = ({
   useEffect(() => {
     if (cachedPage) reportReady();
   }, [cachedPage, reportReady]);
-  useEffect(() => {
-    newestMsRef.current = items.length ? Math.max(...items.map(createdMs)) : null;
-  }, [items, createdMs]);
-
-  // The newest item the viewer has actually been shown, persisted per user. A
-  // stale (cached) feed page can be older than what they already saw; without
-  // this the "N новых постов" pill keeps re-offering items already seen.
-  const seenKey = `gomo6:feed-last-seen:${currentUserId ?? "anon"}`;
-  const seenRef = useRef(0);
-  useEffect(() => {
-    const raw = Number(localStorage.getItem(seenKey));
-    seenRef.current = Number.isFinite(raw) ? raw : 0;
-  }, [seenKey]);
-  const advanceSeen = useCallback((ms: number) => {
-    if (!Number.isFinite(ms) || ms <= seenRef.current) return;
-    seenRef.current = ms;
-    try {
-      localStorage.setItem(seenKey, String(ms));
-    } catch {
-      // ignore (private mode / quota)
-    }
-  }, [seenKey]);
 
   const handleImageClick = useCallback((items: LightboxItem[], idx: number) => {
     setGalleryItems(items);
@@ -195,11 +156,19 @@ export const ThreadFeed = ({
   }, []);
 
   type FeedRow =
-    | { key: string; kind: "thread"; thread: FeedThread; likesCount: number; likedByViewer: boolean }
+    | {
+        key: string;
+        kind: "thread";
+        thread: FeedThread;
+        voteScore: number;
+        myVote: number;
+        upvotesCount?: number;
+        downvotesCount?: number;
+      }
     | { key: string; kind: "wall"; post: WallPost };
   // Converted rows are memoized: without this every ThreadFeed render
-  // (pull-distance pixel, loading flags, new-post pill) rebuilds all twenty
-  // card models with fresh identities, busting every useMemo inside the cards.
+  // (loading flags, gallery state) rebuilds all twenty card models with fresh
+  // identities, busting every useMemo inside the cards.
   const rows = useMemo<FeedRow[]>(
     () =>
       items.map((item) =>
@@ -208,8 +177,10 @@ export const ThreadFeed = ({
               key: `thread-${item.item_id}`,
               kind: "thread",
               thread: feedItemToThread(item),
-              likesCount: item.likes_count,
-              likedByViewer: item.liked_by_viewer,
+              voteScore: Number(item.vote_score ?? 0),
+              myVote: Number(item.my_vote ?? 0),
+              upvotesCount: typeof item.upvotes_count === "number" ? item.upvotes_count : undefined,
+              downvotesCount: typeof item.downvotes_count === "number" ? item.downvotes_count : undefined,
             }
           : { key: `wall-${item.item_id}`, kind: "wall", post: feedItemToWallPost(item) },
       ),
@@ -234,51 +205,29 @@ export const ThreadFeed = ({
         feedItems = feedItems.slice(0, limit);
       }
 
-      const warmCachePending = warmCachePendingRef.current;
-      const newSinceCache = warmCachePending
-        ? feedItems.filter(
-            (item) =>
-              !cachedItemIdsRef.current.has(item.item_id) &&
-              Date.parse(item.created_at) > cachedNewestMsRef.current,
-          )
-        : [];
-
-      if (warmCachePending && newSinceCache.length > 0) {
-        // Keep the cached page in place and let the existing "new posts" pill
-        // reveal the newer rows only when the reader asks for them.
-        setPendingNew((previous) => {
-          const seen = new Set(previous.map((item) => item.item_id));
-          return [
-            ...newSinceCache.filter((item) => !seen.has(item.item_id)),
-            ...previous,
-          ];
+      // Skip the commit when the fresh page is identical (same rows, same
+      // vote state): a redundant setItems re-renders all twenty cards in
+      // the middle of the entrance and drops its frames. Otherwise the fresh
+      // response replaces a cached page directly — no pending pill, no stale
+      // cached ordering.
+      const prev = itemsRef.current;
+      const unchanged =
+        prev.length === feedItems.length &&
+        feedItems.every((item, i) => {
+          const p = prev[i];
+          return (
+            p !== undefined &&
+            p.item_id === item.item_id &&
+            Number(p.vote_score ?? 0) === Number(item.vote_score ?? 0) &&
+            Number(p.my_vote ?? 0) === Number(item.my_vote ?? 0)
+          );
         });
-        setHasMore(hasMoreData);
-      } else {
-        // Skip the commit when the fresh page is identical (same rows, same
-        // like state): a redundant setItems re-renders all twenty cards in
-        // the middle of the entrance and drops its frames.
-        const prev = itemsRef.current;
-        const unchanged =
-          prev.length === feedItems.length &&
-          feedItems.every((item, i) => {
-            const p = prev[i];
-            return (
-              p !== undefined &&
-              p.item_id === item.item_id &&
-              p.likes_count === item.likes_count &&
-              p.liked_by_viewer === item.liked_by_viewer
-            );
-          });
-        if (!unchanged) {
-          itemsRef.current = feedItems;
-          setItems(feedItems);
-        }
-        setHasMore(hasMoreData);
-        writeFeedPageCache(currentUserId, limit, feedItems, hasMoreData);
-        if (feedItems.length > 0) advanceSeen(Math.max(...feedItems.map(createdMs)));
+      if (!unchanged) {
+        itemsRef.current = feedItems;
+        setItems(feedItems);
       }
-      warmCachePendingRef.current = false;
+      setHasMore(hasMoreData);
+      writeFeedPageCache(currentUserId, limit, feedItems, hasMoreData);
     } catch (error) {
       if ((error as Error).name === "AbortError") return;
       console.error("Error loading feed:", error);
@@ -298,7 +247,7 @@ export const ThreadFeed = ({
         reportReady();
       }
     }
-  }, [limit, currentUserId, advanceSeen, createdMs, reportReady]);
+  }, [limit, currentUserId, reportReady]);
 
   const loadMore = useCallback(async () => {
     if (loadingMoreRef.current || !hasMoreRef.current) return;
@@ -339,46 +288,6 @@ export const ThreadFeed = ({
     }
   }, [limit]);
 
-  // Fetch items newer than the newest item we already hold (the pull-to-refresh
-  // / focus / websocket "new posts" check). Results are parked in `pendingNew`
-  // and shown as an X-style pill instead of jumping the scroll position.
-  const checkForNew = useCallback(async () => {
-    // Never re-offer items already shown to the viewer (see seenRef).
-    const newest = Math.max(newestMsRef.current ?? 0, seenRef.current);
-    if (newest <= 0) return;
-    const since = new Date(newest).toISOString();
-    try {
-      const response = await fetch(`/api/v1/feed?limit=50&since=${encodeURIComponent(since)}`);
-      if (!response.ok) return;
-      const result = await response.json();
-      const fresh = ((result.data || []) as FeedItem[]).filter(it => createdMs(it) > newest);
-      if (fresh.length === 0) return;
-      setPendingNew(prev => {
-        const seen = new Set(prev.map(p => p.item_id));
-        return [...prev, ...fresh.filter(f => !seen.has(f.item_id))];
-      });
-    } catch {
-      // Background poll — network errors here are non-fatal and stay silent.
-    }
-  }, [createdMs]);
-
-  const showNew = useCallback(() => {
-    const pending = pendingRef.current;
-    if (pending.length === 0) return;
-
-    // Mark everything about to be shown as seen so it never re-appears.
-    advanceSeen(Math.max(...pending.map(createdMs)));
-
-    const current = itemsRef.current;
-    const seen = new Set(current.map((item) => item.item_id));
-    const added = pending.filter((item) => !seen.has(item.item_id));
-    const nextItems = [...added, ...current];
-    itemsRef.current = nextItems;
-    setItems(nextItems);
-    writeFeedPageCache(currentUserId, limit, nextItems.slice(0, limit), hasMoreRef.current);
-    setPendingNew([]);
-  }, [advanceSeen, createdMs, currentUserId, limit]);
-
   useEffect(() => {
     loadInitial();
     return () => { abortRef.current?.abort(); };
@@ -387,19 +296,6 @@ export const ThreadFeed = ({
   // Reload when the current user edits their profile: the nickname emoji is
   // embedded in the feed payload and would otherwise stay stale.
   useProfileInvalidation(() => { loadInitial(); });
-
-  // Debounced "check for new" shared by websocket events (new_thread/new_post
-  // reach the global feed room) so a burst of events triggers one poll.
-  const scheduleNewCheck = useCallback(() => {
-    if (newCheckTimerRef.current) clearTimeout(newCheckTimerRef.current);
-    newCheckTimerRef.current = setTimeout(() => { checkForNew(); }, 3000);
-  }, [checkForNew]);
-
-  useEffect(() => {
-    const events: WebSocketMessageType[] = ["new_post", "new_thread"];
-    const unsubs = events.map(evt => wsService.on(evt, () => { scheduleNewCheck(); }));
-    return () => { unsubs.forEach(u => u()); };
-  }, [scheduleNewCheck]);
 
   // A wall post deleted elsewhere (owner's wall, another tab) must leave an
   // already-mounted feed at once — not on the next refetch. Threads have no
@@ -417,26 +313,12 @@ export const ThreadFeed = ({
         itemsRef.current = nextItems;
         setItems(nextItems);
         writeFeedPageCache(currentUserId, limit, nextItems.slice(0, limit), hasMoreRef.current);
-        setPendingNew(prev => prev.filter(it => !(it.item_type === "wall_post" && it.item_id === id)));
       } catch {
-        // Malformed payload — the next poll reconciles the feed anyway.
+        // Malformed payload — the next mount/refresh reconciles the feed.
       }
     });
     return () => unsubscribe();
   }, [currentUserId, limit]);
-
-  useEffect(() => {
-    const onFocus = () => { checkForNew(); };
-    const onVisibility = () => {
-      if (document.visibilityState === "visible") checkForNew();
-    };
-    window.addEventListener("focus", onFocus);
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      window.removeEventListener("focus", onFocus);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, [checkForNew]);
 
   useEffect(() => {
     const observer = new IntersectionObserver(
@@ -467,32 +349,6 @@ export const ThreadFeed = ({
     };
   }, [hasMore, loadingMore, loading, loadMore]);
 
-  // ── Pull-to-refresh (touch, from the top of the page) ─────────────────────
-  const onTouchStart = (e: React.TouchEvent) => {
-    touchStartYRef.current = window.scrollY <= 0 ? e.touches[0].clientY : null;
-  };
-
-  const onTouchMove = (e: React.TouchEvent) => {
-    if (touchStartYRef.current == null) return;
-    const delta = e.touches[0].clientY - touchStartYRef.current;
-    // Whole-feed re-render per pixel is the jank: commit only when the
-    // rounded distance actually changed (indicator moves in 1px steps anyway).
-    const next = delta > 0 && window.scrollY <= 0 ? Math.min(Math.round(delta), 90) : 0;
-    setPullDistance((prev) => (prev === next ? prev : next));
-  };
-
-  const onTouchEnd = async () => {
-    if (touchStartYRef.current == null) return;
-    const shouldRefresh = pullDistance >= PULL_THRESHOLD;
-    touchStartYRef.current = null;
-    setPullDistance(0);
-    if (shouldRefresh) {
-      setRefreshing(true);
-      await checkForNew();
-      setRefreshing(false);
-    }
-  };
-
   // Initial loading uses card-shaped placeholders. Once there is content, a
   // background revalidation keeps it mounted instead of flashing the skeleton.
   if (loading && items.length === 0 && !initialPageReady) {
@@ -507,76 +363,44 @@ export const ThreadFeed = ({
 
   return (
     <>
-      <motion.div
-        variants={STREAM_CASCADE_VARIANTS}
-        initial={runInitialCascade ? "hidden" : false}
-        animate={runInitialCascade ? "show" : undefined}
-        onTouchStart={onTouchStart}
-        onTouchMove={onTouchMove}
-        onTouchEnd={onTouchEnd}
-      >
-        {(refreshing || pullDistance > 0) && (
-          <div
-            className="flex items-center justify-center py-2 text-sm text-muted-foreground"
-            style={{ transform: `translateY(${pullDistance / 3}px)` }}
-          >
-            <PentagramLoader size="sm" />
-            <span className="ml-2">
-              {refreshing ? "Обновляем…" : "Потяни, чтобы обновить"}
-            </span>
-          </div>
-        )}
-
-        {pendingNew.length > 0 && (
-          <button
-            type="button"
-            onClick={showNew}
-            className="sticky top-16 z-10 mx-auto mb-3 flex w-fit items-center gap-2 rounded-full border border-primary/40 bg-primary px-4 py-2 text-[13px] font-semibold text-primary-foreground shadow-lg shadow-primary/20 backdrop-blur transition hover:brightness-110"
-          >
-            Показать {pendingNew.length} новых {pendingNew.length === 1 ? "пост" : "постов"}
-          </button>
-        )}
-
+      <div>
         {rows.length === 0 ? (
           <div className="rounded-[var(--card-radius)] border border-dashed border-border/70 bg-surface/40 px-6 py-14 text-center">
             <p className="text-[17px] font-semibold">В ленте пока пусто</p>
             <p className="mx-auto mt-1.5 max-w-sm text-sm leading-6 text-muted-foreground">
               {currentUserId
-                ? "Лайкай записи и заходи в g-сабы — рекомендации подстроятся под тебя"
+                ? "Ставь оценки и заходи в g-сабы — рекомендации подстроятся под тебя"
                 : "Здесь появятся свежие записи из разделов и со стен"}
             </p>
           </div>
         ) : (
           <PostStream>
             {rows.map((row, index) => {
-              const rowVariants = runInitialCascade && index < INITIAL_CASCADE_LIMIT
-                ? STREAM_ITEM_VARIANTS
-                : undefined;
+              const cascade = runInitialCascade && index < INITIAL_CASCADE_LIMIT;
+              const rowProps = {
+                "data-motion": cascade ? "cascade-row" : undefined,
+                className: cascade ? "stream-cascade-row" : undefined,
+                style: cascade ? { animationDelay: `${index * 55}ms` } : undefined,
+              };
               if (row.kind === "thread") {
                 return (
-                  <motion.div
-                    key={row.key}
-                    data-motion={rowVariants ? "cascade-row" : undefined}
-                    variants={rowVariants}
-                  >
+                  <div key={row.key} {...rowProps}>
                     <FeedThreadCard
                       thread={row.thread}
                       currentUserId={currentUserId}
                       currentUsername={currentUsername}
                       currentUserColor={currentUserColor}
-                      initialLikesCount={row.likesCount}
-                      initialUserLiked={row.likedByViewer}
+                      initialVoteScore={row.voteScore}
+                      initialMyVote={row.myVote}
+                      initialUpvotesCount={row.upvotesCount}
+                      initialDownvotesCount={row.downvotesCount}
                       onImageClick={handleImageClick}
                     />
-                  </motion.div>
+                  </div>
                 );
               }
               return (
-                <motion.div
-                  key={row.key}
-                  data-motion={rowVariants ? "cascade-row" : undefined}
-                  variants={rowVariants}
-                >
+                <div key={row.key} {...rowProps}>
                   <FeedWallPostCard
                     post={row.post}
                     currentUserId={currentUserId}
@@ -584,7 +408,7 @@ export const ThreadFeed = ({
                     currentUserColor={currentUserColor}
                     onImageClick={handleImageClick}
                   />
-                </motion.div>
+                </div>
               );
             })}
           </PostStream>
@@ -602,7 +426,7 @@ export const ThreadFeed = ({
             </div>
           )}
         </div>
-      </motion.div>
+      </div>
 
       {!!galleryItems && (
         <Lightbox

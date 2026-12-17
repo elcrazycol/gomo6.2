@@ -33,11 +33,7 @@ import { CurrencyIcon } from "@/components/CurrencyIcon";
 import { useProfileCache } from "@/contexts/ProfileCacheContext";
 import { useQuery } from "@tanstack/react-query";
 import { formatGemsLabel } from "@/utils/formatGemsLabel";
-import { SectionIcon } from "@/components/topic/sectionIcons";
 import { MrRandom } from "@/components/MrRandom";
-import { AddTabDialog } from "@/components/AddTabDialog";
-import { useThreadSections } from "@/hooks/useThreadSections";
-import { useSidebarTabsStore } from "@/stores/sidebarTabsStore";
 import { useMessengerStore } from "@/stores/messengerStore";
 import { useUnclaimedCount } from "@/hooks/useUnclaimedRewards";
 import { cn } from "@/lib/utils";
@@ -71,16 +67,10 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
   const [username, setUsername] = useState<string>("");
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [joinedSubs, setJoinedSubs] = useState<GomoSubItem[]>([]);
-  const [expandedSection, setExpandedSection] = useState<string | null>(null);
-  const [addTabOpen, setAddTabOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
   const isModern = navigationStyle === "modern";
 
-  // Sidebar data (fetched lazily — only while the sheet is open).
-  const { sections, loading: sectionsLoading } = useThreadSections(open);
-  const sidebarTabs = useSidebarTabsStore((state) => state.tabs);
-  const removeSidebarTab = useSidebarTabsStore((state) => state.removeTab);
   const unreadCount = useMessengerStore(unreadCountSelector);
   const unclaimedCount = useUnclaimedCount(user?.id);
   const scrollIdleTimerRef = useRef<number | null>(null);
@@ -91,35 +81,16 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
 
   // Everything is path-driven now:
   //   /feed /mine /history /favorites   app views
-  //   /c/<раздел>[/<подраздел>]         sections
   const onHome = location.pathname === "/";
   const pathParts = location.pathname.split("/").filter(Boolean);
-  const isSectionPath = pathParts[0] === "c";
-  const routeSection = isSectionPath ? sections.find((s) => s.slug === pathParts[1]) : undefined;
-  const sectionSlug = routeSection?.slug ?? null;
-  const subSlug = routeSection && pathParts[2] ? pathParts[2] : null;
 
   const explicitView =
     pathParts[0] === "feed" || pathParts[0] === "mine" || pathParts[0] === "history" || pathParts[0] === "favorites"
       ? pathParts[0]
       : null;
 
-  // Keep the текущий раздел when opening the composer from inside one.
-  const createTopicHref = sectionSlug
-    ? `/create?section=${encodeURIComponent(sectionSlug)}${
-        subSlug ? `&sub=${encodeURIComponent(subSlug)}` : ""
-      }`
-    : "/create";
-  const homeTab = sidebarTabs.find((tab) => tab.isHome) ?? null;
-  // A tab is a shortcut to its target раздел — active when the path matches it.
-  const matchedTab = sectionSlug
-    ? sidebarTabs.find(
-        (tab) => tab.sectionSlug === sectionSlug && (tab.subsectionSlug ?? null) === subSlug,
-      ) ?? null
-    : onHome
-      ? homeTab
-      : null;
-  const feedActive = explicitView === "feed" || (onHome && !homeTab);
+  const createTopicHref = "/create";
+  const feedActive = explicitView === "feed" || onHome;
   const gomosubActive =
     location.pathname === "/g" ||
     location.pathname === "/gomosubs" ||
@@ -522,63 +493,6 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                   }),
                 )}
 
-                {sidebarTabs.length > 0 && (
-                  <>
-                    <div className="mx-3 my-2 h-px bg-border/50" />
-                    {sidebarTabs.map((tab) => {
-                      const isActiveTab = matchedTab?.id === tab.id;
-                      return (
-                        <div
-                          key={tab.id}
-                          className={cn(
-                            "flex items-center rounded-lg transition-colors",
-                            isActiveTab ? "bg-foreground/[0.05]" : "hover:bg-foreground/[0.04]",
-                          )}
-                        >
-                          <button
-                            type="button"
-                            aria-current={isActiveTab ? "page" : undefined}
-                            onClick={() =>
-                              go(
-                                `/c/${tab.sectionSlug}${tab.subsectionSlug ? `/${tab.subsectionSlug}` : ""}`,
-                              )
-                            }
-                            className={cn(
-                              "group flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left text-sm font-normal transition-colors",
-                              isActiveTab ? "text-foreground" : "text-foreground/85 hover:text-foreground",
-                            )}
-                          >
-                            <span
-                              className={cn(
-                                "grid shrink-0 place-items-center transition-colors",
-                                isActiveTab
-                                  ? "text-primary"
-                                  : "text-muted-foreground/75 group-hover:text-foreground",
-                              )}
-                            >
-                              {tab.isHome ? (
-                                <Home className="h-[18px] w-[18px]" strokeWidth={1.6} />
-                              ) : (
-                                <FileText className="h-[18px] w-[18px]" strokeWidth={1.6} />
-                              )}
-                            </span>
-                            <span className="min-w-0 flex-1 truncate">{tab.label}</span>
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={t('nav.removeTab')}
-                            onClick={() => {
-                              void removeSidebarTab(tab.id);
-                            }}
-                            className="grid h-9 w-9 shrink-0 place-items-center text-muted-foreground/60 transition-colors hover:text-destructive"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </>
-                )}
               </nav>
             ) : (
               <nav className="overflow-clip rounded-[var(--card-radius)] border border-border/70 bg-surface p-1.5">
@@ -622,149 +536,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                   </button>
                 )}
 
-                {sidebarTabs.map((tab) => {
-                  const isActiveTab = matchedTab?.id === tab.id;
-                  return (
-                    <div
-                      key={tab.id}
-                      className={`flex items-center gap-0.5 rounded-lg transition-colors ${isActiveTab ? "bg-primary/10" : ""}`}
-                    >
-                      <button
-                        type="button"
-                        aria-current={isActiveTab ? "page" : undefined}
-                        onClick={() =>
-                          go(
-                            `/c/${tab.sectionSlug}${tab.subsectionSlug ? `/${tab.subsectionSlug}` : ""}`,
-                          )
-                        }
-                        className={`flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-2.5 text-sm transition-colors ${isActiveTab ? "font-semibold text-primary" : ROW_IDLE}`}
-                      >
-                        {tab.isHome && <Home className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />}
-                        <span className="min-w-0 flex-1 truncate text-left">{tab.label}</span>
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={t('nav.removeTab')}
-                        onClick={() => {
-                          void removeSidebarTab(tab.id);
-                        }}
-                        className="grid h-8 w-8 shrink-0 place-items-center text-muted-foreground transition-colors hover:text-destructive"
-                      >
-                        <X className="h-4 w-4" />
-                      </button>
-                    </div>
-                  );
-                })}
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpen(false);
-                    setAddTabOpen(true);
-                  }}
-                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-sm text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-                >
-                  <Plus className="h-4 w-4 shrink-0" />
-                  вкладка
-                </button>
               </nav>
-            )}
-
-            {/* Разделы */}
-            {sections.length > 0 && (
-              isModern ? (
-                <div className="pt-3">
-                  <h3 className="px-3 pb-1 text-xs font-normal text-muted-foreground/80">{t('nav.sections')}</h3>
-                  {sections.map((section) => {
-                    const isActive = sectionSlug === section.slug && !subSlug;
-                    return (
-                      <div key={section.id}>
-                        <div className="flex items-center">
-                          <button
-                            type="button"
-                            aria-current={isActive ? "page" : undefined}
-                            onClick={() => go(`/c/${section.slug}`)}
-                            className={cn(
-                              "group flex min-w-0 flex-1 items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-normal transition-colors",
-                              isActive
-                                ? "bg-foreground/[0.05] text-foreground"
-                                : "text-foreground/85 hover:bg-foreground/[0.04] hover:text-foreground",
-                            )}
-                          >
-                            <SectionIcon
-                              name={section.icon}
-                              className={cn(
-                                "h-[18px] w-[18px] shrink-0",
-                                isActive ? "text-primary" : "text-muted-foreground/75",
-                              )}
-                            />
-                            <span className="min-w-0 flex-1 truncate">{section.name}</span>
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="overflow-hidden rounded-[var(--card-radius)] border border-border/70 bg-surface">
-                  <h3 className="px-3 pt-3 text-[13px] font-semibold text-muted-foreground sm:px-4 sm:pt-4">
-                    {t('nav.sections')}
-                  </h3>
-                  <div className="p-1.5">
-                    {sections.map((section) => {
-                      const hasSubsections = section.subsections.length > 0;
-                      const expanded = expandedSection === section.id;
-                      const isActive = sectionSlug === section.slug && !subSlug;
-                      return (
-                        <div key={section.id}>
-                          <div className="flex items-center gap-0.5">
-                            <button
-                              type="button"
-                              aria-current={isActive ? "page" : undefined}
-                              onClick={() => go(`/c/${section.slug}`)}
-                              className={`flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-sm transition-colors ${isActive ? ROW_ACTIVE : ROW_IDLE}`}
-                            >
-                              <SectionIcon name={section.icon} className="h-4 w-4 shrink-0 text-muted-foreground/40" />
-                              <span className="min-w-0 flex-1 truncate text-left">{section.name}</span>
-                            </button>
-                            {hasSubsections && (
-                              <button
-                                type="button"
-                                aria-label={expanded ? "Свернуть подразделы" : "Показать подразделы"}
-                                aria-expanded={expanded}
-                                onClick={() => setExpandedSection(expanded ? null : section.id)}
-                                className="grid h-8 w-8 shrink-0 place-items-center text-muted-foreground transition-colors hover:text-foreground"
-                              >
-                                <ChevronRight
-                                  className={`h-4 w-4 transition-transform duration-300 ${expanded ? "rotate-90" : ""}`}
-                                />
-                              </button>
-                            )}
-                          </div>
-                          {expanded && hasSubsections && (
-                            <div className="mb-1 ml-[22px] border-l border-border/60 pl-2">
-                              {section.subsections.map((subsection) => {
-                                const subActive = sectionSlug === section.slug && subSlug === subsection.slug;
-                                return (
-                                  <button
-                                    key={subsection.id}
-                                    type="button"
-                                    aria-current={subActive ? "page" : undefined}
-                                    onClick={() => go(`/c/${section.slug}/${subsection.slug}`)}
-                                    className={`flex w-full items-center rounded-lg px-2.5 py-2 text-[13px] transition-colors ${subActive ? ROW_ACTIVE : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"}`}
-                                  >
-                                    <span className="truncate">{subsection.name}</span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )
             )}
 
             {/* Mr. рандомность */}
@@ -917,12 +689,6 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
         </SheetContent>
       </Sheet>
 
-      <AddTabDialog
-        open={addTabOpen}
-        onOpenChange={setAddTabOpen}
-        sections={sections}
-        loading={sectionsLoading}
-      />
     </>
   );
 };

@@ -415,8 +415,8 @@ type PollRequest struct {
 
 type CreateThreadRequest struct {
 	BoardID string `json:"board_id"`
-	// Global topics carry a section (and, optionally, a subsection) instead of
-	// a board. At least one of board_id / section_id is required.
+	// Global topics have no board and no section — placement is free, topic
+	// tags are the optional organising layer.
 	SectionID         string          `json:"section_id,omitempty"`
 	SubsectionID      *string         `json:"subsection_id,omitempty"`
 	ChannelID         *string         `json:"channel_id,omitempty"`
@@ -425,6 +425,7 @@ type CreateThreadRequest struct {
 	ContentJSON       json.RawMessage `json:"content_json,omitempty"`
 	ImageURLs         []string        `json:"image_urls"`
 	Attachments       JSONB           `json:"attachments,omitempty"` // Added for full attachment support
+	Tags              []string        `json:"tags,omitempty"`
 	Poll              *PollRequest    `json:"poll,omitempty"`
 	BoardServerDomain string          `json:"board_server_domain,omitempty"`
 }

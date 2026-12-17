@@ -28,6 +28,7 @@ import (
 	"github.com/gomo6/backend/internal/models"
 	"github.com/gomo6/backend/internal/profiles"
 	"github.com/gomo6/backend/internal/search"
+	tagging "github.com/gomo6/backend/internal/tags"
 	"github.com/gomo6/backend/internal/websocket"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
@@ -545,11 +546,6 @@ func (h *RPCHandler) CreateThreadRPC(c *gin.Context) {
 		return
 	}
 
-	if req.BoardID == "" && req.SectionID == "" {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse("board_id or section_id is required"))
-		return
-	}
-
 	boardVisibility := "public"
 
 	if req.BoardID != "" {
@@ -600,19 +596,10 @@ func (h *RPCHandler) CreateThreadRPC(c *gin.Context) {
 			}
 		}
 	} else {
-		// Global topic: a section is required and validates the placement. A
-		// channel is board-scoped, so a global topic can never carry one.
+		// Global topic: no board, no section. A channel is board-scoped, so a
+		// global topic can never carry one.
 		if req.ChannelID != nil && *req.ChannelID != "" {
 			c.JSON(http.StatusBadRequest, models.ErrorResponse("channel_id requires board_id"))
-			return
-		}
-		status, err := h.resolveThreadSection(&req)
-		if err != nil {
-			httpx.ServerError(c, "handler error", err)
-			return
-		}
-		if status != sectionOK {
-			c.JSON(http.StatusBadRequest, models.ErrorResponse(sectionErrorForStatus(status)))
 			return
 		}
 	}
@@ -625,66 +612,6 @@ func (h *RPCHandler) CreateThreadRPC(c *gin.Context) {
 
 	metrics.App.ThreadCreated()
 	c.JSON(http.StatusCreated, models.SuccessResponse(thread))
-}
-
-// Section lookup outcomes for resolveThreadSection.
-const (
-	sectionOK            = 0
-	sectionBadFormat     = 1
-	sectionNotFound      = 2
-	sectionInvalidSubset = 3
-	sectionSubsetBadFmt  = 4
-)
-
-func sectionErrorForStatus(status int) string {
-	switch status {
-	case sectionBadFormat:
-		return "Invalid section_id format"
-	case sectionNotFound:
-		return "Section not found"
-	case sectionSubsetBadFmt:
-		return "Invalid subsection_id format"
-	case sectionInvalidSubset:
-		return "Subsection not found in the selected section"
-	default:
-		return "Invalid section"
-	}
-}
-
-// resolveThreadSection validates the раздел/подраздел of a global topic. It
-// returns sectionOK when the placement is valid, another status constant when
-// the caller's input is bad, and a non-nil error only for infrastructure
-// failures (the caller maps that to 500). A missing subsection is normalised to
-// nil so "no subsection" and "empty string" persist identically.
-func (h *RPCHandler) resolveThreadSection(req *models.CreateThreadRequest) (int, error) {
-	if _, err := uuid.Parse(req.SectionID); err != nil {
-		return sectionBadFormat, nil
-	}
-	var exists bool
-	if err := h.db.QueryRow("SELECT EXISTS(SELECT 1 FROM thread_sections WHERE id = $1)", req.SectionID).Scan(&exists); err != nil {
-		return 0, err
-	}
-	if !exists {
-		return sectionNotFound, nil
-	}
-	if req.SubsectionID != nil && *req.SubsectionID != "" {
-		if _, err := uuid.Parse(*req.SubsectionID); err != nil {
-			return sectionSubsetBadFmt, nil
-		}
-		var belongs bool
-		if err := h.db.QueryRow(
-			"SELECT EXISTS(SELECT 1 FROM thread_subsections WHERE id = $1 AND section_id = $2)",
-			*req.SubsectionID, req.SectionID,
-		).Scan(&belongs); err != nil {
-			return 0, err
-		}
-		if !belongs {
-			return sectionInvalidSubset, nil
-		}
-	} else {
-		req.SubsectionID = nil
-	}
-	return sectionOK, nil
 }
 
 // insertThreadAndNotify inserts the thread row (with optional poll) inside a
@@ -714,14 +641,9 @@ func (h *RPCHandler) insertThreadAndNotify(userID string, req *models.CreateThre
 	if req.BoardID != "" {
 		boardID = req.BoardID
 	}
+	// Sections were retired: new threads never carry a section/subsection.
 	var sectionID interface{}
-	if req.SectionID != "" {
-		sectionID = req.SectionID
-	}
 	var subsectionID interface{}
-	if req.SubsectionID != nil && *req.SubsectionID != "" {
-		subsectionID = *req.SubsectionID
-	}
 
 	tx, err := h.db.Begin()
 	if err != nil {
@@ -763,6 +685,17 @@ func (h *RPCHandler) insertThreadAndNotify(userID string, req *models.CreateThre
 	}
 	if len(retContentJSON) > 0 {
 		thread.ContentJSON = json.RawMessage(retContentJSON)
+	}
+
+	// Topic tags: resolve trusted/alias/pending, create grey tags on demand and
+	// mirror the result into threads.tags->'topic_tags' for read paths.
+	if len(req.Tags) > 0 {
+		if _, err := tagging.AttachTx(tx, thread.ID, userID, req.Tags); err != nil {
+			return models.Thread{}, err
+		}
+		if err := tagging.RefreshSingleThreadCache(tx, thread.ID); err != nil {
+			return models.Thread{}, err
+		}
 	}
 
 	// Create poll if provided

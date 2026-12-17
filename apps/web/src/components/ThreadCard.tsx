@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Hash, MessageCircle, Share2 } from "lucide-react";
 
-import { LikeButton } from "@/components/LikeButton";
+import { VoteButtons } from "@/components/VoteButtons";
 import { storageUrl } from "@/utils/storage";
 import { ProcessedContent } from "@/components/ProcessedContent";
 import { WallAttachments } from "@/components/WallAttachments";
@@ -17,7 +17,8 @@ import {
   PostCardActions,
   PostSourceChip,
 } from "@/components/post/PostCardChrome";
-import { SectionIcon } from "@/components/topic/sectionIcons";
+import { TagChips } from "@/components/tags/TagChips";
+import { parseTopicTags } from "@/utils/tags";
 import { buildThreadAttachments } from "@/utils/threadAttachments";
 import { MediaAttachmentsProvider } from "@/components/editor/media/mediaViewContext";
 import { docHasMediaNodes, ensureAttachmentIds, getDocCover } from "@/components/editor/media/mediaSchema";
@@ -40,7 +41,7 @@ interface ThreadCardProps {
     created_at: string;
     updated_at: string;
     user_id: string | null;
-    tags?: Record<string, string>;
+    tags?: Record<string, unknown>;
     ephemeral_type?: string | null;
     ephemeral_value?: number | null;
     auto_delete_at?: string | null;
@@ -75,8 +76,10 @@ interface ThreadCardProps {
   currentUserColor?: string;
   showPreview?: boolean;
   hideTimestampOnCompactMobile?: boolean;
-  initialLikesCount?: number;
-  initialUserLiked?: boolean;
+  initialVoteScore?: number;
+  initialMyVote?: number;
+  initialUpvotesCount?: number;
+  initialDownvotesCount?: number;
   initialRecentLikers?: { username: string; display_name?: string | null; nickname_emoji_id?: string | null; id: string; public_id?: number | null; avatar_url: string | null; is_anonymous: boolean }[];
   initialRecentPost?: {
     id: string;
@@ -208,8 +211,10 @@ const ThreadCard = ({
   currentUserColor,
   showPreview = true,
   hideTimestampOnCompactMobile = false,
-  initialLikesCount = 0,
-  initialUserLiked = false,
+  initialVoteScore = 0,
+  initialMyVote = 0,
+  initialUpvotesCount,
+  initialDownvotesCount,
   initialRecentPost = null,
 }: ThreadCardProps) => {
   const navigate = useNavigate();
@@ -244,12 +249,9 @@ const ThreadCard = ({
     ? `${boardPrefix}/${boardSlug}/thread/${entityParam(thread)}`
     : `/thread/${entityParam(thread)}`;
 
-  const sourceChip = thread.section ? (
-    <PostSourceChip
-      icon={<SectionIcon name={thread.section.icon} className="shrink-0 text-primary" />}
-      label={thread.subsection ? `${thread.section.name} · ${thread.subsection.name}` : thread.section.name}
-    />
-  ) : boardSlug ? (
+  const topicTags = useMemo(() => parseTopicTags(thread.tags), [thread.tags]);
+
+  const sourceChip = boardSlug ? (
     <PostSourceChip
       to={`${boardPrefix}/${boardSlug}`}
       icon={<Hash className="shrink-0 text-primary" />}
@@ -286,8 +288,10 @@ const ThreadCard = ({
           )}
         </h3>
 
+        {topicTags.length > 0 && <TagChips tags={topicTags} className="mt-0.5" />}
+
         {thread.tags && Object.keys(thread.tags).length > 0 &&
-          renderTags(thread.tags, 'inline', thread)}
+          renderTags(thread.tags as Record<string, string>, 'inline', thread)}
       </PostCardHeading>
 
       <MediaAttachmentsProvider
@@ -387,13 +391,14 @@ const ThreadCard = ({
       )}
 
       <PostCardActions>
-        <LikeButton
-          postId={thread.id}
+        <VoteButtons
+          targetId={thread.id}
+          kind="thread"
           currentUserId={currentUserId}
-          postAuthorId={thread.user_id}
-          isThread
-          initialLikesCount={initialLikesCount}
-          initialUserLiked={initialUserLiked}
+          initialVoteScore={initialVoteScore}
+          initialMyVote={initialMyVote}
+          initialUpvotesCount={initialUpvotesCount}
+          initialDownvotesCount={initialDownvotesCount}
         />
 
         <ActionButton

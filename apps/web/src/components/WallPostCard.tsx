@@ -21,7 +21,8 @@ import {
 import { ProcessedContent } from "@/components/ProcessedContent";
 import { GomoRichEditor } from "@/components/GomoRichEditor";
 import { ActionButton } from "@/components/WallActionButton";
-import { LikeButton } from "@/components/LikeButton";
+import { VoteButtons } from "@/components/VoteButtons";
+import { PostReactions } from "@/components/PostReactions";
 import { ShareSheet } from "@/components/share/ShareSheet";
 import { FavoriteButton } from "@/components/FavoriteButton";
 import { WallAttachments } from "@/components/WallAttachments";
@@ -442,14 +443,15 @@ export const WallPostCard = ({
         </MediaAttachmentsProvider>
 
         <PostCardActions>
-          <LikeButton
+          <VoteButtons
             kind="wall"
-            postId={post.id}
+            targetId={post.id}
             currentUserId={currentUserId}
-            postAuthorId={post.author_id}
-            initialLikesCount={post.likes_count ?? 0}
-            initialUserLiked={Boolean(post.liked_by_viewer)}
-            isDetailPage={standalone}
+            initialVoteScore={Number(post.vote_score ?? 0)}
+            initialMyVote={Number(post.my_vote ?? 0)}
+            initialUpvotesCount={typeof post.upvotes_count === "number" ? post.upvotes_count : undefined}
+            initialDownvotesCount={typeof post.downvotes_count === "number" ? post.downvotes_count : undefined}
+            size={standalone ? "detail" : "compact"}
           />
           <ActionButton minimal icon={<MessageCircle className="h-4 w-4" />} label="Комментировать" count={commentsCount} active={commentsOpen} loading={commentsOpen && !commentsReady} onClick={handleToggleComments} />
           <ActionButton minimal icon={<Repeat2 className="h-4 w-4" />} label={isReposted ? "Убрать" : "Репост"} count={repostsCount} active={isReposted} disabled={!currentUserId} loading={isReposting} onClick={handleRepostToggle} />
@@ -460,6 +462,16 @@ export const WallPostCard = ({
             </div>
           )}
         </PostCardActions>
+
+        {standalone && (
+          <PostReactions
+            kind="wall"
+            targetId={post.id}
+            currentUserId={currentUserId}
+            postAuthorId={post.author_id}
+            className="mt-3"
+          />
+        )}
 
         {/*
           Expand/collapse via CSS grid rows (0fr → 1fr) instead of animating

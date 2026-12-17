@@ -10,6 +10,7 @@ import { messengerPlainPreview } from "@/components/messenger/messengerRichTextU
 import type { ShareTarget } from "./share";
 import { entityParam } from "@/utils/entityUrl";
 import { wallPostUrl } from "@/utils/entityUrl";
+import { parseTopicTags } from "@/utils/tags";
 
 // ─── Entity shapes (mirror what the feed/wall pages select) ─────────────────
 
@@ -25,8 +26,7 @@ interface ShareCardThread {
   image_urls?: string[] | null;
   attachments?: unknown;
   boards?: { name: string; slug: string; is_gomosub: boolean } | null;
-  section?: { name: string; slug?: string | null } | null;
-  subsection?: { name: string; slug?: string | null } | null;
+  tags?: unknown;
   // Author fields arrive FLAT on the threads row (GET /api/v1/threads embeds no
   // `profiles` relation), unlike wall posts which expose `author:profiles!author_id`.
   username?: string | null;
@@ -108,7 +108,7 @@ export const ShareCard = ({ target }: ShareCardProps) => {
         const { data: rows } = await api
           .from("threads")
           .select(
-            "id, public_id, user_id, user_public_id, title, content, created_at, image_url, image_urls, attachments, boards(name, slug, is_gomosub), section(name, slug), subsection(name, slug), username, display_name, nickname_emoji_id, is_anonymous, avatar_url",
+            "id, public_id, user_id, user_public_id, title, content, created_at, image_url, image_urls, attachments, boards(name, slug, is_gomosub), tags, username, display_name, nickname_emoji_id, is_anonymous, avatar_url",
           )
           .eq("id", target.id)
           .limit(1);
@@ -158,10 +158,11 @@ export const ShareCard = ({ target }: ShareCardProps) => {
     const board = thread?.boards;
     const hasBoard = Boolean(thread && board?.slug);
 
-    // Trail after the handle: the section (· subsection) a thread was posted in
-    // and when. Wall posts carry no section, so they show only the date.
-    const sectionLabel = thread
-      ? ([thread.section?.name, thread.subsection?.name].filter(Boolean) as string[]).join(" · ") || null
+    // Trail after the handle: the thread's trusted topic tags (sections were
+    // retired) and when. Wall posts carry no tags, so they show only the date.
+    const tags = thread ? parseTopicTags(thread.tags) : [];
+    const sectionLabel = tags.length > 0
+      ? tags.filter((t) => t.status === "trusted").map((t) => `#${t.name}`).join(" ") || null
       : null;
     const createdIso = (thread?.created_at ?? wall?.created_at) ?? null;
 

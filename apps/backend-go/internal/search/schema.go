@@ -51,7 +51,7 @@ func indexSchemas() []indexSchema {
 		{
 			key:        IndexThreads,
 			primaryKey: "id",
-			searchable: []string{"title", "content", "author_username", "board_name"},
+			searchable: []string{"title", "content", "author_username", "board_name", "tags"},
 			filterable: []string{
 				"board_id", "board_slug", "board_is_gomosub", "board_visibility",
 				"author_id", "created_at", "updated_at",
@@ -119,6 +119,9 @@ type ThreadDoc struct {
 	AuthorID        string `json:"author_id,omitempty"`
 	AuthorUsername  string `json:"author_username,omitempty"`
 	AuthorAvatarURL string `json:"author_avatar_url,omitempty"`
+	// Tags carries only TRUSTED tag names — grey/pending tags are deliberately
+	// not indexed until an admin promotes them.
+	Tags []string `json:"tags,omitempty"`
 }
 
 // PostDoc is the index representation of a posts row.

@@ -29,7 +29,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ThreadFeedSkeleton } from "@/components/skeletons/ContentSkeletons";
 import { renderPreviewContent } from "@/utils/emojiUtils.tsx";
 import { renderTags } from "@/components/ThreadCard";
-import { LikeButton } from "@/components/LikeButton";
+import { VoteButtons } from "@/components/VoteButtons";
 import { GomoThreadCard } from "@/components/GomoThreadCard";
 import { PostStream } from "@/components/post/PostCardChrome";
 import { Lightbox, type LightboxItem } from "@/components/Lightbox";
@@ -2094,11 +2094,10 @@ const Board = () => {
 
                       <div className="h-px bg-border/35 mt-1" />
                       <div className="pt-2 flex items-center justify-between text-sm text-muted-foreground">
-                        <LikeButton
-                          postId={thread.id}
+                        <VoteButtons
+                          targetId={thread.id}
+                          kind="thread"
                           currentUserId={user?.id ?? null}
-                          postAuthorId={thread.user_id}
-                          isThread={true}
                         />
                         <Button
                           size="sm"

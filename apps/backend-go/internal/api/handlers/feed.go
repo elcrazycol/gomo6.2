@@ -96,35 +96,39 @@ func feedViewerKey(userID interface{}) string {
 // (threads and wall posts) are flattened into the same object; fields that a
 // source does not have are left NULL. The frontend switches on item_type.
 type feedItem struct {
-	ItemType      string          `json:"item_type"` // "thread" | "wall_post"
-	ItemID        string          `json:"item_id"`
-	PublicID      *int64          `json:"public_id,omitempty"`
-	UserPublicID  *int64          `json:"user_public_id,omitempty"`
-	Score         float64         `json:"score"`
-	CreatedAt     time.Time       `json:"created_at"`
-	UpdatedAt     *time.Time      `json:"updated_at,omitempty"`
-	Title         *string         `json:"title,omitempty"`
-	Content       *string         `json:"content,omitempty"`
-	ContentJSON   json.RawMessage `json:"content_json,omitempty"`
-	ImageURL      *string         `json:"image_url,omitempty"`
-	ImageURLs     json.RawMessage `json:"image_urls,omitempty"`
-	Attachments   json.RawMessage `json:"attachments,omitempty"`
-	Tags          json.RawMessage `json:"tags,omitempty"`
-	PostCount     *int            `json:"post_count,omitempty"`
-	AuthorID      *string         `json:"author_id,omitempty"`
-	Author        *feedAuthor     `json:"author,omitempty"`
-	BoardID       *string         `json:"board_id,omitempty"`
-	Boards        *feedBoard      `json:"boards,omitempty"`
-	SectionID     *string         `json:"section_id,omitempty"`
-	Section       *feedSection    `json:"section,omitempty"`
-	SubsectionID  *string         `json:"subsection_id,omitempty"`
-	Subsection    *feedSubsection `json:"subsection,omitempty"`
-	WallUserID    *string         `json:"wall_user_id,omitempty"`
-	LikesCount    int64           `json:"likes_count"`
-	CommentsCount int64           `json:"comments_count"`
-	RepostsCount  int64           `json:"reposts_count"`
-	LikedByViewer bool            `json:"liked_by_viewer"`
-	ViewsCount    int64           `json:"views_count"`
+	ItemType       string          `json:"item_type"` // "thread" | "wall_post"
+	ItemID         string          `json:"item_id"`
+	PublicID       *int64          `json:"public_id,omitempty"`
+	UserPublicID   *int64          `json:"user_public_id,omitempty"`
+	Score          float64         `json:"score"`
+	CreatedAt      time.Time       `json:"created_at"`
+	UpdatedAt      *time.Time      `json:"updated_at,omitempty"`
+	Title          *string         `json:"title,omitempty"`
+	Content        *string         `json:"content,omitempty"`
+	ContentJSON    json.RawMessage `json:"content_json,omitempty"`
+	ImageURL       *string         `json:"image_url,omitempty"`
+	ImageURLs      json.RawMessage `json:"image_urls,omitempty"`
+	Attachments    json.RawMessage `json:"attachments,omitempty"`
+	Tags           json.RawMessage `json:"tags,omitempty"`
+	PostCount      *int            `json:"post_count,omitempty"`
+	AuthorID       *string         `json:"author_id,omitempty"`
+	Author         *feedAuthor     `json:"author,omitempty"`
+	BoardID        *string         `json:"board_id,omitempty"`
+	Boards         *feedBoard      `json:"boards,omitempty"`
+	SectionID      *string         `json:"section_id,omitempty"`
+	Section        *feedSection    `json:"section,omitempty"`
+	SubsectionID   *string         `json:"subsection_id,omitempty"`
+	Subsection     *feedSubsection `json:"subsection,omitempty"`
+	WallUserID     *string         `json:"wall_user_id,omitempty"`
+	LikesCount     int64           `json:"likes_count"`
+	CommentsCount  int64           `json:"comments_count"`
+	RepostsCount   int64           `json:"reposts_count"`
+	LikedByViewer  bool            `json:"liked_by_viewer"`
+	VoteScore      int64           `json:"vote_score"`
+	MyVote         int16           `json:"my_vote"`
+	UpvotesCount   int64           `json:"upvotes_count"`
+	DownvotesCount int64           `json:"downvotes_count"`
+	ViewsCount     int64           `json:"views_count"`
 	// Set only by the history endpoint (the unified feed leaves it nil).
 	ViewedAt *time.Time `json:"viewed_at,omitempty"`
 	// Set only by the favorites endpoint.
@@ -243,7 +247,8 @@ func (h *FeedHandler) queryFeedPage(userID interface{}, limit int, sinceTS *time
 		        subsection_id, subsection_slug, subsection_name,
 		        wall_user_id,
 	        likes_count, comments_count, reposts_count, liked_by_viewer, views_count,
-	        public_id, user_public_id, author_public_id
+	        public_id, user_public_id, author_public_id, vote_score, my_vote,
+	        upvotes_count, downvotes_count
 		 FROM get_user_feed($1, $2, $3, $4, $5)`,
 		userID, limit, sinceTS, beforeSort, beforeID,
 	)
@@ -285,6 +290,7 @@ func (h *FeedHandler) queryFeedPage(userID interface{}, limit int, sinceTS *time
 			&it.LikesCount, &it.CommentsCount, &it.RepostsCount, &it.LikedByViewer,
 			&it.ViewsCount,
 			&publicID, &userPublicID, &authorPublicID,
+			&it.VoteScore, &it.MyVote, &it.UpvotesCount, &it.DownvotesCount,
 		)
 		if err != nil {
 			return nil, err

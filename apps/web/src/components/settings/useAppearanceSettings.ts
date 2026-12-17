@@ -32,6 +32,7 @@ import {
   type NavigationStyle,
 } from "@/lib/navigationStyle";
 import { applyCustomFont, getStoredCustomFont, storeCustomFont } from "@/lib/customFont";
+import { getStoriesRailHidden, setStoriesRailHidden as persistStoriesRailHidden } from "@/lib/storiesRailPref";
 
 /**
  * All appearance preferences in one place. Every one of them is a client-side
@@ -49,6 +50,7 @@ export const useAppearanceSettings = (userId?: string | null) => {
   const [mrRandomCount, setMrRandomCountState] = useState<number>(getMrRandomCount);
   const [profileViewMode, setProfileViewModeState] = useState<ProfileViewMode>(getProfileViewMode);
   const [navigationStyle, setNavigationStyleState] = useState<NavigationStyle>(getNavigationStyle);
+  const [storiesRailHidden, setStoriesRailHiddenState] = useState<boolean>(getStoriesRailHidden);
 
   const autoplayMode = useAnimatedVideoStore((state) => state.autoplayMode);
   const setAutoplayMode = useAnimatedVideoStore((state) => state.setAutoplayMode);
@@ -141,6 +143,11 @@ export const useAppearanceSettings = (userId?: string | null) => {
     persistNavigationStyle(next);
   }, []);
 
+  const setStoriesRailHidden = useCallback((next: boolean) => {
+    setStoriesRailHiddenState(next);
+    persistStoriesRailHidden(next);
+  }, []);
+
   const setLanguage = useCallback((code: string) => {
     void changeLanguage(code, userId).catch((error) => {
       console.error("Failed to change language", error);
@@ -157,9 +164,10 @@ export const useAppearanceSettings = (userId?: string | null) => {
     setMrRandomCount(1);
     setProfileViewMode("social");
     setNavigationStyle(DEFAULT_NAVIGATION_STYLE);
+    setStoriesRailHidden(false);
     setAutoplayMode("always");
     toast.success("Внешний вид сброшен к значениям по умолчанию");
-  }, [setColorTheme, setModePref, setFont, setPublishStyle, setHeaderBehavior, setTransitionStyle, setMrRandomCount, setProfileViewMode, setNavigationStyle, setAutoplayMode]);
+  }, [setColorTheme, setModePref, setFont, setPublishStyle, setHeaderBehavior, setTransitionStyle, setMrRandomCount, setProfileViewMode, setNavigationStyle, setStoriesRailHidden, setAutoplayMode]);
 
   return {
     colorTheme,
@@ -172,6 +180,7 @@ export const useAppearanceSettings = (userId?: string | null) => {
     mrRandomCount,
     profileViewMode,
     navigationStyle,
+    storiesRailHidden,
     autoplayMode,
     language,
     setColorTheme,
@@ -184,6 +193,7 @@ export const useAppearanceSettings = (userId?: string | null) => {
     setMrRandomCount,
     setProfileViewMode,
     setNavigationStyle,
+    setStoriesRailHidden,
     setAutoplayMode,
     setLanguage,
     resetAppearance,

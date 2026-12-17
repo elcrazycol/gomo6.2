@@ -46,14 +46,14 @@ func (s *Service) InvalidatePostCommentsCache(_ *gin.Context, result map[string]
 
 // InvalidatePostLikesCache clears the liked post's standalone page,
 // the like list and the unified feed (likes affect feed popularity scores).
-// Lives on the upsert path: profile_wall_post_likes writes are all upserts.
+// Lives on the upsert path: profile_wall_post_reactions writes are all upserts.
 func (s *Service) InvalidatePostLikesCache(_ *gin.Context, result map[string]interface{}) {
 	postID := crud.WallResultString(result["post_id"])
 	if postID == "" {
 		return
 	}
 	cache.InvalidateCacheForWallPost(s.redis, postID)
-	cache.InvalidateByPattern(s.redis, "data:/api/v1/profile_wall_post_likes*post_id=eq."+postID+"*")
-	cache.InvalidateByPattern(s.redis, "data:/api/v1/profile_wall_post_likes*")
+	cache.InvalidateByPattern(s.redis, "data:/api/v1/profile_wall_post_reactions*post_id=eq."+postID+"*")
+	cache.InvalidateByPattern(s.redis, "data:/api/v1/profile_wall_post_reactions*")
 	cache.InvalidateCacheForFeed(s.redis)
 }

@@ -75,14 +75,13 @@ export const PostStream = ({
 /**
  * Base geometry shared by both surfaces.
  *
- * Long feed / wall / board sessions accumulate hundreds of cards. Off-screen
- * cards skip layout and paint entirely, and `auto <length>` makes the browser
- * remember each card's real height after its first render, so the 300px figure
- * is only a placeholder for cards that have never been on screen — which keeps
- * the scrollbar from jumping.
+ * NOTE: do NOT put `content-visibility: auto` (or contain-intrinsic-size) on
+ * post cards. Off-screen cards are skipped by that optimization, and after a
+ * re-render / fast scroll Chromium can leave them painted as blank placeholder
+ * boxes — posts visibly disappear from the feed until a full reload. Card
+ * height is cheap; correctness wins.
  */
-const POST_CARD_BASE =
-  "relative overflow-clip [content-visibility:auto] [contain-intrinsic-size:auto_300px]";
+const POST_CARD_BASE = "relative overflow-clip";
 
 /** Stand-alone card surface (kept exported for the perf guard test). */
 export const POST_CARD_CLASS = cn(

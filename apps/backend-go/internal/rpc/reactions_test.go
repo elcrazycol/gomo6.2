@@ -63,9 +63,12 @@ func TestSetThreadReactionWritesOneTypedReaction(t *testing.T) {
 	mock.ExpectQuery(`(?s)SELECT EXISTS \( SELECT 1 FROM threads t.*WHERE t\.id = \$1 AND \(COALESCE\(b\.visibility, 'public'\) != 'private'.*`).
 		WithArgs(threadID, userID, userID).
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-	mock.ExpectQuery(`(?s)INSERT INTO thread_likes \(thread_id, user_id, reaction_emoji, custom_emoji_id\).*RETURNING \(xmax = 0\)`).
+	mock.ExpectQuery(`(?s)INSERT INTO thread_reactions \(thread_id, user_id, reaction_emoji, custom_emoji_id\).*RETURNING \(xmax = 0\)`).
 		WithArgs(threadID, userID, "🔥", "").
 		WillReturnRows(sqlmock.NewRows([]string{"inserted"}).AddRow(true))
+	mock.ExpectQuery(`(?s)SELECT reaction_emoji, custom_emoji_id::text, COUNT\(\*\)::int FROM thread_reactions WHERE thread_id = \$1 GROUP BY`).
+		WithArgs(threadID).
+		WillReturnRows(sqlmock.NewRows([]string{"reaction_emoji", "custom_emoji_id", "count"}).AddRow("🔥", nil, 1))
 
 	c, w := testutil.NewRPCPostContext(map[string]string{"emoji": "🔥"}, &auth.Claims{UserID: userID})
 	c.Params = gin.Params{{Key: "id", Value: threadID}}
@@ -93,9 +96,12 @@ func TestSetWallPostReactionWritesOneTypedReaction(t *testing.T) {
 	mock.ExpectQuery(`SELECT user_id FROM profile_wall_posts WHERE id = \$1`).
 		WithArgs(postID).
 		WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow(userID))
-	mock.ExpectQuery(`(?s)INSERT INTO profile_wall_post_likes \(post_id, user_id, reaction_emoji, custom_emoji_id\).*RETURNING \(xmax = 0\)`).
+	mock.ExpectQuery(`(?s)INSERT INTO profile_wall_post_reactions \(post_id, user_id, reaction_emoji, custom_emoji_id\).*RETURNING \(xmax = 0\)`).
 		WithArgs(postID, userID, "🔥", "").
 		WillReturnRows(sqlmock.NewRows([]string{"inserted"}).AddRow(true))
+	mock.ExpectQuery(`(?s)SELECT reaction_emoji, custom_emoji_id::text, COUNT\(\*\)::int FROM profile_wall_post_reactions WHERE post_id = \$1 GROUP BY`).
+		WithArgs(postID).
+		WillReturnRows(sqlmock.NewRows([]string{"reaction_emoji", "custom_emoji_id", "count"}).AddRow("🔥", nil, 1))
 
 	c, w := testutil.NewRPCPostContext(map[string]string{"emoji": "🔥"}, &auth.Claims{UserID: userID})
 	c.Params = gin.Params{{Key: "id", Value: postID}}
@@ -108,21 +114,30 @@ func TestSetWallPostReactionWritesOneTypedReaction(t *testing.T) {
 	}
 }
 
-func TestGetWallPostLikesBatchGuestReturnsPublicCounts(t *testing.T) {
+func TestGetThreadReactionDetails_PublicReadGetsGroupsWithoutAudience(t *testing.T) {
 	h, mock := setupRPCHandler(t)
-	postID := "550e8400-e29b-41d4-a716-446655440000"
+	threadID := "550e8400-e29b-41d4-a716-446655440000"
+	authorID := "770e8400-e29b-41d4-a716-446655440000"
 
-	mock.ExpectQuery(`SELECT wl\.post_id, COUNT\(\*\) FROM profile_wall_post_likes wl`).
-		WithArgs(postID).
-		WillReturnRows(sqlmock.NewRows([]string{"post_id", "count"}).AddRow(postID, 3))
+	mock.ExpectQuery(`SELECT user_id FROM threads WHERE id = \$1`).
+		WithArgs(threadID).
+		WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow(authorID))
+	mock.ExpectQuery(`(?s)SELECT EXISTS \( SELECT 1 FROM threads t.*WHERE t\.id = \$1 AND \(COALESCE\(b\.visibility, 'public'\) != 'private'.*`).
+		WithArgs(threadID).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectQuery(`(?s)SELECT reaction_emoji, custom_emoji_id::text, COUNT\(\*\)::int FROM thread_reactions WHERE thread_id = \$1 GROUP BY`).
+		WithArgs(threadID).
+		WillReturnRows(sqlmock.NewRows([]string{"reaction_emoji", "custom_emoji_id", "count"}).AddRow("🔥", nil, 2))
 
-	c, w := testutil.NewRPCGETContext(map[string]string{"post_ids": postID})
-	h.GetWallPostLikesBatch(c)
+	c, w := testutil.NewRPCGETContext(nil)
+	c.Params = gin.Params{{Key: "id", Value: threadID}}
+	h.GetThreadReactionDetails(c)
+
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
 	}
 	body := w.Body.String()
-	if !strings.Contains(body, `"count":3`) || !strings.Contains(body, `"is_liked":false`) {
-		t.Fatalf("expected the wall post batch row, got %s", body)
+	if !strings.Contains(body, `"emoji":"🔥"`) || !strings.Contains(body, `"users":[]`) || !strings.Contains(body, `"my_reaction":null`) {
+		t.Fatalf("unexpected public reaction details: %s", body)
 	}
 }

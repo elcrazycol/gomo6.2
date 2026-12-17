@@ -165,7 +165,7 @@ func UpsertPostLikes(data map[string]interface{}) (query string, args []interfac
 	if !hasPID || !hasUID {
 		return "", nil, false
 	}
-	q := `INSERT INTO profile_wall_post_likes (post_id, user_id) VALUES ($1, $2)
+	q := `INSERT INTO profile_wall_post_reactions (post_id, user_id) VALUES ($1, $2)
 ON CONFLICT (post_id, user_id) DO UPDATE SET user_id = EXCLUDED.user_id
 RETURNING *, (xmax = 0) AS inserted`
 	return q, []interface{}{pid, uid}, true

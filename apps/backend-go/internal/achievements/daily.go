@@ -127,8 +127,8 @@ type DailyStreak struct {
 var dailyProgressQueries = map[string]string{
 	"daily_likes": `SELECT (
   (SELECT COUNT(*) FROM post_likes WHERE user_id = $1 AND created_at >= $2::date AND created_at < $2::date + 1)
-  + (SELECT COUNT(*) FROM thread_likes WHERE user_id = $1 AND created_at >= $2::date AND created_at < $2::date + 1)
-  + (SELECT COUNT(*) FROM profile_wall_post_likes WHERE user_id = $1 AND created_at >= $2::date AND created_at < $2::date + 1)
+  + (SELECT COUNT(*) FROM thread_votes WHERE user_id = $1 AND value = 1 AND created_at >= $2::date AND created_at < $2::date + 1)
+  + (SELECT COUNT(*) FROM profile_wall_post_votes WHERE user_id = $1 AND value = 1 AND created_at >= $2::date AND created_at < $2::date + 1)
   + (SELECT COUNT(*) FROM profile_wall_comment_likes WHERE user_id = $1 AND created_at >= $2::date AND created_at < $2::date + 1))`,
 	"daily_comments": `SELECT (
   (SELECT COUNT(*) FROM posts WHERE user_id = $1 AND created_at >= $2::date AND created_at < $2::date + 1)
@@ -145,8 +145,8 @@ var dailyProgressQueries = map[string]string{
   + (SELECT COUNT(*) FROM profile_wall_posts WHERE author_id = $1 AND created_at >= $2::date AND created_at < $2::date + 1 AND (COALESCE(image_url, '') <> '' OR COALESCE(attachments::text, '') NOT IN ('', 'null', '[]'))))`,
 	"daily_likes_received": `SELECT (
   (SELECT COUNT(*) FROM post_likes pl JOIN posts po ON po.id = pl.post_id WHERE po.user_id = $1 AND pl.created_at >= $2::date AND pl.created_at < $2::date + 1)
-  + (SELECT COUNT(*) FROM thread_likes tl JOIN threads th ON th.id = tl.thread_id WHERE th.user_id = $1 AND tl.created_at >= $2::date AND tl.created_at < $2::date + 1)
-  + (SELECT COUNT(*) FROM profile_wall_post_likes wl JOIN profile_wall_posts wp ON wp.id = wl.post_id WHERE wp.author_id = $1 AND wl.created_at >= $2::date AND wl.created_at < $2::date + 1)
+  + (SELECT COUNT(*) FROM thread_votes tl JOIN threads th ON th.id = tl.thread_id WHERE th.user_id = $1 AND tl.value = 1 AND tl.created_at >= $2::date AND tl.created_at < $2::date + 1)
+  + (SELECT COUNT(*) FROM profile_wall_post_votes wl JOIN profile_wall_posts wp ON wp.id = wl.post_id WHERE wp.author_id = $1 AND wl.value = 1 AND wl.created_at >= $2::date AND wl.created_at < $2::date + 1)
   + (SELECT COUNT(*) FROM profile_wall_comment_likes cl JOIN profile_wall_post_comments wc ON wc.id = cl.comment_id WHERE wc.user_id = $1 AND cl.created_at >= $2::date AND cl.created_at < $2::date + 1))`,
 }
 

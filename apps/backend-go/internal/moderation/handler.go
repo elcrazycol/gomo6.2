@@ -694,7 +694,7 @@ func (h *Handler) invalidatePostCaches(c *gin.Context, row map[string]interface{
 	if postID != "" {
 		cache.InvalidateCacheForWallPost(h.redis, postID)
 		cache.InvalidateForTable(h.redis, "profile_wall_post_comments", map[string]string{"post_id": postID})
-		cache.InvalidateForTable(h.redis, "profile_wall_post_likes", map[string]string{"post_id": postID})
+		cache.InvalidateForTable(h.redis, "profile_wall_post_reactions", map[string]string{"post_id": postID})
 		cache.InvalidateForTable(h.redis, "profile_wall_post_reposts", map[string]string{"post_id": postID})
 	}
 	if ownerID != "" {

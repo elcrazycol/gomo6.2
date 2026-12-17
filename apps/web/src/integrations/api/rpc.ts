@@ -20,10 +20,23 @@ export const rpc = (functionName: string, params?: Record<string, unknown>) => {
           );
           return { data: res.data, error: null };
         }
-        case 'get_thread_likes_batch': {
-          const res = await apiClient.getThreadLikesBatch(
-            (params?.thread_ids as string)?.split(',').filter(Boolean) || [],
-            params?.user_uuid as string | undefined
+        case 'get_thread_votes_batch': {
+          const query = new URLSearchParams({
+            thread_ids: (params?.thread_ids as string) || '',
+          });
+          if (params?.user_uuid) query.set('user_uuid', String(params.user_uuid));
+          const res = await apiClient.rawRequest<unknown[]>(
+            `/api/rpc/get_thread_votes_batch?${query.toString()}`
+          );
+          return { data: res.data, error: null };
+        }
+        case 'get_wall_post_votes_batch': {
+          const query = new URLSearchParams({
+            post_ids: (params?.post_ids as string) || '',
+          });
+          if (params?.user_uuid) query.set('user_uuid', String(params.user_uuid));
+          const res = await apiClient.rawRequest<unknown[]>(
+            `/api/rpc/get_wall_post_votes_batch?${query.toString()}`
           );
           return { data: res.data, error: null };
         }

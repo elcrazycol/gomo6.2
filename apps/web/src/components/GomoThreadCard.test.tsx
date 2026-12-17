@@ -31,8 +31,8 @@ vi.mock("@/components/UserBadge", () => ({
   ),
 }));
 
-vi.mock("@/components/LikeButton", () => ({
-  LikeButton: () => (
+vi.mock("@/components/VoteButtons", () => ({
+  VoteButtons: () => (
     <button
       type="button"
       aria-label="Нравится"

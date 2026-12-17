@@ -556,7 +556,7 @@ var genericTables = []TableMeta{
 		EmitAchievements: emitProfileWallPostCommentsAchievements,
 	},
 	{
-		Name:         "profile_wall_post_likes",
+		Name:         "profile_wall_post_reactions",
 		ReadAccess:   GuestRead,
 		ReadWildcard: true,
 		Writes:       fullWrites(),

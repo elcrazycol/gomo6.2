@@ -152,9 +152,9 @@ func (h *RPCHandler) GetThreadLikesCount(c *gin.Context) {
 	args = append(args, predArgs...)
 
 	var count int
-	err = h.db.QueryRow(`SELECT COUNT(*) FROM thread_likes tl`+threadLikesVisibilityJoins+
+	err = h.db.QueryRow(`SELECT COUNT(*) FROM thread_votes tl`+threadLikesVisibilityJoins+
 		`
-		WHERE tl.thread_id = $1 AND `+pred, args...).Scan(&count)
+		WHERE tl.thread_id = $1 AND tl.value = 1 AND `+pred, args...).Scan(&count)
 	if err != nil {
 		httpx.ServerError(c, "handler error", err)
 		return
@@ -257,9 +257,9 @@ func (h *RPCHandler) HasUserLikedThread(c *gin.Context) {
 	args = append(args, predArgs...)
 
 	var exists bool
-	err = h.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM thread_likes tl`+threadLikesVisibilityJoins+
+	err = h.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM thread_votes tl`+threadLikesVisibilityJoins+
 		`
-		WHERE tl.thread_id = $1 AND tl.user_id = $2 AND `+pred+`)`, args...).Scan(&exists)
+		WHERE tl.thread_id = $1 AND tl.user_id = $2 AND tl.value = 1 AND `+pred+`)`, args...).Scan(&exists)
 	if err != nil {
 		httpx.ServerError(c, "handler error", err)
 		return
@@ -374,7 +374,7 @@ func (h *RPCHandler) GetUserThreadLikesGivenCount(c *gin.Context) {
 	}
 
 	var count int
-	err = h.db.QueryRow("SELECT COUNT(*) FROM thread_likes WHERE user_id = $1", userID).Scan(&count)
+	err = h.db.QueryRow("SELECT COUNT(*) FROM thread_votes WHERE user_id = $1 AND value = 1", userID).Scan(&count)
 	if err != nil {
 		httpx.ServerError(c, "handler error", err)
 		return
@@ -415,9 +415,9 @@ func (h *RPCHandler) GetUserThreadLikesReceivedCount(c *gin.Context) {
 	args = append(args, predArgs...)
 
 	var count int
-	err = h.db.QueryRow(`SELECT COUNT(*) FROM thread_likes tl
+	err = h.db.QueryRow(`SELECT COUNT(*) FROM thread_votes tl
 		JOIN threads t ON tl.thread_id = t.id`+threadVisibilityExtraJoins+`
-		WHERE t.user_id = $1 AND `+pred, args...).Scan(&count)
+		WHERE t.user_id = $1 AND tl.value = 1 AND `+pred, args...).Scan(&count)
 	if err != nil {
 		httpx.ServerError(c, "handler error", err)
 		return
@@ -574,9 +574,9 @@ func (h *RPCHandler) GetRecentThreadLikers(c *gin.Context) {
 	pred, predArgs := rpcLikesVisibilityPredicate(viewerID, 3)
 	query := `
 		SELECT u.username, u.id, u.public_id, u.avatar_url, u.nickname_emoji_id, u.is_anonymous
-		FROM thread_likes tl
+		FROM thread_votes tl
 		JOIN users u ON tl.user_id = u.id` + threadLikesVisibilityJoins + `
-		WHERE tl.thread_id = $1 AND ` + pred + `
+		WHERE tl.thread_id = $1 AND tl.value = 1 AND ` + pred + `
 		ORDER BY tl.created_at DESC
 		LIMIT $2
 	`
@@ -853,310 +853,6 @@ func (h *RPCHandler) GetPostLikesBatch(c *gin.Context) {
 	c.JSON(http.StatusOK, models.SuccessResponse(result))
 }
 
-// ThreadLikeBatchItem is a single item in the batch likes response.
-type ThreadLikeBatchItem struct {
-	ThreadID      string  `json:"thread_id"`
-	Count         int     `json:"count"`
-	IsLiked       bool    `json:"is_liked"`
-	IsRecent      bool    `json:"is_recent"`
-	ReactionEmoji *string `json:"reaction_emoji,omitempty"`
-	CustomEmojiID *string `json:"custom_emoji_id,omitempty"`
-}
-
-// GetThreadLikesBatch returns like counts and user-like status for multiple threads in one query.
-// GET /api/rpc/get_thread_likes_batch?thread_ids=uuid1,uuid2,...&user_uuid=uuid
-//
-// GetThreadLikesBatch godoc
-// @Summary      Get thread likes batch
-// @Description  Get like counts and user-like status for multiple threads
-// @Tags         RPC
-// @Produce      json
-// @Param        thread_ids query string true "Comma-separated thread UUIDs"
-// @Param        user_uuid  query string false "User UUID for is_liked check"
-// @Success      200 {object} models.APIResponse
-// @Failure      400 {object} models.APIResponse
-// @Router       /rpc/get_thread_likes_batch [get]
-func (h *RPCHandler) GetThreadLikesBatch(c *gin.Context) {
-	idsRaw := c.Query("thread_ids")
-	if idsRaw == "" {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse("thread_ids parameter required"))
-		return
-	}
-
-	rawParts := strings.Split(idsRaw, ",")
-	var threadIDs []string
-	for _, p := range rawParts {
-		p = strings.TrimSpace(p)
-		if p == "" {
-			continue
-		}
-		if _, err := uuid.Parse(p); err != nil {
-			continue // skip invalid UUIDs silently
-		}
-		threadIDs = append(threadIDs, p)
-	}
-
-	if len(threadIDs) == 0 {
-		c.JSON(http.StatusOK, models.SuccessResponse([]ThreadLikeBatchItem{}))
-		return
-	}
-
-	// Cap at 50 threads to prevent abuse
-	if len(threadIDs) > 50 {
-		threadIDs = threadIDs[:50]
-	}
-
-	placeholders := make([]string, len(threadIDs))
-	args := make([]interface{}, len(threadIDs))
-	for i, id := range threadIDs {
-		placeholders[i] = "$" + strconv.Itoa(i+1)
-		args[i] = id
-	}
-	ph := strings.Join(placeholders, ",")
-
-	// M-1: same visibility gate as GetPostLikesBatch.
-	viewerID := rpcLikesViewerID(c)
-	pred, predArgs := rpcLikesVisibilityPredicate(viewerID, len(threadIDs)+1)
-	countArgs := make([]interface{}, 0, len(threadIDs)+len(predArgs))
-	countArgs = append(countArgs, args...)
-	countArgs = append(countArgs, predArgs...)
-
-	// Bulk like counts
-	countQuery := `SELECT tl.thread_id, COUNT(*) FROM thread_likes tl` + threadLikesVisibilityJoins +
-		`
-		WHERE tl.thread_id IN (` + ph + `) AND ` + pred + `
-		GROUP BY tl.thread_id`
-	countRows, err := h.db.Query(countQuery, countArgs...)
-	if err != nil {
-		httpx.ServerError(c, "handler error", err)
-		return
-	}
-	defer countRows.Close()
-
-	countMap := make(map[string]int)
-	for countRows.Next() {
-		var tid string
-		var cnt int
-		if err := countRows.Scan(&tid, &cnt); err != nil {
-			continue
-		}
-		countMap[tid] = cnt
-	}
-
-	// Bulk is_liked check (only if user is authenticated)
-	userID := c.Query("user_uuid")
-	if userID != "" && userID != viewerID {
-		userID = ""
-	}
-	likedMap := make(map[string]bool)
-	reactionMap := make(map[string]string)
-	customMap := make(map[string]string)
-	if userID != "" {
-		if _, err := uuid.Parse(userID); err == nil {
-			uArgs := make([]interface{}, 0, len(threadIDs)+1)
-			uArgs = append(uArgs, userID)
-			uPlaceholders := make([]string, len(threadIDs))
-			for i, id := range threadIDs {
-				uPlaceholders[i] = "$" + strconv.Itoa(i+2)
-				uArgs = append(uArgs, id)
-			}
-			uPh := strings.Join(uPlaceholders, ",")
-			lPred, lPredArgs := rpcLikesVisibilityPredicate(viewerID, len(threadIDs)+2)
-			uArgs = append(uArgs, lPredArgs...)
-			likedQuery := `SELECT tl.thread_id, tl.reaction_emoji, tl.custom_emoji_id::text FROM thread_likes tl` + threadLikesVisibilityJoins +
-				`
-				WHERE tl.user_id = $1 AND tl.thread_id IN (` + uPh + `) AND ` + lPred
-			likedRows, err := h.db.Query(likedQuery, uArgs...)
-			if err == nil {
-				defer likedRows.Close()
-				for likedRows.Next() {
-					var tid string
-					var reactionEmoji sql.NullString
-					var customEmojiID sql.NullString
-					if err := likedRows.Scan(&tid, &reactionEmoji, &customEmojiID); err == nil {
-						likedMap[tid] = true
-						if userID == viewerID && reactionEmoji.Valid {
-							reactionMap[tid] = reactionEmoji.String
-						}
-						if userID == viewerID && customEmojiID.Valid {
-							customMap[tid] = customEmojiID.String
-						}
-					}
-				}
-			}
-		}
-	}
-
-	result := make([]ThreadLikeBatchItem, 0, len(threadIDs))
-	for _, tid := range threadIDs {
-		result = append(result, ThreadLikeBatchItem{
-			ThreadID:      tid,
-			Count:         countMap[tid],
-			IsLiked:       likedMap[tid],
-			IsRecent:      false,
-			ReactionEmoji: stringPointer(reactionMap[tid]),
-			CustomEmojiID: stringPointer(customMap[tid]),
-		})
-	}
-
-	c.JSON(http.StatusOK, models.SuccessResponse(result))
-}
-
-// WallPostLikeBatchItem is a single item in the batch wall-post likes response.
-type WallPostLikeBatchItem struct {
-	PostID        string  `json:"post_id"`
-	Count         int     `json:"count"`
-	IsLiked       bool    `json:"is_liked"`
-	ReactionEmoji *string `json:"reaction_emoji,omitempty"`
-	CustomEmojiID *string `json:"custom_emoji_id,omitempty"`
-}
-
-// wallPostVisibility clause + viewer args for the wall likes batch. Wall posts
-// live on a user's wall, so engagement is gated by the same wall-visibility
-// rule as the wall read surface (privacy.CanViewWall): private/hidden walls
-// never leak like counts or likers to non-friends and guests.
-func wallPostVisibilityArg(viewerID string, argIndex int) (string, []interface{}) {
-	if viewerID == "" {
-		return "NULL", nil
-	}
-	return "$" + strconv.Itoa(argIndex), []interface{}{viewerID}
-}
-
-// GetWallPostLikesBatch returns like counts and viewer-like status for
-// multiple wall posts in one query.
-// GET /api/rpc/get_wall_post_likes_batch?post_ids=uuid1,uuid2,...&user_uuid=uuid
-//
-// GetWallPostLikesBatch godoc
-// @Summary      Get wall post likes batch
-// @Description  Get like counts and user-like status for multiple wall posts
-// @Tags         RPC
-// @Produce      json
-// @Param        post_ids  query string true "Comma-separated wall post UUIDs"
-// @Param        user_uuid query string false "User UUID for is_liked check"
-// @Success      200 {object} models.APIResponse
-// @Failure      400 {object} models.APIResponse
-// @Router       /rpc/get_wall_post_likes_batch [get]
-func (h *RPCHandler) GetWallPostLikesBatch(c *gin.Context) {
-	idsRaw := c.Query("post_ids")
-	if idsRaw == "" {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse("post_ids parameter required"))
-		return
-	}
-
-	var postIDs []string
-	for _, p := range strings.Split(idsRaw, ",") {
-		p = strings.TrimSpace(p)
-		if p == "" {
-			continue
-		}
-		if _, err := uuid.Parse(p); err != nil {
-			continue // skip invalid UUIDs silently
-		}
-		postIDs = append(postIDs, p)
-	}
-	if len(postIDs) == 0 {
-		c.JSON(http.StatusOK, models.SuccessResponse([]WallPostLikeBatchItem{}))
-		return
-	}
-	if len(postIDs) > 50 {
-		postIDs = postIDs[:50]
-	}
-
-	placeholders := make([]string, len(postIDs))
-	args := make([]interface{}, len(postIDs))
-	for i, id := range postIDs {
-		placeholders[i] = "$" + strconv.Itoa(i+1)
-		args[i] = id
-	}
-	ph := strings.Join(placeholders, ",")
-
-	viewerID := rpcLikesViewerID(c)
-	viewerArg, viewerArgs := wallPostVisibilityArg(viewerID, len(postIDs)+1)
-	clause := privacy.WallVisibilityClause("p.user_id", "ps", viewerArg)
-
-	countArgs := append(append([]interface{}{}, args...), viewerArgs...)
-	countRows, err := h.db.Query(`
-		SELECT wl.post_id, COUNT(*)
-		FROM profile_wall_post_likes wl
-		JOIN profile_wall_posts p ON p.id = wl.post_id
-		LEFT JOIN privacy_settings ps ON ps.user_id = p.user_id
-		WHERE wl.post_id IN (`+ph+`) AND `+clause+`
-		GROUP BY wl.post_id
-	`, countArgs...)
-	if err != nil {
-		httpx.ServerError(c, "handler error", err)
-		return
-	}
-	defer countRows.Close()
-
-	countMap := make(map[string]int)
-	for countRows.Next() {
-		var pid string
-		var cnt int
-		if err := countRows.Scan(&pid, &cnt); err != nil {
-			continue
-		}
-		countMap[pid] = cnt
-	}
-
-	userID := c.Query("user_uuid")
-	likedMap := make(map[string]bool)
-	reactionMap := make(map[string]string)
-	customMap := make(map[string]string)
-	if userID != "" {
-		if _, err := uuid.Parse(userID); err == nil {
-			uArgs := make([]interface{}, 0, len(postIDs)+2)
-			uArgs = append(uArgs, userID)
-			uPlaceholders := make([]string, len(postIDs))
-			for i, id := range postIDs {
-				uPlaceholders[i] = "$" + strconv.Itoa(i+2)
-				uArgs = append(uArgs, id)
-			}
-			uPh := strings.Join(uPlaceholders, ",")
-			lViewerArg, lViewerArgs := wallPostVisibilityArg(viewerID, len(postIDs)+2)
-			uArgs = append(uArgs, lViewerArgs...)
-			likedRows, err := h.db.Query(`
-				SELECT wl.post_id, wl.reaction_emoji, wl.custom_emoji_id::text
-				FROM profile_wall_post_likes wl
-				JOIN profile_wall_posts p ON p.id = wl.post_id
-				LEFT JOIN privacy_settings ps ON ps.user_id = p.user_id
-				WHERE wl.user_id = $1 AND wl.post_id IN (`+uPh+`) AND `+privacy.WallVisibilityClause("p.user_id", "ps", lViewerArg)+`
-			`, uArgs...)
-			if err == nil {
-				defer likedRows.Close()
-				for likedRows.Next() {
-					var pid string
-					var reactionEmoji, customEmojiID sql.NullString
-					if err := likedRows.Scan(&pid, &reactionEmoji, &customEmojiID); err == nil {
-						likedMap[pid] = true
-						// Only the authenticated viewer may learn the selected
-						// reaction; a caller-supplied user_uuid only gets is_liked.
-						if userID == viewerID && reactionEmoji.Valid {
-							reactionMap[pid] = reactionEmoji.String
-						}
-						if userID == viewerID && customEmojiID.Valid {
-							customMap[pid] = customEmojiID.String
-						}
-					}
-				}
-			}
-		}
-	}
-
-	result := make([]WallPostLikeBatchItem, 0, len(postIDs))
-	for _, pid := range postIDs {
-		result = append(result, WallPostLikeBatchItem{
-			PostID:        pid,
-			Count:         countMap[pid],
-			IsLiked:       likedMap[pid],
-			ReactionEmoji: stringPointer(reactionMap[pid]),
-			CustomEmojiID: stringPointer(customMap[pid]),
-		})
-	}
-
-	c.JSON(http.StatusOK, models.SuccessResponse(result))
-}
-
 // GetUserThreadLikesReceivedTimestamps returns created_at for each like on threads authored by user_uuid.
 //
 // GetUserThreadLikesReceivedTimestamps godoc
@@ -1187,9 +883,9 @@ func (h *RPCHandler) GetUserThreadLikesReceivedTimestamps(c *gin.Context) {
 
 	rows, err := h.db.Query(`
 		SELECT tl.created_at
-		FROM thread_likes tl
+		FROM thread_votes tl
 		INNER JOIN threads t ON t.id = tl.thread_id
-		WHERE t.user_id = $1
+		WHERE t.user_id = $1 AND tl.value = 1
 		ORDER BY tl.created_at ASC
 	`, userID)
 	if err != nil {

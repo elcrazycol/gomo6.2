@@ -67,8 +67,12 @@ describe("ShareCard", () => {
           image_urls: null,
           attachments: null,
           boards: { slug: "games", name: "Игры", is_gomosub: false },
-          section: { name: "Игры" },
-          subsection: { name: "ПК" },
+          tags: {
+            topic_tags: [
+              { id: "tag-1", slug: "игры", name: "Игры", status: "trusted" },
+              { id: "tag-2", slug: "пк", name: "ПК", status: "pending" },
+            ],
+          },
           created_at: "2026-10-01T02:54:38Z",
           username: "author",
           display_name: null,
@@ -83,9 +87,9 @@ describe("ShareCard", () => {
 
     expect(await screen.findByText("Заголовок записи")).toBeInTheDocument();
     expect(screen.getByText(/Текст записи для карточки/)).toBeInTheDocument();
-    // The meta line shows the handle, the section · subsection and the date —
-    // and no raw board label like the removed "/games" line.
-    expect(screen.getByText("@author · Игры · ПК · 2д")).toBeInTheDocument();
+    // The meta line shows the handle, trusted topic tags and the date — pending
+    // grey tags and raw board labels stay out of it.
+    expect(screen.getByText("@author · #Игры · 2д")).toBeInTheDocument();
     expect(screen.queryByText(/\/games/)).not.toBeInTheDocument();
     expect(screen.getByRole("button")).toBeInTheDocument();
   });

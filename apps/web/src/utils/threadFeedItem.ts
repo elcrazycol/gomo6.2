@@ -22,7 +22,7 @@ export interface ThreadApiRow {
   user_id: string | null;
   board_id?: string | null;
   post_count?: number | null;
-  tags?: Record<string, string> | null;
+  tags?: Record<string, unknown> | null;
   username?: string | null;
   display_name?: string | null;
   nickname_emoji_id?: string | null;
@@ -85,7 +85,7 @@ export interface FeedShapedItem {
   image_url?: string | null;
   image_urls?: string[] | null;
   attachments?: unknown;
-  tags?: Record<string, string> | null;
+  tags?: Record<string, unknown> | null;
   post_count?: number | null;
   author_id?: string | null;
   author?: {
@@ -105,6 +105,10 @@ export interface FeedShapedItem {
   comments_count?: number;
   reposts_count?: number;
   liked_by_viewer?: boolean;
+  vote_score?: number;
+  my_vote?: number;
+  upvotes_count?: number;
+  downvotes_count?: number;
   views_count?: number;
 }
 
@@ -163,28 +167,50 @@ export const feedItemToWallPost = (item: FeedShapedItem): WallPost =>
     comments_count: item.comments_count,
     reposts_count: item.reposts_count,
     liked_by_viewer: item.liked_by_viewer,
+    vote_score: item.vote_score,
+    my_vote: item.my_vote,
+    upvotes_count: item.upvotes_count,
+    downvotes_count: item.downvotes_count,
     views_count: item.views_count,
     author: item.author,
   } as unknown as Record<string, unknown>);
 
-/** Batch-fetch per-viewer thread like state (one request for many threads). */
-export const fetchThreadLikesBatch = async (
+/** Batch-fetch per-viewer thread vote state (one request for many threads). */
+export interface ThreadVoteBatchState {
+  voteScore: number;
+  myVote: number;
+  upvotesCount: number;
+  downvotesCount: number;
+}
+
+export const fetchThreadVotesBatch = async (
   ids: string[],
   currentUserId: string | null,
-): Promise<Map<string, { count: number; isLiked: boolean }>> => {
-  const map = new Map<string, { count: number; isLiked: boolean }>();
+): Promise<Map<string, ThreadVoteBatchState>> => {
+  const map = new Map<string, ThreadVoteBatchState>();
   if (ids.length === 0) return map;
   try {
-    const res = await fetch(
-      `/api/rpc/get_thread_likes_batch?thread_ids=${ids.join(",")}&user_uuid=${currentUserId ?? ""}`,
-    );
+    const params = new URLSearchParams({ thread_ids: ids.join(",") });
+    if (currentUserId) params.set("user_uuid", currentUserId);
+    const res = await fetch(`/api/rpc/get_thread_votes_batch?${params.toString()}`);
     if (!res.ok) return map;
     const json = await res.json();
-    ((json.data || []) as { thread_id: string; count: number; is_liked: boolean }[]).forEach((item) =>
-      map.set(item.thread_id, { count: item.count, isLiked: item.is_liked }),
+    ((json.data || []) as {
+      thread_id: string;
+      vote_score: number;
+      my_vote: number;
+      upvotes_count?: number;
+      downvotes_count?: number;
+    }[]).forEach((item) =>
+      map.set(item.thread_id, {
+        voteScore: Number(item.vote_score ?? 0),
+        myVote: Number(item.my_vote ?? 0),
+        upvotesCount: Number(item.upvotes_count ?? 0),
+        downvotesCount: Number(item.downvotes_count ?? 0),
+      }),
     );
   } catch {
-    // Best-effort — cards simply start at 0 / not liked.
+    // Best-effort — cards simply start at 0 / no vote.
   }
   return map;
 };

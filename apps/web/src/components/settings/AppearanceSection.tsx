@@ -567,6 +567,7 @@ function InterfaceView({ appearance }: { appearance: AppearanceSettings }) {
   const { t } = useTranslation();
   const {
     autoplayMode, headerBehavior, mrRandomCount, profileViewMode, publishStyle, transitionStyle,
+    storiesRailHidden, setStoriesRailHidden,
     setAutoplayMode, setHeaderBehavior, setMrRandomCount, setProfileViewMode, setPublishStyle, setTransitionStyle,
   } = appearance;
   const rowClass = SETTING_BLOCK_CHROME;
@@ -671,6 +672,29 @@ function InterfaceView({ appearance }: { appearance: AppearanceSettings }) {
             onChange={setAutoplayMode}
             compactMobile
             options={AUTOPLAY_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey), icon: option.icon }))}
+          />
+        </SettingRow>
+      </SettingGroup>
+
+      {/* Stories rail visibility: also reachable by long-pressing any story
+          tile on the feed («Скрыть панель»). */}
+      <SettingGroup divided={false}>
+        <SettingRow
+          className={rowClass}
+          id="set-stories-panel"
+          icon={Rows3}
+          title={t("settings2.storiesPanel")}
+          description={t("settings2.storiesPanelDesc")}
+        >
+          <Segmented
+            aria-label={t("settings2.storiesPanel")}
+            value={storiesRailHidden ? "hide" : "show"}
+            onChange={(value) => setStoriesRailHidden(value === "hide")}
+            compactMobile
+            options={[
+              { value: "show", label: t("settings2.storiesPanelShow") },
+              { value: "hide", label: t("settings2.storiesPanelHide") },
+            ]}
           />
         </SettingRow>
       </SettingGroup>

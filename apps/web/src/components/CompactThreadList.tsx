@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { MessageCircle, ThumbsUp } from "lucide-react";
+import { ArrowBigUp, MessageCircle } from "lucide-react";
 
 import { UserAvatar } from "@/components/UserAvatar";
 import { UserBadge } from "@/components/UserBadge";
@@ -62,7 +62,7 @@ const threadPath = (row: ThreadApiRow): string => {
 
 interface CompactThreadListProps {
   rows: ThreadApiRow[];
-  likes?: Map<string, { count: number; isLiked: boolean }>;
+  votes?: Map<string, { voteScore: number; myVote: number }>;
   /** threadId → latest reply, when the thread has any. */
   lastPosts?: Map<string, ThreadLastPost>;
   currentUserId: string | null;
@@ -82,7 +82,7 @@ interface CompactThreadListProps {
   /** Hide the per-row bookmark button (it lives inside the last-poster column). */
   hideBookmark?: boolean;
   /**
-   * Root container classes. Defaults to the section-page surface (translucent
+   * Root container classes. Defaults to the tag-page surface (translucent
    * `bg-surface/40`); the profile passes its own panel classes so the rows sit
    * on the same opaque surface as the rest of the page.
    */
@@ -91,13 +91,13 @@ interface CompactThreadListProps {
 
 /**
  * Dense forum-style thread list: one line per topic with author/date/replies/
- * likes on the left and the last poster + activity time on the right. Hovering
+ * score on the left and the last poster + activity time on the right. Hovering
  * a row (desktop) pops a mini preview of the first post. This is the «компактно»
- * variant of the section list; the card variant stays in SectionThreads.
+ * variant of the tag list; the card variant stays in TagFeed.
  */
 export const CompactThreadList = ({
   rows,
-  likes,
+  votes,
   lastPosts,
   currentUserId,
   renderRowActions,
@@ -152,10 +152,9 @@ export const CompactThreadList = ({
       >
         {rows.map((row) => {
           const thread = toFeedThread(row);
-          const like = likes?.get(thread.id);
+          const vote = votes?.get(thread.id);
           const last = lastPosts?.get(thread.id);
           const lastAt = last?.created_at || thread.created_at;
-          const isNsfw = Boolean(thread.section?.is_nsfw);
           const lastUserId = last ? last.user_id : thread.user_id;
           const lastUsername = last?.username || thread.profiles?.username || "Аноним";
           const lastAvatar = last ? last.avatar_url : thread.profiles?.avatar_url;
@@ -187,11 +186,6 @@ export const CompactThreadList = ({
                   <h3 className="truncate text-[15px] font-semibold leading-6 text-foreground transition-colors group-hover:text-primary">
                     {thread.title || "Без названия"}
                   </h3>
-                  {isNsfw && (
-                    <span className="shrink-0 rounded-full border border-destructive/30 bg-destructive/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-destructive">
-                      18+
-                    </span>
-                  )}
                 </div>
 
                 <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[13px] text-muted-foreground">
@@ -212,9 +206,9 @@ export const CompactThreadList = ({
                     <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
                     {thread.post_count}
                   </span>
-                  <span className="inline-flex items-center gap-1" title="Лайки">
-                    <ThumbsUp className="h-3.5 w-3.5" aria-hidden="true" />
-                    {like?.count ?? 0}
+                  <span className="inline-flex items-center gap-1" title="Рейтинг">
+                    <ArrowBigUp className="h-3.5 w-3.5" aria-hidden="true" />
+                    {vote?.voteScore ?? 0}
                   </span>
                 </div>
               </div>

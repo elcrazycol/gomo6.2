@@ -243,10 +243,10 @@ func (h *ProfilesHandler) loadGarmaBreakdown(userID string) []garmaBreakdownEntr
 		        + (SELECT COUNT(*)::int FROM profile_wall_post_comments WHERE user_id = $1)),
 		  (SELECT COUNT(*)::int FROM post_likes pl
 		     INNER JOIN posts po ON po.id = pl.post_id WHERE po.user_id = $1),
-		  (SELECT COUNT(*)::int FROM thread_likes tl
-		     INNER JOIN threads th ON th.id = tl.thread_id WHERE th.user_id = $1),
-		  (SELECT COUNT(*)::int FROM profile_wall_post_likes wl
-		     INNER JOIN profile_wall_posts wp ON wp.id = wl.post_id WHERE wp.author_id = $1),
+		  (SELECT COUNT(*)::int FROM thread_votes tl
+		     INNER JOIN threads th ON th.id = tl.thread_id WHERE th.user_id = $1 AND tl.value = 1),
+		  (SELECT COUNT(*)::int FROM profile_wall_post_votes wl
+		     INNER JOIN profile_wall_posts wp ON wp.id = wl.post_id WHERE wp.author_id = $1 AND wl.value = 1),
 		  (SELECT COUNT(*)::int FROM profile_wall_comment_likes cl
 		     INNER JOIN profile_wall_post_comments wc ON wc.id = cl.comment_id WHERE wc.user_id = $1),
 		  (SELECT COUNT(*)::int FROM posts p2
@@ -338,12 +338,12 @@ func (h *ProfilesHandler) loadActivitySeries(userID string, days int) map[string
 		    WHERE po.user_id = $1 AND pl.created_at >= $2 GROUP BY 2
 		  UNION ALL
 		  SELECT 'thread_likes_received', (tl.created_at AT TIME ZONE 'UTC')::date::text, COUNT(*)::int
-		    FROM thread_likes tl JOIN threads th ON th.id = tl.thread_id
-		    WHERE th.user_id = $1 AND tl.created_at >= $2 GROUP BY 2
+		    FROM thread_votes tl JOIN threads th ON th.id = tl.thread_id
+		    WHERE th.user_id = $1 AND tl.value = 1 AND tl.created_at >= $2 GROUP BY 2
 		  UNION ALL
 		  SELECT 'wall_post_likes_received', (wl.created_at AT TIME ZONE 'UTC')::date::text, COUNT(*)::int
-		    FROM profile_wall_post_likes wl JOIN profile_wall_posts wp ON wp.id = wl.post_id
-		    WHERE wp.author_id = $1 AND wl.created_at >= $2 GROUP BY 2
+		    FROM profile_wall_post_votes wl JOIN profile_wall_posts wp ON wp.id = wl.post_id
+		    WHERE wp.author_id = $1 AND wl.value = 1 AND wl.created_at >= $2 GROUP BY 2
 		  UNION ALL
 		  SELECT 'wall_comment_likes_received', (cl.created_at AT TIME ZONE 'UTC')::date::text, COUNT(*)::int
 		    FROM profile_wall_comment_likes cl JOIN profile_wall_post_comments wc ON wc.id = cl.comment_id

@@ -269,7 +269,7 @@ describe("ThreadFeed", () => {
     );
   });
 
-  it("keeps cached posts in place and reveals fetched newcomers through the existing pill", async () => {
+  it("replaces a cached first page with the fresh response and shows no new-posts pill", async () => {
     const cachedItem = createMockThreadItem({
       id: "cached-thread",
       title: "Cached Thread",
@@ -292,14 +292,24 @@ describe("ThreadFeed", () => {
       <ThreadFeedComponent currentUserId="current-user" currentUsername="currentuser" />,
     );
 
+    // Cached content paints immediately, then the fresh response takes over.
     expect(screen.getByText("Cached Thread")).toBeInTheDocument();
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: /Показать 1 новых пост/ })).toBeInTheDocument();
-    });
-    expect(screen.queryByText("New Thread")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("New Thread")).toBeInTheDocument());
+    expect(screen.getByText("Cached Thread")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Показать/i })).not.toBeInTheDocument();
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: /Показать 1 новых пост/ }));
-    expect(screen.getByText("New Thread")).toBeInTheDocument();
+  it("has no pull-to-refresh indicator on touch drag", async () => {
+    render(
+      <ThreadFeedComponent currentUserId="current-user" currentUsername="currentuser" />,
+    );
+    await waitFor(() => expect(screen.getByText("First Thread")).toBeInTheDocument());
+
+    const stream = screen.getByTestId("post-stream").parentElement as HTMLElement;
+    fireEvent.touchStart(stream, { touches: [{ clientY: 10 }] });
+    fireEvent.touchMove(stream, { touches: [{ clientY: 120 }] });
+    expect(screen.queryByText(/Потяни, чтобы обновить/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Обновляем/)).not.toBeInTheDocument();
   });
 
   it("renders correct number of thread cards", async () => {

@@ -134,18 +134,22 @@ vi.mock("@/components/UserBadge", () => ({
 
 // The wall card owns the like button; its reaction behaviour has dedicated
 // tests (LikeButton.test.tsx). Here we assert the wiring (kind + counters).
-vi.mock("@/components/LikeButton", () => ({
-  LikeButton: ({ postId, kind, initialLikesCount = 0, initialUserLiked = false }: any) => (
+vi.mock("@/components/PostReactions", () => ({ PostReactions: () => null }));
+vi.mock("@/components/VoteButtons", () => ({
+  VoteButtons: ({ targetId, kind, initialVoteScore = 0, initialMyVote = 0 }: any) => (
     <button
       type="button"
       aria-label="Нравится"
       data-testid="like-button"
       data-kind={kind}
-      data-post-id={postId}
-      className={initialUserLiked ? "text-primary" : ""}
+      data-post-id={targetId}
+      data-count={initialVoteScore}
+      data-score={initialVoteScore}
+      data-liked={initialMyVote === 1}
+      className={initialMyVote === 1 ? "text-primary" : ""}
       onClick={(event) => event.stopPropagation()}
     >
-      {initialLikesCount > 0 ? initialLikesCount : null}
+      {initialVoteScore !== 0 ? initialVoteScore : null}
     </button>
   ),
 }));
@@ -1096,6 +1100,8 @@ describe("ProfileWall", () => {
         id: "count-post",
         content: "Counted post",
         likes_count: 5,
+        vote_score: 5,
+        my_vote: 1,
         comments_count: 2,
         reposts_count: 1,
         liked_by_viewer: true,

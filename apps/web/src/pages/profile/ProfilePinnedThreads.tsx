@@ -10,7 +10,7 @@ import {
   useProfilePinnedThreads,
   useTogglePinnedThread,
 } from "@/hooks/queries/useProfilePinnedThreads";
-import { fetchThreadLikesBatch, type ThreadApiRow } from "@/utils/threadFeedItem";
+import { fetchThreadVotesBatch, type ThreadApiRow, type ThreadVoteBatchState } from "@/utils/threadFeedItem";
 
 interface ProfilePinnedThreadsProps {
   /** The profile whose pins are shown (owner's UUID). */
@@ -44,24 +44,24 @@ export const ProfilePinnedThreads = ({
 }: ProfilePinnedThreadsProps) => {
   const { t } = useTranslation();
   const { data: threads, isLoading } = useProfilePinnedThreads(userId);
-  const [likes, setLikes] = useState<Map<string, { count: number; isLiked: boolean }>>(new Map());
+  const [votes, setVotes] = useState<Map<string, ThreadVoteBatchState>>(new Map());
   const togglePin = useTogglePinnedThread(currentUserId);
 
   const rows = threads ?? [];
   const ids = rows.map((row) => row.id).join(",");
 
-  // Like counts for the pinned rows — one batch call, best-effort (the rows
+  // Vote scores for the pinned rows — one batch call, best-effort (the rows
   // simply start at 0 if it fails). Keyed by the joined ids so it re-runs only
   // when the set of pinned threads actually changes.
   useEffect(() => {
     const threadIds = ids ? ids.split(",") : [];
     if (threadIds.length === 0) {
-      setLikes(new Map());
+      setVotes(new Map());
       return;
     }
     let cancelled = false;
-    fetchThreadLikesBatch(threadIds, currentUserId).then((map) => {
-      if (!cancelled) setLikes(map);
+    fetchThreadVotesBatch(threadIds, currentUserId).then((map) => {
+      if (!cancelled) setVotes(map);
     });
     return () => {
       cancelled = true;
@@ -98,7 +98,7 @@ export const ProfilePinnedThreads = ({
     <section aria-label={t("profile.pinnedThreads")}>
         <CompactThreadList
           rows={rows as ThreadApiRow[]}
-          likes={likes}
+          votes={votes}
           currentUserId={currentUserId}
           // The profile rows are a plain curated list: no last-poster column and
           // no bookmark. They wear the post stream's skin — full-bleed on

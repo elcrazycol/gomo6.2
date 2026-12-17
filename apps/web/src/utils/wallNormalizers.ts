@@ -38,6 +38,10 @@ export interface WallPost {
   /** Unique-visitor view count, embedded by the server (wall GET + feed). */
   views_count?: number;
   liked_by_viewer?: boolean;
+  vote_score?: number;
+  my_vote?: number;
+  upvotes_count?: number;
+  downvotes_count?: number;
   my_repost_record_id?: string | null;
   my_reposted_wall_post_id?: string | null;
   [key: string]: unknown;
