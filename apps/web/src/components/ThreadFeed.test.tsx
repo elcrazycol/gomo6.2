@@ -10,7 +10,21 @@ import {
 // ─── Mocks ───────────────────────────────────────────────────────────────────
 
 const mockFetch = vi.fn();
-vi.stubGlobal("fetch", mockFetch);
+// apiClient.rawRequest parses via response.text()/status; adapt the lightweight
+// {ok, json} fetch mocks used throughout this file.
+const normalizeFetchResponse = async (res: any) => {
+  if (!res || typeof res.text === "function") return res;
+  const body = typeof res.json === "function" ? await res.json() : {};
+  return {
+    ok: res.ok ?? true,
+    status: res.status ?? 200,
+    text: async () => JSON.stringify(body),
+    headers: res.headers ?? { get: () => null },
+  };
+};
+vi.stubGlobal("fetch", (input: any, init?: any) =>
+  Promise.resolve(mockFetch(input, init)).then(normalizeFetchResponse),
+);
 
 vi.mock("@/components/FeedThreadCard", () => ({
   FeedThreadCard: ({ thread, currentUserId }: any) => (

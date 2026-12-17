@@ -279,40 +279,6 @@ func (s *Service) loadViewerProfile(ctx context.Context, viewerID string, now ti
 		rows.Close()
 	}
 
-	// Thread views (viewport impressions / opens) also mark seen and weakly
-	// contribute to the author affinity.
-	if rows, err := s.db.QueryContext(ctx, `
-		SELECT t.user_id::text, tv.thread_id::text, tv.created_at
-		FROM thread_views tv JOIN threads t ON t.id = tv.thread_id
-		WHERE tv.viewer_id = $1 ORDER BY tv.created_at DESC LIMIT 300`, viewerID); err == nil {
-		for rows.Next() {
-			var authorID, threadID string
-			var at time.Time
-			if rows.Scan(&authorID, &threadID, &at) != nil {
-				continue
-			}
-			addAuthor(authorID, 0.4, at, 7*24)
-			markSeen(ItemKey("thread", threadID), at)
-			threadInterest[threadID] += decay(0.3, at, now, 7*24)
-		}
-		rows.Close()
-	}
-	if rows, err := s.db.QueryContext(ctx, `
-		SELECT p.author_id::text, pv.post_id::text, pv.created_at
-		FROM profile_wall_post_views pv JOIN profile_wall_posts p ON p.id = pv.post_id
-		WHERE pv.viewer_id = $1 ORDER BY pv.created_at DESC LIMIT 300`, viewerID); err == nil {
-		for rows.Next() {
-			var authorID, postID string
-			var at time.Time
-			if rows.Scan(&authorID, &postID, &at) != nil {
-				continue
-			}
-			addAuthor(authorID, 0.4, at, 7*24)
-			markSeen(ItemKey("wall_post", postID), at)
-		}
-		rows.Close()
-	}
-
 	// Favorites.
 	if rows, err := s.db.QueryContext(ctx, `
 		SELECT cf.item_type, cf.item_id::text, cf.created_at,

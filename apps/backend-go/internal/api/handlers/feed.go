@@ -98,6 +98,10 @@ func feedFlightKey(userID string, limit int, sinceTS *time.Time, beforeSort *flo
 //
 // GET /api/v1/feed?limit=&since=&before=
 func (h *FeedHandler) GetUserFeed(c *gin.Context) {
+	if c.GetBool("auth_invalid") {
+		c.JSON(http.StatusUnauthorized, models.ErrorResponse("Token expired"))
+		return
+	}
 	viewerID := httpx.AuthenticatedUserID(c)
 
 	limit := 20

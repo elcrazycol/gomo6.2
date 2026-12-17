@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { apiClient } from "@/integrations/api/client";
 import { useReducedMotion } from "motion/react";
 import { useProfileInvalidation } from "@/hooks/useProfileInvalidation";
 import { FeedThreadCard, type FeedThread } from "@/components/FeedThreadCard";
@@ -195,10 +196,13 @@ export const ThreadFeed = ({
     const { begin, end } = useLoadingBarStore.getState();
     begin();
     try {
-      const response = await fetch(`/api/v1/feed?limit=${limit + 1}`, { signal: controller.signal });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const result = await response.json();
-      let feedItems = (result.data || []) as FeedItem[];
+      // Go through the API client (not raw fetch): it carries the bearer token
+      // when available, handles a stale HttpOnly access cookie (401 → refresh →
+      // retry) and never leaks a guest feed into a logged-in session.
+      const { data } = await apiClient.rawRequest<FeedItem[]>(`/api/v1/feed?limit=${limit + 1}`, {
+        signal: controller.signal,
+      });
+      let feedItems = (Array.isArray(data) ? data : []) as FeedItem[];
 
       const hasMoreData = feedItems.length > limit;
       if (hasMoreData) {
@@ -259,10 +263,10 @@ export const ThreadFeed = ({
     setLoadingMore(true);
     try {
       const cursor = `${last.score}:${last.item_id}`;
-      const response = await fetch(`/api/v1/feed?limit=${limit + 1}&before=${encodeURIComponent(cursor)}`);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const result = await response.json();
-      let feedItems = (result.data || []) as FeedItem[];
+      const { data } = await apiClient.rawRequest<FeedItem[]>(
+        `/api/v1/feed?limit=${limit + 1}&before=${encodeURIComponent(cursor)}`,
+      );
+      let feedItems = (Array.isArray(data) ? data : []) as FeedItem[];
 
       const hasMoreData = feedItems.length > limit;
       if (hasMoreData) {
