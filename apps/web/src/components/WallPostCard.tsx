@@ -38,7 +38,6 @@ import {
   PostCardShell,
   PostCardHeader,
   PostCardActions,
-  PostSourceChip,
 } from "@/components/post/PostCardChrome";
 import {
   type WallPost,
@@ -295,21 +294,22 @@ export const WallPostCard = ({
           avatarUrl={post.author.avatar_url}
           createdAt={post.created_at}
           chips={
-            <>
-              <PostSourceChip icon={<LayoutGrid className="shrink-0 text-primary" />} label="Стена" />
-              {post.is_pinned && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-primary/20 bg-primary/5 px-2.5 py-1 text-[11px] font-medium leading-none text-primary">
-                  <Pin className="h-3 w-3" />
-                  Закреплено
-                </span>
-              )}
-              {!!(post.repost_of_post_id) && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2.5 py-1 text-[11px] leading-none text-muted-foreground">
-                  <Repeat2 className="h-3 w-3" />
-                  Репост
-                </span>
-              )}
-            </>
+            post.is_pinned || post.repost_of_post_id ? (
+              <>
+                {post.is_pinned && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-primary/20 bg-primary/5 px-2.5 py-1 text-[11px] font-medium leading-none text-primary">
+                    <Pin className="h-3 w-3" />
+                    Закреплено
+                  </span>
+                )}
+                {!!(post.repost_of_post_id) && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2.5 py-1 text-[11px] leading-none text-muted-foreground">
+                    <Repeat2 className="h-3 w-3" />
+                    Репост
+                  </span>
+                )}
+              </>
+            ) : undefined
           }
           trailing={
             /* The three-dots menu: on the standalone post page it carries the
@@ -406,6 +406,16 @@ export const WallPostCard = ({
         </div>
         </MediaAttachmentsProvider>
 
+        {standalone && (
+          <PostReactions
+            kind="wall"
+            targetId={post.id}
+            currentUserId={currentUserId}
+            postAuthorId={post.author_id}
+            className="pt-1"
+          />
+        )}
+
         <PostCardActions>
           <ActionButton minimal icon={<MessageCircle className="h-4 w-4" />} label="Комментировать" count={commentsCount} active={commentsOpen} loading={commentsOpen && !commentsReady} onClick={handleToggleComments} />
           <ActionButton minimal icon={<Repeat2 className="h-4 w-4" />} label={isReposted ? "Убрать" : "Репост"} count={repostsCount} active={isReposted} disabled={!currentUserId} loading={isReposting} onClick={handleRepostToggle} />
@@ -424,16 +434,6 @@ export const WallPostCard = ({
             />
           </div>
         </PostCardActions>
-
-        {standalone && (
-          <PostReactions
-            kind="wall"
-            targetId={post.id}
-            currentUserId={currentUserId}
-            postAuthorId={post.author_id}
-            className="mt-3"
-          />
-        )}
 
         {/*
           Expand/collapse via CSS grid rows (0fr → 1fr) instead of animating

@@ -805,12 +805,13 @@ export const PostReactions = memo(function PostReactions({
           aria-haspopup="dialog"
           aria-expanded={pickerOpen}
           className={cn(
-            "inline-flex h-7 items-center gap-1 rounded-full border border-dashed border-border/70 px-2 text-xs font-medium text-muted-foreground transition-colors",
-            "hover:border-primary/40 hover:bg-primary/10 hover:text-primary",
+            "inline-flex h-7 items-center gap-1 rounded-full px-2 text-xs font-medium text-muted-foreground transition-colors",
+            "hover:bg-foreground/[0.06] hover:text-primary",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
           )}
         >
           <Plus className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden="true" />
+          <span>react</span>
         </button>
       )}
 

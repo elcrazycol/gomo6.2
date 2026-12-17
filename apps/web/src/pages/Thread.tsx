@@ -4,7 +4,6 @@ import { NavigationLink } from "@/components/NavigationLink";
 import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/integrations/api/compat";
 import { invalidateByPrefix } from "@/integrations/api/queryCache";
-import { UserAvatar } from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { useThread, useThreadSubscription } from "@/hooks/queries";
@@ -13,8 +12,7 @@ import { useDateLocale } from "@/i18n/dateLocale";
 import { useTranslation } from "react-i18next";
 import { safeDate } from "@/utils/safeDate";
 import { Lightbox, type LightboxItem } from "@/components/Lightbox";
-import { UserBadge } from "@/components/UserBadge";
-import { Bell, BellOff, ChevronLeft, Edit3, Eye, MessageCircle, Pin, PinOff, Share2, Trash2 } from "lucide-react";
+import { ArrowLeft, Bell, BellOff, Edit3, MessageCircle, Pin, PinOff, Share2, Trash2 } from "lucide-react";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { PostActionsMenu } from "@/components/PostActionsMenu";
 import { Poll } from "@/components/Poll";
@@ -26,6 +24,13 @@ import { ProcessedContent } from "@/components/ProcessedContent";
 import { PentagramLoader } from "@/components/PentagramLoader";
 import { VoteButtons } from "@/components/VoteButtons";
 import { PostReactions } from "@/components/PostReactions";
+import { FavoriteButton } from "@/components/FavoriteButton";
+import {
+  PostCardActions,
+  PostCardHeader,
+  PostCardShell,
+  PostStream,
+} from "@/components/post/PostCardChrome";
 import { getCurrentUserMeta } from "@/utils/currentUserMeta";
 import { recordContentView } from "@/utils/viewHistory";
 import { registerThreadView } from "@/hooks/usePostViewTracking";
@@ -374,8 +379,8 @@ const Thread = () => {
 
   return (
     <>
-      <main className="max-w-5xl mx-auto p-2 sm:p-4 pb-24 sm:pb-28">
-        <div className="mb-4 flex justify-between items-center">
+      <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-5 p-3 sm:p-5">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={() => {
@@ -385,26 +390,29 @@ const Thread = () => {
                 navigate(threadPath, { replace: true });
               }
             }}
-            className="inline-flex items-center gap-1 text-primary hover:text-primary/80 font-medium text-sm transition-colors"
+            className="inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground"
           >
-            <ChevronLeft className="w-4 h-4" />
-            {t("common.back")}
+            <ArrowLeft className="h-4 w-4" />
+            <span>{t("common.back")}</span>
           </button>
+          <div className="text-sm text-muted-foreground">
+            {authorName ? `Тема @${tx.username || authorName}` : "Тема"}
+          </div>
           {user && (
             <Button
-              variant="outline"
+              variant="ghost"
               size="sm"
               onClick={toggleSubscription}
-              className="hover:bg-primary/10 hover:text-primary hover:border-primary/50 transition-colors"
+              className="ml-auto h-8 gap-1.5 text-xs text-muted-foreground hover:text-primary"
             >
               {isSubscribed ? (
                 <>
-                  <BellOff className="h-4 w-4 mr-2" />
+                  <BellOff className="h-3.5 w-3.5" />
                   Отключить уведомления
                 </>
               ) : (
                 <>
-                  <Bell className="h-4 w-4 mr-2" />
+                  <Bell className="h-3.5 w-3.5" />
                   Уведомлять о новых постах
                 </>
               )}
@@ -412,71 +420,19 @@ const Thread = () => {
           )}
         </div>
 
-        {/* Thread card — wall style */}
-        <div className="overflow-clip border border-border/70 shadow-none bg-surface rounded-[var(--card-radius)] mb-4">
-          <div className="space-y-4 p-3 sm:p-4">
-            {/* Header */}
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex min-w-0 flex-1 items-start gap-3">
-                <UserAvatar
-                  src={authorAvatar}
-                  userId={thread.user_id}
-                  alt={authorName}
-                  className="w-10 h-10 border border-border/70 shrink-0"
-                  fallback={
-                    <span className="flex h-full w-full items-center justify-center rounded-full border border-primary/20 bg-primary/10 text-sm font-bold text-primary">
-                      {authorName.charAt(0).toUpperCase()}
-                    </span>
-                  }
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <UserBadge
-                      userId={thread.user_id}
-                      userPublicId={thread.user_public_id}
-                      username={authorName}
-                      displayName={tx.display_name}
-                      emojiId={tx.nickname_emoji_id}
-                      isAnonymous={false}
-                      disableLink={false}
-                      stopPropagationOnClick
-                    />
-                    <span className="text-xs text-muted-foreground">
-                      {formatDistanceToNow(safeDate(thread.created_at), {
-                        locale: dateLocale,
-                        addSuffix: true,
-                      })}
-                    </span>
-                    <span
-                      title="Просмотры"
-                      className="text-[10px] font-medium tabular-nums text-muted-foreground/45"
-                    >
-                      {Number(tx?.views_count ?? thread.views_count ?? 0)}v
-                    </span>
-                    {channelSlug && (
-                      <NavigationLink
-                        to={threadPath}
-                        onClick={(e) => e.stopPropagation()}
-                        className="inline-flex items-center gap-1 border border-primary/20 bg-primary/5 px-2 py-0.5 text-[11px] font-medium text-primary transition-colors hover:bg-primary/10"
-                      >
-                        # {channelSlug}
-                      </NavigationLink>
-                    )}
-                    {slug ? (
-                      <NavigationLink
-                        to={threadPath}
-                        onClick={(e) => e.stopPropagation()}
-                        className="inline-flex items-center gap-1 border border-border/60 bg-muted/40 px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:text-primary"
-                      >
-                        в {isGomoRoute ? "g/" : ""}{slug}/
-                      </NavigationLink>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-
-              {/* Thread actions: management for the owner, report for everyone */}
-              <div className="flex shrink-0 items-center gap-1">
+        <PostStream>
+          <PostCardShell>
+            <PostCardHeader
+              userId={thread.user_id}
+              userPublicId={thread.user_public_id}
+              username={tx.username || authorName}
+              displayName={tx.display_name}
+              emojiId={tx.nickname_emoji_id}
+              isAnonymous={false}
+              avatarUrl={authorAvatar}
+              createdAt={thread.created_at}
+              viewsCount={Number(tx.views_count ?? thread.views_count ?? 0)}
+              trailing={
                 <PostActionsMenu
                   targetType="thread"
                   targetId={thread.id}
@@ -494,18 +450,18 @@ const Thread = () => {
                           setEditContent(tx.content);
                           setEditContentJson(tx.content_json ?? null);
                         }}
-                        className="cursor-pointer hover:bg-primary/15 hover:text-primary focus:bg-primary/15 focus:text-primary transition-colors px-3 py-2"
+                        className="cursor-pointer px-3 py-2 hover:bg-primary/15 hover:text-primary focus:bg-primary/15 focus:text-primary"
                         title="Изменить запись"
                       >
-                        <Edit3 className="h-4 w-4 mr-3" />
+                        <Edit3 className="mr-3 h-4 w-4" />
                         Изменить запись
                       </DropdownMenuItem>
                       <DropdownMenuItem
                         onClick={handleDeleteThread}
-                        className="cursor-pointer text-destructive hover:bg-destructive/15 hover:text-destructive focus:bg-destructive/15 focus:text-destructive transition-colors px-3 py-2"
+                        className="cursor-pointer px-3 py-2 text-destructive hover:bg-destructive/15 hover:text-destructive focus:bg-destructive/15 focus:text-destructive"
                         title="Удалить запись"
                       >
-                        <Trash2 className="h-4 w-4 mr-3" />
+                        <Trash2 className="mr-3 h-4 w-4" />
                         Удалить запись
                       </DropdownMenuItem>
                     </>
@@ -514,7 +470,7 @@ const Thread = () => {
                     <DropdownMenuItem
                       onClick={handleToggleThreadPin}
                       disabled={pinnedLimitReached}
-                      className="cursor-pointer hover:bg-primary/15 hover:text-primary focus:bg-primary/15 focus:text-primary transition-colors px-3 py-2 disabled:cursor-not-allowed disabled:text-muted-foreground disabled:hover:bg-transparent disabled:hover:text-muted-foreground"
+                      className="cursor-pointer px-3 py-2 hover:bg-primary/15 hover:text-primary focus:bg-primary/15 focus:text-primary disabled:cursor-not-allowed disabled:text-muted-foreground disabled:hover:bg-transparent"
                       title={
                         pinnedLimitReached
                           ? t("thread.pinLimitReached")
@@ -524,19 +480,19 @@ const Thread = () => {
                       }
                     >
                       {isThreadPinned ? (
-                        <PinOff className="h-4 w-4 mr-3" />
+                        <PinOff className="mr-3 h-4 w-4" />
                       ) : (
-                        <Pin className="h-4 w-4 mr-3" />
+                        <Pin className="mr-3 h-4 w-4" />
                       )}
                       {isThreadPinned ? t("thread.unpinFromProfile") : t("thread.pinToProfile")}
                     </DropdownMenuItem>
                   )}
                 </PostActionsMenu>
-              </div>
-            </div>
+              }
+            />
 
             {/* Title */}
-            <h1 className="break-words text-xl sm:text-2xl font-bold leading-snug">{thread.title}</h1>
+            <h1 className="break-words text-[17px] font-semibold leading-[1.35] tracking-[-0.01em] sm:text-[19px]">{thread.title}</h1>
 
             {/* Legacy tags / ephemeral */}
             {tx.tags && (
@@ -615,7 +571,7 @@ const Thread = () => {
                 }}
               >
                 {coverId?.placements.includes("top") && <PostCover attachmentId={coverId.id} />}
-                <div className="break-words text-[14px] leading-6 sm:text-[15px] sm:leading-7">
+                <div className="break-words text-[15px] leading-[1.6]">
                   <ProcessedContent
                     content={thread.content}
                     contentJson={tx.content_json}
@@ -655,17 +611,26 @@ const Thread = () => {
               />
             )}
 
-            {/* Actions */}
-            <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+            <PostReactions
+              kind="thread"
+              targetId={resolvedThreadId}
+              currentUserId={user?.id || null}
+              postAuthorId={thread.user_id}
+              className="pt-1"
+            />
+
+            <PostCardActions>
               <ActionButton
+                minimal
                 icon={<MessageCircle className="h-4 w-4" />}
                 label="Ответы"
                 count={postCount}
                 onClick={() => {
-                  document.querySelector("[data-thread-comments]")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                  document.querySelector("[data-thread-comments]")?.scrollIntoView({ block: "start" });
                 }}
               />
               <ActionButton
+                minimal
                 icon={<Share2 className="h-4 w-4" />}
                 label={t("share.title")}
                 showLabel={false}
@@ -673,6 +638,7 @@ const Thread = () => {
                 disabled={!user}
                 onClick={() => setShareOpen(true)}
               />
+              {user && <FavoriteButton itemType="thread" itemId={thread.id} />}
               <div className="ml-auto">
                 <VoteButtons
                   targetId={thread.id}
@@ -681,25 +647,17 @@ const Thread = () => {
                   size="detail"
                 />
               </div>
-            </div>
-            <PostReactions
-              kind="thread"
-              targetId={resolvedThreadId}
-              currentUserId={user?.id || null}
-              postAuthorId={thread.user_id}
-              className="mt-3"
-            />
-          </div>
-        </div>
+            </PostCardActions>
 
-        {/* Comments — wall-style tree */}
-        <div data-thread-comments>
-          <ThreadCommentTree
-            threadId={resolvedThreadId}
-            currentUserId={canPost ? user?.id ?? null : null}
-            onPostCountChange={(delta) => setPostCount((prev) => Math.max(0, prev + delta))}
-          />
-        </div>
+            <div data-thread-comments className="border-t border-border/60 pt-4">
+              <ThreadCommentTree
+                threadId={resolvedThreadId}
+                currentUserId={canPost ? user?.id ?? null : null}
+                onPostCountChange={(delta) => setPostCount((prev) => Math.max(0, prev + delta))}
+              />
+            </div>
+          </PostCardShell>
+        </PostStream>
       </main>
 
       {/* Attachment lightbox */}

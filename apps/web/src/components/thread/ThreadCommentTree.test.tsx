@@ -126,7 +126,7 @@ describe("ThreadCommentTree", () => {
 
     await user.type(screen.getByPlaceholderText("Напишите ответ"), "Мой ответ");
     const buttons = screen.getAllByRole("button", { name: /^Ответить$/ });
-    await user.click(buttons[buttons.length - 1]);
+    await user.click(buttons[0]);
 
     await waitFor(() => {
       expect(mockFetch).toHaveBeenCalledWith(
@@ -140,7 +140,7 @@ describe("ThreadCommentTree", () => {
     renderTree();
     await waitFor(() => expect(screen.getByText("Первый пост")).toBeInTheDocument());
     const buttons = screen.getAllByRole("button", { name: /^Ответить$/ });
-    const button = buttons[buttons.length - 1] as HTMLButtonElement;
+    const button = buttons[0] as HTMLButtonElement;
     expect(button.disabled).toBe(true);
     expect(mockFetch).not.toHaveBeenCalledWith("/api/rpc/create_post", expect.anything());
   });

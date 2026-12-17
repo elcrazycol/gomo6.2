@@ -446,6 +446,16 @@ export const WallCommentTree = ({
 
   return (
     <div className="space-y-3">
+      {currentUserId && (
+        <div className="pb-1">
+          <CommentComposer
+            placeholder="Напишите комментарий"
+            submitLabel="Отправить"
+            onSubmit={(text) => addComment(null, text)}
+          />
+        </div>
+      )}
+
       {loading ? (
         <div className="flex items-center gap-2 py-2 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" />
@@ -470,15 +480,7 @@ export const WallCommentTree = ({
         </div>
       )}
 
-      {currentUserId ? (
-        <div className="border-t border-border/50 pt-3">
-          <CommentComposer
-            placeholder="Напишите комментарий"
-            submitLabel="Отправить"
-            onSubmit={(text) => addComment(null, text)}
-          />
-        </div>
-      ) : (
+      {!currentUserId && (
         <p className="text-xs text-muted-foreground">Войдите, чтобы оставить комментарий.</p>
       )}
     </div>

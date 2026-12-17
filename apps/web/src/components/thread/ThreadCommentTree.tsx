@@ -590,6 +590,16 @@ export const ThreadCommentTree = ({
 
   return (
     <div>
+      {currentUserId && (
+        <div className="mb-2">
+          <CommentComposer
+            placeholder="Напишите ответ"
+            submitLabel="Ответить"
+            onSubmit={(text) => addReply(null, text)}
+          />
+        </div>
+      )}
+
       {loading ? (
         <div className="flex items-center gap-2 py-2 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" />
@@ -614,15 +624,7 @@ export const ThreadCommentTree = ({
         </div>
       )}
 
-      {currentUserId ? (
-        <div className="mt-3 border-t border-border/50 pt-3">
-          <CommentComposer
-            placeholder="Напишите ответ"
-            submitLabel="Ответить"
-            onSubmit={(text) => addReply(null, text)}
-          />
-        </div>
-      ) : (
+      {!currentUserId && (
         <p className="mt-3 text-xs text-muted-foreground">Войдите, чтобы оставить комментарий.</p>
       )}
 
