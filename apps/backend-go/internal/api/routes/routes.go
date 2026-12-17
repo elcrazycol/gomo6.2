@@ -522,6 +522,10 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		// Batch display data for every author on a page: replaces the per-user
 		// profiles + user_roles + customization triple (the frontend N+1).
 		rest.GET("/profiles/summary", profilesHandler.GetProfileSummaries)
+		// @-mention autocomplete + batched mention-chip resolution (privacy-applied
+		// avatar/profile projection; registered before the /profiles/:id param route).
+		rest.GET("/profiles/search", profilesHandler.SearchMentionUsers)
+		rest.GET("/profiles/mentions", profilesHandler.GetMentionProfiles)
 		rest.GET("/profiles/:id", profilesHandler.GetProfile)
 		rest.GET("/boards", boardsHandler.GetBoards)
 		rest.GET("/boards/:id", boardsHandler.GetBoard)
@@ -612,7 +616,8 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		genericRead := rest.Group("")
 		{
 			// Emoji routes that are NOT part of the generic CRUD surface: the
-			// by-slug public gate and the guest emoji resolver.
+			// public catalog, the by-slug public gate and the guest emoji resolver.
+			genericRead.GET("/emoji_packs/catalog", emojiPacksHandler.GetCatalog)
 			genericRead.GET("/emoji_packs/by-slug/:slug", emojiPacksHandler.GetPackBySlug)
 			genericRead.POST("/custom_emojis/resolve", emojiPacksHandler.ResolveEmojis)
 		}

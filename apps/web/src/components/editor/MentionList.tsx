@@ -1,6 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useState } from "react";
 import { Loader2, User } from "lucide-react";
-import { pluralRu } from "@/utils/pluralRu";
+import { UserAvatar } from "@/components/UserAvatar";
 import type { SuggestionKeyDownProps } from "@tiptap/suggestion";
 import type { ProfileSearchResult } from "@/utils/searchProfiles";
 
@@ -69,36 +69,59 @@ export const MentionList = forwardRef<MentionListHandle, MentionListProps>(
       );
     }
 
+    const handle = query.trim().replace(/^@+/, "");
+
     return (
-      <div data-mention-menu="true" className="py-2">
-        <div className="mb-1 border-b border-border/50 px-3 py-1 text-xs font-medium text-muted-foreground">
-          Выберите пользователя{query ? `: @${query}` : ""}
+      <div data-mention-menu="true" className="py-1.5">
+        <div className="mb-1 px-3 py-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          {handle ? `Упоминание @${handle}` : "Кого упомянуть"}
         </div>
         {items.length === 0 ? (
-          <div className="px-3 py-2 text-sm text-muted-foreground">Никого не нашли</div>
+          <div className="px-3 py-2 text-sm text-muted-foreground">
+            {loading ? "Поиск..." : "Никого не нашли"}
+          </div>
         ) : (
           items.map((user, index) => (
             <button
               key={user.id}
               type="button"
-              className={`mx-1 flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left transition-all duration-150 hover:bg-muted/60 ${
-                index === selectedIndex ? "bg-muted shadow-sm" : ""
+              data-mention-item={user.username}
+              className={`mx-1 flex w-[calc(100%-8px)] items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors ${
+                index === selectedIndex ? "bg-muted" : "hover:bg-muted/60"
               }`}
+              onMouseDown={(event) => {
+                // Keep the editor selection/focus so the click below still
+                // lands with the caret at the @query range.
+                event.preventDefault();
+              }}
               onClick={() => selectItem(index)}
               onMouseEnter={() => setSelectedIndex(index)}
             >
-              <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-muted">
-                <User className="h-4 w-4 text-muted-foreground" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-medium text-foreground">
-                  @{user.username}
-                </div>
-                <div className="truncate text-xs text-muted-foreground">
-                  {pluralRu((user.thread_count || 0) + (user.wall_post_count || 0), "запись", "записи", "записей")}
-                  {user.account_number ? ` • №${user.account_number}` : ""}
-                </div>
-              </div>
+              {user.avatar_url ? (
+                <UserAvatar
+                  src={user.avatar_url}
+                  userId={user.id}
+                  alt={user.username}
+                  className="h-7 w-7 shrink-0"
+                />
+              ) : (
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                  <User className="h-3.5 w-3.5" />
+                </span>
+              )}
+              <span className="min-w-0 flex-1">
+                <span className="flex items-baseline gap-1.5">
+                  <span className="truncate text-sm font-medium text-foreground">@{user.username}</span>
+                  {user.public_id != null && (
+                    <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                      №{user.public_id}
+                    </span>
+                  )}
+                </span>
+                {user.display_name && user.display_name !== user.username && (
+                  <span className="block truncate text-xs text-muted-foreground">{user.display_name}</span>
+                )}
+              </span>
             </button>
           ))
         )}

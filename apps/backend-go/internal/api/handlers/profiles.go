@@ -745,6 +745,12 @@ func (h *ProfilesHandler) UpdateProfile(c *gin.Context) {
 	if h.redis != nil {
 		cache.InvalidateCacheForProfile(h.redis, id)
 		cache.InvalidateCacheForProfileWall(h.redis, id)
+		// The /profiles/search?q=… and /profiles/mentions?usernames=… caches
+		// are keyed by the queried handle, not by id — a username, display
+		// name or avatar edit must drop them too so mention chips and the
+		// autocomplete reflect the change immediately for the next refetch.
+		cache.InvalidateByPattern(h.redis, "data:/api/v1/profiles*")
+		cache.InvalidateByPattern(h.redis, "data:/api/v1/search*")
 		// Threads and posts embed the author's profile fields (display_name,
 		// nickname_emoji_id, avatar_url) via a users JOIN — without this the
 		// first message of an authored thread would keep the old emoji until

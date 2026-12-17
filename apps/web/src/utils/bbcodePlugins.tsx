@@ -25,12 +25,23 @@ const processTextContent = (text: string, keyPrefix: string = 'bb'): React.React
   const elements: React.ReactNode[] = [];
   let key = 0;
   
-  // Split by emojis, mentions, URLs, markdown formatting
-  const regex = /(\*\*.*?\*\*|\*[^*].*?\*|\[e:[^\]]+\]|:[^:\s]+:|@[^\s]+|https?:\/\/[^\s]+)/g;
+  // Split by emojis, mentions, URLs, markdown formatting. A mention is the
+  // alphanumeric username only (3–20 chars) so trailing punctuation stays text.
+  const regex = /(\*\*.*?\*\*|\*[^*].*?\*|\[e:[^\]]+\]|:[^:\s]+:|@[A-Za-z0-9]{3,20}|https?:\/\/[^\s]+)/g;
   const parts = text.split(regex);
   
-  for (const part of parts) {
+  for (let partIndex = 0; partIndex < parts.length; partIndex++) {
+    const part = parts[partIndex];
     if (!part) continue;
+    // Raw character immediately before this token, used to keep emails like
+    // user@example.com from being parsed as mentions.
+    let prevChar = "";
+    for (let j = partIndex - 1; j >= 0; j--) {
+      if (parts[j]) {
+        prevChar = parts[j][parts[j].length - 1];
+        break;
+      }
+    }
     
     // Markdown heading ### text
     if (part.match(/^###\s+(.+)/)) {
@@ -89,9 +100,13 @@ const processTextContent = (text: string, keyPrefix: string = 'bb'): React.React
     // Mention @username
     else if (part.startsWith('@')) {
       const username = part.substring(1);
-      elements.push(
-        <MentionLink key={`${keyPrefix}-mention-${key++}`} username={username} />
-      );
+      if (/^[A-Za-z0-9]{3,20}$/.test(username) && !/[A-Za-z0-9_.%+@-]/.test(prevChar)) {
+        elements.push(
+          <MentionLink key={`${keyPrefix}-mention-${key++}`} username={username} />
+        );
+      } else {
+        elements.push(<React.Fragment key={`${keyPrefix}-text-${key++}`}>{part}</React.Fragment>);
+      }
     }
     // URL
     else if (part.match(/^https?:\/\/[^\s]+$/)) {

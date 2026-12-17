@@ -98,6 +98,22 @@ describe("ProseMirrorRenderer", () => {
     expect(blocks[0]).toHaveTextContent("ку");
   });
 
+  it("renders @username inside plain text nodes as a mention link", () => {
+    renderDoc([
+      { type: "paragraph", content: [{ type: "text", text: "Привет @bob, проверь" }] },
+    ]);
+    const mention = screen.getByRole("link", { name: "@bob" });
+    expect(mention).toHaveAttribute("href", "/u/bob");
+    expect(screen.getByText(/Привет/)).toBeInTheDocument();
+  });
+
+  it("does not turn emails in text nodes into mentions", () => {
+    renderDoc([
+      { type: "paragraph", content: [{ type: "text", text: "mail user@example.com" }] },
+    ]);
+    expect(screen.queryByRole("link", { name: /@/ })).not.toBeInTheDocument();
+  });
+
   it("renders a horizontal rule", () => {
     const { container } = renderDoc([{ type: "horizontalRule" }]);
     expect(container.querySelector("hr")).toBeInTheDocument();

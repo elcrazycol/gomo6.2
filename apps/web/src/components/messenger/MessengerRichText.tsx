@@ -1,10 +1,12 @@
-import { memo, useMemo, type ReactNode } from "react";
+import React, { memo, useMemo, type ReactNode } from "react";
 import { EmojiInline } from "@/components/EmojiInline";
+import { MentionLink } from "@/components/MentionLink";
 import { CensorBlur } from "@/components/CensorBlur";
 import { BbCodeSpoiler } from "@/components/BbCodeSpoiler";
 import { parseMessageLinks, type LinkSegment } from "./MessageLinks";
 import { LinkSegmentView } from "./MessageLinkViews";
 import { sanitizeMessengerHref, sanitizeColor } from "./messengerRichTextUtils";
+import { splitTextMentions } from "@/utils/mentionParser";
 
 /**
  * Renders the messenger wire format (BBCode + [e:…] emoji tokens) back into
@@ -113,16 +115,30 @@ const sizeToPx = (attr: string): number | null => {
 
 function TextLeaf({ text }: { text: string }) {
   const segments = useMemo<LinkSegment[]>(() => parseMessageLinks(text), [text]);
-  if (segments.length === 1 && segments[0].type === "text") return <>{segments[0].content}</>;
   return (
     <>
-      {segments.map((segment, index) =>
-        segment.type === "text" ? (
-          <span key={index}>{segment.content}</span>
-        ) : (
-          <LinkSegmentView key={index} segment={segment} />
-        ),
-      )}
+      {segments.map((segment, index) => {
+        if (segment.type !== "text") {
+          return <LinkSegmentView key={index} segment={segment} />;
+        }
+        // Mentions travel as plain `@username` in the messenger wire format;
+        // render them as clickable chips with the privacy-resolved avatar.
+        const parts = splitTextMentions(segment.content);
+        if (parts.length === 1 && parts[0].type === "text") {
+          return <React.Fragment key={index}>{parts[0].text}</React.Fragment>;
+        }
+        return (
+          <React.Fragment key={index}>
+            {parts.map((part, partIndex) =>
+              part.type === "mention" ? (
+                <MentionLink key={partIndex} username={part.username || ""} />
+              ) : (
+                <React.Fragment key={partIndex}>{part.text}</React.Fragment>
+              ),
+            )}
+          </React.Fragment>
+        );
+      })}
     </>
   );
 }

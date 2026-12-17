@@ -8,6 +8,12 @@ vi.mock("@/components/EmojiInline", () => ({
   ),
 }));
 
+vi.mock("@/components/MentionLink", () => ({
+  MentionLink: ({ username }: { username: string }) => (
+    <a href={`/profile/${username}`} data-testid="mention-link">@{username}</a>
+  ),
+}));
+
 describe("MessengerRichText", () => {
   it("renders plain text as-is", () => {
     render(<MessengerRichText text="just text" />);
@@ -81,5 +87,12 @@ describe("MessengerRichText", () => {
   it("keeps plain text with special chars intact", () => {
     render(<MessengerRichText text="a < b & c > d" />);
     expect(screen.getByText("a < b & c > d")).toBeInTheDocument();
+  });
+
+  it("renders @username mentions as chips", () => {
+    render(<MessengerRichText text="hi @bob, see you" />);
+    const mention = screen.getByTestId("mention-link");
+    expect(mention).toHaveTextContent("@bob");
+    expect(mention).toHaveAttribute("href", "/profile/bob");
   });
 });

@@ -5,8 +5,11 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/gomo6/backend/internal/cache"
 	"github.com/gomo6/backend/internal/httpx"
+	"github.com/gomo6/backend/internal/logsafe"
 	"github.com/gomo6/backend/internal/privacy"
+	"github.com/gomo6/backend/internal/websocket"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gomo6/backend/internal/models"
@@ -271,6 +274,20 @@ func (h *RPCHandler) DeleteAvatarFromHistory(c *gin.Context) {
 
 	// The avatar URL is part of the indexed user document.
 	h.searchIndexer.SyncUser(avatarUserID)
+
+	// The new current avatar must reach every cached surface (mention chips,
+	// profile summaries, the feed) and every open client immediately — not
+	// only the browser that performed the delete.
+	if h.redis != nil {
+		cache.InvalidateByPattern(h.redis, "data:/api/v1/profiles*")
+		cache.InvalidateByPattern(h.redis, "data:/api/v1/search*")
+		cache.InvalidateByPattern(h.redis, "data:/api/v1/feed*")
+	}
+	if hub, ok := h.wsHub.(*websocket.Hub); ok && hub != nil {
+		if err := hub.PublishProfileUpdated(avatarUserID); err != nil {
+			logsafe.Printf("[avatar] failed to publish profile_updated for %s: %v", avatarUserID, err)
+		}
+	}
 
 	c.JSON(http.StatusOK, models.SuccessResponse(true))
 }
