@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef, useLayoutEffect } from "react";
 import { apiClient } from "@/integrations/api/client";
 import { queueFeedImpression } from "@/services/feedEvents";
 import { useReducedMotion } from "motion/react";
@@ -123,7 +123,7 @@ const FeedObservedRow = ({
     return () => observer.disconnect();
   }, [itemType, itemId, position, score]);
   return (
-    <div ref={ref} {...rowProps}>
+    <div ref={ref} data-feed-row="" {...rowProps}>
       {children}
     </div>
   );
@@ -157,6 +157,11 @@ export const ThreadFeed = ({
   const [hasMore, setHasMore] = useState(cachedPage?.hasMore ?? true);
   const [galleryItems, setGalleryItems] = useState<LightboxItem[] | null>(null);
   const [galleryIndex, setGalleryIndex] = useState(0);
+  // Number of leading rows that fit in the first viewport — only those play
+  // the entrance cascade; everything below stays static.
+  const [cascadeCount, setCascadeCount] = useState(0);
+  const cascadeComputedRef = useRef(false);
+  const feedRootRef = useRef<HTMLDivElement>(null);
 
   // Latest-value refs so the long-lived websocket/observer handlers never
   // close over stale state.
@@ -416,21 +421,38 @@ export const ThreadFeed = ({
     };
   }, [hasMore, loadingMore, loading, loadMore]);
 
+  // The cascade is the app's signature: it plays on every feed mount,
+  // cached or cold, but only for the rows visible in the first viewport.
+  // Tweens are short and deterministic, rows are memoized, so the replay
+  // costs one quick pass instead of a spring pile-up.
+  const runInitialCascade =
+    initialPageReady && animateEntrance && !prefersReducedMotion;
+
+  useLayoutEffect(() => {
+    if (!runInitialCascade || cascadeComputedRef.current) return;
+    const root = feedRootRef.current;
+    if (!root) return;
+    const els = Array.from(root.querySelectorAll<HTMLElement>("[data-feed-row]"));
+    if (els.length === 0) return;
+    cascadeComputedRef.current = true;
+    const viewportHeight = window.innerHeight;
+    let count = 0;
+    for (let i = 0; i < els.length; i += 1) {
+      if (els[i].getBoundingClientRect().top < viewportHeight) count = i + 1;
+      else break;
+    }
+    setCascadeCount(count);
+  }, [runInitialCascade, rows.length]);
+
   // Initial loading uses card-shaped placeholders. Once there is content, a
   // background revalidation keeps it mounted instead of flashing the skeleton.
   if (loading && items.length === 0 && !initialPageReady) {
     return <ThreadFeedSkeleton />;
   }
 
-  // The cascade is the app's signature: it plays on every feed mount,
-  // cached or cold. Tweens are short and deterministic, rows are memoized,
-  // so the replay costs one quick pass instead of a spring pile-up.
-  const runInitialCascade =
-    initialPageReady && animateEntrance && !prefersReducedMotion;
-
   return (
     <>
-      <div>
+      <div ref={feedRootRef}>
         {rows.length === 0 ? (
           <div className="rounded-[var(--card-radius)] border border-dashed border-border/70 bg-surface/40 px-6 py-14 text-center">
             <p className="text-[17px] font-semibold">В ленте пока пусто</p>
@@ -443,11 +465,11 @@ export const ThreadFeed = ({
         ) : (
           <PostStream>
             {rows.map((row, index) => {
-              const cascade = runInitialCascade;
+              const cascade = runInitialCascade && index < cascadeCount;
               const rowProps = {
                 "data-motion": cascade ? "cascade-row" : undefined,
                 className: cascade ? "stream-cascade-row" : undefined,
-                style: cascade ? { animationDelay: `${Math.min(index, 8) * 45}ms` } : undefined,
+                style: cascade ? { animationDelay: `${index * 55}ms` } : undefined,
               };
               const observed = (
                 <FeedObservedRow

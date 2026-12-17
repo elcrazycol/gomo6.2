@@ -226,7 +226,7 @@ describe("ThreadFeed", () => {
     expect(screen.getByText("Second Thread")).toBeInTheDocument();
   });
 
-  it("cascades every card of the loaded page", async () => {
+  it("cascades only the cards inside the first viewport", async () => {
     const items = Array.from({ length: 8 }, (_, index) =>
       createMockThreadItem({ id: `thread-${index}`, title: `Thread ${index}` }),
     );
@@ -235,12 +235,25 @@ describe("ThreadFeed", () => {
       json: () => Promise.resolve(makeFeedResponse(items)),
     });
 
-    const { container } = render(
-      <ThreadFeedComponent currentUserId="current-user" currentUsername="currentuser" />,
-    );
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        const row = this.getAttribute("data-feed-row") !== null;
+        const top = row ? Array.from(document.querySelectorAll("[data-feed-row]")).indexOf(this) * 400 : 0;
+        return { top, left: 0, right: 0, bottom: top + 400, width: 0, height: 0, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+      });
 
-    await waitFor(() => expect(screen.getByText("Thread 7")).toBeInTheDocument());
-    expect(container.querySelectorAll('[data-motion="cascade-row"]')).toHaveLength(8);
+    try {
+      const { container } = render(
+        <ThreadFeedComponent currentUserId="current-user" currentUsername="currentuser" />,
+      );
+
+      await waitFor(() => expect(screen.getByText("Thread 7")).toBeInTheDocument());
+      // jsdom viewport height is 768 → rows at top 0 and 400 animate, rows from 800 on do not.
+      expect(container.querySelectorAll('[data-motion="cascade-row"]')).toHaveLength(2);
+    } finally {
+      rectSpy.mockRestore();
+    }
   });
 
   it("skips the cascade when the parent disables entrance motion", async () => {
