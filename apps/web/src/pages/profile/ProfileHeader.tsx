@@ -394,7 +394,7 @@ export function ProfileHeader({
             className="-m-1 inline-flex items-center p-1 text-xl leading-none sm:text-2xl"
           >
             {nicknameEmojiId ? (
-              <NicknameEmoji emojiId={nicknameEmojiId} sizeClassName="h-7 w-7 sm:h-8 sm:w-8" />
+              <NicknameEmoji emojiId={nicknameEmojiId} sizeClassName="h-[25px] w-[25px]" />
             ) : (
               <Smile className="h-[0.82em] w-[0.82em] text-muted-foreground/50" />
             )}
@@ -411,9 +411,9 @@ export function ProfileHeader({
         {profile.display_name?.trim() || profile.username}
       </h1>
       {(nicknameEmojiId || profile.nickname_emoji_id) && (
-        <NicknameEmoji emojiId={nicknameEmojiId || profile.nickname_emoji_id} sizeClassName="h-7 w-7 sm:h-8 sm:w-8" />
+        <NicknameEmoji emojiId={nicknameEmojiId || profile.nickname_emoji_id} sizeClassName="h-[25px] w-[25px]" />
       )}
-      <AdminBadge userId={profile.id} iconClassName="h-7 w-7 sm:h-8 sm:w-8" />
+      <AdminBadge userId={profile.id} iconClassName="h-[25px] w-[25px]" />
       {/* Featured badge — only when the owner actually picked one. It sits
           inline with the nickname, like the nickname emoji / admin mark. */}
       {featuredBadge && !(isOwnProfile && isEditing) && (
@@ -424,7 +424,7 @@ export function ProfileHeader({
           aria-label={badgeSearchText(t, featuredBadge)}
           className="inline-flex shrink-0 items-center justify-center rounded-md transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
         >
-          <BadgeFace trophy={featuredBadge} className="h-7 w-7 sm:h-8 sm:w-8" />
+          <BadgeFace trophy={featuredBadge} className="h-[25px] w-[25px]" />
         </button>
       )}
       {profile.is_service && (
