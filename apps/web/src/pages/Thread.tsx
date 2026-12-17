@@ -447,6 +447,12 @@ const Thread = () => {
                         addSuffix: true,
                       })}
                     </span>
+                    <span
+                      title="Просмотры"
+                      className="text-[10px] font-medium tabular-nums text-muted-foreground/45"
+                    >
+                      {Number(tx?.views_count ?? thread.views_count ?? 0)}v
+                    </span>
                     {channelSlug && (
                       <NavigationLink
                         to={threadPath}
@@ -476,6 +482,7 @@ const Thread = () => {
                   targetId={thread.id}
                   reportLabel="Пожаловаться на запись"
                   reportTargetLabel="на запись"
+                  subtle
                   triggerTitle="Меню записи"
                   onNotInterested={user ? () => void handleNotInterested() : undefined}
                 >
@@ -650,12 +657,6 @@ const Thread = () => {
 
             {/* Actions */}
             <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
-              <VoteButtons
-                targetId={thread.id}
-                kind="thread"
-                currentUserId={user?.id || null}
-                size="detail"
-              />
               <ActionButton
                 icon={<MessageCircle className="h-4 w-4" />}
                 label="Ответы"
@@ -672,13 +673,14 @@ const Thread = () => {
                 disabled={!user}
                 onClick={() => setShareOpen(true)}
               />
-              <span
-                title="Просмотры"
-                className="ml-auto inline-flex items-center gap-1.5 text-xs text-muted-foreground"
-              >
-                <Eye className="h-4 w-4" />
-                {tx?.views_count ?? thread.views_count ?? 0}
-              </span>
+              <div className="ml-auto">
+                <VoteButtons
+                  targetId={thread.id}
+                  kind="thread"
+                  currentUserId={user?.id || null}
+                  size="detail"
+                />
+              </div>
             </div>
             <PostReactions
               kind="thread"

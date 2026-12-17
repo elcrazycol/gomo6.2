@@ -118,73 +118,26 @@ export const WallPostCard = ({
   }, [post.id]);
   const canManage = currentUserId === post.author_id || currentUserId === post.user_id;
   const [commentsCount, setCommentsCount] = useState(post.comments_count ?? 0);
+  const [commentsOpen, setCommentsOpen] = useState(forceCommentsOpen);
+  // Mount the comment tree on first open and keep it mounted while closed
+  // (plain `hidden`, no height animation) so reopening never refetches.
+  const [commentsMounted, setCommentsMounted] = useState(forceCommentsOpen);
+  const [commentsReady, setCommentsReady] = useState(false);
+  useEffect(() => {
+    if (commentsOpen) setCommentsMounted(true);
+  }, [commentsOpen]);
+  const handleCommentsReady = useCallback(() => setCommentsReady(true), []);
   const [repostsCount, setRepostsCount] = useState(post.reposts_count ?? 0);
   const [isReposted, setIsReposted] = useState(Boolean(post.my_repost_record_id));
   const [repostRecordId, setRepostRecordId] = useState<string | null>(post.my_repost_record_id ?? null);
   const [repostedWallPostId, setRepostedWallPostId] = useState<string | null>(post.my_reposted_wall_post_id ?? null);
-  const [commentsOpen, setCommentsOpen] = useState(forceCommentsOpen);
-  // The comment tree mounts on the FIRST open and then stays mounted forever
-  // (hidden via grid-rows). Remounting it on every toggle would refetch the
-  // comments and flash the loading skeleton — the "ghost" under the feed.
-  const [commentsMounted, setCommentsMounted] = useState(forceCommentsOpen);
-  // Unfolds the section only once the first fetch has settled, so the very
-  // first open shows real content (or the empty state), never a skeleton flash.
-  // Always starts false (even for forceCommentsOpen) so deep links behave the
-  // same way: the section unfolds the moment the fetch resolves.
-  const [commentsReady, setCommentsReady] = useState(false);
-  const commentsRef = useRef<HTMLDivElement>(null);
-  // Skip the auto-scroll on the very first open (e.g. forceCommentsOpen on load).
-  const initialMountRef = useRef(true);
-
-  const handleCommentsReady = useCallback(() => {
-    setCommentsReady(true);
-  }, []);
-
-  // When the user opens comments, gently nudge the page down so the comments
-  // take a good chunk of the screen — but only if they start below the target
-  // line. Already-low users are never moved, and we never scroll up.
-  useEffect(() => {
-    if (commentsOpen) {
-      setCommentsMounted(true);
-      return;
-    }
-    initialMountRef.current = false;
-  }, [commentsOpen]);
-
-  // The nudge runs the moment the section starts to unfold (no delay): the
-  // grid row grows DOWNWARD, so the section's top edge — the only thing the
-  // nudge measures — is already in its final place. The scroll and the unfold
-  // therefore glide together as one motion.
-  useEffect(() => {
-    if (!commentsOpen || !commentsReady) return;
-    if (initialMountRef.current) return;
-    const el = commentsRef.current;
-    if (!el) return;
-    const viewportHeight = window.innerHeight;
-    if (shouldScrollToComments(el, viewportHeight)) {
-      smoothScrollToElement(el, {
-        block: "start",
-        margin: viewportHeight * COMMENTS_TARGET_FRACTION,
-        duration: 650,
-      });
-    }
-  }, [commentsOpen, commentsReady]);
   const [isReposting, setIsReposting] = useState(false);
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
   const [repostComposerOpen, setRepostComposerOpen] = useState(false);
   const [repostText, setRepostText] = useState("");
   const [repostJson, setRepostJson] = useState<unknown>(EMPTY_EDITOR_STATE);
   const [repostResetKey, setRepostResetKey] = useState(0);
-  // Delete is guarded by a two-step confirmation: the menu item only opens a
-  // dialog that spells out the consequences, and the destructive action lives
-  // on a separate button in that dialog.
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-
-  // Interaction state comes embedded in the wall GET response (likes_count,
-  // comments_count, reposts_count, liked_by_viewer, my_repost_record_id,
-  // my_reposted_wall_post_id). The previous version fired 5 requests per post
-  // on mount — a 20-post wall cost 100 requests. WS-delivered posts have no
-  // counts yet, so default to 0/false (correct for a brand-new post).
 
   const handleToggleComments = () => {
     setCommentsOpen((prev) => !prev);
@@ -370,6 +323,7 @@ export const WallPostCard = ({
                 targetId={standalone ? post.id : undefined}
                 reportLabel="Пожаловаться на запись"
                 reportTargetLabel="на запись"
+                subtle
                 triggerTitle="Меню поста"
                 onNotInterested={currentUserId ? () => void handleNotInterested() : undefined}
               >
@@ -453,33 +407,22 @@ export const WallPostCard = ({
         </MediaAttachmentsProvider>
 
         <PostCardActions>
-          <VoteButtons
-            kind="wall"
-            targetId={post.id}
-            currentUserId={currentUserId}
-            initialVoteScore={Number(post.vote_score ?? 0)}
-            initialMyVote={Number(post.my_vote ?? 0)}
-            initialUpvotesCount={typeof post.upvotes_count === "number" ? post.upvotes_count : undefined}
-            initialDownvotesCount={typeof post.downvotes_count === "number" ? post.downvotes_count : undefined}
-            size={standalone ? "detail" : "compact"}
-          />
           <ActionButton minimal icon={<MessageCircle className="h-4 w-4" />} label="Комментировать" count={commentsCount} active={commentsOpen} loading={commentsOpen && !commentsReady} onClick={handleToggleComments} />
           <ActionButton minimal icon={<Repeat2 className="h-4 w-4" />} label={isReposted ? "Убрать" : "Репост"} count={repostsCount} active={isReposted} disabled={!currentUserId} loading={isReposting} onClick={handleRepostToggle} />
           <ActionButton minimal icon={<Share2 className="h-4 w-4" />} label={t("share.title")} onClick={handleSharePost} />
-          {standalone && (
-            <span
-              title="Просмотры"
-              className="inline-flex items-center gap-1 text-xs text-muted-foreground"
-            >
-              <Eye className="h-3.5 w-3.5" />
-              {Number(post.views_count ?? 0)}
-            </span>
-          )}
-          {currentUserId && (
-            <div className="ml-auto">
-              <FavoriteButton itemType="wall_post" itemId={post.id} />
-            </div>
-          )}
+          {currentUserId && <FavoriteButton itemType="wall_post" itemId={post.id} />}
+          <div className="ml-auto">
+            <VoteButtons
+              kind="wall"
+              targetId={post.id}
+              currentUserId={currentUserId}
+              initialVoteScore={Number(post.vote_score ?? 0)}
+              initialMyVote={Number(post.my_vote ?? 0)}
+              initialUpvotesCount={typeof post.upvotes_count === "number" ? post.upvotes_count : undefined}
+              initialDownvotesCount={typeof post.downvotes_count === "number" ? post.downvotes_count : undefined}
+              size={standalone ? "detail" : "compact"}
+            />
+          </div>
         </PostCardActions>
 
         {standalone && (
@@ -501,27 +444,20 @@ export const WallPostCard = ({
           + invisible instead of being unmounted — so reopening never refetches
           or flashes the loading skeleton under the comments.
         */}
-        {(commentsMounted || commentsOpen) && (
+        {commentsMounted && (
           <div
             data-wall-no-open="true"
-            className={`grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none ${commentsOpen && commentsReady ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}
+            hidden={!commentsOpen}
+            className={commentsOpen ? "border-t border-border/60 pt-4" : "hidden"}
           >
-            {/* `invisible` when collapsed: 0fr clips visually, but the mounted
-                tree (reply buttons, composer pill…) must not stay focusable
-                while hidden. visibility transitions, flipping only at the end. */}
-            <div
-              ref={commentsRef}
-              className={`min-h-0 overflow-clip transition-[opacity,visibility] duration-300 ease-out motion-reduce:transition-none ${commentsOpen && commentsReady ? "opacity-100" : "invisible opacity-0"}`}
-            >
-              <WallCommentTree
-                postId={post.id}
-                postUserId={post.user_id}
-                currentUserId={currentUserId}
-                currentUsername={currentUsername}
-                onCommentCountChange={(delta) => setCommentsCount((prev) => Math.max(0, prev + delta))}
-                onFirstLoad={handleCommentsReady}
-              />
-            </div>
+            <WallCommentTree
+              postId={post.id}
+              postUserId={post.user_id}
+              currentUserId={currentUserId}
+              currentUsername={currentUsername}
+              onCommentCountChange={(delta) => setCommentsCount((prev) => Math.max(0, prev + delta))}
+              onFirstLoad={handleCommentsReady}
+            />
           </div>
         )}
     </PostCardShell>

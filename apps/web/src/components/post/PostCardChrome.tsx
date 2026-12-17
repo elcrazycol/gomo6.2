@@ -228,6 +228,8 @@ interface PostCardHeaderProps {
   hideTimestampOnCompactMobile?: boolean;
   /** Chips rendered on the meta line under the author (source, pinned, …). */
   chips?: ReactNode;
+  /** Shown as tiny `Nv` next to the timestamp (opened post pages only). */
+  viewsCount?: number | null;
   /** Trailing slot at the far right of the identity line (management menu, …). */
   trailing?: ReactNode;
 }
@@ -251,6 +253,7 @@ export const PostCardHeader = ({
   timeStyle = "compact",
   hideTimestampOnCompactMobile = false,
   chips,
+  viewsCount,
   trailing,
 }: PostCardHeaderProps) => {
   const dateLocale = useDateLocale();
@@ -323,7 +326,17 @@ export const PostCardHeader = ({
             />
           </div>
           {chips}
-          {timeNode}
+          <span className="inline-flex shrink-0 items-baseline gap-1">
+            {timeNode}
+            {viewsCount != null && (
+              <span
+                title={`${viewsCount} просмотров`}
+                className="shrink-0 text-[10px] font-medium tabular-nums text-muted-foreground/45"
+              >
+                {viewsCount}v
+              </span>
+            )}
+          </span>
           {trailing}
         </div>
       </div>
