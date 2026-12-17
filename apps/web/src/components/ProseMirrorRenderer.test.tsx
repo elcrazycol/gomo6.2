@@ -22,6 +22,18 @@ vi.mock("@/components/MentionLink", () => ({
   MentionLink: ({ username }: { username: string }) => <a href={`/u/${username}`}>@{username}</a>,
 }));
 
+vi.mock("@/hooks/useTagsCatalog", () => ({
+  useTagsCatalog: () => ({
+    tags: [
+      { id: "1", slug: "meme", name: "meme" },
+      { id: "2", slug: "news", name: "news" },
+    ],
+    aliases: [],
+    blocked: [],
+  }),
+  invalidateTagsCatalog: vi.fn(),
+}));
+
 interface TestNode {
   type: string;
   content?: TestNode[];
@@ -36,6 +48,32 @@ const renderDoc = (content: TestNode[]) =>
   );
 
 describe("ProseMirrorRenderer", () => {
+  it("turns trusted inline hashtags into links and leaves pending ones non-clickable", () => {
+    renderDoc([
+      {
+        type: "paragraph",
+        content: [
+          {
+            type: "text",
+            text: "#meme",
+            marks: [{ type: "hashtag" }],
+          },
+          { type: "text", text: " и " },
+          {
+            type: "text",
+            text: "#my_new_tag",
+            marks: [{ type: "hashtag" }],
+          },
+        ],
+      },
+    ]);
+    const link = screen.getByText("#meme");
+    expect(link.tagName).toBe("A");
+    expect(link).toHaveAttribute("href", "/tag/meme");
+    const pending = screen.getByText("#my_new_tag");
+    expect(pending.tagName).toBe("SPAN");
+    expect(pending).toHaveAttribute("title");
+  });
   it("renders paragraphs with text", () => {
     renderDoc([
       { type: "paragraph", content: [{ type: "text", text: "ку" }] },
