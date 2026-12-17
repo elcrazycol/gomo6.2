@@ -1307,14 +1307,14 @@ func TestCreateThreadRPC_Success(t *testing.T) {
 
 	// INSERT thread + RETURNING
 	mock.ExpectQuery(`(?s).*INSERT INTO threads.*RETURNING.*`).
-		WithArgs(boardID, nil, nil, nil, "u1", "Test Title", "Test Content",
+		WithArgs(boardID, nil, "u1", "Test Title", "Test Content",
 			nil, nil, sqlmock.AnyArg(), sqlmock.AnyArg(), "localhost:8080").
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "board_id", "channel_id", "section_id", "subsection_id", "user_id", "title", "content", "content_json",
+			"id", "board_id", "channel_id", "user_id", "title", "content", "content_json",
 			"image_url", "image_urls", "attachments", "post_count", "server_domain",
 			"created_at", "updated_at", "is_remote",
 		}).AddRow(
-			"thread-1", boardID, nil, nil, nil, "u1", "Test Title", "Test Content", nil,
+			"thread-1", boardID, nil, "u1", "Test Title", "Test Content", nil,
 			nil, nil, nil, 0, "localhost:8080",
 			now, now, false,
 		))
@@ -1420,14 +1420,14 @@ func TestCreateThreadRPC_MediaOnlyNoContent(t *testing.T) {
 
 	mock.ExpectBegin()
 	mock.ExpectQuery(`(?s).*INSERT INTO threads.*RETURNING.*`).
-		WithArgs(boardID, nil, nil, nil, "u1", "Media Only", "",
+		WithArgs(boardID, nil, "u1", "Media Only", "",
 			nil, nil, sqlmock.AnyArg(), sqlmock.AnyArg(), "localhost:8080").
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "board_id", "channel_id", "section_id", "subsection_id", "user_id", "title", "content", "content_json",
+			"id", "board_id", "channel_id", "user_id", "title", "content", "content_json",
 			"image_url", "image_urls", "attachments", "post_count", "server_domain",
 			"created_at", "updated_at", "is_remote",
 		}).AddRow(
-			"thread-media", boardID, nil, nil, nil, "u1", "Media Only", "", nil,
+			"thread-media", boardID, nil, "u1", "Media Only", "", nil,
 			nil, nil, nil, 0, "localhost:8080",
 			now, now, false,
 		))
@@ -1465,14 +1465,14 @@ func TestCreateThreadRPC_NoTitleWithMedia(t *testing.T) {
 
 	mock.ExpectBegin()
 	mock.ExpectQuery(`(?s).*INSERT INTO threads.*RETURNING.*`).
-		WithArgs(boardID, nil, nil, nil, "u1", "", "",
+		WithArgs(boardID, nil, "u1", "", "",
 			nil, nil, sqlmock.AnyArg(), sqlmock.AnyArg(), "localhost:8080").
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "board_id", "channel_id", "section_id", "subsection_id", "user_id", "title", "content", "content_json",
+			"id", "board_id", "channel_id", "user_id", "title", "content", "content_json",
 			"image_url", "image_urls", "attachments", "post_count", "server_domain",
 			"created_at", "updated_at", "is_remote",
 		}).AddRow(
-			"thread-notitle", boardID, nil, nil, nil, "u1", "", "", nil,
+			"thread-notitle", boardID, nil, "u1", "", "", nil,
 			nil, nil, nil, 0, "localhost:8080",
 			now, now, false,
 		))
@@ -1514,14 +1514,14 @@ func TestCreateThreadRPC_SuccessWithPoll(t *testing.T) {
 
 	// INSERT thread + RETURNING
 	mock.ExpectQuery(`(?s).*INSERT INTO threads.*RETURNING.*`).
-		WithArgs(boardID, nil, nil, nil, "u1", "Poll Thread", "Poll content",
+		WithArgs(boardID, nil, "u1", "Poll Thread", "Poll content",
 			nil, nil, sqlmock.AnyArg(), sqlmock.AnyArg(), "localhost:8080").
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "board_id", "channel_id", "section_id", "subsection_id", "user_id", "title", "content", "content_json",
+			"id", "board_id", "channel_id", "user_id", "title", "content", "content_json",
 			"image_url", "image_urls", "attachments", "post_count", "server_domain",
 			"created_at", "updated_at", "is_remote",
 		}).AddRow(
-			"thread-poll", boardID, nil, nil, nil, "u1", "Poll Thread", "Poll content", nil,
+			"thread-poll", boardID, nil, "u1", "Poll Thread", "Poll content", nil,
 			nil, nil, nil, 0, "localhost:8080",
 			now, now, false,
 		))
@@ -1689,7 +1689,7 @@ func TestCreateThreadRPC_DBErrorOnInsert(t *testing.T) {
 	mock.ExpectBegin()
 
 	mock.ExpectQuery(`(?s).*INSERT INTO threads.*RETURNING.*`).
-		WithArgs(boardID, nil, nil, nil, "u1", "Test", "Test",
+		WithArgs(boardID, nil, "u1", "Test", "Test",
 			nil, nil, sqlmock.AnyArg(), sqlmock.AnyArg(), "localhost:8080").
 		WillReturnError(sqlmock.ErrCancelled)
 
@@ -1717,14 +1717,14 @@ func TestCreateThreadRPC_GlobalTopic_Success(t *testing.T) {
 	mock.ExpectBegin()
 
 	mock.ExpectQuery(`(?s).*INSERT INTO threads.*RETURNING.*`).
-		WithArgs(nil, nil, nil, nil, "u1", "Global topic", "Body",
+		WithArgs(nil, nil, "u1", "Global topic", "Body",
 			nil, nil, sqlmock.AnyArg(), sqlmock.AnyArg(), "localhost:8080").
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "board_id", "channel_id", "section_id", "subsection_id", "user_id", "title", "content", "content_json",
+			"id", "board_id", "channel_id", "user_id", "title", "content", "content_json",
 			"image_url", "image_urls", "attachments", "post_count", "server_domain",
 			"created_at", "updated_at", "is_remote",
 		}).AddRow(
-			"thread-global", nil, nil, nil, nil, "u1", "Global topic", "Body", nil,
+			"thread-global", nil, nil, "u1", "Global topic", "Body", nil,
 			nil, nil, nil, 0, "localhost:8080",
 			now, now, false,
 		))
@@ -1754,9 +1754,6 @@ func TestCreateThreadRPC_GlobalTopic_Success(t *testing.T) {
 	if err := json.Unmarshal(data, &thread); err != nil {
 		t.Fatalf("response data is not a valid Thread: %v", err)
 	}
-	if thread.SectionID != nil || thread.SubsectionID != nil {
-		t.Fatalf("expected no section on a new global topic, got %v / %v", thread.SectionID, thread.SubsectionID)
-	}
 }
 
 func TestCreateThreadRPC_GlobalTopic_ChannelRejected(t *testing.T) {
@@ -1764,7 +1761,6 @@ func TestCreateThreadRPC_GlobalTopic_ChannelRejected(t *testing.T) {
 	claims := &auth.Claims{UserID: "u1", Username: "testuser"}
 
 	c, w := testutil.NewRPCPostContext(map[string]interface{}{
-		"section_id": "660e8400-e29b-41d4-a716-446655440000",
 		"channel_id": "880e8400-e29b-41d4-a716-446655440000",
 		"title":      "T",
 		"content":    "C",

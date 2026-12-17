@@ -27,6 +27,7 @@ import { PostCover } from "@/components/wall/PostCover";
 import { usePostViewTracking } from "@/hooks/usePostViewTracking";
 import { PostActionsMenu } from "@/components/PostActionsMenu";
 import { submitNotInterested } from "@/services/feedFeedback";
+import { queueFeedClick } from "@/services/feedEvents";
 import {
   type WallPost,
   normalizeAttachments,
@@ -94,6 +95,7 @@ export const FeedWallPostCard = ({
     // The post opens as an overlay over the feed; stop any inline clip that is
     // playing underneath so it does not keep running behind the post page.
     pauseAllInlineMedia();
+    queueFeedClick("wall_post", post.id);
     // Carry the already rendered card to the post page (removes the skeleton
     // flash) and keep the feed mounted underneath via backgroundLocation so the
     // post opens as a draggable overlay over it.

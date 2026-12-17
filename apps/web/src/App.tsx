@@ -100,6 +100,7 @@ const ModerationUser = lazyWithRetry(() => import("./pages/ModerationUser"));
 const ModerationAppeals = lazyWithRetry(() => import("./pages/ModerationAppeals"));
 const ModerationStaff = lazyWithRetry(() => import("./pages/ModerationStaff"));
 const ModerationTags = lazyWithRetry(() => import("./pages/ModerationTags"));
+const ModerationFeedStats = lazyWithRetry(() => import("./pages/ModerationFeedStats"));
 const TagFeed = lazyWithRetry(() => import("./pages/TagFeed"));
 const ModerationReport = lazyWithRetry(() => import("./pages/ModerationReport"));
 const ModerationAction = lazyWithRetry(() => import("./pages/ModerationAction"));
@@ -409,6 +410,7 @@ function AppRoutes() {
           <Route path="moderation/appeals" element={<AuthGuard><LazyPage component={ModerationAppeals} /></AuthGuard>} />
           <Route path="moderation/staff" element={<AuthGuard><LazyPage component={ModerationStaff} /></AuthGuard>} />
           <Route path="moderation/tags" element={<AuthGuard><LazyPage component={ModerationTags} /></AuthGuard>} />
+          <Route path="moderation/feed-stats" element={<AuthGuard><LazyPage component={ModerationFeedStats} /></AuthGuard>} />
           <Route path="appeals" element={<AuthGuard><LazyPage component={Appeals} /></AuthGuard>} />
           {/* Legacy URL — the queue lives at /moderation/reports now. */}
           <Route path="moderation/posts" element={<Navigate to="/moderation/reports" replace />} />

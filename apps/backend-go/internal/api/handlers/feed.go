@@ -25,8 +25,6 @@ import (
 type feedItem = feed.Item
 type feedAuthor = feed.Author
 type feedBoard = feed.Board
-type feedSection = feed.Section
-type feedSubsection = feed.Subsection
 
 // FeedProvider is the ranking pipeline (mockable in handler tests).
 type FeedProvider interface {

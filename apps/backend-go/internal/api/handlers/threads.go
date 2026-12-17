@@ -143,17 +143,14 @@ func (h *ThreadsHandler) canAccessBoard(userID string, boardID string) (bool, er
 // @Router       /threads [get]
 func (h *ThreadsHandler) GetThreads(c *gin.Context) {
 	baseQuery := `
-		SELECT t.id, t.public_id, t.board_id, t.channel_id, t.section_id, t.subsection_id, t.user_id, t.title, t.content, t.content_json, t.image_url, t.image_urls,
+		SELECT t.id, t.public_id, t.board_id, t.channel_id, t.user_id, t.title, t.content, t.content_json, t.image_url, t.image_urls,
 		       t.attachments, t.tags, t.post_count, t.server_domain, t.created_at, t.updated_at, t.is_remote,
 		       u.username, u.public_id AS user_public_id, u.avatar_url, u.is_anonymous, u.display_name, u.nickname_emoji_id,
 		       b.slug as board_slug, b.name as board_name, COALESCE(b.is_gomosub, false) as board_is_gomosub, COALESCE(b.is_rules_board, false) as board_is_rules_board,
-		       s.slug as section_slug, s.name as section_name, s.icon as section_icon, COALESCE(s.is_nsfw, false) as section_is_nsfw,
-		       ss.slug as subsection_slug, ss.name as subsection_name, t.views_count
+		       t.views_count
 		FROM threads t
 		LEFT JOIN users u ON t.user_id = u.id
 		LEFT JOIN boards b ON t.board_id = b.id
-		LEFT JOIN thread_sections s ON s.id = t.section_id
-		LEFT JOIN thread_subsections ss ON ss.id = t.subsection_id
 	`
 
 	var args []interface{}
@@ -437,21 +434,16 @@ func (h *ThreadsHandler) GetThreads(c *gin.Context) {
 		var displayName, nicknameEmojiID sql.NullString
 		var boardID, boardSlug, boardName sql.NullString
 		var boardIsGomosub, boardIsRulesBoard bool
-		var sectionSlug, sectionName, sectionIcon sql.NullString
-		var sectionIsNSFW bool
-		var subsectionSlug, subsectionName sql.NullString
 		var contentJSON, tagsJSON []byte
 
-		var channelID, sectionID, subsectionID sql.NullString
+		var channelID sql.NullString
 
 		err := rows.Scan(
-			&thread.ID, &thread.PublicID, &boardID, &channelID, &sectionID, &subsectionID, &thread.UserID, &thread.Title, &thread.Content, &contentJSON,
+			&thread.ID, &thread.PublicID, &boardID, &channelID, &thread.UserID, &thread.Title, &thread.Content, &contentJSON,
 			&thread.ImageURL, &thread.ImageURLs, &thread.Attachments, &tagsJSON, &thread.PostCount, &thread.ServerDomain,
 			&thread.CreatedAt, &thread.UpdatedAt, &thread.IsRemote, &thread.Username, &thread.UserPublicID, &avatarURL, &thread.IsAnonymous,
 			&displayName, &nicknameEmojiID,
 			&boardSlug, &boardName, &boardIsGomosub, &boardIsRulesBoard,
-			&sectionSlug, &sectionName, &sectionIcon, &sectionIsNSFW,
-			&subsectionSlug, &subsectionName,
 			&thread.ViewsCount,
 		)
 		if err != nil {
@@ -486,26 +478,6 @@ func (h *ThreadsHandler) GetThreads(c *gin.Context) {
 			Name:         boardName.String,
 			IsGomosub:    boardIsGomosub,
 			IsRulesBoard: boardIsRulesBoard,
-		}
-		if sectionID.Valid {
-			sid := sectionID.String
-			thread.SectionID = &sid
-			thread.Section = &models.SectionInfo{
-				ID:     sid,
-				Slug:   sectionSlug.String,
-				Name:   sectionName.String,
-				Icon:   nullStringPtr(sectionIcon),
-				IsNSFW: sectionIsNSFW,
-			}
-		}
-		if subsectionID.Valid {
-			ssid := subsectionID.String
-			thread.SubsectionID = &ssid
-			thread.Subsection = &models.SubsectionInfo{
-				ID:   ssid,
-				Slug: subsectionSlug.String,
-				Name: subsectionName.String,
-			}
 		}
 		threads = append(threads, thread)
 	}
@@ -592,18 +564,14 @@ func (h *ThreadsHandler) GetThread(c *gin.Context) {
 	}
 
 	query := `
-		SELECT t.id, t.public_id, t.board_id, t.channel_id, t.section_id, t.subsection_id, t.user_id, t.title, t.content, t.content_json, t.image_url, t.image_urls,
+		SELECT t.id, t.public_id, t.board_id, t.channel_id, t.user_id, t.title, t.content, t.content_json, t.image_url, t.image_urls,
 		       t.attachments, t.tags, t.post_count, t.server_domain, t.created_at, t.updated_at, t.is_remote,
 		       u.username, u.public_id AS user_public_id, u.avatar_url, u.is_anonymous, u.display_name, u.nickname_emoji_id,
 		       b.slug as board_slug, b.name as board_name, COALESCE(b.is_gomosub, false) as board_is_gomosub, COALESCE(b.is_rules_board, false) as board_is_rules_board,
-		       s.slug as section_slug, s.name as section_name, s.icon as section_icon, COALESCE(s.is_nsfw, false) as section_is_nsfw,
-		       ss.slug as subsection_slug, ss.name as subsection_name,
 		       t.views_count
 		FROM threads t
 		LEFT JOIN users u ON t.user_id = u.id
 		LEFT JOIN boards b ON t.board_id = b.id
-		LEFT JOIN thread_sections s ON s.id = t.section_id
-		LEFT JOIN thread_subsections ss ON ss.id = t.subsection_id
 		WHERE t.` + param.Column + ` = $1
 	`
 
@@ -612,22 +580,17 @@ func (h *ThreadsHandler) GetThread(c *gin.Context) {
 	var displayName, nicknameEmojiID sql.NullString
 	var boardID, boardSlug, boardName sql.NullString
 	var boardIsGomosub, boardIsRulesBoard bool
-	var sectionSlug, sectionName, sectionIcon sql.NullString
-	var sectionIsNSFW bool
-	var subsectionSlug, subsectionName sql.NullString
 	var contentJSON []byte
 	var tagsJSON []byte
 
-	var channelID, sectionID, subsectionID sql.NullString
+	var channelID sql.NullString
 
 	err := h.db.QueryRow(query, param.Value).Scan(
-		&thread.ID, &thread.PublicID, &boardID, &channelID, &sectionID, &subsectionID, &thread.UserID, &thread.Title, &thread.Content, &contentJSON,
+		&thread.ID, &thread.PublicID, &boardID, &channelID, &thread.UserID, &thread.Title, &thread.Content, &contentJSON,
 		&thread.ImageURL, &thread.ImageURLs, &thread.Attachments, &tagsJSON, &thread.PostCount, &thread.ServerDomain,
 		&thread.CreatedAt, &thread.UpdatedAt, &thread.IsRemote, &thread.Username, &thread.UserPublicID, &avatarURL, &thread.IsAnonymous,
 		&displayName, &nicknameEmojiID,
 		&boardSlug, &boardName, &boardIsGomosub, &boardIsRulesBoard,
-		&sectionSlug, &sectionName, &sectionIcon, &sectionIsNSFW,
-		&subsectionSlug, &subsectionName,
 		&thread.ViewsCount,
 	)
 
@@ -714,26 +677,6 @@ func (h *ThreadsHandler) GetThread(c *gin.Context) {
 		Name:         boardName.String,
 		IsGomosub:    boardIsGomosub,
 		IsRulesBoard: boardIsRulesBoard,
-	}
-	if sectionID.Valid {
-		sid := sectionID.String
-		thread.SectionID = &sid
-		thread.Section = &models.SectionInfo{
-			ID:     sid,
-			Slug:   sectionSlug.String,
-			Name:   sectionName.String,
-			Icon:   nullStringPtr(sectionIcon),
-			IsNSFW: sectionIsNSFW,
-		}
-	}
-	if subsectionID.Valid {
-		ssid := subsectionID.String
-		thread.SubsectionID = &ssid
-		thread.Subsection = &models.SubsectionInfo{
-			ID:   ssid,
-			Slug: subsectionSlug.String,
-			Name: subsectionName.String,
-		}
 	}
 
 	c.JSON(http.StatusOK, models.SuccessResponse(thread))

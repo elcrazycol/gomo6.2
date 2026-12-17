@@ -658,11 +658,13 @@ func TestWallVisibilityClause(t *testing.T) {
 	clause := WallVisibilityClause("p.user_id", "ps", "$2")
 	for _, want := range []string{
 		"p.user_id = $2",
-		"COALESCE(ps.show_profile_wall, true) = true",
-		"COALESCE(ps.private_hide_wall, false) = false",
+		"ps.visibility->>'wall_visibility'",
+		"= 'everyone'",
+		"= 'friends'",
 		"SELECT 1 FROM friendships f",
 		"f.user1_id = p.user_id AND f.user2_id = $2",
 		"f.user1_id = $2 AND f.user2_id = p.user_id",
+		"COALESCE(ps.private_hide_wall, false)",
 	} {
 		if !strings.Contains(clause, want) {
 			t.Errorf("WallVisibilityClause missing %q in: %s", want, clause)

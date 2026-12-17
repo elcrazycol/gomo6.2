@@ -776,6 +776,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			// Dashboard + audit log (helper-readable).
 			// Tag review: admin feed of posts with grey (pending) tags and the
 			// approve / reject / merge actions.
+			protected.GET("/moderation/feed-stats", moderationReadMiddleware(db), feedHandler.GetFeedStats)
 			protected.GET("/moderation/tags/pending", adminOnlyMiddleware(db), tagsHandler.ListPendingTagThreads)
 			protected.POST("/moderation/tags/:id/approve", adminOnlyMiddleware(db), tagsHandler.ApproveTag)
 			protected.POST("/moderation/tags/:id/reject", adminOnlyMiddleware(db), tagsHandler.RejectTag)
@@ -1038,6 +1039,8 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		rpc.POST("/record_wall_views", rpcHandler.RecordWallViews)
 		// Thread views (same public/unique-visitor contract as wall views)
 		rpc.POST("/record_thread_views", rpcHandler.RecordThreadViews)
+		// Feed exposure/click analytics (batched, guests deduped by viewer_key)
+		rpc.POST("/record_feed_events", rpcHandler.RecordFeedEvents)
 
 		// Protected RPC functions
 		protected := rpc.Group("")

@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { apiClient } from "@/integrations/api/client";
+import { queueFeedImpression } from "@/services/feedEvents";
 import { useReducedMotion } from "motion/react";
 import { useProfileInvalidation } from "@/hooks/useProfileInvalidation";
 import { FeedThreadCard, type FeedThread } from "@/components/FeedThreadCard";
@@ -89,6 +90,45 @@ interface ThreadFeedProps {
   animateEntrance?: boolean;
 }
 
+/** Wraps one feed row and logs an impression once it is substantially visible. */
+const FeedObservedRow = ({
+  itemType,
+  itemId,
+  position,
+  score,
+  rowProps,
+  children,
+}: {
+  itemType: "thread" | "wall_post";
+  itemId: string;
+  position: number;
+  score: number;
+  rowProps: Record<string, unknown>;
+  children: React.ReactNode;
+}) => {
+  const ref = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          queueFeedImpression(itemType, itemId, position, score);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.5 },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [itemType, itemId, position, score]);
+  return (
+    <div ref={ref} {...rowProps}>
+      {children}
+    </div>
+  );
+};
+
 const INITIAL_CASCADE_LIMIT = 3;
 
 /**
@@ -161,12 +201,13 @@ export const ThreadFeed = ({
         key: string;
         kind: "thread";
         thread: FeedThread;
+        score: number;
         voteScore: number;
         myVote: number;
         upvotesCount?: number;
         downvotesCount?: number;
       }
-    | { key: string; kind: "wall"; post: WallPost };
+    | { key: string; kind: "wall"; post: WallPost; score: number };
   // Converted rows are memoized: without this every ThreadFeed render
   // (loading flags, gallery state) rebuilds all twenty card models with fresh
   // identities, busting every useMemo inside the cards.
@@ -178,12 +219,18 @@ export const ThreadFeed = ({
               key: `thread-${item.item_id}`,
               kind: "thread",
               thread: feedItemToThread(item),
+              score: Number(item.score ?? 0),
               voteScore: Number(item.vote_score ?? 0),
               myVote: Number(item.my_vote ?? 0),
               upvotesCount: typeof item.upvotes_count === "number" ? item.upvotes_count : undefined,
               downvotesCount: typeof item.downvotes_count === "number" ? item.downvotes_count : undefined,
             }
-          : { key: `wall-${item.item_id}`, kind: "wall", post: feedItemToWallPost(item) },
+          : {
+              key: `wall-${item.item_id}`,
+              kind: "wall",
+              post: feedItemToWallPost(item),
+              score: Number(item.score ?? 0),
+            },
       ),
     [items],
   );
@@ -404,9 +451,16 @@ export const ThreadFeed = ({
                 className: cascade ? "stream-cascade-row" : undefined,
                 style: cascade ? { animationDelay: `${index * 55}ms` } : undefined,
               };
-              if (row.kind === "thread") {
-                return (
-                  <div key={row.key} {...rowProps}>
+              const observed = (
+                <FeedObservedRow
+                  key={row.key}
+                  itemId={row.kind === "thread" ? row.thread.id : row.post.id}
+                  itemType={row.kind === "thread" ? "thread" : "wall_post"}
+                  position={index}
+                  score={row.score}
+                  rowProps={rowProps}
+                >
+                  {row.kind === "thread" ? (
                     <FeedThreadCard
                       thread={row.thread}
                       currentUserId={currentUserId}
@@ -418,20 +472,18 @@ export const ThreadFeed = ({
                       initialDownvotesCount={row.downvotesCount}
                       onImageClick={handleImageClick}
                     />
-                  </div>
-                );
-              }
-              return (
-                <div key={row.key} {...rowProps}>
-                  <FeedWallPostCard
-                    post={row.post}
-                    currentUserId={currentUserId}
-                    currentUsername={currentUsername}
-                    currentUserColor={currentUserColor}
-                    onImageClick={handleImageClick}
-                  />
-                </div>
+                  ) : (
+                    <FeedWallPostCard
+                      post={row.post}
+                      currentUserId={currentUserId}
+                      currentUsername={currentUsername}
+                      currentUserColor={currentUserColor}
+                      onImageClick={handleImageClick}
+                    />
+                  )}
+                </FeedObservedRow>
               );
+              return observed;
             })}
           </PostStream>
         )}

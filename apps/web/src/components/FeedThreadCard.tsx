@@ -25,6 +25,7 @@ import { renderTags } from "@/components/ThreadCard";
 import { PostActionsMenu } from "@/components/PostActionsMenu";
 import { useContentViewTracking } from "@/hooks/usePostViewTracking";
 import { submitNotInterested } from "@/services/feedFeedback";
+import { queueFeedClick } from "@/services/feedEvents";
 import { buildThreadAttachments } from "@/utils/threadAttachments";
 import { pauseAllInlineMedia } from "@/utils/mediaPlayback";
 import type { LightboxItem } from "@/components/Lightbox";
@@ -149,6 +150,7 @@ export const FeedThreadCard = ({
   const handleOpenThread = useCallback(() => {
     // Stop any inline clip playing on the feed before leaving for the thread.
     pauseAllInlineMedia();
+    queueFeedClick("thread", thread.id);
     navigate(threadPath);
   }, [navigate, threadPath]);
 

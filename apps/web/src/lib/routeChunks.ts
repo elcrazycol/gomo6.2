@@ -45,6 +45,7 @@ export const ROUTE_CHUNKS: RouteChunk[] = [
   { match: "/moderation/appeals", load: () => import("@/pages/ModerationAppeals") },
   { match: "/moderation/staff", load: () => import("@/pages/ModerationStaff") },
   { match: "/moderation/tags", load: () => import("@/pages/ModerationTags") },
+  { match: "/moderation/feed-stats", load: () => import("@/pages/ModerationFeedStats") },
   { match: "/appeals", load: () => import("@/pages/Appeals") },
   { match: "/emojis", load: () => import("@/pages/EmojiPacks") },
   { match: "/emojis/pack/:slug", load: () => import("@/pages/EmojiPackDetail") },

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, Flag, Gauge, Gavel, Loader2, Scale, ScrollText, Tags, Users } from "lucide-react";
+import { AlertTriangle, BarChart3, Flag, Gauge, Gavel, Loader2, Scale, ScrollText, Tags, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import { apiClient } from "@/integrations/api/client";
@@ -113,6 +113,13 @@ const ModerationDashboard = () => {
           >
             <ScrollText className="h-4 w-4" />
             Журнал действий
+          </Link>
+          <Link
+            to="/moderation/feed-stats"
+            className="inline-flex items-center gap-2 rounded-lg border border-border/70 bg-surface px-4 py-2.5 text-sm font-medium transition-colors hover:border-primary/40 hover:text-primary"
+          >
+            <BarChart3 className="h-4 w-4" />
+            Статистика ленты
           </Link>
           {isAdmin && (
             <Link

@@ -30,10 +30,6 @@ type Item struct {
 	Author         *Author         `json:"author,omitempty"`
 	BoardID        *string         `json:"board_id,omitempty"`
 	Boards         *Board          `json:"boards,omitempty"`
-	SectionID      *string         `json:"section_id,omitempty"`
-	Section        *Section        `json:"section,omitempty"`
-	SubsectionID   *string         `json:"subsection_id,omitempty"`
-	Subsection     *Subsection     `json:"subsection,omitempty"`
 	WallUserID     *string         `json:"wall_user_id,omitempty"`
 	LikesCount     int64           `json:"likes_count"`
 	CommentsCount  int64           `json:"comments_count"`
@@ -61,20 +57,6 @@ type Board struct {
 	Slug      string `json:"slug"`
 	Name      string `json:"name"`
 	IsGomosub bool   `json:"is_gomosub"`
-}
-
-type Section struct {
-	ID     string  `json:"id"`
-	Slug   string  `json:"slug"`
-	Name   string  `json:"name"`
-	Icon   *string `json:"icon,omitempty"`
-	IsNSFW bool    `json:"is_nsfw"`
-}
-
-type Subsection struct {
-	ID   string `json:"id"`
-	Slug string `json:"slug"`
-	Name string `json:"name"`
 }
 
 // Candidate is the narrow row used during ranking (no content columns).

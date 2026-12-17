@@ -85,6 +85,9 @@ func (h *RPCHandler) RecordThreadViews(c *gin.Context) {
 			viewerID, viewerKey, pq.Array(ids))
 	}
 
+	threadsAudience := `COALESCE(NULLIF(ps.visibility->>'threads_visibility', ''),
+    CASE WHEN COALESCE(ps.private_profile, false) AND COALESCE(ps.private_hide_threads, true)
+         THEN 'friends' ELSE 'everyone' END)`
 	res, err := h.db.Exec(`
 INSERT INTO thread_views (thread_id, viewer_id, viewer_key)
 SELECT t.id, $1, $2
@@ -100,11 +103,10 @@ WHERE t.id::text = ANY($3)
        OR b.owner_id::text = $4
        OR EXISTS (SELECT 1 FROM gomosub_memberships gm WHERE gm.board_id = t.board_id AND gm.user_id::text = $4))
   AND (t.user_id::text = $4
-       OR NOT COALESCE(ps.private_profile, false)
-       OR NOT COALESCE(ps.private_hide_threads, false)
-       OR EXISTS (SELECT 1 FROM friendships f
+       OR `+threadsAudience+` = 'everyone'
+       OR (`+threadsAudience+` = 'friends' AND EXISTS (SELECT 1 FROM friendships f
                   WHERE (f.user1_id::text = t.user_id::text AND f.user2_id::text = $4)
-                     OR (f.user1_id::text = $4 AND f.user2_id::text = t.user_id::text)))
+                     OR (f.user1_id::text = $4 AND f.user2_id::text = t.user_id::text))))
 ON CONFLICT DO NOTHING`, viewerIDArg, viewerKeyArg, pq.Array(ids), viewerID)
 	if err != nil {
 		httpx.ServerError(c, "failed to record thread views", err)

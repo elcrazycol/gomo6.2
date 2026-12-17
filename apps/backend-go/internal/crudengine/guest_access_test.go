@@ -22,7 +22,7 @@ func TestHandleProfileWallPostsGet_Anonymous_ReadsPublicWall(t *testing.T) {
 	// the public-wall predicate and the user_id filter only (no viewer arg —
 	// the guest viewer reference is SQL NULL).
 	mock.ExpectQuery(`(?s).*SELECT p\.id.*FROM profile_wall_posts p LEFT JOIN users u.*` +
-		`COALESCE\(ps\.show_profile_wall, true\) = true AND \(COALESCE\(ps\.private_hide_wall, false\) = false.*is_pinned = true.*`).
+		`wall_visibility.*= 'everyone'.*= 'friends'.*is_pinned = true.*`).
 		WithArgs("u1").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "user_id", "author_id", "title", "content", "created_at", "updated_at", "is_pinned", "pinned_order", "author"}))
 	mock.ExpectQuery(`(?s).*SELECT p\.id.*FROM profile_wall_posts p LEFT JOIN users u.*is_pinned = false.*`).

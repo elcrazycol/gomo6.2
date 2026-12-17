@@ -24,7 +24,7 @@ func NewFavoritesHandler(db *sql.DB) *FavoritesHandler {
 
 // favoritesListQuery unions the viewer's bookmarked threads and wall posts into
 // one feed-shaped result set ordered by saved_at. Column order matches the scan
-// below (and, for shared fields, get_user_feed).
+// below (and, for shared fields, the unified feed).
 const favoritesListQuery = `
 SELECT * FROM (
   SELECT
@@ -36,8 +36,6 @@ SELECT * FROM (
     t.user_id AS author_id,
     u.username::text, u.public_id, u.display_name::text, u.nickname_emoji_id, COALESCE(u.is_anonymous, false), u.avatar_url,
     t.board_id, b.slug::text, b.name::text, COALESCE(b.is_gomosub, false),
-    t.section_id, ts.slug::text, ts.name::text, ts.icon::text,
-    t.subsection_id, tss.slug::text, tss.name::text,
     NULL::uuid AS wall_user_id,
     NULL::bigint AS user_public_id,
     t.upvotes_count::bigint AS likes_count,
@@ -53,8 +51,6 @@ SELECT * FROM (
   FROM content_favorites f
   JOIN threads t ON t.id = f.item_id
   LEFT JOIN boards b ON b.id = t.board_id
-  LEFT JOIN thread_sections ts ON ts.id = t.section_id
-  LEFT JOIN thread_subsections tss ON tss.id = t.subsection_id
   LEFT JOIN users u ON u.id = t.user_id
   WHERE f.user_id = $1 AND f.item_type = 'thread'
 
@@ -69,8 +65,6 @@ SELECT * FROM (
     p.author_id,
     u.username::text, u.public_id, u.display_name::text, u.nickname_emoji_id, COALESCE(u.is_anonymous, false), u.avatar_url,
     NULL::uuid, NULL::text, NULL::text, false,
-    NULL::uuid, NULL::text, NULL::text, NULL::text,
-    NULL::uuid, NULL::text, NULL::text,
     p.user_id,
     ow.public_id,
     p.upvotes_count::bigint,
@@ -259,8 +253,6 @@ func (h *FavoritesHandler) GetFavorites(c *gin.Context) {
 		var authorIsAnonymous bool
 		var boardID, boardSlug, boardName sql.NullString
 		var boardIsGomosub bool
-		var sectionID, sectionSlug, sectionName, sectionIcon sql.NullString
-		var subsectionID, subsectionSlug, subsectionName sql.NullString
 		var wallUserID sql.NullString
 
 		if err := rows.Scan(
@@ -270,8 +262,6 @@ func (h *FavoritesHandler) GetFavorites(c *gin.Context) {
 			&authorID, &authorUsername, &authorPublicID, &authorDisplayName, &authorNicknameEmojiID,
 			&authorIsAnonymous, &authorAvatarURL,
 			&boardID, &boardSlug, &boardName, &boardIsGomosub,
-			&sectionID, &sectionSlug, &sectionName, &sectionIcon,
-			&subsectionID, &subsectionSlug, &subsectionName,
 			&wallUserID, &it.UserPublicID,
 			&it.LikesCount, &it.CommentsCount, &it.RepostsCount, &it.LikedByViewer,
 			&it.VoteScore, &it.MyVote, &it.UpvotesCount, &it.DownvotesCount, &it.ViewsCount, &savedAt,
@@ -330,24 +320,6 @@ func (h *FavoritesHandler) GetFavorites(c *gin.Context) {
 				Slug:      boardSlug.String,
 				Name:      boardName.String,
 				IsGomosub: boardIsGomosub,
-			}
-		}
-		if sectionID.Valid {
-			it.SectionID = &sectionID.String
-			it.Section = &feedSection{
-				ID:     sectionID.String,
-				Slug:   sectionSlug.String,
-				Name:   sectionName.String,
-				Icon:   nullStringPtr(sectionIcon),
-				IsNSFW: false,
-			}
-		}
-		if subsectionID.Valid {
-			it.SubsectionID = &subsectionID.String
-			it.Subsection = &feedSubsection{
-				ID:   subsectionID.String,
-				Slug: subsectionSlug.String,
-				Name: subsectionName.String,
 			}
 		}
 		if wallUserID.Valid {

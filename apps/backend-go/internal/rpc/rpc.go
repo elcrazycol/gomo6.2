@@ -641,10 +641,6 @@ func (h *RPCHandler) insertThreadAndNotify(userID string, req *models.CreateThre
 	if req.BoardID != "" {
 		boardID = req.BoardID
 	}
-	// Sections were retired: new threads never carry a section/subsection.
-	var sectionID interface{}
-	var subsectionID interface{}
-
 	tx, err := h.db.Begin()
 	if err != nil {
 		return models.Thread{}, err
@@ -653,21 +649,21 @@ func (h *RPCHandler) insertThreadAndNotify(userID string, req *models.CreateThre
 
 	var thread models.Thread
 	var retContentJSON []byte
-	var retBoardID, retSectionID, retSubsectionID sql.NullString
+	var retBoardID sql.NullString
 	var channelID interface{}
 	if req.ChannelID != nil && *req.ChannelID != "" {
 		channelID = *req.ChannelID
 	}
 	err = tx.QueryRow(`
-		INSERT INTO threads (board_id, channel_id, section_id, subsection_id, user_id, title, content, content_json, image_url, image_urls,
+		INSERT INTO threads (board_id, channel_id, user_id, title, content, content_json, image_url, image_urls,
 		                    attachments, server_domain)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-		RETURNING id, board_id, channel_id, section_id, subsection_id, user_id, title, content, content_json, image_url, image_urls,
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		RETURNING id, board_id, channel_id, user_id, title, content, content_json, image_url, image_urls,
 		          attachments, post_count, server_domain, created_at, updated_at, is_remote
-	`, boardID, channelID, sectionID, subsectionID, userID, req.Title, req.Content, insertContentJSON,
+	`, boardID, channelID, userID, req.Title, req.Content, insertContentJSON,
 		imageURL, imageURLs, req.Attachments, "localhost:8080",
 	).Scan(
-		&thread.ID, &retBoardID, &thread.ChannelID, &retSectionID, &retSubsectionID, &thread.UserID, &thread.Title, &thread.Content, &retContentJSON,
+		&thread.ID, &retBoardID, &thread.ChannelID, &thread.UserID, &thread.Title, &thread.Content, &retContentJSON,
 		&thread.ImageURL, &thread.ImageURLs, &thread.Attachments, &thread.PostCount, &thread.ServerDomain,
 		&thread.CreatedAt, &thread.UpdatedAt, &thread.IsRemote,
 	)
@@ -676,12 +672,6 @@ func (h *RPCHandler) insertThreadAndNotify(userID string, req *models.CreateThre
 	}
 	if retBoardID.Valid {
 		thread.BoardID = retBoardID.String
-	}
-	if retSectionID.Valid {
-		thread.SectionID = &retSectionID.String
-	}
-	if retSubsectionID.Valid {
-		thread.SubsectionID = &retSubsectionID.String
 	}
 	if len(retContentJSON) > 0 {
 		thread.ContentJSON = json.RawMessage(retContentJSON)
@@ -755,7 +745,6 @@ func (h *RPCHandler) insertThreadAndNotify(userID string, req *models.CreateThre
 				"id":         thread.ID,
 				"board_id":   thread.BoardID,
 				"channel_id": thread.ChannelID,
-				"section_id": thread.SectionID,
 				"user_id":    thread.UserID,
 				"title":      thread.Title,
 				"created_at": thread.CreatedAt,

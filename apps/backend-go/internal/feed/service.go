@@ -392,11 +392,9 @@ const threadVisibilitySQL = `(t.board_id IS NULL
     OR b.owner_id::text = $1
     OR EXISTS (SELECT 1 FROM gomosub_memberships gm WHERE gm.board_id = t.board_id AND gm.user_id::text = $1))`
 
-const wallVisibilitySQL = `(p.user_id::text = $1
-    OR (COALESCE(ps.private_profile, false) = false AND COALESCE(ps.private_hide_wall, false) = false)
-    OR EXISTS (SELECT 1 FROM friendships f
-               WHERE (f.user1_id::text = p.user_id::text AND f.user2_id::text = $1)
-                  OR (f.user1_id::text = $1 AND f.user2_id::text = p.user_id::text)))`
+// v2 privacy: shared WallVisibilityClause (owner / wall_visibility audience /
+// blocks). $1 is the viewer id as text (empty for guests).
+var wallVisibilitySQL = privacy.WallVisibilityClause("p.user_id", "ps", "NULLIF($1, '')::uuid")
 
 const candidateColsThread = `t.id::text, COALESCE(t.user_id::text, ''), ''::text, COALESCE(t.board_id::text, ''),
     t.created_at, t.views_count, t.likes_count, t.upvotes_count, t.downvotes_count, t.post_count, 0`
