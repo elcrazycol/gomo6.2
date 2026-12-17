@@ -9,16 +9,16 @@ import (
 	"time"
 )
 
+// TenureMaxLevel covers up to 30 years on the site (level 1 = half a year,
+// level n>=2 = n-1 years). Tenure is the only unbounded series, so the rarity
+// worker enumerates its levels up to this horizon.
+//
 // Rarity is the share of real (non-service) registered accounts that own a
 // badge level — not just the handful of accounts with a recent visit row
 // (visits are only recorded on a couple of pages, so an "active" denominator
 // made a badge owned by every tracked user show as 100% even though other
 // accounts on the site did not own it). System/service accounts (AutoGuy,
 // COALESCE(is_service,false)) are excluded from both numerator and denominator.
-//
-// TenureMaxLevel covers up to 30 years on the site (level 1 = half a year,
-// level n>=2 = n-1 years). Tenure is the only unbounded series, so the rarity
-// worker enumerates its levels up to this horizon.
 const TenureMaxLevel = 31
 
 // RarityLoop recomputes owner percentages immediately once, then every `every`

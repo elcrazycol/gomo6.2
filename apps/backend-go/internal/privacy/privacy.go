@@ -48,20 +48,6 @@ func DefaultSettings() Settings {
 	return Settings{}
 }
 
-// Wall-visibility flags. Both CanViewWall's SELECT and WallVisibilityClause's
-// SQL text reference these columns through the constants below, so a rename
-// touches one place instead of three.
-const (
-	wallPrivateProfileCol  = "private_profile"
-	wallPrivateHideWallCol = "private_hide_wall"
-)
-
-// wallSettingsColumns is the two-flag SELECT fragment of the wall-visibility
-// gate. It mirrors SettingsFlagColumns for the two wall flags, but stays a
-// separate (shorter) fragment because CanViewWall's query shape is
-// load-bearing: the crudengine/routes/websocket tests pin this exact SELECT.
-const wallSettingsColumns = `COALESCE(` + wallPrivateProfileCol + `, false), COALESCE(` + wallPrivateHideWallCol + `, false)`
-
 // GetSettings loads private profile settings for a user.
 func GetSettings(db *sql.DB, userID string) (*Settings, error) {
 	var ps Settings
