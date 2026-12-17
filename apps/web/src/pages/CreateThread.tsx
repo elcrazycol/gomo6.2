@@ -1,7 +1,6 @@
 // Global topic composer. Sections were retired: a topic is a single global
-// feed entry with optional topic tags (trusted dictionary tags coloured, new
-// ones grey pending admin review). The composer is a portal sheet over the
-// content underneath — the feed stays mounted when opened as an overlay.
+// feed entry; topic tags are typed inline as #hashtags inside the post body
+// (with autocomplete from the trusted dictionary) and extracted on publish.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -10,11 +9,10 @@ import { invalidateByPrefix } from "@/integrations/api/queryCache";
 import { toast } from "sonner";
 import type { AttachmentMeta } from "@/utils/mediaUpload";
 import { RichComposer, type RichComposerPayload } from "@/components/composer/RichComposer";
-import { TagInput } from "@/components/tags/TagInput";
 import { countMediaNodes } from "@/components/editor/media/mediaSchema";
 import { Input } from "@/components/ui/input";
 import { entityParam } from "@/utils/entityUrl";
-import type { SelectedTag } from "@/utils/tags";
+import { extractHashtags } from "@/utils/tags";
 
 const DRAFT_PREFIX = "gomo6:topic-draft:";
 
@@ -22,21 +20,19 @@ interface TopicDraft {
   title: string;
   contentJson: unknown;
   attachments: AttachmentMeta[];
-  tags?: SelectedTag[];
 }
 
 const CreateThread = () => {
   const navigate = useNavigate();
   const [title, setTitle] = useState("");
   const [contentJson, setContentJson] = useState<unknown>(null);
-  const [tags, setTags] = useState<SelectedTag[]>([]);
   const [hasMedia, setHasMedia] = useState(false);
   const [restored, setRestored] = useState<TopicDraft | null>(null);
 
   const draftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const draftKey = DRAFT_PREFIX + "new";
 
-  // Restore the autosaved draft (title + body + tags).
+  // Restore the autosaved draft (title + body).
   useEffect(() => {
     try {
       const raw = localStorage.getItem(draftKey);
@@ -46,9 +42,6 @@ const CreateThread = () => {
         setTitle(draft.title || "");
         setContentJson(draft.contentJson ?? null);
         setHasMedia(countMediaNodes(draft.contentJson) > 0);
-        if (Array.isArray(draft.tags)) {
-          setTags(draft.tags.filter((t) => t && typeof t.slug === "string" && typeof t.name === "string"));
-        }
         setRestored({ title: draft.title || "", contentJson: draft.contentJson ?? null, attachments: [] });
       }
     } catch {
@@ -63,7 +56,7 @@ const CreateThread = () => {
       try {
         localStorage.setItem(
           draftKey,
-          JSON.stringify({ title, contentJson, attachments: [], tags } satisfies TopicDraft),
+          JSON.stringify({ title, contentJson, attachments: [] } satisfies TopicDraft),
         );
       } catch {
         // Storage full — publishing still works.
@@ -72,7 +65,7 @@ const CreateThread = () => {
     return () => {
       if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
     };
-  }, [title, contentJson, tags, draftKey]);
+  }, [title, contentJson, draftKey]);
 
   // Closing returns to whatever is underneath: the background page in overlay
   // mode, or the previous entry for a direct visit. A bookmarked /create has
@@ -104,7 +97,7 @@ const CreateThread = () => {
         content_json: json,
         image_urls: imageAttachments.map((a) => a.url),
         attachments: attachments.length ? attachments : null,
-        tags: tags.map((t) => t.name),
+        tags: extractHashtags(text),
       };
 
       const session = await api.auth.getSession();
@@ -149,7 +142,7 @@ const CreateThread = () => {
         toast.error("Ошибка при создании темы");
       }
     },
-    [navigate, title, tags, draftKey],
+    [navigate, title, draftKey],
   );
 
   return (
@@ -158,6 +151,8 @@ const CreateThread = () => {
       testId="topic-composer"
       headerLabel={<span className="text-sm font-semibold">Новая тема</span>}
       placeholder="Текст записи…"
+      escapeDisabled={false}
+      enableTagSuggestions
       initialContentJson={restored?.contentJson ?? contentJson}
       publishDisabled={!title.trim() && !hasMedia}
       onChange={({ json }) => {
@@ -167,7 +162,7 @@ const CreateThread = () => {
       onPublish={handlePublish}
       onClose={handleClose}
     >
-      <div className="shrink-0 space-y-2 px-4 pt-2.5">
+      <div className="shrink-0 px-4 pt-2.5">
         <div>
           <Input
             value={title}
@@ -183,7 +178,6 @@ const CreateThread = () => {
             </div>
           )}
         </div>
-        <TagInput value={tags} onChange={setTags} />
       </div>
     </RichComposer>
   );

@@ -23,25 +23,8 @@ vi.mock("@/utils/mediaUpload", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/utils/mediaUpload")>();
   return { ...actual, uploadAttachments: vi.fn(), uploadEditedDataUrl: vi.fn() };
 });
-
-// Tag dictionary fixture: one trusted tag, one alias → trusted, one blocked.
 vi.mock("@/hooks/useTagsCatalog", () => ({
-  useTagsCatalog: () => ({
-    tags: [
-      { id: "tag-1", slug: "игры", name: "игры" },
-      { id: "tag-2", slug: "музыка", name: "музыка" },
-    ],
-    aliases: [
-      {
-        slug: "гейминг",
-        name: "гейминг",
-        target_id: "tag-1",
-        target_slug: "игры",
-        target_name: "игры",
-      },
-    ],
-    blocked: ["спам"],
-  }),
+  useTagsCatalog: () => ({ tags: [], aliases: [], blocked: [] }),
   invalidateTagsCatalog: vi.fn(),
 }));
 
@@ -102,7 +85,7 @@ const publishPayload = () => {
   return JSON.parse((call![1] as RequestInit).body as string);
 };
 
-describe("CreateThread (global topic with tags)", () => {
+describe("CreateThread (global topic, inline hashtags)", () => {
   beforeAll(async () => {
     const mod = await import("./CreateThread");
     Component = mod.default;
@@ -120,30 +103,25 @@ describe("CreateThread (global topic with tags)", () => {
     });
   });
 
-  it("opens the composer straight away with a tag input and no section picker", async () => {
+  it("opens the composer straight away without a separate tag picker/hint", async () => {
     render(<Component />);
     await waitFor(() => expect(screen.getByPlaceholderText("Заголовок темы")).toBeTruthy());
     expect(screen.getByTestId("topic-composer")).toBeTruthy();
     expect(screen.queryByText("Выберите раздел")).toBeNull();
-    expect(screen.getByLabelText("Добавить тег")).toBeTruthy();
-    // Publishing a topic needs no section — title/body alone is enough.
-    await userEvent.setup().type(screen.getByPlaceholderText("Заголовок темы"), "Тема");
-    await userEvent.setup().type(screen.getByTestId("composer-editor"), "Текст");
-    await waitFor(() =>
-      expect((screen.getByRole("button", { name: "Опубликовать" }) as HTMLButtonElement).disabled).toBe(false),
-    );
+    expect(screen.queryByLabelText("Добавить тег")).toBeNull();
+    expect(screen.queryByText(/До 5 тегов/)).toBeNull();
   });
 
-  it("picks a trusted tag from autocomplete and publishes it", async () => {
+  it("extracts #hashtags from the post body and publishes them as tags", async () => {
     const user = userEvent.setup();
     render(<Component />);
     await waitFor(() => expect(screen.getByPlaceholderText("Заголовок темы")).toBeTruthy());
 
-    await user.type(screen.getByLabelText("Добавить тег"), "игр");
-    await user.click(await screen.findByRole("button", { name: /#игры/ }));
-
     await user.type(screen.getByPlaceholderText("Заголовок темы"), "Моя тема");
-    await user.type(screen.getByTestId("composer-editor"), "Текст темы");
+    await user.type(
+      screen.getByTestId("composer-editor"),
+      "смотри #meme и #Мой_тег, ещё #meme{Enter}",
+    );
     const publish = screen.getByRole("button", { name: "Опубликовать" });
     await waitFor(() => expect((publish as HTMLButtonElement).disabled).toBe(false));
     await user.click(publish);
@@ -151,49 +129,23 @@ describe("CreateThread (global topic with tags)", () => {
     await waitFor(() => {
       const body = publishPayload();
       expect(body.section_id).toBeUndefined();
-      expect(body.subsection_id).toBeUndefined();
-      expect(body.tags).toEqual(["игры"]);
+      expect(body.tags).toEqual(["meme", "Мой_тег"]);
       expect(body.title).toBe("Моя тема");
-      expect(body.content).toBe("Текст темы");
+      expect(body.content).toBe("смотри #meme и #Мой_тег, ещё #meme");
     });
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/thread/topic-1", { replace: true }));
-    expect(localStorage.getItem("gomo6:topic-draft:new")).toBeNull();
   });
 
-  it("creates a grey tag for an unknown word and sends it on publish", async () => {
+  it("publishes with no tags when the body has no hashtags", async () => {
     const user = userEvent.setup();
     render(<Component />);
     await waitFor(() => expect(screen.getByPlaceholderText("Заголовок темы")).toBeTruthy());
-
-    const input = screen.getByLabelText("Добавить тег");
-    await user.type(input, "Мой тег{Enter}");
-    expect(screen.getByText("#Мой тег")).toBeTruthy();
 
     await user.type(screen.getByPlaceholderText("Заголовок темы"), "Тема");
-    await user.type(screen.getByTestId("composer-editor"), "Текст");
+    await user.type(screen.getByTestId("composer-editor"), "Просто текст");
     await user.click(screen.getByRole("button", { name: "Опубликовать" }));
 
-    await waitFor(() => expect(publishPayload().tags).toEqual(["Мой тег"]));
-  });
-
-  it("replaces an alias with its trusted target", async () => {
-    const user = userEvent.setup();
-    render(<Component />);
-    await waitFor(() => expect(screen.getByPlaceholderText("Заголовок темы")).toBeTruthy());
-
-    await user.type(screen.getByLabelText("Добавить тег"), "гейминг{Enter}");
-    expect(screen.getByText("#игры")).toBeTruthy();
-    expect(screen.queryByText("#гейминг")).toBeNull();
-  });
-
-  it("refuses a blocked tag", async () => {
-    const user = userEvent.setup();
-    render(<Component />);
-    await waitFor(() => expect(screen.getByPlaceholderText("Заголовок темы")).toBeTruthy());
-
-    await user.type(screen.getByLabelText("Добавить тег"), "спам{Enter}");
-    expect(mockToast.error).toHaveBeenCalledWith("Этот тег недоступен");
-    expect(screen.queryByText("#спам")).toBeNull();
+    await waitFor(() => expect(publishPayload().tags).toEqual([]));
   });
 
   it("closes back in-app and falls back to the feed on a direct visit", async () => {

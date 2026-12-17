@@ -89,3 +89,27 @@ export const parseTopicTags = (tags: unknown): TopicTag[] => {
   }
   return out;
 };
+
+
+/**
+ * Pull `#hashtags` out of plain post text for the backend `tags` payload.
+ * Matches at start-of-text or after whitespace/opening bracket so URL
+ * fragments (`site/#news`) and e-mail-like tokens are not treated as tags.
+ * Deduped by normalised slug, in order of appearance, capped at the backend
+ * limit of 5.
+ */
+export const extractHashtags = (text: string): string[] => {
+  const re = /(?:^|[\s([{>])#([\p{L}\p{N}_-]+)/gu;
+  const out: string[] = [];
+  const seen = new Set<string>();
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(text)) !== null) {
+    const raw = match[1].replace(/-+$/, "");
+    const slug = normalizeTag(raw);
+    if (!slug || seen.has(slug)) continue;
+    seen.add(slug);
+    out.push(raw);
+    if (out.length >= 5) break;
+  }
+  return out;
+};

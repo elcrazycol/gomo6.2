@@ -26,6 +26,8 @@ import { CustomTabExtension } from "@/components/CustomTabExtension";
 import { CustomEmojiNode } from "@/components/emoji/CustomEmojiNode";
 import { useEmojiData } from "@/contexts/EmojiDataContext";
 import { createCustomEmojiSuggestionExtension } from "@/components/editor/customEmojiSuggestions";
+import { createTagSuggestionsExtension, isTagPopupActive } from "@/components/editor/tagSuggestions";
+import { useTagsCatalog } from "@/hooks/useTagsCatalog";
 import { isSlashPopupActive } from "@/components/editor/slash/slashCommands";
 
 interface GomoRichEditorProps {
@@ -56,6 +58,8 @@ interface GomoRichEditorProps {
   autoFocus?: boolean;
   /** Extra tiptap extensions appended to the default set (e.g. media nodes). */
   extraExtensions?: Extensions;
+  /** Enable inline hashtag autocomplete from the topic-tag dictionary. */
+  enableTagSuggestions?: boolean;
   /** Enable the ProseMirror dropcursor and hand dropped files to onFilesDropped. */
   enableMediaDrop?: boolean;
   /** Files dropped into the editor; `pos` is the drop position (null = unknown). */
@@ -399,6 +403,7 @@ export const GomoRichEditor = forwardRef<GomoRichEditorHandle, GomoRichEditorPro
   toolbarClassName,
   autoFocus = false,
   extraExtensions,
+  enableTagSuggestions = false,
   enableMediaDrop = false,
   onFilesDropped,
   onFilesPasted,
@@ -417,6 +422,9 @@ export const GomoRichEditor = forwardRef<GomoRichEditorHandle, GomoRichEditorPro
   onFilesPastedRef.current = onFilesPasted;
   const onSubmitRef = useRef(onSubmit);
   onSubmitRef.current = onSubmit;
+  const tagsCatalog = useTagsCatalog(enableTagSuggestions);
+  const tagsCatalogRef = useRef(tagsCatalog);
+  tagsCatalogRef.current = tagsCatalog;
   const composerKey = useMemo(() => String(resetKey ?? "stable"), [resetKey]);
   // Start "handled" at the current key: useEditor already applies the initial
   // content at creation, so we only need to reset when resetKey changes.
@@ -464,6 +472,9 @@ export const GomoRichEditor = forwardRef<GomoRichEditorHandle, GomoRichEditorPro
       CustomTabExtension,
       CustomEmojiNode,
       createCustomEmojiSuggestionExtension(() => customEmojiListRef.current),
+      ...(enableTagSuggestions
+        ? [createTagSuggestionsExtension(() => tagsCatalogRef.current)]
+        : []),
       ...(enableTextAlign
         ? [
             TextAlign.configure({
@@ -475,7 +486,7 @@ export const GomoRichEditor = forwardRef<GomoRichEditorHandle, GomoRichEditorPro
         : []),
       ...(extraExtensions ?? []),
     ],
-    [placeholder, maxLength, enableMediaDrop, extraExtensions, enableTextAlign, defaultTextAlign]
+    [placeholder, maxLength, enableMediaDrop, enableTagSuggestions, extraExtensions, enableTextAlign, defaultTextAlign]
   );
 
   const handleChange = useCallback(
@@ -677,6 +688,7 @@ export const GomoRichEditor = forwardRef<GomoRichEditorHandle, GomoRichEditorPro
       if (
         isSlashPopupActive() ||
         isMentionPopupActive() ||
+        isTagPopupActive() ||
         document.querySelector("[data-slash-menu]") !== null ||
         document.querySelector("[data-mention-menu]") !== null
       ) {

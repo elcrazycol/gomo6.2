@@ -499,6 +499,8 @@ interface RichComposerProps {
   escapeDisabled?: boolean;
   /** Reset the editor to empty after a successful publish (wall behaviour). */
   resetOnPublish?: boolean;
+  /** Enable inline #hashtag autocomplete from the tag dictionary. */
+  enableTagSuggestions?: boolean;
   onPublish: (payload: RichComposerPayload) => void | Promise<void>;
   onClose: () => void;
   /** Root test id. */
@@ -549,6 +551,7 @@ export const RichComposer = ({
   publishDisabled = false,
   escapeDisabled = false,
   resetOnPublish = false,
+  enableTagSuggestions = false,
   onPublish,
   onClose,
   testId,
@@ -1304,6 +1307,7 @@ export const RichComposer = ({
                 contentJson={contentJson}
                 legacyContent={initialLegacyContent ?? ""}
                 extraExtensions={editorExtensions}
+                enableTagSuggestions={enableTagSuggestions}
                 enableMediaDrop
                 onFilesDropped={(files, pos) => uploadFiles(files, pos)}
                 onFilesPasted={(files, pos) => uploadFiles(files, pos)}
