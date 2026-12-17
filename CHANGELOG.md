@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.49.0](https://github.com/elcrazycol/gomo6.2/compare/v2.48.0...v2.49.0) (2026-12-17)
+
+
+### Features
+
+* **profile:** profile studio, mentions, emoji redesign and nav polish ([#626](https://github.com/elcrazycol/gomo6.2/issues/626)) ([39cb966](https://github.com/elcrazycol/gomo6.2/commit/39cb966939846c023d5391d12a22363dd78e5e6c))
+
 ## [2.48.0](https://github.com/elcrazycol/gomo6.2/compare/v2.47.0...v2.48.0) (2026-12-15)
 
 
