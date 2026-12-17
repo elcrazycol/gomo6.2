@@ -34,6 +34,7 @@ const WALL_POST_SELECT = `
           updated_at,
           is_pinned,
           pinned_order,
+          views_count,
           author:profiles!author_id (
             username,
             is_anonymous,

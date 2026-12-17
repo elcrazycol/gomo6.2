@@ -11,6 +11,7 @@ import { ProcessedContent } from "@/components/ProcessedContent";
 import { NicknameEmoji } from "@/components/NicknameEmoji";
 import { ReportTrigger } from "@/components/moderation/ReportTrigger";
 import { CommentComposer } from "@/components/comments/CommentComposer";
+import { CommentSortControl, type CommentSort } from "@/components/comments/CommentSortControl";
 import { storageUrl } from "@/utils/storage";
 import { safeDate } from "@/utils/safeDate";
 import { profileUrl } from "@/utils/entityUrl";
@@ -302,6 +303,7 @@ export const WallCommentTree = ({
   const [loading, setLoading] = useState(true);
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [sort, setSort] = useState<CommentSort>("oldest");
 
   const loadComments = useCallback(async () => {
     try {
@@ -430,7 +432,20 @@ export const WallCommentTree = ({
     return byParent;
   }, [comments]);
 
-  const rootComments = tree.get(null) || [];
+  const rootComments = useMemo(() => {
+    const list = [...(tree.get(null) || [])];
+    list.sort((a, b) => {
+      if (sort === "hot") {
+        const diff = (b.likes_count ?? 0) - (a.likes_count ?? 0);
+        if (diff !== 0) return diff;
+        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      }
+      const ta = new Date(a.created_at).getTime();
+      const tb = new Date(b.created_at).getTime();
+      return sort === "newest" ? tb - ta : ta - tb;
+    });
+    return list;
+  }, [tree, sort]);
   const ctx: NodeContext = {
     currentUserId,
     postUserId,
@@ -451,8 +466,14 @@ export const WallCommentTree = ({
           <CommentComposer
             placeholder="Напишите комментарий"
             submitLabel="Отправить"
+            leading={<CommentSortControl value={sort} onChange={setSort} />}
             onSubmit={(text) => addComment(null, text)}
           />
+        </div>
+      )}
+      {!currentUserId && (
+        <div className="flex items-center justify-between pb-1">
+          <CommentSortControl value={sort} onChange={setSort} />
         </div>
       )}
 

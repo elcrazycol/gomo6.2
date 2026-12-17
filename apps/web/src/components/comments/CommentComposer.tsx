@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Loader2, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -8,6 +8,8 @@ interface CommentComposerProps {
   initialText?: string;
   autoFocus?: boolean;
   compact?: boolean;
+  /** Extra controls on the left of the action row (e.g. comment sort). */
+  leading?: ReactNode;
   onCancel?: () => void;
   /** Return false to keep the typed text (failed submit / rejected). */
   onSubmit: (text: string) => Promise<boolean | void> | boolean | void;
@@ -20,6 +22,7 @@ export const CommentComposer = ({
   initialText = "",
   autoFocus = false,
   compact = false,
+  leading,
   onCancel,
   onSubmit,
 }: CommentComposerProps) => {
@@ -55,7 +58,8 @@ export const CommentComposer = ({
         rows={compact ? 2 : 3}
         className="w-full resize-y rounded-lg border border-border/70 bg-background px-3 py-2 text-sm leading-6 text-foreground outline-none placeholder:text-muted-foreground/70 focus:border-primary/50 disabled:opacity-60"
       />
-      <div className="flex items-center justify-end gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        {leading && <div className="mr-auto">{leading}</div>}
         {onCancel && (
           <Button type="button" variant="ghost" size="sm" onClick={onCancel} disabled={busy}>
             Отмена

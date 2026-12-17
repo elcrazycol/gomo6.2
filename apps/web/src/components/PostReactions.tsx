@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { motion, useReducedMotion } from "motion/react";
 import { Link } from "react-router-dom";
-import { Plus, Search, Users } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { EmojiInline } from "@/components/EmojiInline";
 import { UserAvatar } from "@/components/UserAvatar";
@@ -142,6 +142,29 @@ const usePopoverPosition = (
       window.removeEventListener("scroll", update, true);
     };
   }, [open, anchorRef, desiredWidth]);
+  return pos;
+};
+
+const usePopoverPositionForElement = (
+  open: boolean,
+  anchor: HTMLElement | null,
+  desiredWidth: number,
+): PopoverStyle | null => {
+  const [pos, setPos] = useState<PopoverStyle | null>(null);
+  useEffect(() => {
+    if (!open || !anchor) {
+      setPos(null);
+      return;
+    }
+    const update = () => setPos(computePopover(anchor, desiredWidth));
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+    };
+  }, [open, anchor, desiredWidth]);
   return pos;
 };
 
@@ -386,9 +409,10 @@ interface AudiencePanelProps {
   targetId: string;
   position: PopoverStyle;
   panelRef: React.RefObject<HTMLDivElement>;
+  initialChoice?: ReactionChoice | null;
 }
 
-const ReactionDetailsPanel = ({ kind, targetId, position, panelRef }: AudiencePanelProps) => {
+const ReactionDetailsPanel = ({ kind, targetId, position, panelRef, initialChoice }: AudiencePanelProps) => {
   const { t } = useTranslation();
   const [groups, setGroups] = useState<ReactionGroup[] | null>(null);
   const [selected, setSelected] = useState<ReactionChoice | undefined>();
@@ -402,7 +426,11 @@ const ReactionDetailsPanel = ({ kind, targetId, position, panelRef }: AudiencePa
       .then((result) => {
         if (!active) return;
         setGroups(result.reactions);
-        if (result.reactions[0]) setSelected(groupChoice(result.reactions[0]));
+        const wanted = initialChoice
+          ? result.reactions.find((group) => choiceKey(groupChoice(group)) === choiceKey(initialChoice))
+          : undefined;
+        const chosen = wanted ?? result.reactions[0];
+        if (chosen) setSelected(groupChoice(chosen));
       })
       .catch((error) => {
         console.error("Could not load reaction details:", error);
@@ -411,7 +439,7 @@ const ReactionDetailsPanel = ({ kind, targetId, position, panelRef }: AudiencePa
     return () => {
       active = false;
     };
-  }, [kind, targetId]);
+  }, [kind, targetId, initialChoice]);
 
   useEffect(() => {
     if (!selected) return;
@@ -580,6 +608,79 @@ const ReactionDetailsPanel = ({ kind, targetId, position, panelRef }: AudiencePa
   );
 };
 
+const LONG_PRESS_MS = 420;
+
+const ReactionChip = ({
+  mine,
+  baseClass,
+  content,
+  ariaLabel,
+  title,
+  onToggle,
+  onLongPress,
+}: {
+  mine: boolean;
+  baseClass: string;
+  content: React.ReactNode;
+  ariaLabel: string;
+  title: string;
+  onToggle: () => void;
+  onLongPress: (anchor: HTMLElement) => void;
+}) => {
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longFiredRef = useRef(false);
+
+  const clear = () => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+  useEffect(() => clear, []);
+
+  return (
+    <motion.button
+      type="button"
+      whileTap={{ scale: 0.94 }}
+      onPointerDown={(event) => {
+        if (event.button !== 0 && event.pointerType !== "touch") return;
+        clear();
+        longFiredRef.current = false;
+        const anchor = event.currentTarget;
+        timerRef.current = setTimeout(() => {
+          longFiredRef.current = true;
+          onLongPress(anchor);
+          if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+            try { navigator.vibrate?.(10); } catch { /* ignore */ }
+          }
+        }, LONG_PRESS_MS);
+      }}
+      onPointerUp={clear}
+      onPointerCancel={clear}
+      onPointerLeave={clear}
+      onContextMenu={(event) => event.preventDefault()}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (longFiredRef.current) {
+          longFiredRef.current = false;
+          return;
+        }
+        onToggle();
+      }}
+      aria-pressed={mine}
+      aria-label={ariaLabel}
+      title={title}
+      className={cn(
+        baseClass,
+        "hover:border-primary/40 hover:bg-primary/10 hover:text-primary",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+      )}
+    >
+      {content}
+    </motion.button>
+  );
+};
+
 // ─── Public component ───────────────────────────────────────────────────────
 
 interface PostReactionsProps {
@@ -611,12 +712,13 @@ export const PostReactions = memo(function PostReactions({
   const syncingRef = useRef(false);
   const mutationInFlight = useRef(false);
   const plusRef = useRef<HTMLButtonElement>(null);
-  const audienceBtnRef = useRef<HTMLButtonElement>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
   const audiencePanelRef = useRef<HTMLDivElement>(null);
+  const [audienceAnchor, setAudienceAnchor] = useState<HTMLElement | null>(null);
+  const [audienceChoice, setAudienceChoice] = useState<ReactionChoice | null>(null);
 
   const pickerPosition = usePopoverPosition(pickerOpen, plusRef, 348);
-  const audiencePosition = usePopoverPosition(audienceOpen, audienceBtnRef, 300);
+  const audiencePosition = usePopoverPositionForElement(audienceOpen, audienceAnchor, 300);
 
   // Initial load (and reload on identity change). The endpoint is public, so
   // guests see the aggregate chips; my_reaction is null for them.
@@ -653,9 +755,7 @@ export const PostReactions = memo(function PostReactions({
         (pickerOpen &&
           !pickerRef.current?.contains(target) &&
           !plusRef.current?.contains(target)) ||
-        (audienceOpen &&
-          !audiencePanelRef.current?.contains(target) &&
-          !audienceBtnRef.current?.contains(target))
+        (audienceOpen && !audiencePanelRef.current?.contains(target))
       ) {
         setPickerOpen(false);
         setAudienceOpen(false);
@@ -733,7 +833,6 @@ export const PostReactions = memo(function PostReactions({
     [applyReaction],
   );
 
-  const isAuthor = Boolean(currentUserId && postAuthorId && currentUserId === postAuthorId);
   const reactions = summary?.reactions ?? [];
   const loaded = summary !== null;
 
@@ -767,25 +866,21 @@ export const PostReactions = memo(function PostReactions({
           );
         }
         return (
-          <motion.button
+          <ReactionChip
             key={groupKey(group)}
-            type="button"
-            whileTap={reduceMotion ? undefined : { scale: 0.94 }}
-            onClick={(event) => {
-              event.stopPropagation();
-              toggleChip(group);
-            }}
-            aria-pressed={mine}
-            aria-label={t("reactions.reactWith", { emoji: group.emoji })}
+            mine={mine}
+            baseClass={baseClass}
+            content={content}
+            ariaLabel={t("reactions.reactWith", { emoji: group.emoji })}
             title={mine ? t("reactions.removeReaction") : t("reactions.reactWith", { emoji: group.emoji })}
-            className={cn(
-              baseClass,
-              "hover:border-primary/40 hover:bg-primary/10 hover:text-primary",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
-            )}
-          >
-            {content}
-          </motion.button>
+            onToggle={() => toggleChip(group)}
+            onLongPress={(anchor) => {
+              setPickerOpen(false);
+              setAudienceChoice(groupChoice(group));
+              setAudienceAnchor(anchor);
+              setAudienceOpen(true);
+            }}
+          />
         );
       })}
 
@@ -805,32 +900,13 @@ export const PostReactions = memo(function PostReactions({
           aria-haspopup="dialog"
           aria-expanded={pickerOpen}
           className={cn(
-            "inline-flex h-7 items-center gap-1 rounded-full px-2 text-xs font-medium text-muted-foreground transition-colors",
-            "hover:bg-foreground/[0.06] hover:text-primary",
+            "inline-flex h-7 items-center gap-1 rounded-full border border-border/50 px-2 text-xs font-medium text-muted-foreground transition-colors",
+            "hover:border-primary/40 hover:bg-primary/5 hover:text-primary",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
           )}
         >
           <Plus className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden="true" />
           <span>react</span>
-        </button>
-      )}
-
-      {isAuthor && loaded && reactions.length > 0 && (
-        <button
-          ref={audienceBtnRef}
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            setPickerOpen(false);
-            setAudienceOpen((prev) => !prev);
-          }}
-          aria-label={t("reactionSettings.audienceTitle")}
-          aria-haspopup="dialog"
-          aria-expanded={audienceOpen}
-          title={t("reactionSettings.audienceTitle")}
-          className="inline-flex h-7 items-center rounded-full px-1.5 text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
-        >
-          <Users className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
         </button>
       )}
 
@@ -848,12 +924,13 @@ export const PostReactions = memo(function PostReactions({
           panelRef={pickerRef}
         />
       )}
-      {audienceOpen && audiencePosition && (
+      {audienceOpen && audiencePosition && audienceChoice && (
         <ReactionDetailsPanel
           kind={kind}
           targetId={targetId}
           position={audiencePosition}
           panelRef={audiencePanelRef}
+          initialChoice={audienceChoice}
         />
       )}
     </div>

@@ -19,6 +19,7 @@ import { NicknameEmoji } from "@/components/NicknameEmoji";
 import { ReportTrigger } from "@/components/moderation/ReportTrigger";
 import { WallAttachments } from "@/components/WallAttachments";
 import { CommentComposer } from "@/components/comments/CommentComposer";
+import { CommentSortControl, type CommentSort } from "@/components/comments/CommentSortControl";
 import type { AttachmentMeta } from "@/types/forum";
 
 const MAX_DEPTH = 6;
@@ -340,6 +341,7 @@ export const ThreadCommentTree = ({
   const [loading, setLoading] = useState(true);
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [sort, setSort] = useState<CommentSort>("oldest");
   const [likes, setLikes] = useState<Record<string, LikeData>>({});
   const [currentUsername, setCurrentUsername] = useState("");
   const [currentUserColor, setCurrentUserColor] = useState("");
@@ -568,7 +570,20 @@ export const ThreadCommentTree = ({
     return byParent;
   }, [posts]);
 
-  const rootComments = tree.get(null) || [];
+  const rootComments = useMemo(() => {
+    const list = [...(tree.get(null) || [])];
+    list.sort((a, b) => {
+      if (sort === "hot") {
+        const diff = (likes[b.id]?.count ?? 0) - (likes[a.id]?.count ?? 0);
+        if (diff !== 0) return diff;
+        return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      }
+      const ta = new Date(a.created_at).getTime();
+      const tb = new Date(b.created_at).getTime();
+      return sort === "newest" ? tb - ta : ta - tb;
+    });
+    return list;
+  }, [tree, sort, likes]);
   const ctx: NodeContext = {
     currentUserId,
     currentUsername,
@@ -595,8 +610,14 @@ export const ThreadCommentTree = ({
           <CommentComposer
             placeholder="Напишите ответ"
             submitLabel="Ответить"
+            leading={<CommentSortControl value={sort} onChange={setSort} />}
             onSubmit={(text) => addReply(null, text)}
           />
+        </div>
+      )}
+      {!currentUserId && (
+        <div className="mb-2 flex items-center justify-between">
+          <CommentSortControl value={sort} onChange={setSort} />
         </div>
       )}
 
