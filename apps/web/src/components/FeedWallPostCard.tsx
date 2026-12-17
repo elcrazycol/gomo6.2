@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Eye, Forward, LayoutGrid } from "lucide-react";
+import { Forward, LayoutGrid } from "lucide-react";
 import { toast } from "sonner";
 
 import { ProcessedContent } from "@/components/ProcessedContent";
@@ -119,6 +119,7 @@ export const FeedWallPostCard = ({
         trailing={
           currentUserId ? (
             <PostActionsMenu
+              subtle
               triggerTitle="Меню поста"
               onNotInterested={() => void handleNotInterested()}
             />
@@ -177,14 +178,7 @@ export const FeedWallPostCard = ({
           onClick={() => setShareOpen(true)}
         />
         {currentUserId && <FavoriteButton itemType="wall_post" itemId={post.id} />}
-        <div className="ml-auto flex items-center gap-3">
-          <span
-            title="Просмотры"
-            className="inline-flex items-center gap-1 text-xs text-muted-foreground"
-          >
-            <Eye className="h-3.5 w-3.5" />
-            {Number(post.views_count ?? 0)}
-          </span>
+        <div className="ml-auto">
           <VoteButtons
             kind="wall"
             targetId={post.id}

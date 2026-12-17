@@ -466,13 +466,15 @@ export const WallPostCard = ({
           <ActionButton minimal icon={<MessageCircle className="h-4 w-4" />} label="Комментировать" count={commentsCount} active={commentsOpen} loading={commentsOpen && !commentsReady} onClick={handleToggleComments} />
           <ActionButton minimal icon={<Repeat2 className="h-4 w-4" />} label={isReposted ? "Убрать" : "Репост"} count={repostsCount} active={isReposted} disabled={!currentUserId} loading={isReposting} onClick={handleRepostToggle} />
           <ActionButton minimal icon={<Share2 className="h-4 w-4" />} label={t("share.title")} onClick={handleSharePost} />
-          <span
-            title="Просмотры"
-            className="inline-flex items-center gap-1 text-xs text-muted-foreground"
-          >
-            <Eye className="h-3.5 w-3.5" />
-            {Number(post.views_count ?? 0)}
-          </span>
+          {standalone && (
+            <span
+              title="Просмотры"
+              className="inline-flex items-center gap-1 text-xs text-muted-foreground"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              {Number(post.views_count ?? 0)}
+            </span>
+          )}
           {currentUserId && (
             <div className="ml-auto">
               <FavoriteButton itemType="wall_post" itemId={post.id} />

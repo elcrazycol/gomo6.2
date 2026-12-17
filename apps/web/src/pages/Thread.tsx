@@ -40,8 +40,6 @@ import { isFeatureEnabled } from "@/lib/featureFlags";
 import { ActionButton } from "@/components/WallActionButton";
 import { ShareSheet } from "@/components/share/ShareSheet";
 import { ThreadCommentTree } from "@/components/thread/ThreadCommentTree";
-import { TagChips } from "@/components/tags/TagChips";
-import { parseTopicTags } from "@/utils/tags";
 import type { AttachmentMeta } from "@/types/forum";
 import { entityParam } from "@/utils/entityUrl";
 import {
@@ -532,9 +530,6 @@ const Thread = () => {
 
             {/* Title */}
             <h1 className="break-words text-xl sm:text-2xl font-bold leading-snug">{thread.title}</h1>
-
-            {/* Topic tags (trusted = clickable accent, pending = grey non-clickable) */}
-            <TagChips tags={parseTopicTags(tx.tags)} size="md" />
 
             {/* Legacy tags / ephemeral */}
             {tx.tags && (

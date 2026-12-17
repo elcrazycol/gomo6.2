@@ -39,6 +39,8 @@ interface PostActionsMenuProps {
   onToggleBlock?: () => void;
   /** «Не интересно» — feed feedback item when the viewer can hide posts. */
   onNotInterested?: () => void;
+  /** Tiny, near-invisible trigger with no hover bubble (feed cards). */
+  subtle?: boolean;
 }
 
 /**
@@ -62,6 +64,7 @@ export const PostActionsMenu = ({
   blockedByMe = false,
   onToggleBlock,
   onNotInterested,
+  subtle = false,
 }: PostActionsMenuProps) => {
   const [reportOpen, setReportOpen] = useState(false);
   const canReport = Boolean(targetType && targetId);
@@ -77,12 +80,15 @@ export const PostActionsMenu = ({
             variant="ghost"
             size="icon"
             className={cn(
-              "h-9 w-9 rounded-full outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0",
+              subtle
+                ? "h-6 w-6 shrink-0 rounded-md p-0 text-foreground/20 hover:bg-transparent hover:text-foreground/55 active:bg-transparent data-[state=open]:bg-transparent"
+                : "h-9 w-9 rounded-full",
+              "outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0",
               triggerClassName,
             )}
             title={triggerTitle}
           >
-            <MoreVertical className="h-4 w-4" />
+            <MoreVertical className={subtle ? "h-3.5 w-3.5" : "h-4 w-4"} />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align={align}>

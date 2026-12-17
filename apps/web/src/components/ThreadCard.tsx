@@ -17,8 +17,6 @@ import {
   PostCardActions,
   PostSourceChip,
 } from "@/components/post/PostCardChrome";
-import { TagChips } from "@/components/tags/TagChips";
-import { parseTopicTags } from "@/utils/tags";
 import { buildThreadAttachments } from "@/utils/threadAttachments";
 import { MediaAttachmentsProvider } from "@/components/editor/media/mediaViewContext";
 import { docHasMediaNodes, ensureAttachmentIds, getDocCover } from "@/components/editor/media/mediaSchema";
@@ -249,8 +247,6 @@ const ThreadCard = ({
     ? `${boardPrefix}/${boardSlug}/thread/${entityParam(thread)}`
     : `/thread/${entityParam(thread)}`;
 
-  const topicTags = useMemo(() => parseTopicTags(thread.tags), [thread.tags]);
-
   const sourceChip = boardSlug ? (
     <PostSourceChip
       to={`${boardPrefix}/${boardSlug}`}
@@ -287,8 +283,6 @@ const ThreadCard = ({
             </span>
           )}
         </h3>
-
-        {topicTags.length > 0 && <TagChips tags={topicTags} className="mt-0.5" />}
 
         {thread.tags && Object.keys(thread.tags).length > 0 &&
           renderTags(thread.tags as Record<string, string>, 'inline', thread)}

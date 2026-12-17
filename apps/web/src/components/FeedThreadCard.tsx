@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Eye, Forward, Hash } from "lucide-react";
+import { Forward, Hash } from "lucide-react";
 import { toast } from "sonner";
 
 import { VoteButtons } from "@/components/VoteButtons";
@@ -22,11 +22,9 @@ import {
   PostSourceChip,
 } from "@/components/post/PostCardChrome";
 import { renderTags } from "@/components/ThreadCard";
-import { TagChips } from "@/components/tags/TagChips";
 import { PostActionsMenu } from "@/components/PostActionsMenu";
 import { useContentViewTracking } from "@/hooks/usePostViewTracking";
 import { submitNotInterested } from "@/services/feedFeedback";
-import { parseTopicTags } from "@/utils/tags";
 import { buildThreadAttachments } from "@/utils/threadAttachments";
 import { pauseAllInlineMedia } from "@/utils/mediaPlayback";
 import type { LightboxItem } from "@/components/Lightbox";
@@ -154,8 +152,6 @@ export const FeedThreadCard = ({
     navigate(threadPath);
   }, [navigate, threadPath]);
 
-  const topicTags = useMemo(() => parseTopicTags(thread.tags), [thread.tags]);
-
   // Source marker: a g-sub thread shows a link to its board; a global topic has
   // no container (topics are organised by tags, not sections).
   const sourceChip = boardSlug ? (
@@ -183,6 +179,7 @@ export const FeedThreadCard = ({
           trailing={
             currentUserId ? (
               <PostActionsMenu
+                subtle
                 triggerTitle="Меню записи"
                 onNotInterested={() => void handleNotInterested()}
               />
@@ -193,8 +190,6 @@ export const FeedThreadCard = ({
         <h3 className="break-words text-[17px] font-semibold leading-[1.35] tracking-[-0.01em] [text-wrap:balance] sm:text-[19px]">
           {thread.title}
         </h3>
-
-        {topicTags.length > 0 && <TagChips tags={topicTags} className="mt-0.5" />}
 
         {thread.tags && Object.keys(thread.tags).length > 0 &&
           renderTags(thread.tags as Record<string, string>, "inline")}
@@ -245,14 +240,7 @@ export const FeedThreadCard = ({
           onClick={() => setShareOpen(true)}
         />
         {currentUserId && <FavoriteButton itemType="thread" itemId={thread.id} />}
-        <div className="ml-auto flex items-center gap-3">
-          <span
-            title="Просмотры"
-            className="inline-flex items-center gap-1 text-xs text-muted-foreground"
-          >
-            <Eye className="h-3.5 w-3.5" />
-            {thread.views_count ?? 0}
-          </span>
+        <div className="ml-auto">
           <VoteButtons
             targetId={thread.id}
             kind="thread"
