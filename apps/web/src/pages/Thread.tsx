@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { NavigationLink } from "@/components/NavigationLink";
 import { useQueryClient } from "@tanstack/react-query";
@@ -14,7 +14,7 @@ import { useTranslation } from "react-i18next";
 import { safeDate } from "@/utils/safeDate";
 import { Lightbox, type LightboxItem } from "@/components/Lightbox";
 import { UserBadge } from "@/components/UserBadge";
-import { Bell, BellOff, ChevronLeft, Edit3, MessageCircle, Pin, PinOff, Share2, Trash2 } from "lucide-react";
+import { Bell, BellOff, ChevronLeft, Edit3, Eye, MessageCircle, Pin, PinOff, Share2, Trash2 } from "lucide-react";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { PostActionsMenu } from "@/components/PostActionsMenu";
 import { Poll } from "@/components/Poll";
@@ -28,6 +28,8 @@ import { VoteButtons } from "@/components/VoteButtons";
 import { PostReactions } from "@/components/PostReactions";
 import { getCurrentUserMeta } from "@/utils/currentUserMeta";
 import { recordContentView } from "@/utils/viewHistory";
+import { registerThreadView } from "@/hooks/usePostViewTracking";
+import { submitNotInterested } from "@/services/feedFeedback";
 import { GomoRichEditor } from "@/components/GomoRichEditor";
 import type { Thread as ThreadModel } from "@/types/forum";
 import { WallAttachments } from "@/components/WallAttachments";
@@ -51,6 +53,7 @@ interface ThreadWithExtras extends ThreadModel {
   ephemeral_type?: string;
   ephemeral_value?: number;
   custom_message?: string;
+  views_count?: number;
   username?: string;
   display_name?: string | null;
   nickname_emoji_id?: string | null;
@@ -164,9 +167,25 @@ const Thread = () => {
 
   // Record the open in the viewer's «История» (once the id + viewer are known).
   useEffect(() => {
-    if (!resolvedThreadId || !user?.id) return;
-    recordContentView("thread", resolvedThreadId);
+    if (!resolvedThreadId) return;
+    registerThreadView(resolvedThreadId);
+    if (user?.id) recordContentView("thread", resolvedThreadId);
   }, [resolvedThreadId, user?.id]);
+
+  const handleNotInterested = useCallback(async () => {
+    if (!resolvedThreadId) return;
+    const ok = await submitNotInterested("thread", resolvedThreadId);
+    if (!ok) {
+      toast.error("Не удалось скрыть запись");
+      return;
+    }
+    toast.success("Скрыто из рекомендаций");
+    if (typeof window !== "undefined" && window.history.length > 1) {
+      navigate(-1);
+    } else {
+      navigate("/feed", { replace: true });
+    }
+  }, [resolvedThreadId, navigate]);
 
   // Sync the visible post count with the loaded thread + live changes.
   useEffect(() => {
@@ -460,6 +479,7 @@ const Thread = () => {
                   reportLabel="Пожаловаться на запись"
                   reportTargetLabel="на запись"
                   triggerTitle="Меню записи"
+                  onNotInterested={user ? () => void handleNotInterested() : undefined}
                 >
                   {isOwner && (
                     <>
@@ -657,6 +677,13 @@ const Thread = () => {
                 disabled={!user}
                 onClick={() => setShareOpen(true)}
               />
+              <span
+                title="Просмотры"
+                className="ml-auto inline-flex items-center gap-1.5 text-xs text-muted-foreground"
+              >
+                <Eye className="h-4 w-4" />
+                {tx?.views_count ?? thread.views_count ?? 0}
+              </span>
             </div>
             <PostReactions
               kind="thread"

@@ -300,6 +300,24 @@ export const ThreadFeed = ({
   // A wall post deleted elsewhere (owner's wall, another tab) must leave an
   // already-mounted feed at once — not on the next refetch. Threads have no
   // delete broadcast, so this covers the wall-post half of the unified feed.
+  // «Не интересно»: the card dispatches this after recording feedback so the
+  // item disappears from the mounted feed (and from the session cache) at once.
+  useEffect(() => {
+    const onHidden = (event: Event) => {
+      const detail = (event as CustomEvent<{ item_type?: string; item_id?: string }>).detail;
+      if (!detail?.item_id || !detail?.item_type) return;
+      const nextItems = itemsRef.current.filter(
+        (item) => !(item.item_type === detail.item_type && item.item_id === detail.item_id),
+      );
+      if (nextItems.length === itemsRef.current.length) return;
+      itemsRef.current = nextItems;
+      setItems(nextItems);
+      writeFeedPageCache(currentUserId, limit, nextItems.slice(0, limit), hasMoreRef.current);
+    };
+    window.addEventListener("feed:not-interested", onHidden);
+    return () => window.removeEventListener("feed:not-interested", onHidden);
+  }, [currentUserId, limit]);
+
   useEffect(() => {
     const unsubscribe = wsService.on("delete_wall_post", (message) => {
       if (!message.data) return;

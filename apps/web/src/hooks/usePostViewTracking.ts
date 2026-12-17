@@ -1,32 +1,27 @@
 import { useEffect, useRef } from "react";
 
 /**
- * Wall-post view tracking.
+ * View tracking for threads and wall posts.
  *
- * A "view" is counted the moment a post card actually becomes visible in the
- * viewport (the user's eyes "saw" it). The server dedupes per unique visitor
+ * A "view" is counted when a card becomes substantially visible in the viewport
+ * (or when a thread page is opened). The server dedupes per unique visitor
  * (user id for authenticated callers, a persistent anonymous browser key for
- * guests), so this module only needs to dedupe *within one session* to avoid
- * re-firing for cards the user scrolls past several times.
+ * guests), so this module only needs session-level dedupe to avoid re-firing.
  *
- * Views are batched: cards report into a module-level queue that flushes to
- * POST /api/rpc/record_wall_views after a short debounce (or when the batch
- * grows large), so a 20-post wall costs ONE request, not 20.
+ * Views are batched per content type and flushed to
+ * POST /api/rpc/record_wall_views / record_thread_views after a short debounce.
  */
+
+export type ViewContentKind = "wall_post" | "thread";
 
 const ANON_VIEWER_KEY_STORAGE = "gomo6_anon_viewer_key";
 const FLUSH_DELAY_MS = 2000;
 const BATCH_LIMIT = 25;
 
-/** Post ids already counted in this session (module-level, across cards). */
-const viewedPostIds = new Set<string>();
-let pendingPostIds: string[] = [];
+const viewedKeys = new Set<string>();
+const pending: Record<ViewContentKind, string[]> = { wall_post: [], thread: [] };
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
-/**
- * Persistent anonymous-browser id. Guests cannot be attributed to a person, so
- * the server dedupes their views by this key (one view per browser per post).
- */
 export const getAnonymousViewerKey = (): string => {
   try {
     let key = window.localStorage.getItem(ANON_VIEWER_KEY_STORAGE);
@@ -40,17 +35,19 @@ export const getAnonymousViewerKey = (): string => {
   }
 };
 
-/** Sends the queued post ids to the backend (fire-and-forget, keepalive). */
-export const flushWallViews = (): void => {
-  flushTimer = null;
-  if (pendingPostIds.length === 0) return;
-  const ids = pendingPostIds;
-  pendingPostIds = [];
+const sendBatch = (kind: ViewContentKind, ids: string[]): void => {
+  if (ids.length === 0) return;
+  const endpoint =
+    kind === "thread" ? "/api/rpc/record_thread_views" : "/api/rpc/record_wall_views";
+  const payload =
+    kind === "thread"
+      ? { thread_ids: ids, viewer_key: getAnonymousViewerKey() }
+      : { post_ids: ids, viewer_key: getAnonymousViewerKey() };
   try {
-    fetch("/api/rpc/record_wall_views", {
+    fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ post_ids: ids, viewer_key: getAnonymousViewerKey() }),
+      body: JSON.stringify(payload),
       keepalive: true,
     }).catch(() => {
       // Best-effort analytics — never surface errors to the user.
@@ -60,50 +57,73 @@ export const flushWallViews = (): void => {
   }
 };
 
+export const flushContentView = (kind?: ViewContentKind): void => {
+  flushTimer = null;
+  const kinds: ViewContentKind[] = kind ? [kind] : ["wall_post", "thread"];
+  for (const k of kinds) {
+    if (pending[k].length === 0) continue;
+    const ids = pending[k];
+    pending[k] = [];
+    sendBatch(k, ids);
+  }
+};
+
+/** Back-compat alias. */
+export const flushWallViews = (): void => flushContentView();
+
 const scheduleFlush = (): void => {
-  if (pendingPostIds.length >= BATCH_LIMIT) {
+  const totalPending = pending.wall_post.length + pending.thread.length;
+  if (totalPending >= BATCH_LIMIT) {
     if (flushTimer) {
       clearTimeout(flushTimer);
       flushTimer = null;
     }
-    flushWallViews();
+    flushContentView();
     return;
   }
   if (flushTimer) return;
-  flushTimer = setTimeout(flushWallViews, FLUSH_DELAY_MS);
+  flushTimer = setTimeout(() => flushContentView(), FLUSH_DELAY_MS);
 };
 
-/** Marks a post as viewed (session dedup) and queues it for the next flush. */
-export const registerWallPostView = (postId: string): void => {
-  if (!postId || viewedPostIds.has(postId)) return;
-  viewedPostIds.add(postId);
-  pendingPostIds.push(postId);
+/** Marks a thread/wall post as viewed (session dedupe) and queues it. */
+export const registerContentView = (kind: ViewContentKind, id: string): void => {
+  if (!id) return;
+  const key = `${kind}:${id}`;
+  if (viewedKeys.has(key)) return;
+  viewedKeys.add(key);
+  pending[kind].push(id);
   scheduleFlush();
 };
 
-// Flush whatever is still queued when the tab goes away — otherwise a quick
-// visit that ends before the debounce fires would never report its views.
+export const registerWallPostView = (postId: string): void =>
+  registerContentView("wall_post", postId);
+export const registerThreadView = (threadId: string): void =>
+  registerContentView("thread", threadId);
+
 if (typeof window !== "undefined") {
   window.addEventListener("pagehide", () => {
     if (flushTimer) {
       clearTimeout(flushTimer);
       flushTimer = null;
     }
-    flushWallViews();
+    flushContentView();
   });
 }
 
 /**
- * Attaches view tracking to one post card. Returns a ref to put on the card's
- * root element; the hook observes it and reports the post as viewed once the
- * card is at least ~a third visible.
+ * Attaches view tracking to one card. Returns a ref to put on the card's root;
+ * the hook reports the item as viewed once at least ~30% is visible.
  */
-export const usePostViewTracking = (postId?: string | null, enabled = true) => {
+export const useContentViewTracking = (
+  kind: ViewContentKind,
+  id?: string | null,
+  enabled = true,
+) => {
   const ref = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!enabled || !postId) return;
-    if (viewedPostIds.has(postId)) return;
+    if (!enabled || !id) return;
+    if (viewedKeys.has(`${kind}:${id}`)) return;
     const el = ref.current;
     if (!el || typeof IntersectionObserver === "undefined") return;
 
@@ -111,19 +131,21 @@ export const usePostViewTracking = (postId?: string | null, enabled = true) => {
       (entries) => {
         for (const entry of entries) {
           if (entry.isIntersecting) {
-            registerWallPostView(postId);
+            registerContentView(kind, id);
             observer.disconnect();
             break;
           }
         }
       },
-      // "Eyes saw it": the card must be substantially inside the viewport, not
-      // just grazed at the edge while scrolling fast.
-      { threshold: 0.3 }
+      { threshold: 0.3 },
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [postId, enabled]);
+  }, [kind, id, enabled]);
 
   return ref;
 };
+
+/** Wall-post wrapper kept for existing call sites. */
+export const usePostViewTracking = (postId?: string | null, enabled = true) =>
+  useContentViewTracking("wall_post", postId, enabled);

@@ -22,6 +22,7 @@ export interface ThreadApiRow {
   user_id: string | null;
   board_id?: string | null;
   post_count?: number | null;
+  views_count?: number | null;
   tags?: Record<string, unknown> | null;
   username?: string | null;
   display_name?: string | null;
@@ -49,6 +50,7 @@ export const toFeedThread = (row: ThreadApiRow): FeedThread => ({
   user_id: row.user_id,
   board_id: row.board_id ?? "",
   post_count: row.post_count ?? 0,
+  views_count: row.views_count ?? undefined,
   tags: row.tags ?? undefined,
   profiles: {
     username: row.username || "Аноним",
@@ -132,6 +134,7 @@ export const feedItemToThread = (item: FeedShapedItem): FeedThread => ({
   user_id: item.author_id ?? null,
   board_id: item.board_id ?? "",
   post_count: item.post_count ?? 0,
+  views_count: item.views_count,
   tags: item.tags ?? undefined,
   profiles: item.author
     ? {

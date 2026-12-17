@@ -255,6 +255,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	searchHandler := handlers.NewSearchHandler(db)
 	searchHandler.SetSearchService(searchService)
 	feedHandler := handlers.NewFeedHandler(db)
+	feedHandler.SetRedis(redis)
 	historyHandler := handlers.NewHistoryHandler(db)
 	favoritesHandler := handlers.NewFavoritesHandler(db)
 	randomHandler := handlers.NewRandomHandler(db, redis)
@@ -708,6 +709,10 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			protected.GET("/favorites/ids", favoritesHandler.GetFavoriteIds)
 			protected.DELETE("/favorites/:itemType/:itemId", favoritesHandler.RemoveFavorite)
 
+			// Feed feedback («не интересно») + profile visits (ranking signals).
+			protected.POST("/feed/feedback", feedHandler.SubmitFeedback)
+			protected.POST("/profiles/:id/view", feedHandler.RecordProfileView)
+
 			// Quests: full-session opens (credited at once) + idempotent claims, self only.
 			protected.POST("/quests/claim", questsHandler.Claim)
 			protected.POST("/quests/reconcile", questsHandler.Reconcile)
@@ -1031,6 +1036,8 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		// Wall-post views (public — guests scroll walls too; the handler
 		// dedupes per viewer and gates private walls itself)
 		rpc.POST("/record_wall_views", rpcHandler.RecordWallViews)
+		// Thread views (same public/unique-visitor contract as wall views)
+		rpc.POST("/record_thread_views", rpcHandler.RecordThreadViews)
 
 		// Protected RPC functions
 		protected := rpc.Group("")

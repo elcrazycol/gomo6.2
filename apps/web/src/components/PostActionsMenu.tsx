@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import { BadgeCheck, Ban, Flag, MoreVertical, ShieldCheck } from "lucide-react";
+import { BadgeCheck, Ban, EyeOff, Flag, MoreVertical, ShieldCheck } from "lucide-react";
 
 import {
   DropdownMenu,
@@ -37,6 +37,8 @@ interface PostActionsMenuProps {
   blockedByMe?: boolean;
   /** Renders a block/unblock item above the report item when provided. */
   onToggleBlock?: () => void;
+  /** «Не интересно» — feed feedback item when the viewer can hide posts. */
+  onNotInterested?: () => void;
 }
 
 /**
@@ -59,12 +61,13 @@ export const PostActionsMenu = ({
   triggerClassName,
   blockedByMe = false,
   onToggleBlock,
+  onNotInterested,
 }: PostActionsMenuProps) => {
   const [reportOpen, setReportOpen] = useState(false);
   const canReport = Boolean(targetType && targetId);
   const alreadyReported = useIsReported(targetType ?? "", targetId ?? "");
 
-  if (!canReport && !children && !onToggleBlock) return null;
+  if (!canReport && !children && !onToggleBlock && !onNotInterested) return null;
 
   return (
     <>
@@ -98,7 +101,17 @@ export const PostActionsMenu = ({
             </DropdownMenuItem>
           )}
           {children}
-          {(children || onToggleBlock) && canReport && <DropdownMenuSeparator />}
+          {onNotInterested && (
+            <DropdownMenuItem
+              onClick={onNotInterested}
+              className="text-muted-foreground focus:bg-muted/60 focus:text-foreground"
+              title="Не интересно"
+            >
+              <EyeOff className="h-4 w-4" />
+              Не интересно
+            </DropdownMenuItem>
+          )}
+          {(children || onToggleBlock || onNotInterested) && canReport && <DropdownMenuSeparator />}
           {canReport &&
             (alreadyReported ? (
               <DropdownMenuItem

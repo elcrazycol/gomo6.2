@@ -2054,7 +2054,7 @@ describe("ProfileWall", () => {
 
   // ─── WallPostCard: no management menu for other users in the list ───────────
 
-  it("shows no three-dots menu to non-author non-owner users in the wall list", async () => {
+  it("shows a not-interested-only three-dots menu to non-author non-owner users in the wall list", async () => {
     setupApiMocks({
       posts: [createMockPost()], // author_id: "author-1", user_id: "profile-user-1"
     });
@@ -2073,10 +2073,15 @@ describe("ProfileWall", () => {
       expect(screen.getByText("Hello wall!")).toBeInTheDocument();
     });
 
-    // Reporting lives on the opened post page, so a stranger browsing the wall
-    // list gets no menu (no pin/edit/delete, no report).
-    expect(screen.queryByTitle("Меню поста")).not.toBeInTheDocument();
+    // A signed-in stranger gets the menu for «Не интересно» only; reporting,
+    // pinning, editing and deleting live on the opened post / for the owner.
+    const menu = screen.getByTitle("Меню поста");
+    await userEvent.click(menu);
+    await waitFor(() => {
+      expect(screen.getByText("Не интересно")).toBeInTheDocument();
+    });
     expect(screen.queryByTitle("Пожаловаться")).not.toBeInTheDocument();
+    expect(screen.queryByTitle("Редактировать")).not.toBeInTheDocument();
   });
 
   // ─── ProfileWall: infinite scroll pagination ────────────────────────────────

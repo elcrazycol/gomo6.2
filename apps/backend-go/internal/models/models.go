@@ -180,6 +180,7 @@ type ThreadWithBoards struct {
 	Attachments     JSONB           `json:"attachments" db:"attachments"` // Added for full attachment support
 	Tags            json.RawMessage `json:"tags" db:"tags"`
 	PostCount       int             `json:"post_count" db:"post_count"`
+	ViewsCount      int64           `json:"views_count" db:"views_count"`
 	ServerDomain    string          `json:"server_domain" db:"server_domain"`
 	CreatedAt       time.Time       `json:"created_at" db:"created_at"`
 	UpdatedAt       time.Time       `json:"updated_at" db:"updated_at"`

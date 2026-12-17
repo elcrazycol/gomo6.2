@@ -18,6 +18,7 @@ export interface Thread {
   content: string;
   created_at: string;
   user_id: string | null;
+  views_count?: number;
   custom_message?: string | null;
   image_url: string | null;
   image_urls?: string[] | null;

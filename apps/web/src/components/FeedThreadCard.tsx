@@ -1,7 +1,8 @@
 import { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Forward, Hash } from "lucide-react";
+import { Eye, Forward, Hash } from "lucide-react";
+import { toast } from "sonner";
 
 import { VoteButtons } from "@/components/VoteButtons";
 import { ProcessedContent } from "@/components/ProcessedContent";
@@ -22,6 +23,9 @@ import {
 } from "@/components/post/PostCardChrome";
 import { renderTags } from "@/components/ThreadCard";
 import { TagChips } from "@/components/tags/TagChips";
+import { PostActionsMenu } from "@/components/PostActionsMenu";
+import { useContentViewTracking } from "@/hooks/usePostViewTracking";
+import { submitNotInterested } from "@/services/feedFeedback";
 import { parseTopicTags } from "@/utils/tags";
 import { buildThreadAttachments } from "@/utils/threadAttachments";
 import { pauseAllInlineMedia } from "@/utils/mediaPlayback";
@@ -47,6 +51,7 @@ export interface FeedThread {
   user_id: string | null;
   board_id: string;
   post_count: number;
+  views_count?: number;
   tags?: Record<string, unknown>;
   profiles: {
     username: string;
@@ -108,6 +113,7 @@ export const FeedThreadCard = ({
 }: FeedThreadCardProps) => {
   const navigate = useNavigate();
   const { t } = useTranslation();
+  const viewTrackingRef = useContentViewTracking("thread", thread.id);
   const attachments = useMemo(() => ensureAttachmentIds(buildThreadAttachments(thread)), [thread]);
   // Inline media is the new presentation; legacy threads keep the bottom gallery.
   const hasMediaNodes = useMemo(() => docHasMediaNodes(thread.content_json), [thread.content_json]);
@@ -127,6 +133,20 @@ export const FeedThreadCard = ({
     : `${boardPrefix}/${boardSlug}/thread/${entityParam(thread)}`;
 
   const [shareOpen, setShareOpen] = useState(false);
+
+  const handleNotInterested = useCallback(async () => {
+    const ok = await submitNotInterested("thread", thread.id);
+    if (!ok) {
+      toast.error("Не удалось скрыть запись");
+      return;
+    }
+    toast.success("Скрыто из рекомендаций");
+    window.dispatchEvent(
+      new CustomEvent("feed:not-interested", {
+        detail: { item_type: "thread", item_id: thread.id },
+      }),
+    );
+  }, [thread.id]);
 
   const handleOpenThread = useCallback(() => {
     // Stop any inline clip playing on the feed before leaving for the thread.
@@ -148,7 +168,7 @@ export const FeedThreadCard = ({
 
   return (
     <>
-    <PostCardShell onOpen={handleOpenThread}>
+    <PostCardShell ref={viewTrackingRef} onOpen={handleOpenThread}>
       <PostCardHeading>
         <PostCardHeader
           userId={thread.user_id}
@@ -160,6 +180,14 @@ export const FeedThreadCard = ({
           avatarUrl={thread.profiles?.avatar_url}
           createdAt={thread.created_at}
           chips={sourceChip}
+          trailing={
+            currentUserId ? (
+              <PostActionsMenu
+                triggerTitle="Меню записи"
+                onNotInterested={() => void handleNotInterested()}
+              />
+            ) : undefined
+          }
         />
 
         <h3 className="break-words text-[17px] font-semibold leading-[1.35] tracking-[-0.01em] [text-wrap:balance] sm:text-[19px]">
@@ -217,7 +245,14 @@ export const FeedThreadCard = ({
           onClick={() => setShareOpen(true)}
         />
         {currentUserId && <FavoriteButton itemType="thread" itemId={thread.id} />}
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-3">
+          <span
+            title="Просмотры"
+            className="inline-flex items-center gap-1 text-xs text-muted-foreground"
+          >
+            <Eye className="h-3.5 w-3.5" />
+            {thread.views_count ?? 0}
+          </span>
           <VoteButtons
             targetId={thread.id}
             kind="thread"

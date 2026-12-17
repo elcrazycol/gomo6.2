@@ -73,7 +73,16 @@ export const displayTag = (raw: string): string => {
 /** Extract topic tags out of the legacy threads.tags JSONB object. */
 export const parseTopicTags = (tags: unknown): TopicTag[] => {
   if (!tags || typeof tags !== "object") return [];
-  const raw = (tags as { topic_tags?: unknown }).topic_tags;
+  // Defensive: older rows stored `[] || {"topic_tags": ...}` as a JSON array
+  // wrapper; unwrap it as well as the normal object shape.
+  const wrap = tags as { topic_tags?: unknown };
+  const raw = Array.isArray(tags)
+    ? (tags as Array<{ topic_tags?: unknown }>).flatMap((item) =>
+        item && typeof item === "object" && Array.isArray(item.topic_tags) ? item.topic_tags : [],
+      )
+    : Array.isArray(wrap.topic_tags)
+      ? wrap.topic_tags
+      : [];
   if (!Array.isArray(raw)) return [];
   const out: TopicTag[] = [];
   for (const item of raw) {

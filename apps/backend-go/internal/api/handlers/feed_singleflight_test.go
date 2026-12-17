@@ -81,14 +81,14 @@ func TestFeedFlightKey_VariesByViewerAndCursor(t *testing.T) {
 	sort := 1792790394.5
 	id := "thread-1"
 
-	base := feedFlightKey("u1", 20, &since, &sort, &id)
-	if feedFlightKey("u1", 20, &since, &sort, &id) != base {
+	base := feedFlightKey("u1", 20, &since, &sort, id)
+	if feedFlightKey("u1", 20, &since, &sort, id) != base {
 		t.Fatal("identical params must produce an identical key")
 	}
-	otherViewer := feedFlightKey("u2", 20, &since, &sort, &id)
-	otherLimit := feedFlightKey("u1", 10, &since, &sort, &id)
-	otherCursor := feedFlightKey("u1", 20, &since, &sort, nil)
-	anon := feedFlightKey(nil, 20, nil, nil, nil)
+	otherViewer := feedFlightKey("u2", 20, &since, &sort, id)
+	otherLimit := feedFlightKey("u1", 10, &since, &sort, id)
+	otherCursor := feedFlightKey("u1", 20, &since, &sort, "other-id")
+	anon := feedFlightKey("", 20, nil, nil, "")
 	for name, k := range map[string]string{
 		"viewer": otherViewer, "limit": otherLimit, "cursor": otherCursor, "anon": anon,
 	} {

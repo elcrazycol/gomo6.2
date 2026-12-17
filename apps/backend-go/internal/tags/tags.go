@@ -196,7 +196,8 @@ func RefreshThreadCaches(db execer, threadIDs []string) error {
 	}
 	query := `
 		UPDATE threads t
-		SET tags = COALESCE(t.tags, '{}'::jsonb) || jsonb_build_object('topic_tags', COALESCE((
+		SET tags = COALESCE(CASE WHEN jsonb_typeof(t.tags) = 'object' THEN t.tags ELSE '{}'::jsonb END, '{}'::jsonb)
+		        || jsonb_build_object('topic_tags', COALESCE((
 			SELECT jsonb_agg(jsonb_build_object(
 				'id', tg.id, 'slug', tg.slug, 'name', tg.name, 'status', tg.status
 			) ORDER BY tt.created_at, tg.name)

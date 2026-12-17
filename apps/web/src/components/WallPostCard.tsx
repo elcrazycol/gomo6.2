@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { api } from "@/integrations/api/compat";
 import { toast } from "sonner";
 import {
-  Edit3, LayoutGrid, Loader2, MessageCircle, Pin, PinOff,
+  Edit3, Eye, LayoutGrid, Loader2, MessageCircle, Pin, PinOff,
   Repeat2, Share2, Trash2,
 } from "lucide-react";
 
@@ -49,6 +49,7 @@ import { pauseAllInlineMedia } from "@/utils/mediaPlayback";
 import { needsPostTeaser } from "@/utils/postTeaser";
 import { COMMENTS_TARGET_FRACTION, shouldScrollToComments, smoothScrollToElement } from "@/utils/smoothScroll";
 import { usePostViewTracking } from "@/hooks/usePostViewTracking";
+import { submitNotInterested } from "@/services/feedFeedback";
 
 interface WallPostCardProps {
   post: WallPost;
@@ -107,6 +108,14 @@ export const WallPostCard = ({
   // Reports the post as viewed once the card becomes visible in the viewport
   // (server dedupes per unique visitor — see usePostViewTracking).
   const viewTrackingRef = usePostViewTracking(post.id);
+  const handleNotInterested = useCallback(async () => {
+    const ok = await submitNotInterested("wall_post", post.id);
+    if (!ok) {
+      toast.error("Не удалось скрыть запись");
+      return;
+    }
+    toast.success("Скрыто из рекомендаций");
+  }, [post.id]);
   const canManage = currentUserId === post.author_id || currentUserId === post.user_id;
   const [commentsCount, setCommentsCount] = useState(post.comments_count ?? 0);
   const [repostsCount, setRepostsCount] = useState(post.reposts_count ?? 0);
@@ -355,13 +364,14 @@ export const WallPostCard = ({
                wall lists only the owner/author sees their management items
                (pin/edit/delete) — reporting happens on the opened post, so
                visitors in list context get no menu at all. */
-            (standalone || canManage) ? (
+            (standalone || canManage || Boolean(currentUserId)) ? (
               <PostActionsMenu
                 targetType="wall_post"
                 targetId={standalone ? post.id : undefined}
                 reportLabel="Пожаловаться на запись"
                 reportTargetLabel="на запись"
                 triggerTitle="Меню поста"
+                onNotInterested={currentUserId ? () => void handleNotInterested() : undefined}
               >
                 {currentUserId === post.user_id && (
                   <DropdownMenuItem
@@ -456,6 +466,13 @@ export const WallPostCard = ({
           <ActionButton minimal icon={<MessageCircle className="h-4 w-4" />} label="Комментировать" count={commentsCount} active={commentsOpen} loading={commentsOpen && !commentsReady} onClick={handleToggleComments} />
           <ActionButton minimal icon={<Repeat2 className="h-4 w-4" />} label={isReposted ? "Убрать" : "Репост"} count={repostsCount} active={isReposted} disabled={!currentUserId} loading={isReposting} onClick={handleRepostToggle} />
           <ActionButton minimal icon={<Share2 className="h-4 w-4" />} label={t("share.title")} onClick={handleSharePost} />
+          <span
+            title="Просмотры"
+            className="inline-flex items-center gap-1 text-xs text-muted-foreground"
+          >
+            <Eye className="h-3.5 w-3.5" />
+            {Number(post.views_count ?? 0)}
+          </span>
           {currentUserId && (
             <div className="ml-auto">
               <FavoriteButton itemType="wall_post" itemId={post.id} />

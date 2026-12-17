@@ -1,7 +1,8 @@
 import { useCallback, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Forward, LayoutGrid } from "lucide-react";
+import { Eye, Forward, LayoutGrid } from "lucide-react";
+import { toast } from "sonner";
 
 import { ProcessedContent } from "@/components/ProcessedContent";
 import { WallAttachments } from "@/components/WallAttachments";
@@ -24,6 +25,8 @@ import { needsPostTeaser } from "@/utils/postTeaser";
 import { PostTeaser } from "@/components/wall/PostTeaser";
 import { PostCover } from "@/components/wall/PostCover";
 import { usePostViewTracking } from "@/hooks/usePostViewTracking";
+import { PostActionsMenu } from "@/components/PostActionsMenu";
+import { submitNotInterested } from "@/services/feedFeedback";
 import {
   type WallPost,
   normalizeAttachments,
@@ -73,6 +76,20 @@ export const FeedWallPostCard = ({
 
   const [shareOpen, setShareOpen] = useState(false);
 
+  const handleNotInterested = useCallback(async () => {
+    const ok = await submitNotInterested("wall_post", post.id);
+    if (!ok) {
+      toast.error("Не удалось скрыть запись");
+      return;
+    }
+    toast.success("Скрыто из рекомендаций");
+    window.dispatchEvent(
+      new CustomEvent("feed:not-interested", {
+        detail: { item_type: "wall_post", item_id: post.id },
+      }),
+    );
+  }, [post.id]);
+
   const handleOpenPost = useCallback(() => {
     // The post opens as an overlay over the feed; stop any inline clip that is
     // playing underneath so it does not keep running behind the post page.
@@ -99,6 +116,14 @@ export const FeedWallPostCard = ({
         avatarUrl={post.author.avatar_url}
         createdAt={post.created_at}
         chips={<PostSourceChip icon={<LayoutGrid className="shrink-0 text-primary" />} label="Стена" />}
+        trailing={
+          currentUserId ? (
+            <PostActionsMenu
+              triggerTitle="Меню поста"
+              onNotInterested={() => void handleNotInterested()}
+            />
+          ) : undefined
+        }
       />
 
       <MediaAttachmentsProvider
@@ -152,7 +177,14 @@ export const FeedWallPostCard = ({
           onClick={() => setShareOpen(true)}
         />
         {currentUserId && <FavoriteButton itemType="wall_post" itemId={post.id} />}
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-3">
+          <span
+            title="Просмотры"
+            className="inline-flex items-center gap-1 text-xs text-muted-foreground"
+          >
+            <Eye className="h-3.5 w-3.5" />
+            {Number(post.views_count ?? 0)}
+          </span>
           <VoteButtons
             kind="wall"
             targetId={post.id}

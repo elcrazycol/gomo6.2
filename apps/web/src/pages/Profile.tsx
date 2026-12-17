@@ -3,6 +3,7 @@ import { useParams, useNavigate, useLocation, useNavigationType } from "react-ro
 import { ArrowDown, Edit2, ImagePlus, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { api } from "@/integrations/api/compat";
+import { apiClient } from "@/integrations/api/client";
 import { storageUrl } from "@/utils/storage";
 import { Button } from "@/components/ui/button";
 import { PentagramLoader } from "@/components/PentagramLoader";
@@ -109,6 +110,20 @@ const Profile = () => {
   const [isModerator, setIsModerator] = useState(false);
   const [currentUserUsername, setCurrentUserUsername] = useState("");
   const [currentUserColor, setCurrentUserColor] = useState("");
+  // Record a profile visit once per profile/viewer — strong author-interest
+  // signal for the feed recommendations.
+  const recordedProfileViewRef = useRef<string | null>(null);
+  useEffect(() => {
+    const profileID = profile?.id;
+    const viewerID = currentUser?.id;
+    if (!profileID || !viewerID || profileID === viewerID) return;
+    const key = `${viewerID}:${profileID}`;
+    if (recordedProfileViewRef.current === key) return;
+    recordedProfileViewRef.current = key;
+    void apiClient
+      .rawRequest(`/api/v1/profiles/${encodeURIComponent(profileID)}/view`, { method: "POST" })
+      .catch(() => {});
+  }, [profile?.id, currentUser?.id]);
   const [customization, setCustomization] = useState<ProfileCustomization | null>(null);
   const [nicknameEmojiId, setNicknameEmojiId] = useState<string | null>(null);
   const [showLastSeen, setShowLastSeen] = useState(true);

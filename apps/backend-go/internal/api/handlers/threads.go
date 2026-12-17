@@ -148,7 +148,7 @@ func (h *ThreadsHandler) GetThreads(c *gin.Context) {
 		       u.username, u.public_id AS user_public_id, u.avatar_url, u.is_anonymous, u.display_name, u.nickname_emoji_id,
 		       b.slug as board_slug, b.name as board_name, COALESCE(b.is_gomosub, false) as board_is_gomosub, COALESCE(b.is_rules_board, false) as board_is_rules_board,
 		       s.slug as section_slug, s.name as section_name, s.icon as section_icon, COALESCE(s.is_nsfw, false) as section_is_nsfw,
-		       ss.slug as subsection_slug, ss.name as subsection_name
+		       ss.slug as subsection_slug, ss.name as subsection_name, t.views_count
 		FROM threads t
 		LEFT JOIN users u ON t.user_id = u.id
 		LEFT JOIN boards b ON t.board_id = b.id
@@ -452,6 +452,7 @@ func (h *ThreadsHandler) GetThreads(c *gin.Context) {
 			&boardSlug, &boardName, &boardIsGomosub, &boardIsRulesBoard,
 			&sectionSlug, &sectionName, &sectionIcon, &sectionIsNSFW,
 			&subsectionSlug, &subsectionName,
+			&thread.ViewsCount,
 		)
 		if err != nil {
 			httpx.ServerError(c, "handler error", err)
@@ -596,7 +597,8 @@ func (h *ThreadsHandler) GetThread(c *gin.Context) {
 		       u.username, u.public_id AS user_public_id, u.avatar_url, u.is_anonymous, u.display_name, u.nickname_emoji_id,
 		       b.slug as board_slug, b.name as board_name, COALESCE(b.is_gomosub, false) as board_is_gomosub, COALESCE(b.is_rules_board, false) as board_is_rules_board,
 		       s.slug as section_slug, s.name as section_name, s.icon as section_icon, COALESCE(s.is_nsfw, false) as section_is_nsfw,
-		       ss.slug as subsection_slug, ss.name as subsection_name
+		       ss.slug as subsection_slug, ss.name as subsection_name,
+		       t.views_count
 		FROM threads t
 		LEFT JOIN users u ON t.user_id = u.id
 		LEFT JOIN boards b ON t.board_id = b.id
@@ -626,6 +628,7 @@ func (h *ThreadsHandler) GetThread(c *gin.Context) {
 		&boardSlug, &boardName, &boardIsGomosub, &boardIsRulesBoard,
 		&sectionSlug, &sectionName, &sectionIcon, &sectionIsNSFW,
 		&subsectionSlug, &subsectionName,
+		&thread.ViewsCount,
 	)
 
 	if err != nil {
