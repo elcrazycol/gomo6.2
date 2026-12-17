@@ -1275,7 +1275,7 @@ func TestEnginePost_EmojiPacks_StripsCounters(t *testing.T) {
 	// icon_url, is_public, name, slug. The forged counters must be absent and
 	// author_id must be forced to the caller.
 	mock.ExpectQuery(`INSERT INTO emoji_packs \(author_id, description, icon_url, is_public, name, slug\) VALUES \(\$1, \$2, \$3, \$4, \$5, \$6\) RETURNING \*`).
-		WithArgs("u1", "desc", "icon.png", "true", "My Pack", "my-pack").
+		WithArgs("u1", "desc", "u1/icon.png", "true", "My Pack", "my-pack").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "author_id", "name"}).
 			AddRow("p1", "u1", "My Pack"))
 
@@ -1283,7 +1283,7 @@ func TestEnginePost_EmojiPacks_StripsCounters(t *testing.T) {
 		"name":             "My Pack",
 		"slug":             "my-pack",
 		"description":      "desc",
-		"icon_url":         "icon.png",
+		"icon_url":         "u1/icon.png",
 		"is_public":        "true",
 		"emoji_count":      "999",
 		"subscriber_count": "999",

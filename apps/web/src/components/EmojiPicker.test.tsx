@@ -65,6 +65,36 @@ describe("EmojiPicker keyboardSwap mode", () => {
     expect(panel.style.animation).toContain("emoji-sheet-up");
   });
 
+  it("appears directly in the keyboard slot without its own slide when replacing an open keyboard", () => {
+    render(<EmojiPicker {...baseProps} swapOpen={true} swapHandover={true} swapAnchorTop={220} />);
+
+    const panel = screen.getByTestId("emoji-keyboard-panel");
+    expect(panel.style.height).toBe("300px");
+    expect(panel.style.top).toBe("220px");
+    expect(panel.style.animation).toBe("");
+  });
+
+  it("stays in the slot while the keyboard covers it on close-to-keyboard", () => {
+    const { rerender } = render(
+      <EmojiPicker {...baseProps} swapOpen={true} swapHandover={true} swapClosingToKeyboard={true} swapAnchorTop={220} />,
+    );
+    rerender(
+      <EmojiPicker {...baseProps} swapOpen={false} swapHandover={true} swapClosingToKeyboard={true} swapAnchorTop={220} />,
+    );
+
+    const panel = screen.getByTestId("emoji-keyboard-panel");
+    expect(panel.style.animation).toBe("");
+    expect(panel.style.top).toBe("220px");
+  });
+
+  it("cancels mousedown focus on the trigger so the keyboard cannot start closing before the panel measures it", () => {
+    render(<EmojiPicker {...baseProps} swapOpen={false} />);
+    const trigger = screen.getByTestId("emoji-picker-trigger");
+    const event = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 });
+    trigger.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+  });
+
   it("renders the stacked pack list with header tabs and no search field", () => {
     render(<EmojiPicker {...baseProps} swapOpen={true} />);
 

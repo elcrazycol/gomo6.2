@@ -110,7 +110,7 @@ describe('EmojiDataContext subscriptions loading', () => {
     expect(mockRawRequest).toHaveBeenCalledTimes(2);
   });
 
-  it('reuses a fresh snapshot instead of refetching', async () => {
+  it('refreshData forces a fresh snapshot even inside the TTL window', async () => {
     mockRawRequest.mockResolvedValue({ data: [] });
 
     const { result } = renderHook(() => useEmojiData(), { wrapper });
@@ -124,7 +124,34 @@ describe('EmojiDataContext subscriptions loading', () => {
       await result.current.refreshData();
     });
 
-    // Mount already loaded for this user within the TTL: no new traffic.
-    expect(mockRawRequest.mock.calls.length).toBe(afterMount);
+    // refreshData is called after mutations (adding/removing emojis, editing a
+    // pack), so it must bypass the TTL and re-read both lists.
+    expect(mockRawRequest.mock.calls.length).toBe(afterMount + 2);
+  });
+});
+
+describe('EmojiDataContext resolveEmojis batching', () => {
+  it('collapses same-tick requests into one REST call and dedupes ids', async () => {
+    mockRawRequest.mockResolvedValue({ data: [] });
+    const { result } = renderHook(() => useEmojiData(), { wrapper });
+    await waitFor(() => {
+      expect(result.current.isLoading).toBe(false);
+    });
+    mockRawRequest.mockClear();
+
+    await act(async () => {
+      await Promise.all([
+        result.current.resolveEmojis(['emoji-a']),
+        result.current.resolveEmojis(['emoji-a', 'emoji-b']),
+      ]);
+    });
+
+    const resolveCalls = mockRawRequest.mock.calls.filter(
+      (call) => typeof call[0] === 'string' && call[0].includes('custom_emojis/resolve')
+    );
+    expect(resolveCalls).toHaveLength(1);
+    const init = resolveCalls[0][1] as { body?: string } | undefined;
+    const body = JSON.parse(init?.body ?? '{}');
+    expect([...body.ids].sort()).toEqual(['emoji-a', 'emoji-b']);
   });
 });

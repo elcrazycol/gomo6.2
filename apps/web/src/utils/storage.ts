@@ -126,14 +126,22 @@ export type UploadedImageVariants = {
   content_type: string;
 };
 
+export type UploadedEmojiMeta = {
+  width: number;
+  height: number;
+  animated: boolean;
+  content_type: string;
+};
+
 export type UploadFileResult = {
   path: string;
   variants?: UploadedImageVariants;
+  emoji?: UploadedEmojiMeta;
   video?: { poster_key: string; content_type: string; animated?: boolean; width?: number; height?: number; duration?: number };
 };
 
 type UploadBody = {
-  data?: { key?: string; variants?: UploadedImageVariants; video?: { poster_key: string; content_type: string; animated?: boolean; width?: number; height?: number } };
+  data?: { key?: string; variants?: UploadedImageVariants; emoji?: UploadedEmojiMeta; video?: { poster_key: string; content_type: string; animated?: boolean; width?: number; height?: number } };
   error?: string;
   code?: string;
   params?: unknown;
@@ -152,6 +160,7 @@ const toResult = (body: UploadBody, fallbackKey: string, ok: boolean, status?: n
   return {
     path: body.data?.key || fallbackKey,
     ...(body.data?.variants ? { variants: body.data.variants } : {}),
+    ...(body.data?.emoji ? { emoji: body.data.emoji } : {}),
     ...(body.data?.video ? { video: body.data.video } : {}),
   };
 };

@@ -94,12 +94,35 @@ func TestValidateCustomEmojiTriggers(t *testing.T) {
 	if err := ValidateCustomEmojiTriggers(valid); err != nil {
 		t.Errorf("valid triggers rejected: %v", err)
 	}
+	// Triggers are optional now: missing or empty is valid and canonicalizes to
+	// an empty JSON array.
+	missing := map[string]interface{}{}
+	if err := ValidateCustomEmojiTriggers(missing); err != nil {
+		t.Errorf("missing triggers should be allowed, got %v", err)
+	}
+	if _, mutated := missing["unicode_triggers"]; mutated {
+		t.Errorf("missing triggers should not be injected")
+	}
+	empty := map[string]interface{}{"unicode_triggers": []byte(`[]`)}
+	if err := ValidateCustomEmojiTriggers(empty); err != nil {
+		t.Errorf("empty triggers should be allowed, got %v", err)
+	}
+	if string(empty["unicode_triggers"].([]byte)) != `[]` {
+		t.Errorf("empty triggers should canonicalize to [], got %s", empty["unicode_triggers"])
+	}
+	// Duplicates are collapsed on write.
+	dup := map[string]interface{}{"unicode_triggers": []byte(`["😀","😀","🔥"]`)}
+	if err := ValidateCustomEmojiTriggers(dup); err != nil {
+		t.Errorf("duplicate triggers rejected: %v", err)
+	}
+	if got := string(dup["unicode_triggers"].([]byte)); got != `["😀","🔥"]` {
+		t.Errorf("duplicate triggers not canonicalized: %s", got)
+	}
 	for name, bad := range map[string]map[string]interface{}{
-		"missing":      {},
-		"empty":        {"unicode_triggers": []byte(`[]`)},
 		"too many":     {"unicode_triggers": []byte(`["😀","🔥","❤️","⭐"]`)},
 		"non-emoji":    {"unicode_triggers": []byte(`["abc"]`)},
 		"not an array": {"unicode_triggers": []byte(`"😀"`)},
+		"null":         {"unicode_triggers": []byte(`null`)},
 	} {
 		if err := ValidateCustomEmojiTriggers(bad); err == nil {
 			t.Errorf("%s: should reject %#v", name, bad)

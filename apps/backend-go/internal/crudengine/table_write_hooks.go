@@ -38,26 +38,59 @@ import (
 // ─── PrepareBody hooks ──────────────────────────────────────────────────────
 
 // prepareCustomEmojisBody validates emoji assets and triggers on both POST and
-// PUT, and on POST additionally requires a pack owned by the caller: the
-// generic surface otherwise accepts any valid UUID/pack_id from the client.
+// PUT, and requires the target pack to be owned by the caller on POST as well
+// as whenever a PUT moves the emoji to another pack (the generic surface
+// otherwise accepts any valid UUID/pack_id from the client).
 func prepareCustomEmojisBody(h *Engine, c *gin.Context, tableName, method string, data map[string]interface{}) bool {
+	uid := httpx.AuthenticatedUserID(c)
 	if err := crud.ValidateCustomEmojiTriggers(data); err != nil {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
 		return false
 	}
-	if err := crud.ValidateCustomEmojiAsset(data, httpx.AuthenticatedUserID(c)); err != nil {
+	if name, ok := data["name"]; ok && name != nil {
+		nameString, isString := name.(string)
+		if !isString || strings.TrimSpace(nameString) == "" {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("name is required"))
+			return false
+		}
+		nameString = strings.TrimSpace(nameString)
+		if len([]rune(nameString)) > 200 {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("name is too long"))
+			return false
+		}
+		data["name"] = nameString
+	} else if method == "POST" {
+		data["name"] = "custom emoji"
+	}
+	if raw, ok := data["image_url"]; ok {
+		imageURL, isString := raw.(string)
+		if raw == nil || (isString && strings.TrimSpace(imageURL) == "") {
+			// Empty/null on update is not a usable asset — strip it so the DB
+			// NOT NULL constraint cannot turn into a 500.
+			delete(data, "image_url")
+		}
+	}
+	if method == "POST" {
+		if _, hasImage := data["image_url"]; !hasImage {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("image_url is required"))
+			return false
+		}
+	}
+	if err := crud.ValidateCustomEmojiAsset(data, uid); err != nil {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
 		return false
 	}
-	if method == "POST" {
-		uid := httpx.AuthenticatedUserID(c)
+	hasPackField := false
+	if _, ok := data["pack_id"]; ok {
+		hasPackField = true
+	}
+	if method == "POST" || hasPackField {
 		packID, _ := data["pack_id"].(string)
-		if uid == "" || packID == "" {
+		if uid == "" || strings.TrimSpace(packID) == "" {
 			c.JSON(http.StatusBadRequest, models.ErrorResponse("pack_id is required"))
 			return false
 		}
-		var ownsPack bool
-		if err := h.db.QueryRowContext(c.Request.Context(), "SELECT EXISTS(SELECT 1 FROM emoji_packs WHERE id = $1 AND author_id = $2)", packID, uid).Scan(&ownsPack); err != nil || !ownsPack {
+		if !ownsEmojiPack(h, c, packID, uid) {
 			c.JSON(http.StatusForbidden, models.ErrorResponse("You can only edit your own emoji pack"))
 			return false
 		}
@@ -65,19 +98,187 @@ func prepareCustomEmojisBody(h *Engine, c *gin.Context, tableName, method string
 	return true
 }
 
-// prepareEmojiPacksBody forces the author of a new emoji pack to the
-// authenticated user (the generic table surface otherwise accepts any valid
-// author_id from the client).
-func prepareEmojiPacksBody(h *Engine, c *gin.Context, tableName, method string, data map[string]interface{}) bool {
-	if method != "POST" {
-		return true
+func ownsEmojiPack(h *Engine, c *gin.Context, packID, userID string) bool {
+	if h.db == nil {
+		return false
 	}
+	var ownsPack bool
+	if err := h.db.QueryRowContext(c.Request.Context(),
+		"SELECT EXISTS(SELECT 1 FROM emoji_packs WHERE id = $1 AND author_id = $2)",
+		packID, userID).Scan(&ownsPack); err != nil {
+		return false
+	}
+	return ownsPack
+}
+
+// prepareEmojiPacksBody forces the author of a new emoji pack to the
+// authenticated user, and validates/normalizes the pack metadata: names are
+// trimmed and bounded, slugs are lowercased/sanitized (auto-generated when a
+// non-Latin name slugifies to nothing), descriptions are bounded, and icon_url
+// must live in the caller's own emoji storage.
+func prepareEmojiPacksBody(h *Engine, c *gin.Context, tableName, method string, data map[string]interface{}) bool {
 	uid := httpx.AuthenticatedUserID(c)
 	if uid == "" {
 		c.JSON(http.StatusUnauthorized, models.ErrorResponse("Not authenticated"))
 		return false
 	}
-	data["author_id"] = uid
+	if method == "POST" {
+		data["author_id"] = uid
+	}
+
+	if rawName, ok := data["name"]; ok && rawName != nil {
+		name, isString := rawName.(string)
+		if !isString || strings.TrimSpace(name) == "" {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("name is required"))
+			return false
+		}
+		name = strings.TrimSpace(name)
+		if len([]rune(name)) > 100 {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("name is too long"))
+			return false
+		}
+		data["name"] = name
+	} else if method == "POST" {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("name is required"))
+		return false
+	}
+
+	rawSlug, hasSlug := data["slug"]
+	if hasSlug && rawSlug != nil {
+		slug, _ := rawSlug.(string)
+		slug = sanitizeEmojiPackSlug(slug)
+		if slug == "" {
+			slug = fallbackEmojiPackSlug()
+		}
+		data["slug"] = slug
+	} else if method == "POST" {
+		name, _ := data["name"].(string)
+		slug := sanitizeEmojiPackSlug(name)
+		if slug == "" {
+			slug = fallbackEmojiPackSlug()
+		}
+		data["slug"] = slug
+	} else if hasSlug {
+		// Explicit null on update: leave the existing slug untouched instead of
+		// hitting the NOT NULL constraint.
+		delete(data, "slug")
+	}
+
+	if rawDesc, ok := data["description"]; ok && rawDesc != nil {
+		desc, isString := rawDesc.(string)
+		if !isString {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("description must be a string"))
+			return false
+		}
+		desc = strings.TrimSpace(desc)
+		if len([]rune(desc)) > 500 {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("description is too long"))
+			return false
+		}
+		if desc == "" {
+			data["description"] = nil
+		} else {
+			data["description"] = desc
+		}
+	}
+
+	if method == "POST" {
+		if _, ok := data["is_public"]; !ok {
+			data["is_public"] = true
+		}
+	}
+	if rawPublic, ok := data["is_public"]; ok {
+		if rawPublic == nil {
+			if method == "POST" {
+				data["is_public"] = true
+			} else {
+				delete(data, "is_public")
+			}
+		} else {
+			switch typed := rawPublic.(type) {
+			case bool:
+			case string:
+				lower := strings.ToLower(strings.TrimSpace(typed))
+				if lower != "true" && lower != "false" {
+					c.JSON(http.StatusBadRequest, models.ErrorResponse("is_public must be a boolean"))
+					return false
+				}
+			default:
+				c.JSON(http.StatusBadRequest, models.ErrorResponse("is_public must be a boolean"))
+				return false
+			}
+		}
+	}
+	if rawIcon, ok := data["icon_url"]; ok {
+		if rawIcon == nil {
+			// explicit null clears the icon
+		} else if icon, isString := rawIcon.(string); isString && strings.TrimSpace(icon) == "" {
+			data["icon_url"] = nil
+		} else if err := crud.ValidateOwnedStorageImage(rawIcon, uid); err != nil {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("icon_url "+err.Error()))
+			return false
+		}
+	}
+	return true
+}
+
+func sanitizeEmojiPackSlug(input string) string {
+	var b strings.Builder
+	lastDash := false
+	for _, r := range strings.ToLower(strings.TrimSpace(input)) {
+		isAlphaNum := (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9')
+		if isAlphaNum {
+			b.WriteRune(r)
+			lastDash = false
+			continue
+		}
+		if !lastDash && b.Len() > 0 {
+			b.WriteByte('-')
+			lastDash = true
+		}
+	}
+	slug := strings.Trim(b.String(), "-")
+	if len(slug) > 96 {
+		slug = strings.TrimRight(slug[:96], "-")
+	}
+	return slug
+}
+
+func fallbackEmojiPackSlug() string {
+	return "pack-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+}
+
+// prepareUserEmojiSubscriptionsBody prevents installing a private pack just by
+// guessing its UUID: a subscriber row grants visibility in the generic emoji
+// visibility predicate, so only public packs (or packs the caller owns) may be
+// subscribed to.
+func prepareUserEmojiSubscriptionsBody(h *Engine, c *gin.Context, tableName, method string, data map[string]interface{}) bool {
+	if method != "POST" {
+		return true
+	}
+	uid := httpx.AuthenticatedUserID(c)
+	packID, _ := data["pack_id"].(string)
+	packID = strings.TrimSpace(packID)
+	if uid == "" || packID == "" {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("pack_id is required"))
+		return false
+	}
+	if h.db == nil {
+		c.JSON(http.StatusInternalServerError, models.ErrorResponse("database error"))
+		return false
+	}
+	var isPublic bool
+	var authorID string
+	err := h.db.QueryRowContext(c.Request.Context(),
+		"SELECT is_public, author_id::text FROM emoji_packs WHERE id = $1", packID).Scan(&isPublic, &authorID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, models.ErrorResponse("emoji pack not found"))
+		return false
+	}
+	if !isPublic && authorID != uid {
+		c.JSON(http.StatusForbidden, models.ErrorResponse("This emoji pack is private"))
+		return false
+	}
 	return true
 }
 
