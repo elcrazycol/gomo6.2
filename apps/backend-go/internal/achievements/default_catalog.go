@@ -32,7 +32,7 @@ func Default() (*Catalog, error) {
 		}
 		return out
 	}
-	return NewCatalog([]*Group{
+	groups := []*Group{
 		// ── First steps (onboarding checklist, free order) ───────────────────
 		{
 			Key: "qs_avatar", TitleKey: "achievements.qs_avatar.title", Category: CategoryProfile,
@@ -276,5 +276,10 @@ func Default() (*Catalog, error) {
 				{Level: 4, Threshold: 365, NameKey: "achievements.tenure_days.4.name", DescriptionKey: "achievements.tenure_days.4.description", Rewards: withChest(400, 10, 1)},
 			},
 		},
-	})
+	}
+	// Profile badges are a separate WPD-style catalog: they share the mirror
+	// table, engine and rarity worker, but are marked profile_badge and are
+	// never shown on the quests page or the profile's old quest wall.
+	groups = append(groups, ProfileBadges()...)
+	return NewCatalog(groups)
 }

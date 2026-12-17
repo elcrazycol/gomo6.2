@@ -61,7 +61,12 @@ const hrefFor = (item: RandomItem): string => {
  * wall post, a profile, a wall comment, a g-sub. Everything is served by
  * GET /api/v1/random (already public), so the block works for guests too.
  */
-export const MrRandom = () => {
+interface MrRandomProps {
+  /** Render as a flat list for the side menu instead of a bordered card. */
+  flat?: boolean;
+}
+
+export const MrRandom = ({ flat = false }: MrRandomProps) => {
   const [items, setItems] = useState<RandomItem[] | null>(null);
   const [count, setCount] = useState<number>(() => getMrRandomCount());
 
@@ -94,11 +99,17 @@ export const MrRandom = () => {
   const skeletonRows = Math.min(Math.max(count, DEFAULT_MR_RANDOM_COUNT), 3);
 
   return (
-    <div className="overflow-clip rounded-[var(--card-radius)] border border-border/70 bg-surface">
-      <h3 className="px-3 pt-3 text-[13px] font-semibold text-muted-foreground sm:px-4 sm:pt-4">
+    <div className={flat ? "" : "overflow-clip rounded-[var(--card-radius)] border border-border/70 bg-surface"}>
+      <h3
+        className={
+          flat
+            ? "px-3 pb-1 pt-4 text-xs font-normal text-muted-foreground/80"
+            : "px-3 pt-3 text-[13px] font-semibold text-muted-foreground sm:px-4 sm:pt-4"
+        }
+      >
         Mr. рандомность
       </h3>
-      <div className="p-2 sm:p-2.5">
+      <div className={flat ? "pb-1" : "p-2 sm:p-2.5"}>
         {items === null ? (
           [0, 1, 2].slice(0, skeletonRows).map((i) => (
             <div key={i} className="flex items-center gap-2.5 px-2.5 py-2">
@@ -116,14 +127,30 @@ export const MrRandom = () => {
               <Spotlight key={`${item.type}-${item.id}`} className="block">
                 <PrefetchLink
                   to={hrefFor(item)}
-                  className="flex items-center gap-2.5 rounded-md px-2.5 py-2 transition-colors hover:bg-muted/60"
+                  className={
+                    flat
+                      ? "flex items-center gap-3 rounded-lg px-3 py-2 transition-colors hover:bg-foreground/[0.045]"
+                      : "flex items-center gap-2.5 rounded-md px-2.5 py-2 transition-colors hover:bg-muted/60"
+                  }
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-semibold leading-5 text-primary">
+                    <span
+                      className={
+                        flat
+                          ? "block truncate text-sm font-normal leading-5 text-foreground/90"
+                          : "block truncate text-[13px] font-semibold leading-5 text-primary"
+                      }
+                    >
                       {item.label}
                     </span>
                     {item.sublabel && (
-                      <span className="block truncate text-[13px] leading-5 text-muted-foreground">
+                      <span
+                        className={
+                          flat
+                            ? "block truncate text-xs leading-4 text-muted-foreground"
+                            : "block truncate text-[13px] leading-5 text-muted-foreground"
+                        }
+                      >
                         {item.sublabel}
                       </span>
                     )}

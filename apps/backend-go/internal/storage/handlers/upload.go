@@ -1,12 +1,10 @@
 package handlers
 
 import (
-	"bytes"
 	"context"
 	"crypto/md5"
 	"database/sql"
 	"fmt"
-	"image"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
@@ -31,10 +29,15 @@ import (
 const (
 	// Videos are transcoded on the server, so keep the input bounded: multipart
 	// data is read by the API before ffmpeg processes it.
-	maxUploadBytes      = 50 * 1024 * 1024
-	maxEmojiUploadBytes = 512 * 1024
-	maxEmojiDimension   = 128
+	maxUploadBytes = 50 * 1024 * 1024
 )
+
+type emojiUploadResponse struct {
+	Width       int    `json:"width"`
+	Height      int    `json:"height"`
+	Animated    bool   `json:"animated"`
+	ContentType string `json:"content_type"`
+}
 
 type imageVariantResponse struct {
 	PreviewKey  string `json:"preview_key"`
@@ -196,6 +199,24 @@ func (h *StorageHandler) UploadFile(c *gin.Context) {
 	// text/html can no longer be persisted and later executed in the app origin.
 	contentType := contentTypeForUpload(header.Filename)
 
+	var emojiInfo *emojiUploadResponse
+	if bucket == "emojis" && isImageKey(key) {
+		processed, perr := media.ProcessEmojiImage(data)
+		if perr != nil {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse(perr.Error()))
+			return
+		}
+		key = replaceKeyExtension(key, processed.Extension)
+		data = processed.Data
+		contentType = processed.ContentType
+		emojiInfo = &emojiUploadResponse{
+			Width:       processed.Width,
+			Height:      processed.Height,
+			Animated:    processed.IsAnimated,
+			ContentType: processed.ContentType,
+		}
+	}
+
 	var generated *media.ImageVariants
 	if isImageBucket(bucket) && isImageKey(key) {
 		generated, err = media.GenerateImageVariants(data)
@@ -220,6 +241,9 @@ func (h *StorageHandler) UploadFile(c *gin.Context) {
 	}
 
 	response := gin.H{"file": fileInfo, "key": key}
+	if emojiInfo != nil {
+		response["emoji"] = emojiInfo
+	}
 	if generated != nil {
 		previewKey := key + ".preview.jpg"
 		var previewInfo *storage.FileInfo
@@ -290,12 +314,6 @@ func (h *StorageHandler) UploadFileWithKey(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
 		return
 	}
-	if bucket == "emojis" {
-		if err := validateEmojiUpload(data); err != nil {
-			c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
-			return
-		}
-	}
 
 	// H2.1: server-derived Content-Type — see contentTypeForUpload.
 	contentType := contentTypeForUpload(header.Filename)
@@ -326,6 +344,27 @@ func (h *StorageHandler) UploadFileWithKey(c *gin.Context) {
 	} else if !strings.HasPrefix(key, claims.UserID+"/") {
 		c.JSON(http.StatusForbidden, models.ErrorResponse("Invalid object key"))
 		return
+	}
+
+	// Emoji assets (custom emojis and pack icons) are normalized in one place:
+	// high-resolution photos are downscaled and compressed automatically, never
+	// bounced back to the user with a size/dimension error.
+	var emojiInfo *emojiUploadResponse
+	if bucket == "emojis" && isImageKey(key) {
+		processed, perr := media.ProcessEmojiImage(data)
+		if perr != nil {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse(perr.Error()))
+			return
+		}
+		key = replaceKeyExtension(key, processed.Extension)
+		data = processed.Data
+		contentType = processed.ContentType
+		emojiInfo = &emojiUploadResponse{
+			Width:       processed.Width,
+			Height:      processed.Height,
+			Animated:    processed.IsAnimated,
+			ContentType: processed.ContentType,
+		}
 	}
 
 	// Generate derivatives before writing, but persist the original first. If
@@ -433,6 +472,9 @@ func (h *StorageHandler) UploadFileWithKey(c *gin.Context) {
 		"file": fileInfo,
 		"key":  key,
 	}
+	if emojiInfo != nil {
+		response["emoji"] = emojiInfo
+	}
 	if variants != nil {
 		response["variants"] = variants
 	}
@@ -442,18 +484,15 @@ func (h *StorageHandler) UploadFileWithKey(c *gin.Context) {
 	c.JSON(http.StatusOK, models.SuccessResponse(response))
 }
 
-func validateEmojiUpload(data []byte) error {
-	if len(data) > maxEmojiUploadBytes {
-		return fmt.Errorf("emoji file too large (max %dKB)", maxEmojiUploadBytes/1024)
+func replaceKeyExtension(key, ext string) string {
+	if ext == "" {
+		return key
 	}
-	config, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil {
-		return fmt.Errorf("invalid emoji image")
+	old := filepath.Ext(key)
+	if old == "" {
+		return key + ext
 	}
-	if config.Width <= 0 || config.Height <= 0 || config.Width > maxEmojiDimension || config.Height > maxEmojiDimension {
-		return fmt.Errorf("emoji dimensions must not exceed %d×%dpx", maxEmojiDimension, maxEmojiDimension)
-	}
-	return nil
+	return strings.TrimSuffix(key, old) + ext
 }
 
 func isImageBucket(bucket string) bool {

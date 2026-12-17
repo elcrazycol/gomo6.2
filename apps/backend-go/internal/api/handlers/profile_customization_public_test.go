@@ -37,7 +37,7 @@ func setupCustomizationHandler(t *testing.T) (*ProfilesHandler, sqlmock.Sqlmock)
 
 func expectPublicCustomizationQuery(mock sqlmock.Sqlmock, userID string) *sqlmock.Rows {
 	r := sqlmock.NewRows(publicCustomizationRowColumns)
-	mock.ExpectQuery(`SELECT username_css, profile_badge_text.*FROM profile_customization WHERE user_id = \$1`).
+	mock.ExpectQuery(`SELECT username_css, flair_css, profile_badge_text.*FROM profile_customization WHERE user_id = \$1`).
 		WithArgs(userID).
 		WillReturnRows(r)
 	return r
@@ -155,7 +155,7 @@ func TestGetUserCustomization_DBErrorIs500(t *testing.T) {
 	h, mock := setupCustomizationHandler(t)
 	expectPrivacyBatch(mock, privacyBatchRow{id: testCustomizationTargetID})
 
-	mock.ExpectQuery(`SELECT username_css, profile_badge_text.*FROM profile_customization WHERE user_id = \$1`).
+	mock.ExpectQuery(`SELECT username_css, flair_css, profile_badge_text.*FROM profile_customization WHERE user_id = \$1`).
 		WithArgs(testCustomizationTargetID).
 		WillReturnError(errors.New("boom"))
 

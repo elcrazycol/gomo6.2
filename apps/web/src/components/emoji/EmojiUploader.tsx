@@ -1,116 +1,102 @@
-import { useState, useRef, useCallback } from 'react';
-import { Upload, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
-import { processEmojiImage, validateEmojiFile, CompressionResult } from '@/utils/emojiCompression';
+import { useCallback, useRef, useState } from 'react';
+import { ImagePlus, Loader2 } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
 interface EmojiUploaderProps {
-  onUpload: (result: CompressionResult & { file: File }) => void;
+  onFiles: (files: File[]) => void;
   disabled?: boolean;
+  busy?: boolean;
+  busyLabel?: string;
 }
 
-export function EmojiUploader({ onUpload, disabled }: EmojiUploaderProps) {
-  const [dragOver, setDragOver] = useState(false);
-  const [processing, setProcessing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
-  const [resultLabel, setResultLabel] = useState<string | null>(null);
+const ACCEPT = 'image/png,image/jpeg,image/webp,image/gif';
+
+/**
+ * Minimal multi-file dropzone for custom emojis. Processing/compression and
+ * uploading are owned by the parent so the queue can show optimistic tiles;
+ * this component only turns a drop or picker selection into a File[].
+ */
+export function EmojiUploader({ onFiles, disabled = false, busy = false, busyLabel = 'Обрабатываем…' }: EmojiUploaderProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const dragDepth = useRef(0);
+  const [dragOver, setDragOver] = useState(false);
 
-  const handleFile = useCallback(async (file: File) => {
-    setError(null);
-    setPreview(null);
-    setResultLabel(null);
+  const openPicker = useCallback(() => {
+    if (disabled || busy) return;
+    inputRef.current?.click();
+  }, [disabled, busy]);
 
-    const validation = validateEmojiFile(file);
-    if (!validation.valid) {
-      setError(validation.error || 'Invalid file');
-      return;
-    }
+  const handleChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = '';
+    if (files.length > 0) onFiles(files);
+  }, [onFiles]);
 
-    setProcessing(true);
-    try {
-      const result = await processEmojiImage(file);
-      const previewUrl = URL.createObjectURL(result.file);
-      setPreview(previewUrl);
-      setResultLabel(`${result.width}×${result.height}px · ${(result.outputBytes / 1024).toFixed(0)} КБ${result.isAnimated ? ' · анимация' : ' · WebP'}`);
-      onUpload({ ...result, file: result.file });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Processing failed');
-    } finally {
-      setProcessing(false);
-    }
-  }, [onUpload]);
-
-  const handleDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
+  const handleDrop = useCallback((event: React.DragEvent) => {
+    event.preventDefault();
+    dragDepth.current = 0;
     setDragOver(false);
-    const file = e.dataTransfer.files[0];
-    if (file) handleFile(file);
-  }, [handleFile]);
-
-  const handleChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) handleFile(file);
-    e.target.value = '';
-  }, [handleFile]);
+    if (disabled || busy) return;
+    const files = Array.from(event.dataTransfer.files ?? []);
+    if (files.length > 0) onFiles(files);
+  }, [disabled, busy, onFiles]);
 
   return (
-    <div className="space-y-2">
-      <div
-        className={`border-2 border-dashed rounded-lg p-4 text-center cursor-pointer transition-colors ${
-          dragOver ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/50'
-        } ${disabled ? 'opacity-50 pointer-events-none' : ''}`}
-        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-        onDragLeave={() => setDragOver(false)}
-        onDrop={handleDrop}
-        onClick={() => inputRef.current?.click()}
-        onKeyDown={(event) => {
-          if ((event.key === 'Enter' || event.key === ' ') && !disabled) {
-            event.preventDefault();
-            inputRef.current?.click();
-          }
-        }}
-        role="button"
-        tabIndex={disabled ? -1 : 0}
-      >
-        <input
-          ref={inputRef}
-          type="file"
-          accept="image/png,image/jpeg,image/webp,image/gif"
-          className="hidden"
-          onChange={handleChange}
-          disabled={disabled || processing}
-        />
-
-        {processing ? (
-          <div className="flex items-center justify-center gap-2 text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" />
-            <span className="text-sm">Обработка...</span>
-          </div>
-        ) : preview ? (
-          <div className="flex items-center justify-center gap-3">
-            <img src={preview} alt="Preview" className="w-12 h-12 object-contain" />
-            <span className="text-sm text-muted-foreground">Нажмите или перетащите для замены</span>
-          </div>
-        ) : (
-          <div className="flex flex-col items-center gap-1 text-muted-foreground">
-            <Upload className="h-6 w-6" />
-            <span className="text-sm">Перетащите PNG, JPG, WebP или GIF</span>
-            <span className="text-xs">Статика автоматически станет WebP до 128×128px · анимация до 512 КБ</span>
-          </div>
-        )}
-      </div>
-
-      {resultLabel && !error && (
-        <div className="flex items-center gap-1 text-emerald-600 text-xs">
-          <CheckCircle2 className="h-3 w-3" />
-          Готово: {resultLabel}
-        </div>
+    <div
+      data-testid="emoji-uploader"
+      onClick={openPicker}
+      onDragEnter={(event) => {
+        event.preventDefault();
+        dragDepth.current += 1;
+        setDragOver(true);
+      }}
+      onDragOver={(event) => event.preventDefault()}
+      onDragLeave={() => {
+        dragDepth.current = Math.max(0, dragDepth.current - 1);
+        if (dragDepth.current === 0) setDragOver(false);
+      }}
+      onDrop={handleDrop}
+      className={cn(
+        'group flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed px-4 py-8 text-center transition-colors duration-150',
+        dragOver
+          ? 'border-primary/60 bg-primary/[0.06]'
+          : 'border-border/70 bg-muted/10 hover:border-primary/40 hover:bg-muted/20',
+        (disabled || busy) && 'pointer-events-none opacity-60',
       )}
-      {error && (
-        <div className="flex items-center gap-1 text-destructive text-xs">
-          <AlertCircle className="h-3 w-3" />
-          {error}
-        </div>
+    >
+      <input
+        ref={inputRef}
+        type="file"
+        multiple
+        accept={ACCEPT}
+        className="hidden"
+        onChange={handleChange}
+        disabled={disabled || busy}
+      />
+      {busy ? (
+        <Loader2 className="h-5 w-5 animate-spin text-primary" />
+      ) : (
+        <ImagePlus className="h-5 w-5 text-muted-foreground transition-colors group-hover:text-primary" strokeWidth={1.8} />
+      )}
+      <div>
+        <p className="text-sm font-medium">
+          {busy ? busyLabel : 'Перетащите картинки сюда'}
+        </p>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          PNG, JPG, WebP или GIF — сожмём автоматически. Можно сразу несколько.
+        </p>
+      </div>
+      {!busy && (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            openPicker();
+          }}
+          className="mt-1 inline-flex h-9 items-center rounded-full border border-border/70 bg-background px-4 text-xs font-semibold text-foreground transition-colors hover:border-primary/50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+        >
+          Выбрать файлы
+        </button>
       )}
     </div>
   );

@@ -50,6 +50,9 @@ type UserPrivacyResponse struct {
 	ShowDetailedStats        bool            `json:"show_detailed_stats"`
 	ShowLastSeen             bool            `json:"show_last_seen"`
 	StatsVisibility          json.RawMessage `json:"stats_visibility"`
+	/** v2 wall post audience ("everyone" | "friends" | "nobody"): lets the
+	  profile page decide whether THIS viewer may write on the wall. */
+	WallPostsPolicy string `json:"wall_posts_policy"`
 }
 
 // GetUserPrivacy returns the privacy-visibility flags for a user.
@@ -80,46 +83,31 @@ func (h *PrivacyHandler) GetUserPrivacy(c *gin.Context) {
 		return
 	}
 
-	// Core flags come from the shared privacy.SettingsFlagColumns fragment (the
-	// same NULL defaults as privacy.GetSettings — see the constant), plus the
-	// display/stats toggles that only this endpoint surfaces. Note:
-	// show_threads_tab / show_online_status are NOT in the DB schema (the
-	// frontend falls back to true for them), so they are omitted.
-	var (
-		resp UserPrivacyResponse
-		vis  json.RawMessage
-	)
-	err := h.db.QueryRow(`SELECT `+privacy.SettingsFlagColumns+`,
-	       COALESCE(show_profile_wall, true),
-	       COALESCE(allow_wall_posts_from_others, true),
-	       COALESCE(show_profile_stats, true),
-	       COALESCE(show_detailed_stats, false),
-	       COALESCE(show_last_seen, true),
-	       COALESCE(stats_visibility, '{}'::jsonb)
-		FROM privacy_settings WHERE user_id = $1
-	`, userID).Scan(
-		&resp.PrivateProfile, &resp.PrivateHideAvatar, &resp.PrivateHideWall,
-		&resp.PrivateHideThreads, &resp.PrivateHideStats, &resp.PrivateHideFriends,
-		&resp.PrivateHideGifts, &resp.PrivateHideAchievements,
-		&resp.ShowProfileWall, &resp.AllowWallPostsFromOthers,
-		&resp.ShowProfileStats, &resp.ShowDetailedStats,
-		&resp.ShowLastSeen,
-		&vis,
-	)
+	// All flags are derived from the authoritative v2 Config (folding legacy
+	// columns when the visibility JSON predates v2) so the page's section gates
+	// match the server's per-field audiences exactly.
+	cfg, err := privacy.GetUserVisibilityConfig(h.db, userID)
 	if err != nil {
-		if err == sql.ErrNoRows {
-			// No privacy row → fully public defaults.
-			resp.ShowProfileWall = true
-			resp.AllowWallPostsFromOthers = true
-			resp.ShowProfileStats = true
-			resp.ShowLastSeen = true
-			vis = json.RawMessage("{}")
-		} else {
-			httpx.ServerError(c, "handler error", err)
-			return
-		}
+		httpx.ServerError(c, "handler error", err)
+		return
 	}
-	resp.StatsVisibility = vis
+	resp := UserPrivacyResponse{
+		PrivateProfile:           cfg.ProfileVisibility != privacy.AudienceEveryone,
+		PrivateHideAvatar:        cfg.AvatarVisibility != privacy.AudienceEveryone,
+		PrivateHideWall:          cfg.WallVisibility != privacy.AudienceEveryone,
+		PrivateHideThreads:       cfg.ThreadsVisibility != privacy.AudienceEveryone,
+		PrivateHideStats:         cfg.StatsVisibility != privacy.AudienceEveryone,
+		PrivateHideFriends:       cfg.FriendsVisibility != privacy.AudienceEveryone,
+		PrivateHideGifts:         cfg.GiftsVisibility != privacy.AudienceEveryone,
+		PrivateHideAchievements:  cfg.AchievementsVisibility != privacy.AudienceEveryone,
+		ShowProfileWall:          cfg.WallVisibility != privacy.AudienceNobody,
+		AllowWallPostsFromOthers: cfg.WallPostsPolicy != privacy.AudienceNobody,
+		ShowProfileStats:         cfg.StatsVisibility != privacy.AudienceNobody,
+		ShowDetailedStats:        cfg.ShowDetailedStats,
+		ShowLastSeen:             cfg.LastSeenVisibility != privacy.AudienceNobody,
+		StatsVisibility:          json.RawMessage(cfg.StatsVisibilityJSON()),
+		WallPostsPolicy:          string(cfg.WallPostsPolicy),
+	}
 
 	c.JSON(http.StatusOK, models.SuccessResponse(resp))
 }

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { EmojiData } from '@/contexts/EmojiDataContext';
 import { storageUrl } from '@/utils/storage';
 import { Trash2 } from 'lucide-react';
@@ -5,46 +6,105 @@ import { Trash2 } from 'lucide-react';
 interface EmojiGridProps {
   emojis: EmojiData[];
   onRemove?: (emojiId: string) => void;
+  onEdit?: (emoji: EmojiData) => void;
   selectable?: boolean;
   onSelect?: (emoji: EmojiData) => void;
+  /** Tailwind grid-cols classes; defaults to a compact Telegram-like 5/7/8 grid. */
+  columnsClassName?: string;
+  empty?: React.ReactNode;
 }
 
-export function EmojiGrid({ emojis, onRemove, selectable, onSelect }: EmojiGridProps) {
+const Tile = memo(function Tile({
+  emoji,
+  onClick,
+  onRemove,
+}: {
+  emoji: EmojiData;
+  onClick?: () => void;
+  onRemove?: () => void;
+}) {
+  const title = (emoji.unicode_triggers || []).join(' ') || emoji.name || 'Кастомный эмодзи';
+  const content = (
+    <>
+      <img
+        src={storageUrl('emojis', emoji.image_url) || ''}
+        alt={emoji.name}
+        loading="lazy"
+        decoding="async"
+        draggable={false}
+        className="pointer-events-none h-full w-full select-none object-contain"
+      />
+      {onRemove && (
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            onRemove();
+          }}
+          title="Удалить эмодзи"
+          aria-label={`Удалить ${emoji.name}`}
+          className="absolute right-1 top-1 grid h-6 w-6 place-items-center rounded-full bg-background/85 text-muted-foreground opacity-100 shadow-sm transition-opacity hover:text-destructive focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 sm:opacity-0 sm:group-hover:opacity-100"
+        >
+          <Trash2 className="h-3 w-3" />
+        </button>
+      )}
+    </>
+  );
+
+  const className =
+    'group relative grid aspect-square w-full place-items-center rounded-xl p-1.5 transition-colors duration-100 hover:bg-muted/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50';
+
+  if (onClick) {
+    return (
+      <button type="button" className={className} onClick={onClick} title={title} aria-label={emoji.name || title}>
+        {content}
+      </button>
+    );
+  }
+  return (
+    <div className={className} title={title}>
+      {content}
+    </div>
+  );
+});
+
+export function EmojiGrid({
+  emojis,
+  onRemove,
+  onEdit,
+  selectable,
+  onSelect,
+  columnsClassName = 'grid-cols-5 sm:grid-cols-7 md:grid-cols-8',
+  empty,
+}: EmojiGridProps) {
   if (emojis.length === 0) {
-    return <div className="text-center py-8 text-muted-foreground text-sm">Нет эмодзи. Добавьте первый!</div>;
+    return (
+      <div className="py-10 text-center text-sm text-muted-foreground">
+        {empty ?? 'Нет эмодзи. Добавьте первый!'}
+      </div>
+    );
   }
 
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-      {emojis.map((emoji) => (
-        <div
-          key={emoji.id}
-          className={`relative group flex min-h-20 sm:min-h-24 items-center gap-2 sm:gap-3 rounded-xl border p-2 transition-all ${selectable ? 'cursor-pointer hover:border-primary hover:ring-1 hover:ring-primary' : 'hover:bg-muted/30'}`}
-          onClick={() => selectable && onSelect?.(emoji)}
-          onKeyDown={(event) => {
-            if (selectable && (event.key === 'Enter' || event.key === ' ')) {
-              event.preventDefault();
-              onSelect?.(emoji);
+    <div className={`grid gap-1 ${columnsClassName}`}>
+      {emojis.map((emoji) => {
+        const clickable = Boolean(selectable || onEdit || onSelect);
+        return (
+          <Tile
+            key={emoji.id}
+            emoji={emoji}
+            onClick={
+              clickable
+                ? () => {
+                    if (selectable) onSelect?.(emoji);
+                    else onEdit?.(emoji);
+                  }
+                : undefined
             }
-          }}
-          role={selectable ? 'button' : undefined}
-          tabIndex={selectable ? 0 : undefined}
-        >
-          <img src={storageUrl('emojis', emoji.image_url) || ''} alt={emoji.name} className="h-12 w-12 sm:h-16 sm:w-16 shrink-0 object-contain" draggable={false} />
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-xs sm:text-sm font-medium">Кастомный эмодзи</div>
-            <div className="mt-1 flex flex-wrap gap-1">
-              {(emoji.unicode_triggers || []).map((trigger) => <span key={trigger} className="rounded-full bg-muted px-1.5 py-0.5 text-sm sm:text-base leading-none">{trigger}</span>)}
-            </div>
-            <div className="mt-1 text-[10px] sm:text-xs text-muted-foreground">{emoji.is_animated ? 'Анимация' : 'WebP'} · 128px</div>
-          </div>
-          {onRemove && (
-            <button type="button" className="absolute right-1 top-1 rounded-full bg-destructive/80 p-1.5 text-white opacity-100 sm:opacity-0 transition-opacity group-hover:opacity-100 sm:group-focus-within:opacity-100" onClick={(event) => { event.stopPropagation(); onRemove(emoji.id); }} title="Удалить эмодзи" aria-label={`Удалить ${emoji.name}`}>
-              <Trash2 className="h-3 w-3" />
-            </button>
-          )}
-        </div>
-      ))}
+            onRemove={onRemove ? () => onRemove(emoji.id) : undefined}
+          />
+        );
+      })}
     </div>
   );
 }

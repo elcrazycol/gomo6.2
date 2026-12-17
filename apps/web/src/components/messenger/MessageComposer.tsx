@@ -140,11 +140,12 @@ export const MessageComposer = memo(function MessageComposer({
   const fileSheetFocusRef = useRef<(() => void) | null>(null);
   // While a keyboard-swap sheet (emoji panel / attach sheet) is up, the soft
   // keyboard is gone — but the composer must stay exactly where it was. The
-  // panel's bottom slot is `max(--kb-inset, --kb-sheet)` (messenger.css): the
-  // shim owns --kb-inset (the keyboard), the sheet session below owns
-  // --kb-sheet. They hand the slot over to each other, so the hand-over never
-  // moves the composer.
+  // sheet session below freezes the chat panel to a fixed top-anchored height
+  // (the old keyboard top) for the handover, so no per-frame offset maths is
+  // involved and the composer never moves while the OS keyboard animates.
   const sheetSlotRef = useRef(0);
+  const sheetAnchorRef = useRef(0);
+  const swapTransitionTimerRef = useRef<number | null>(null);
   // The emoji panel and the touch attach sheet share ONE keyboard-slot swap
   // (useEmojiKeyboardSwap): only one of them can occupy the keyboard's space
   // at a time. `activeSheet` tells which one is up.
@@ -498,62 +499,99 @@ export const MessageComposer = memo(function MessageComposer({
   }, [swap.open]);
 
   // ── Keyboard-slot sheet (emoji / touch attach) ↔ keyboard ─────────────────
-  // The sheet takes the keyboard's slot on the panel (`--kb-sheet`, see
-  // messenger.css) and hands it back only once the keyboard has climbed into
-  // it — the trigger re-tap refocuses the editor, so the two swap places
-  // without the composer moving. `max(--kb-inset, --kb-sheet)` in CSS keeps the
-  // higher of the two, which is exactly the invariant: the composer sits above
-  // whichever one currently occupies the bottom of the window.
-  //
-  // Layout effect: the slot commits before the browser paints, so opening the
-  // panel never flashes the composer at the bottom for a frame.
+  // Minimal handover: while a sheet owns the bottom slot we FREEZE the chat
+  // panel's geometry to a fixed top-anchored height (the old keyboard's top
+  // edge). The OS keyboard animates away/up on its own; nothing in the layout
+  // depends on its intermediate height and nothing needs per-frame JS — the
+  // message list keeps its exact height, so it never reflows or jumps.
+  // When the sheet closes we hold the same geometry until the keyboard has
+  // climbed back into the slot, then release it in one step.
   useLayoutEffect(() => {
     const chatPanel = rootRef.current?.closest<HTMLElement>(".chat-panel");
     if (!chatPanel) return;
 
     if (swap.open) {
+      const anchor = swap.anchorTop ?? swap.height;
+      if (sheetSlotRef.current === 0 && !swap.handover) {
+        // Cold open: let the height glide down in sync with the sheet's slide.
+        chatPanel.style.transition = "height 240ms cubic-bezier(0.22, 1, 0.36, 1)";
+        void chatPanel.offsetHeight;
+        if (swapTransitionTimerRef.current !== null) {
+          window.clearTimeout(swapTransitionTimerRef.current);
+        }
+        swapTransitionTimerRef.current = window.setTimeout(() => {
+          chatPanel.style.removeProperty("transition");
+          swapTransitionTimerRef.current = null;
+        }, 280);
+      } else {
+        chatPanel.style.removeProperty("transition");
+      }
       sheetSlotRef.current = swap.height;
-      chatPanel.style.setProperty("--kb-sheet", `${swap.height}px`);
-      return;
+      sheetAnchorRef.current = anchor;
+      chatPanel.style.bottom = "auto";
+      chatPanel.style.height = `${anchor}px`;
+      return () => {
+        if (swapTransitionTimerRef.current !== null) {
+          window.clearTimeout(swapTransitionTimerRef.current);
+          swapTransitionTimerRef.current = null;
+        }
+      };
     }
 
     const held = sheetSlotRef.current;
     if (held === 0) return;
-    // Plain DOM writes: the slot is geometry, not UI state — neither the poll
-    // nor the timer may schedule a render.
-    const release = () => {
+    const anchor = sheetAnchorRef.current;
+    const keyboardReturning =
+      typeof document !== "undefined" && isEditableElement(document.activeElement);
+    const release = (animate: boolean) => {
       sheetSlotRef.current = 0;
-      chatPanel.style.removeProperty("--kb-sheet");
+      if (animate) {
+        const kb = getMobileKeyboardState();
+        const target = Math.max(anchor, Math.round(window.innerHeight - kb.keyboardInset));
+        chatPanel.style.transition = "height 220ms cubic-bezier(0.22, 1, 0.36, 1)";
+        void chatPanel.offsetHeight;
+        chatPanel.style.height = `${target}px`;
+        if (swapTransitionTimerRef.current !== null) {
+          window.clearTimeout(swapTransitionTimerRef.current);
+        }
+        swapTransitionTimerRef.current = window.setTimeout(() => {
+          chatPanel.style.removeProperty("transition");
+          chatPanel.style.removeProperty("bottom");
+          chatPanel.style.removeProperty("height");
+          swapTransitionTimerRef.current = null;
+        }, 240);
+      } else {
+        chatPanel.style.removeProperty("transition");
+        chatPanel.style.removeProperty("bottom");
+        chatPanel.style.removeProperty("height");
+      }
     };
-    // Hand back only when the keyboard has ACTUALLY taken the slot over. The
-    // signal has to be engine-agnostic: on Android `keyboardInset` stays 0 (the
-    // layout gives the space back instead), while `keyboardHeight` grows with
-    // the keyboard on every engine. Read it off the module per frame — routing
-    // it through React state would re-render the messenger on every keyboard
-    // frame of the hand-over.
+    // No keyboard coming back (outside tap / Escape): let the chat panel glide
+    // back to full height together with the sheet's slide-down instead of
+    // leaving a growing gap under the composer waiting for a timer.
+    if (!keyboardReturning) {
+      release(true);
+      return;
+    }
+    // Hand back once the keyboard has ACTUALLY filled the slot. Engine-
+    // agnostic signal: `keyboardHeight` grows with the keyboard on every
+    // engine (on Android the layout shrinks natively, inset stays 0).
     let raf = 0;
     const poll = () => {
       const kb = getMobileKeyboardState();
       if (Math.max(kb.keyboardInset, kb.keyboardHeight) >= held - 4) {
-        release();
+        release(false);
         return;
       }
       raf = requestAnimationFrame(poll);
     };
     raf = requestAnimationFrame(poll);
-    // The two closes are different: the trigger re-focuses the editor (the
-    // keyboard is on its way, so the poll above is what ends the hold), while
-    // an outside tap / Escape leaves focus nowhere — then the sheet's exit
-    // slide is the only motion left and the slot goes with it. The timers are
-    // only a safety net for a keyboard that never arrives.
-    const keyboardReturning =
-      typeof document !== "undefined" && isEditableElement(document.activeElement);
-    const timer = setTimeout(release, keyboardReturning ? 1200 : 320);
+    const timer = setTimeout(() => release(false), 1200);
     return () => {
       cancelAnimationFrame(raf);
       clearTimeout(timer);
     };
-  }, [swap.open, swap.height]);
+  }, [swap.open, swap.height, swap.anchorTop, swap.handover]);
 
   // The composer floats over the message list (like the header), so the list
   // reserves its height as bottom padding — measured here because the composer
@@ -612,7 +650,7 @@ export const MessageComposer = memo(function MessageComposer({
       const vv = typeof window !== "undefined" ? window.visualViewport : null;
       const kb = getMobileKeyboardState();
       const panel = rootRef.current?.closest<HTMLElement>(".chat-panel");
-      const local = panel ? panel.style.getPropertyValue("--kb-sheet") || "''" : "—";
+      const local = panel ? panel.style.height || panel.style.getPropertyValue("--kb-sheet") || "''" : "—";
       const active =
         typeof document !== "undefined" && document.activeElement
           ? document.activeElement.tagName
@@ -635,7 +673,14 @@ export const MessageComposer = memo(function MessageComposer({
 
   // Clean up the sheet slot on unmount.
   useEffect(() => () => {
-    rootRef.current?.closest<HTMLElement>(".chat-panel")?.style.removeProperty("--kb-sheet");
+    if (swapTransitionTimerRef.current !== null) {
+      window.clearTimeout(swapTransitionTimerRef.current);
+      swapTransitionTimerRef.current = null;
+    }
+    const panel = rootRef.current?.closest<HTMLElement>(".chat-panel");
+    panel?.style.removeProperty("transition");
+    panel?.style.removeProperty("bottom");
+    panel?.style.removeProperty("height");
   }, []);
 
   // The attach sheet exits with a slide whenever the swap closes from ANY
@@ -742,6 +787,9 @@ useEffect(() => {
       keyboardSwap
       swapOpen={emojiPanelOpen}
       swapHeight={swap.height}
+      swapAnchorTop={swap.anchorTop}
+      swapHandover={swap.handover}
+      swapClosingToKeyboard={swap.closingToKeyboard}
       onSwapToggle={handleEmojiTrigger}
       onSwapClose={handleSheetClose}
     >

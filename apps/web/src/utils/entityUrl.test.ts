@@ -16,8 +16,12 @@ describe("isPublicId", () => {
     expect(isPublicId("1337")).toBe(true);
   });
 
+  it("accepts the reserved AutoGuy system number 0", () => {
+    expect(isPublicId("0")).toBe(true);
+  });
+
   it("rejects UUIDs, leading zeros and junk", () => {
-    for (const value of ["", "0", "0123", "42a", "20d1f4de-8094-44af-ac52-56247311b7d8", null, undefined]) {
+    for (const value of ["", "0123", "42a", "20d1f4de-8094-44af-ac52-56247311b7d8", null, undefined]) {
       expect(isPublicId(value as string | null | undefined)).toBe(false);
     }
   });
@@ -39,10 +43,11 @@ describe("entityParam", () => {
     expect(entityParam({ id: "uuid-1", public_id: Infinity })).toBe("uuid-1");
   });
 
-  // Negative values are the service-row sentinel: such a row has no human number,
-  // so a link must not be built from it.
-  it("ignores zero and the negative service sentinel", () => {
-    expect(entityParam({ id: "uuid-1", public_id: 0 })).toBe("uuid-1");
+  // 0 is the reserved AutoGuy system number; negatives are the legacy
+  // service sentinel and must fall back to the UUID.
+  it("uses zero for AutoGuy and ignores negative sentinels", () => {
+    expect(entityParam({ id: "system-uuid", public_id: 0 })).toBe("0");
+    expect(profileUrl({ id: "system-uuid", public_id: 0 })).toBe("/profile/0");
     expect(entityParam({ id: "uuid-1", public_id: -1 })).toBe("uuid-1");
     expect(profileUrl({ id: "system-uuid", public_id: -1 })).toBe("/profile/system-uuid");
   });

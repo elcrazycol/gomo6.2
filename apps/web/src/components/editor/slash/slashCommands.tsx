@@ -138,7 +138,11 @@ const slashSuggestion = (
     return {
       onStart: (props) => {
         slashPopupActive = true;
-        component = new ReactRenderer(SlashCommandList, { props, editor: props.editor, className: "z-[9999]" });
+        component = new ReactRenderer(SlashCommandList, {
+          props,
+          editor: props.editor,
+          className: "z-[9999] slash-popup-root",
+        });
         unmount = props.mount(component.element);
       },
       onUpdate: (props) => component?.updateProps(props),

@@ -52,6 +52,7 @@ export const ROUTE_CHUNKS: RouteChunk[] = [
   { match: "/emojis/my", load: () => import("@/pages/EmojiMyPacks") },
   { match: "/emojis/edit/:id", load: () => import("@/pages/EmojiPackEdit") },
   { match: "/settings/prof-studio", load: () => import("@/pages/settings/ProfileStudio") },
+  { match: "/settings/prof-studio/flair", load: () => import("@/pages/settings/ProfileStudio") },
   { match: "/settings/prof-studio/theme", load: () => import("@/pages/settings/ProfileStudio") },
   { match: "/settings/placeholders", load: () => import("@/pages/settings/Placeholders") },
   { match: "/settings/:section", load: () => import("@/pages/Settings") },

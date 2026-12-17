@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "@/integrations/api/compat";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,7 @@ import {
 } from "@/utils/mediaUpload";
 import { storageUrl } from "@/utils/storage";
 import { useEmojiKeyboardSwap } from "@/hooks/useEmojiKeyboardSwap";
-import { useMobileKeyboard } from "@/hooks/useMobileKeyboard";
+import { getMobileKeyboardState, isEditableElement } from "@/lib/mobileKeyboard";
 import { useFileDrop } from "@/hooks/useFileDrop";
 import { EMPTY_EDITOR_STATE } from "@/utils/contentConverter";
 import type { WallPost } from "@/utils/wallNormalizers";
@@ -129,11 +129,12 @@ export const CreateWallPost = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const composerRootRef = useRef<HTMLDivElement | null>(null);
   const draftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const emojiSheetSlotRef = useRef(0);
+  const emojiSheetHeightRef = useRef(0);
 
   // Touch: the emoji trigger swaps the soft keyboard for the panel (same
   // height, same slide) and back — see useEmojiKeyboardSwap.
   const emojiSwap = useEmojiKeyboardSwap(editorRef);
-  const { keyboardInset } = useMobileKeyboard();
 
   const [content, setContent] = useState(editingPost?.content || "");
   const [contentJson, setContentJson] = useState<unknown>(editingPost?.content_json || null);
@@ -260,20 +261,91 @@ export const CreateWallPost = ({
     return () => window.removeEventListener("keydown", onKey);
   }, [close, emojiSwap.open]);
 
-  // Emoji panel ↔ keyboard: the composer is bottom-anchored at --kb-inset, so
-  // while the keyboard is up the toolbar floats right above it. The moment the
-  // swap panel opens the keyboard dismisses and --kb-inset drops to 0 — the
-  // composer's bottom is lifted by the panel height so the toolbar never moves.
-  useEffect(() => {
+  // Emoji panel ↔ keyboard: freeze the composer to a fixed top-anchored height
+  // for the duration of the swap (the old keyboard's top edge), instead of
+  // chasing the keyboard's animated bottom offset. While the OS keyboard
+  // slides away/up the composer and its toolbar simply stay put; releasing the
+  // inline geometry once the keyboard has climbed back gives the exact same
+  // height naturally, so there is no jump and no per-frame JS.
+  useLayoutEffect(() => {
     const root = composerRootRef.current;
     if (!root) return;
     if (emojiSwap.open) {
-      const lift = Math.max(emojiSwap.height, keyboardInset);
-      root.style.setProperty("bottom", `${lift}px`);
-    } else {
-      root.style.removeProperty("bottom");
+      const anchor = emojiSwap.anchorTop ?? emojiSwap.height;
+      const sheetHeight = Math.max(0, Math.round(anchor - root.getBoundingClientRect().top));
+      // Cold open (keyboard was already closed): glide the height in sync with
+      // the panel's slide-up. The forced layout read activates the transition
+      // before the value changes.
+      let clearColdTimer: number | null = null;
+      if (emojiSheetSlotRef.current === 0 && !emojiSwap.handover) {
+        root.style.transition = "height 240ms cubic-bezier(0.22, 1, 0.36, 1)";
+        void root.offsetHeight;
+        clearColdTimer = window.setTimeout(() => {
+          root.style.removeProperty("transition");
+        }, 280);
+      } else {
+        root.style.removeProperty("transition");
+      }
+      emojiSheetSlotRef.current = emojiSwap.height;
+      emojiSheetHeightRef.current = sheetHeight;
+      root.style.bottom = "auto";
+      root.style.height = `${sheetHeight}px`;
+      return () => {
+        if (clearColdTimer !== null) window.clearTimeout(clearColdTimer);
+      };
     }
-  }, [emojiSwap.open, emojiSwap.height, keyboardInset]);
+
+    const held = emojiSheetSlotRef.current;
+    if (held === 0) return;
+    let released = false;
+    let releaseTimer: number | null = null;
+    const release = (animate: boolean) => {
+      if (released) return;
+      released = true;
+      emojiSheetSlotRef.current = 0;
+      if (animate) {
+        const kb = getMobileKeyboardState();
+        const top = root.getBoundingClientRect().top;
+        const target = Math.max(
+          emojiSheetHeightRef.current,
+          Math.round(window.innerHeight - kb.keyboardInset - top),
+        );
+        root.style.transition = "height 220ms cubic-bezier(0.22, 1, 0.36, 1)";
+        void root.offsetHeight;
+        root.style.height = `${target}px`;
+        releaseTimer = window.setTimeout(() => {
+          root.style.removeProperty("transition");
+          root.style.removeProperty("bottom");
+          root.style.removeProperty("height");
+        }, 240);
+      } else {
+        root.style.removeProperty("transition");
+        root.style.removeProperty("bottom");
+        root.style.removeProperty("height");
+      }
+    };
+    const keyboardReturning = isEditableElement(document.activeElement);
+    if (!keyboardReturning) {
+      release(true);
+      return;
+    }
+    let raf = 0;
+    const poll = () => {
+      const kb = getMobileKeyboardState();
+      if (Math.max(kb.keyboardInset, kb.keyboardHeight) >= held - 4) {
+        release(false);
+        return;
+      }
+      raf = requestAnimationFrame(poll);
+    };
+    raf = requestAnimationFrame(poll);
+    const timer = window.setTimeout(() => release(false), 1200);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+      if (releaseTimer !== null) window.clearTimeout(releaseTimer);
+    };
+  }, [emojiSwap.open, emojiSwap.height, emojiSwap.anchorTop, emojiSwap.handover]);
 
   const imageAttachments = useMemo(
     () => attachments.filter((att) => att.type === "image"),
@@ -713,6 +785,9 @@ export const CreateWallPost = ({
             keyboardSwap
             swapOpen={emojiSwap.open}
             swapHeight={emojiSwap.height}
+            swapAnchorTop={emojiSwap.anchorTop}
+            swapHandover={emojiSwap.handover}
+            swapClosingToKeyboard={emojiSwap.closingToKeyboard}
             onSwapToggle={emojiSwap.toggle}
             onSwapClose={() => emojiSwap.closePanel(false)}
           >

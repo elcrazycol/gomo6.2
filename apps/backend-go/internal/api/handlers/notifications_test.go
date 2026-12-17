@@ -636,3 +636,60 @@ func TestGetNotifications_AttachesPublicIDs(t *testing.T) {
 		}
 	}
 }
+
+// A persisted badge notification is refreshed at read time: the current badge
+// artwork/icon wins over the snapshot, the synthetic autoguy actor becomes the
+// real AutoGuy system user, and actor links/avatars get a related_user_id.
+func TestGetNotifications_BadgeEnrichedFromCatalogAndAutoGuy(t *testing.T) {
+	handler, mock := setupNotificationsHandler(t)
+
+	claims := &auth.Claims{UserID: "u1", Username: "testuser"}
+	c, w := newGETContext("/api/v1/notifications", nil)
+	c.Set("claims", claims)
+
+	rows := sqlmock.NewRows(notificationColumns).
+		AddRow("n1", "u1", "badge_granted", "", "", nil, nil, nil, nil, nil, nil, "[]", false, time.Now(), 1,
+			[]byte(`{"actor":"autoguy","group_key":"b_grass","badge_key":"b_grass","level":1,"badge_icon":"old","badge_image_url":"/old.png","badge_auto":true}`))
+
+	mock.ExpectQuery(`SELECT id, user_id, type, title, message.*FROM notifications.*WHERE user_id = \$1.*`).
+		WithArgs("u1", 51, 0).
+		WillReturnRows(rows)
+	mock.ExpectQuery(`FROM achievements WHERE group_key = ANY`).
+		WillReturnRows(sqlmock.NewRows([]string{"group_key", "icon", "image_url", "level_images"}).
+			AddRow("b_grass", "shower-head", "", `{"1":"/storage/v1/object/awards/b_grass/new.png"}`))
+	mock.ExpectQuery(`SELECT lower\(username\), id::text FROM users`).
+		WillReturnRows(sqlmock.NewRows([]string{"username", "id"}).
+			AddRow("autoguy", "00000000-0000-0000-0000-000000000000"))
+	mock.ExpectQuery(`SELECT 'user'::text AS kind`).
+		WillReturnRows(sqlmock.NewRows([]string{"kind", "id", "public_id"}).
+			AddRow("user", "00000000-0000-0000-0000-000000000000", nil))
+
+	handler.GetNotifications(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Data []models.Notification `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	n := resp.Data[0]
+	if n.RelatedUserID == nil || *n.RelatedUserID != "00000000-0000-0000-0000-000000000000" {
+		t.Fatalf("expected related_user_id=AutoGuy, got %v", n.RelatedUserID)
+	}
+	var params map[string]interface{}
+	if err := json.Unmarshal(n.Params, &params); err != nil {
+		t.Fatalf("params: %v", err)
+	}
+	if params["actor"] != "AutoGuy" {
+		t.Fatalf("actor = %v, want AutoGuy", params["actor"])
+	}
+	if params["badge_icon"] != "shower-head" {
+		t.Fatalf("badge_icon = %v, want current catalog shower-head", params["badge_icon"])
+	}
+	if params["badge_image_url"] != "/storage/v1/object/awards/b_grass/new.png" {
+		t.Fatalf("badge_image_url = %v, want refreshed art", params["badge_image_url"])
+	}
+}

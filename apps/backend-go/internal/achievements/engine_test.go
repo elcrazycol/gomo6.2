@@ -187,6 +187,28 @@ func TestHandleEvent_CounterSelfHeals(t *testing.T) {
 	e.HandleEvent(Event{UserID: "u1", Type: EventEntryCreated})
 }
 
+func TestCounterKeys_ProfileBadgeTriggers(t *testing.T) {
+	cases := []struct {
+		ev   Event
+		want []string
+	}{
+		{Event{Type: EventSocialGraphChanged}, []string{"b_friends_10", "b_followers_100"}},
+		{Event{Type: EventBadgeGranted}, []string{"b_badge_count"}},
+		{Event{Type: EventEmojiCreated}, []string{"b_emoji_creator"}},
+		{Event{Type: EventPollVoted}, []string{"b_polls"}},
+		{Event{Type: EventGemsSpent}, []string{"b_spend_gems"}},
+		{Event{Type: EventChestOpened}, []string{"b_chests"}},
+		{Event{Type: EventGiftUpgraded}, []string{"b_gift_upgrade", "b_spend_gems"}},
+	}
+	for _, c := range cases {
+		got := strings.Join(counterKeys(c.ev), ",")
+		want := strings.Join(c.want, ",")
+		if got != want {
+			t.Errorf("counterKeys(%s) = %q, want %q", c.ev.Type, got, want)
+		}
+	}
+}
+
 func TestHandleEvent_UnknownTypeNoop(t *testing.T) {
 	e, _ := newEngine(t)
 	// No DB expectations registered: an unknown event must not touch the DB.
@@ -211,8 +233,8 @@ func TestHandleEvent_MetaUnlock(t *testing.T) {
 
 // ──────────────── sync / recompute ────────────────
 
-// The mirror insert takes 12 args ($1…$12; $3 is used twice).
-const mirrorArgs = 12
+// The mirror insert takes 15 args ($1…$15; $3 is used twice).
+const mirrorArgs = 15
 
 func mirrorArgValues() []driver.Value {
 	args := make([]driver.Value, mirrorArgs)

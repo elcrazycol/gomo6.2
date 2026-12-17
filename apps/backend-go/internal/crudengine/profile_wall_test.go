@@ -49,7 +49,7 @@ func TestHandleProfileWallPostsGet_StrangerOnPrivateWall_GetsEmpty(t *testing.T)
 
 	// Keyset wall list runs two queries (pinned page + unpinned page); both
 	// must carry the privacy predicate so a stranger gets nothing.
-	mock.ExpectQuery(`(?s).*SELECT p\.id.*FROM profile_wall_posts p LEFT JOIN users u.*LEFT JOIN privacy_settings ps.*COALESCE\(ps\.private_profile, false\) = false AND COALESCE\(ps\.private_hide_wall, false\) = false.*EXISTS \(SELECT 1 FROM friendships f.*is_pinned = true.*`).
+	mock.ExpectQuery(`(?s).*SELECT p\.id.*FROM profile_wall_posts p LEFT JOIN users u.*LEFT JOIN privacy_settings ps.*COALESCE\(ps\.show_profile_wall, true\) = true AND \(COALESCE\(ps\.private_hide_wall, false\) = false.*EXISTS \(SELECT 1 FROM friendships f.*is_pinned = true.*`).
 		WithArgs("privateUser", "stranger").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "user_id", "author_id", "title", "content", "created_at", "updated_at", "is_pinned", "pinned_order", "author"}))
 	mock.ExpectQuery(`(?s).*SELECT p\.id.*FROM profile_wall_posts p LEFT JOIN users u.*is_pinned = false.*`).
@@ -437,9 +437,9 @@ func TestEnginePost_ProfileWallComment(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 	// post1 belongs to u1, commenter is u2 → check u1's wall visibility
 	// (public profile, wall not hidden, no block → visible).
-	mock.ExpectQuery(`SELECT COALESCE\(private_profile, false\), COALESCE\(private_hide_wall, false\) FROM privacy_settings WHERE user_id = \$1`).
+	mock.ExpectQuery(`SELECT COALESCE\(\s*visibility->>'wall_visibility'`).
 		WithArgs("u1").
-		WillReturnRows(sqlmock.NewRows([]string{"private", "hide_wall"}).AddRow(false, false))
+		WillReturnRows(sqlmock.NewRows([]string{"wall_visibility"}).AddRow("everyone"))
 
 	mock.ExpectQuery(`(?s).*INSERT INTO profile_wall_post_comments \(.*\).*VALUES \(.*\).*RETURNING \*`).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).

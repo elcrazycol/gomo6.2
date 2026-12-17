@@ -23,10 +23,13 @@ import {
 import type { Notification } from "@/integrations/api/client";
 import { UserAvatar } from "@/components/UserAvatar";
 import { NotificationThumb } from "@/components/NotificationThumb";
+import { BadgeNotificationCard } from "@/components/BadgeNotificationCard";
 import { useProfileCache } from "@/contexts/ProfileCacheContext";
 import { notificationLink, notificationTitle } from "@/utils/notifications";
+import { profileUrl } from "@/utils/entityUrl";
 import { storageUrl } from "@/utils/storage";
 import { safeDate } from "@/utils/safeDate";
+import { Gomo6Mark } from "@/components/Gomo6Mark";
 
 interface TypeStyle {
   Icon: LucideIcon;
@@ -48,6 +51,7 @@ const TYPE_STYLES: Record<string, TypeStyle> = {
   friend_mutual: { Icon: UserCheck, text: "text-emerald-500", bg: "bg-emerald-500/15" },
   gift_received: { Icon: Gift, text: "text-purple-500", bg: "bg-purple-500/15" },
   achievement_unlock: { Icon: Trophy, text: "text-amber-500", bg: "bg-amber-500/15" },
+  badge_granted: { Icon: Trophy, text: "text-amber-500", bg: "bg-amber-500/15" },
   award_granted: { Icon: Award, text: "text-amber-500", bg: "bg-amber-500/15" },
   award_revoked: { Icon: Undo2, text: "text-muted-foreground", bg: "bg-muted" },
   sanction: { Icon: Gavel, text: "text-destructive", bg: "bg-destructive/15" },
@@ -91,7 +95,15 @@ export const NotificationItem = ({ notification, threadSlug, onOpen, hideUnreadD
   const link = notificationLink(notification, threadSlug);
   const avatarSrc = storageUrl("post-images", actor?.avatarUrl);
   const title = notificationTitle(notification, t, actor?.username);
-  const fallback = (actor?.username || title).trim().charAt(0).toUpperCase() || "?";
+  const fallback = (actor?.username || title.replace(/^@/, "")).trim().charAt(0).toUpperCase() || "?";
+  const actorProfileUrl = notification.related_user_id
+    ? profileUrl({ id: notification.related_user_id, public_id: notification.related_user_public_id })
+    : "";
+  const rawActor = typeof notification.params?.actor === "string" ? notification.params.actor : "";
+  const isAutoGuy =
+    actor?.username?.toLowerCase() === "autoguy" ||
+    rawActor.toLowerCase() === "autoguy" ||
+    rawActor === "AutoGuy";
 
   // The title is "@username did something" — bold the leading @handle for the
   // X look. Friend/gift/achievement titles may not carry a handle, in which
@@ -100,24 +112,31 @@ export const NotificationItem = ({ notification, threadSlug, onOpen, hideUnreadD
   const lead = firstSpace > 0 ? title.slice(0, firstSpace) : title;
   const rest = firstSpace > 0 ? title.slice(firstSpace) : "";
   const leadIsHandle = lead.startsWith("@");
+  const hasActorHandleLink = leadIsHandle && Boolean(actorProfileUrl);
 
-  const body = (
+  const renderBody = (overlayRow: boolean) => (
     <div
       className={`group flex w-full items-start gap-3 px-4 py-3 text-left transition-colors sm:px-4 ${
-        !notification.is_read ? "bg-primary/[0.04]" : "hover:bg-muted/50"
-      }`}
+        !notification.is_read ? "bg-primary/[0.04]" : overlayRow ? "group-hover:bg-muted/50" : "hover:bg-muted/50"
+      } ${hasActorHandleLink ? "pointer-events-none" : ""}`}
     >
       <div className="relative shrink-0">
-        {actor?.avatarUrl ? (
+        {notification.related_user_id ? (
           <UserAvatar
             src={avatarSrc}
             userId={notification.related_user_id}
-            alt={actor.username || "Avatar"}
+            alt={actor?.username || "Avatar"}
             className="h-9 w-9 border border-border/60"
             fallback={
-              <span className="flex h-full w-full items-center justify-center bg-muted text-xs font-medium text-muted-foreground">
-                {fallback}
-              </span>
+              isAutoGuy ? (
+                <span className="flex h-full w-full items-center justify-center rounded-full bg-primary/15 text-primary">
+                  <Gomo6Mark className="h-5 w-5" strokeWidth={180} />
+                </span>
+              ) : (
+                <span className="flex h-full w-full items-center justify-center bg-muted text-xs font-medium text-muted-foreground">
+                  {fallback}
+                </span>
+              )
             }
           />
         ) : (
@@ -136,7 +155,20 @@ export const NotificationItem = ({ notification, threadSlug, onOpen, hideUnreadD
         <p className="text-sm leading-5 text-foreground">
           {leadIsHandle ? (
             <>
-              <span className="font-semibold">{lead}</span>
+              {hasActorHandleLink ? (
+                <Link
+                  to={actorProfileUrl}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onOpen?.(notification.id);
+                  }}
+                  className="pointer-events-auto relative z-20 rounded-sm font-semibold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                >
+                  {lead}
+                </Link>
+              ) : (
+                <span className="font-semibold">{lead}</span>
+              )}
               <span className="text-foreground/90">{rest}</span>
             </>
           ) : (
@@ -149,6 +181,10 @@ export const NotificationItem = ({ notification, threadSlug, onOpen, hideUnreadD
         <p className="mt-0.5 text-xs text-muted-foreground">
           {formatDistanceToNow(safeDate(notification.created_at), { locale: dateLocale, addSuffix: true })}
         </p>
+        {(notification.type === "badge_granted" ||
+          (notification.type === "award_granted" && (notification.params?.badge_key || notification.params?.award_key))) && (
+          <BadgeNotificationCard notification={notification} />
+        )}
       </div>
 
       {notification.related_wall_post_id || notification.related_post_id || notification.related_thread_id ? (
@@ -161,6 +197,8 @@ export const NotificationItem = ({ notification, threadSlug, onOpen, hideUnreadD
     </div>
   );
 
+  const body = renderBody(hasActorHandleLink);
+
   // A wall_post_like burst (>1 liked post) gets a footer that opens a
   // dedicated page listing exactly those posts — the X "show N posts" pattern.
   const likeCount = notification.related_wall_post_ids?.length ?? 0;
@@ -170,6 +208,20 @@ export const NotificationItem = ({ notification, threadSlug, onOpen, hideUnreadD
     <button type="button" className="block w-full" onClick={() => onOpen?.(notification.id)}>
       {body}
     </button>
+  ) : hasActorHandleLink ? (
+    // The row link is an overlay sibling so the @handle inside the title can be
+    // its own real link to the actor profile (no nested anchors).
+    <div className="group relative block w-full">
+      <Link
+        to={link}
+        className="absolute inset-0 z-0"
+        onClick={() => onOpen?.(notification.id)}
+        aria-label={title}
+      >
+        <span className="sr-only">{title}</span>
+      </Link>
+      {body}
+    </div>
   ) : (
     <Link to={link} className="block w-full" onClick={() => onOpen?.(notification.id)}>
       {body}

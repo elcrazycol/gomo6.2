@@ -195,11 +195,10 @@ func TestGetUserStatus_PrivacyHidden(t *testing.T) {
 	userID := "550e8400-e29b-41d4-a716-446655440002"
 	now := time.Date(2025, 6, 1, 12, 0, 0, 0, time.UTC)
 
-	expectStatusPrivacy(mock, userID, false, true, false)
-	mock.ExpectQuery(`SELECT u\.id, u\.is_online, u\.last_seen_at, COALESCE\(ps\.show_online_status, true\) as show_status FROM users u LEFT JOIN privacy_settings ps ON ps\.user_id = u\.id WHERE u\.id = \$1`).
-		WithArgs(userID).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "is_online", "last_seen_at", "show_status"}).
-			AddRow(userID, true, now, false))
+	expectStatusPrivacy(mock, userID, false, false, false)
+	// Privacy denies both online and last_seen, so the handler answers offline
+	// immediately without reading the users table.
+	_ = now
 
 	c, w := newStatusGETContext(userID)
 	h.GetUserStatus(c)
@@ -333,7 +332,12 @@ func TestGetBulkUserStatus_Success(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id", "is_online", "last_seen_at", "show_status"}).
 			AddRow("u1", true, now, true).
 			AddRow("u2", false, nil, true))
-	expectBulkStatusPrivacy(mock, "u1", "u2")
+	rows := sqlmock.NewRows(privacyContentColumns()).
+		AddRow("u1", false, false, false, true, "public", false, []byte("{}"), false, false).
+		AddRow("u2", false, false, false, false, "custom", false, []byte(`{"online_visibility":"nobody","last_seen_visibility":"nobody"}`), false, false)
+	mock.ExpectQuery(privacyBatchSettingsRe).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(rows)
 
 	c, w := newBulkStatusContext(map[string]interface{}{
 		"user_ids": userIDs,
@@ -446,7 +450,12 @@ func TestGetBulkUserStatus_WithPrivacyHidden(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"id", "is_online", "last_seen_at", "show_status"}).
 			AddRow("u1", true, now, true).  // visible
 			AddRow("u2", true, now, false)) // hidden
-	expectBulkStatusPrivacy(mock, "u1", "u2")
+	rows := sqlmock.NewRows(privacyContentColumns()).
+		AddRow("u1", false, false, false, true, "public", false, []byte("{}"), false, false).
+		AddRow("u2", false, false, false, false, "custom", false, []byte(`{"online_visibility":"nobody","last_seen_visibility":"nobody"}`), false, false)
+	mock.ExpectQuery(privacyBatchSettingsRe).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(rows)
 
 	c, w := newBulkStatusContext(map[string]interface{}{
 		"user_ids": userIDs,

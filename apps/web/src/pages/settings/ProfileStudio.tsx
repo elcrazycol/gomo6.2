@@ -34,13 +34,17 @@ import { UsernameEditor } from "./UsernameEditor";
 
 const SAVE_DEBOUNCE_MS = 700;
 const NICKNAME_PATH = "/settings/prof-studio";
+const FLAIR_PATH = "/settings/prof-studio/flair";
 const THEME_PATH = "/settings/prof-studio/theme";
+
+type StudioScreen = "nickname" | "flair" | "theme";
 
 interface LoadedProfile {
   username: string;
   display_name: string | null;
   avatar_url: string | null;
   nickname_emoji_id: string | null;
+  flair: string | null;
   public_id: number | null;
 }
 
@@ -49,6 +53,7 @@ const EMPTY_PROFILE: LoadedProfile = {
   display_name: "",
   avatar_url: null,
   nickname_emoji_id: null,
+  flair: null,
   public_id: null,
 };
 
@@ -69,7 +74,12 @@ function matchVariantId(tokens: ThemeTokenMap | null, variants: ThemeVariant[]):
 const ProfileStudio = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const isThemeTab = location.pathname.replace(/\/+$/, "").endsWith("/theme");
+  const path = location.pathname.replace(/\/+$/, "");
+  const screen: StudioScreen = path.endsWith("/theme")
+    ? "theme"
+    : path.endsWith("/flair")
+      ? "flair"
+      : "nickname";
 
   const [userId, setUserId] = useState<string | null>(null);
   const [profile, setProfile] = useState<LoadedProfile>(EMPTY_PROFILE);
@@ -77,6 +87,7 @@ const ProfileStudio = () => {
   const [hydrated, setHydrated] = useState(false);
 
   const [usernameCss, setUsernameCss] = useState("");
+  const [flairCss, setFlairCss] = useState("");
   const [backgroundUrl, setBackgroundUrl] = useState<string | null>(null);
   const [themeEnabled, setThemeEnabled] = useState(false);
   const [themeTokens, setThemeTokens] = useState<ThemeTokenMap | null>(null);
@@ -118,6 +129,7 @@ const ProfileStudio = () => {
             display_name: (row.display_name as string) || (row.username as string) || "",
             avatar_url: (row.avatar_url as string) || null,
             nickname_emoji_id: (row.nickname_emoji_id as string) || null,
+            flair: typeof row.flair === "string" && row.flair.trim() ? row.flair : null,
             public_id: typeof row.public_id === "number" ? row.public_id : null,
           });
         }
@@ -132,6 +144,7 @@ const ProfileStudio = () => {
         if (data && !error) {
           const d = data as Record<string, unknown>;
           if (typeof d.username_css === "string") setUsernameCss(d.username_css);
+          if (typeof d.flair_css === "string") setFlairCss(d.flair_css);
           if (typeof d.background_url === "string") setBackgroundUrl(d.background_url);
           if (typeof d.theme_enabled === "boolean") setThemeEnabled(d.theme_enabled);
           setQrCustomization({
@@ -159,7 +172,7 @@ const ProfileStudio = () => {
   }, [navigate]);
 
   // ── Autosave ────────────────────────────────────────────────────────────
-  const snapshot = JSON.stringify({ usernameCss, themeEnabled, themeTokens });
+  const snapshot = JSON.stringify({ usernameCss, flairCss, themeEnabled, themeTokens });
   const baselineRef = useRef<string | null>(null);
   const dirtyRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -172,6 +185,7 @@ const ProfileStudio = () => {
       const { error } = await api.from("profile_customization").upsert({
         user_id: userId,
         username_css: usernameCss || null,
+        flair_css: flairCss || null,
         theme_enabled: themeEnabled,
         theme_tokens: themeTokens ?? {},
       });
@@ -186,7 +200,7 @@ const ProfileStudio = () => {
       setSaveState("idle");
       toast.error("Не удалось сохранить изменения");
     }
-  }, [userId, usernameCss, themeEnabled, themeTokens]);
+  }, [userId, usernameCss, flairCss, themeEnabled, themeTokens]);
 
   const persistRef = useRef(persist);
   persistRef.current = persist;
@@ -286,11 +300,12 @@ const ProfileStudio = () => {
     else navigate("/");
   };
 
-  const openTab = (theme: boolean) => {
-    if (theme === isThemeTab) return;
+  const openTab = (next: StudioScreen) => {
+    if (next === screen) return;
     // replace: switching tabs must not become a history step — «Назад» still
     // returns to wherever the owner came from.
-    navigate(theme ? THEME_PATH : NICKNAME_PATH, { replace: true });
+    const target = next === "theme" ? THEME_PATH : next === "flair" ? FLAIR_PATH : NICKNAME_PATH;
+    navigate(target, { replace: true });
   };
 
   if (loading) {
@@ -346,10 +361,13 @@ const ProfileStudio = () => {
       </header>
 
       <nav className="flex gap-7 border-b border-border/60" aria-label="Разделы студии">
-        <StudioTab active={!isThemeTab} onClick={() => openTab(false)}>
+        <StudioTab active={screen === "nickname"} onClick={() => openTab("nickname")}>
           Никнейм
         </StudioTab>
-        <StudioTab active={isThemeTab} onClick={() => openTab(true)}>
+        <StudioTab active={screen === "flair"} onClick={() => openTab("flair")}>
+          Флейр
+        </StudioTab>
+        <StudioTab active={screen === "theme"} onClick={() => openTab("theme")}>
           Тема
         </StudioTab>
       </nav>
@@ -362,11 +380,22 @@ const ProfileStudio = () => {
         backgroundUrl={backgroundUrl}
         usernameCss={usernameCss}
         nicknameEmojiId={profile.nickname_emoji_id}
+        flair={profile.flair}
+        flairCss={flairCss}
       />
 
-      {!isThemeTab ? (
+      {screen === "nickname" ? (
         <section className="pt-6">
           <UsernameEditor value={usernameCss} onChange={setUsernameCss} />
+        </section>
+      ) : screen === "flair" ? (
+        <section className="pt-6">
+          <UsernameEditor
+            value={flairCss}
+            onChange={setFlairCss}
+            title="Цвет флейра"
+            themeHint="Флейр наследует цвет текста темы — по умолчанию белый, как био."
+          />
         </section>
       ) : (
         <section className="pt-5">

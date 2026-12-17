@@ -665,56 +665,64 @@ describe("MessageComposer", () => {
       return { panel, poke };
     };
 
-    it("gives the panel the sheet's slot the moment it opens (no flash at the bottom)", () => {
+    it("freezes the panel to the sheet height the moment it opens (no flash at the bottom)", () => {
       mockEmojiSwap.open = true;
       mockEmojiSwap.height = 340;
       const { panel } = mountPanel();
-      expect(panel.style.getPropertyValue("--kb-sheet")).toBe("340px");
+      expect(panel.style.height).toBe("340px");
+      expect(panel.style.bottom).toBe("auto");
     });
 
     it("holds the slot while the keyboard is still leaving — the composer does not ride", async () => {
       mockEmojiSwap.open = true;
       mockEmojiSwap.height = 340;
       const { panel } = mountPanel();
-      // The keyboard reports its live height on the way out: irrelevant, the
-      // sheet owns the slot now (CSS takes max(--kb-inset, --kb-sheet)).
+      // The keyboard reports its live geometry on the way out: irrelevant,
+      // the panel is frozen to a fixed height now.
       mockMobileKeyboard.keyboardInset = 200;
-      await waitFor(() => expect(panel.style.getPropertyValue("--kb-sheet")).toBe("340px"));
+      await waitFor(() => expect(panel.style.height).toBe("340px"));
       mockMobileKeyboard.keyboardInset = 0;
-      await waitFor(() => expect(panel.style.getPropertyValue("--kb-sheet")).toBe("340px"));
+      await waitFor(() => expect(panel.style.height).toBe("340px"));
     });
 
     it("hands the slot back only once the keyboard has climbed into it", async () => {
       mockEmojiSwap.open = true;
       mockEmojiSwap.height = 340;
       const { panel, poke } = mountPanel();
-      // Trigger re-tap: the swap closes and the editor is refocused.
+      // Trigger re-tap / tapping the editor: focus moves back into an editable
+      // (closePanel(true) focuses the editor synchronously), so the callback
+      // keeps the frozen height until the keyboard actually arrives.
+      const input = document.createElement("input");
+      document.body.appendChild(input);
+      input.focus();
       mockEmojiSwap.open = false;
       poke();
       // Halfway up: the sheet still holds the slot, so the composer does not
       // drop to the bottom and rise again with the keyboard.
       mockMobileKeyboard.keyboardInset = 170;
-      await waitFor(() => expect(panel.style.getPropertyValue("--kb-sheet")).toBe("340px"));
+      await waitFor(() => expect(panel.style.height).toBe("340px"));
       // The keyboard is fully back: the slot is handed over.
       mockMobileKeyboard.keyboardInset = 340;
-      await waitFor(() => expect(panel.style.getPropertyValue("--kb-sheet")).toBe(""));
+      await waitFor(() => expect(panel.style.height).toBe(""));
+      input.remove();
     });
 
-    it("drops the slot with the sheet's exit slide when the keyboard is not coming back", () => {
+    it("glides the slot back with the sheet's exit slide when the keyboard is not coming back", () => {
       vi.useFakeTimers();
       try {
         mockEmojiSwap.open = true;
         mockEmojiSwap.height = 300;
         const { panel, poke } = mountPanel();
         // Outside tap / Escape: the swap closes without refocusing, so the
-        // keyboard never returns and the slot is held by nothing.
+        // keyboard never returns and the panel glides back to full height in
+        // sync with the sheet's exit slide.
         mockEmojiSwap.open = false;
         poke();
-        expect(panel.style.getPropertyValue("--kb-sheet")).toBe("300px");
+        expect(panel.style.transition).toContain("height");
         act(() => {
           vi.advanceTimersByTime(600);
         });
-        expect(panel.style.getPropertyValue("--kb-sheet")).toBe("");
+        expect(panel.style.height).toBe("");
       } finally {
         vi.useRealTimers();
       }
@@ -726,7 +734,7 @@ describe("MessageComposer", () => {
       const { panel, poke } = mountPanel();
       mockEmojiSwap.height = 340;
       poke();
-      expect(panel.style.getPropertyValue("--kb-sheet")).toBe("340px");
+      expect(panel.style.height).toBe("340px");
       expect(mockEmojiSwap.open).toBe(true);
     });
 

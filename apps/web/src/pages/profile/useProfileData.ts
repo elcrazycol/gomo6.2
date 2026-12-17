@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { api } from "@/integrations/api/compat";
@@ -6,7 +6,7 @@ import { getGiftCatalog } from "@/utils/currentUserMeta";
 import { dispatchProfileCacheInvalidate } from "@/utils/profileCustomization";
 import { useAvatarOverrideStore } from "@/stores/avatarOverrideStore";
 import { useTrophies } from "@/hooks/useTrophies";
-import type { Trophy } from "@/utils/trophies";
+import { buildBadgeWall, type Trophy } from "@/utils/trophies";
 import type { GiftCatalogItem } from "@/components/GiftCard";
 import type { AvatarHistoryItem } from "./types";
 
@@ -22,10 +22,10 @@ export interface UseProfileDataParams {
 }
 
 export interface UseProfileDataResult {
-  /** Hand-granted awards as a rarest-first trophy list (no quest content). */
-  trophies: Trophy[];
-  /** True once the trophy fetch for the current user has settled. */
-  trophiesLoaded: boolean;
+  /** Every earned milestone level + hand-granted award, rarest first. */
+  badges: Trophy[];
+  /** True once the badge fetch for the current user has settled. */
+  badgesLoaded: boolean;
   avatarHistory: AvatarHistoryItem[];
   showAvatarGallery: boolean;
   avatarGalleryIndex: number;
@@ -54,16 +54,15 @@ export function useProfileData({
 }: UseProfileDataParams): UseProfileDataResult {
   const { t } = useTranslation();
 
-  // ── Trophies (hand-granted awards only) ─────────────────────────────────
-  // `user_awards` is a heavy payload, so it loads lazily when the achievements
-  // tab is first opened. `useTrophies` runs in awards-only mode here — quest
-  // milestones never appear in the profile case (they live on the quests
-  // page) — and resets itself when the target user changes, so switching
-  // profiles never flashes the previous user's trophies.
-  const { trophies, loaded: trophiesLoaded } = useTrophies(userId, {
-    enabled: activeTab === 'achievements',
-    awardsOnly: true,
+  // ── Badge wall (milestone levels + hand-granted awards) ─────────────────
+  // Loaded on profile mount because the compact showcase sits right under the
+  // header, before the user ever opens the «Награды» tab. The backend enforces
+  // the achievements privacy rule; `useTrophies` resets itself when the target
+  // user changes, so switching profiles never flashes stale badges.
+  const { milestones, awards, loaded: trophiesLoaded } = useTrophies(userId, {
+    enabled: Boolean(userId),
   });
+  const badges = useMemo(() => buildBadgeWall(milestones, awards), [milestones, awards]);
 
   // ── Avatar history + gallery ───────────────────────────────────────────────
   const [avatarHistory, setAvatarHistory] = useState<AvatarHistoryItem[]>([]);
@@ -183,8 +182,8 @@ export function useProfileData({
   }, [activeTab, giftCountLoaded, userId]);
 
   return {
-    trophies,
-    trophiesLoaded,
+    badges,
+    badgesLoaded: trophiesLoaded,
     avatarHistory,
     showAvatarGallery,
     avatarGalleryIndex,

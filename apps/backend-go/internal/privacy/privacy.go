@@ -40,30 +40,13 @@ const SettingsFlagColumns = `COALESCE(private_profile, false),
 	       COALESCE(private_hide_achievements, true)`
 
 // DefaultSettings returns the privacy defaults for a user with no
-// privacy_settings row. It mirrors the COALESCE fallbacks above; keep the two in
-// sync so the content gates and the public visibility endpoint cannot disagree.
+// privacy_settings row. Privacy v2 treats a missing row as a fully public
+// profile (GetUserPrivacy and ResolveProfileVisibilityBatch both do); the
+// legacy content gates must agree, otherwise a fresh account's badges, gifts,
+// friends and threads silently vanish for everyone but staff.
 func DefaultSettings() Settings {
-	return Settings{
-		PrivateHideThreads:      true,
-		PrivateHideFriends:      true,
-		PrivateHideGifts:        true,
-		PrivateHideAchievements: true,
-	}
+	return Settings{}
 }
-
-// Wall-visibility flags. Both CanViewWall's SELECT and WallVisibilityClause's
-// SQL text reference these columns through the constants below, so a rename
-// touches one place instead of three.
-const (
-	wallPrivateProfileCol  = "private_profile"
-	wallPrivateHideWallCol = "private_hide_wall"
-)
-
-// wallSettingsColumns is the two-flag SELECT fragment of the wall-visibility
-// gate. It mirrors SettingsFlagColumns for the two wall flags, but stays a
-// separate (shorter) fragment because CanViewWall's query shape is
-// load-bearing: the crudengine/routes/websocket tests pin this exact SELECT.
-const wallSettingsColumns = `COALESCE(` + wallPrivateProfileCol + `, false), COALESCE(` + wallPrivateHideWallCol + `, false)`
 
 // GetSettings loads private profile settings for a user.
 func GetSettings(db *sql.DB, userID string) (*Settings, error) {
@@ -77,9 +60,8 @@ func GetSettings(db *sql.DB, userID string) (*Settings, error) {
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {
-			// A missing row must fall back to the same defaults as the COALESCE
-			// columns, otherwise the flags read as false and content that is
-			// hidden by default (achievements, gifts, friends, threads) leaks.
+			// A missing row is a fully public profile (privacy v2), matching
+			// GetUserPrivacy and ResolveProfileVisibilityBatch.
 			fallback := DefaultSettings()
 			return &fallback, nil
 		}
@@ -199,23 +181,30 @@ func CanViewWall(db *sql.DB, viewerID, ownerID string) (bool, error) {
 	if blocked {
 		return false, nil
 	}
-	var private, hideWall bool
-	err = db.QueryRow(`SELECT `+wallSettingsColumns+` FROM privacy_settings WHERE user_id = $1`, ownerID).Scan(&private, &hideWall)
+	var audience string
+	err = db.QueryRow(`
+		SELECT COALESCE(
+			visibility->>'wall_visibility',
+			CASE WHEN COALESCE(private_profile, false) OR COALESCE(private_hide_wall, false)
+				THEN 'friends' ELSE 'everyone' END
+		) FROM privacy_settings WHERE user_id = $1`, ownerID).Scan(&audience)
 	if err != nil {
 		if err == sql.ErrNoRows {
-			// No privacy settings row means the profile is public and the wall
-			// is not hidden.
 			return true, nil
 		}
 		return false, err
 	}
-	if !private && !hideWall {
+	switch Audience(audience) {
+	case AudienceFriends:
+		if viewerID == "" {
+			return false, nil
+		}
+		return IsMutualFriend(db, viewerID, ownerID)
+	case AudienceNobody:
+		return false, nil
+	default:
 		return true, nil
 	}
-	if viewerID == "" {
-		return false, nil
-	}
-	return IsMutualFriend(db, viewerID, ownerID)
 }
 
 // WallVisibilityClause returns the SQL WHERE fragment that admits rows of a
@@ -228,10 +217,16 @@ func CanViewWall(db *sql.DB, viewerID, ownerID string) (bool, error) {
 // anonymous reads expose only public non-hidden walls). Keep this string in
 // sync with CanViewWall.
 func WallVisibilityClause(ownerColumn, privacyAlias, viewerArg string) string {
-	return "(" + ownerColumn + " = " + viewerArg +
-		" OR (COALESCE(" + privacyAlias + "." + wallPrivateProfileCol + ", false) = false AND COALESCE(" + privacyAlias + "." + wallPrivateHideWallCol + ", false) = false)" +
-		" OR EXISTS (SELECT 1 FROM friendships f WHERE (f.user1_id = " + ownerColumn + " AND f.user2_id = " + viewerArg + ") OR (f.user1_id = " + viewerArg + " AND f.user2_id = " + ownerColumn + ")))" +
-		" AND NOT EXISTS (SELECT 1 FROM user_blocks b WHERE b.blocker_id = " + ownerColumn + " AND b.blocked_id = " + viewerArg + ")"
+	// show_profile_wall = false encodes wall_visibility=nobody; private_hide_wall
+	// = true encodes friends-only (the legacy columns are synced from v2 by PUT).
+	// private_profile is deliberately NOT consulted: the wall follows its own
+	// audience even when the profile page itself is friends-only.
+	friendExists := "EXISTS (SELECT 1 FROM friendships f WHERE (f.user1_id = " + ownerColumn + " AND f.user2_id = " + viewerArg + ") OR (f.user1_id = " + viewerArg + " AND f.user2_id = " + ownerColumn + "))"
+	allowed := "(" + ownerColumn + " = " + viewerArg +
+		" OR (COALESCE(" + privacyAlias + ".show_profile_wall, true) = true AND (" +
+		"COALESCE(" + privacyAlias + ".private_hide_wall, false) = false OR " + friendExists + ")))"
+	notBlocked := "NOT EXISTS (SELECT 1 FROM user_blocks b WHERE b.blocker_id = " + ownerColumn + " AND b.blocked_id = " + viewerArg + ")"
+	return "(" + allowed + " AND " + notBlocked + ")"
 }
 
 // WallAttachmentAccess reports whether viewerID may fetch a wall media object
@@ -364,9 +359,41 @@ func CanViewUserContent(db *sql.DB, viewerID, targetUserID string) (bool, error)
 	return IsMutualFriend(db, viewerID, targetUserID)
 }
 
-// CanViewUserAchievements applies both profile visibility and the dedicated
-// private_hide_achievements setting. A visible profile does not implicitly
-// make the user's achievement history public.
+// GetUserVisibilityConfig loads a user's v2 privacy Config, folding the legacy
+// boolean columns in when the visibility JSON does not mention a key yet. A
+// missing privacy_settings row is the fully public default.
+func GetUserVisibilityConfig(db *sql.DB, userID string) (Config, error) {
+	var (
+		preset     string
+		anonymous  bool
+		raw        []byte
+		showOnline bool
+		ps         Settings
+	)
+	err := db.QueryRow(`SELECT COALESCE(preset, 'public'),
+	       COALESCE(anonymous_mode, false),
+	       COALESCE(visibility, '{}'::jsonb),
+	       COALESCE(show_online_status, true),
+	       `+SettingsFlagColumns+`
+		FROM privacy_settings WHERE user_id = $1`, userID).Scan(
+		&preset, &anonymous, &raw, &showOnline,
+		&ps.PrivateProfile, &ps.PrivateHideAvatar, &ps.PrivateHideWall,
+		&ps.PrivateHideThreads, &ps.PrivateHideStats, &ps.PrivateHideFriends,
+		&ps.PrivateHideGifts, &ps.PrivateHideAchievements,
+	)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return DefaultConfig(), nil
+		}
+		return Config{}, err
+	}
+	return parseConfigWithLegacy(preset, anonymous, raw, ps, showOnline), nil
+}
+
+// CanViewUserAchievements applies the v2 achievements audience (everyone /
+// friends / nobody). The audience is authoritative even on an otherwise
+// private profile: setting «Кто видит мои достижения: все» must expose the
+// badge hall to guests.
 func CanViewUserAchievements(db *sql.DB, viewerID, targetUserID string) (bool, error) {
 	if viewerID != "" && viewerID != targetUserID {
 		blocked, err := BlockedBy(db, targetUserID, viewerID)
@@ -377,28 +404,53 @@ func CanViewUserAchievements(db *sql.DB, viewerID, targetUserID string) (bool, e
 			return false, nil
 		}
 	}
-	settings, err := GetSettings(db, targetUserID)
+	if viewerID != "" && viewerID == targetUserID {
+		return true, nil
+	}
+	cfg, err := GetUserVisibilityConfig(db, targetUserID)
 	if err != nil {
 		return false, err
 	}
-	if viewerID == targetUserID {
+	switch cfg.AchievementsVisibility {
+	case AudienceEveryone, "":
 		return true, nil
-	}
-	if settings.PrivateHideAchievements {
+	case AudienceFriends:
+		if viewerID == "" {
+			return false, nil
+		}
+		return IsMutualFriend(db, viewerID, targetUserID)
+	default:
 		return false, nil
 	}
-	if !settings.PrivateProfile {
-		return true, nil
-	}
-	if viewerID == "" {
-		return false, nil
-	}
-	return IsMutualFriend(db, viewerID, targetUserID)
 }
 
-// CanViewUserGifts applies both profile visibility and the dedicated
-// private_hide_gifts setting, mirroring CanViewUserAchievements. A public
-// profile that hides gifts must still keep them from non-friends.
+// CanViewAudience answers one v2 audience rule for a target user: the owner
+// always passes, "everyone" passes, "friends" requires a mutual friendship
+// (guests never qualify), "nobody" denies. The owner and block checks stay with
+// the caller where they also shape the response.
+func CanViewAudience(db *sql.DB, viewerID, targetUserID string, pick func(Config) Audience) (bool, error) {
+	if viewerID != "" && viewerID == targetUserID {
+		return true, nil
+	}
+	cfg, err := GetUserVisibilityConfig(db, targetUserID)
+	if err != nil {
+		return false, err
+	}
+	switch pick(cfg) {
+	case AudienceEveryone, "":
+		return true, nil
+	case AudienceFriends:
+		if viewerID == "" {
+			return false, nil
+		}
+		return IsMutualFriend(db, viewerID, targetUserID)
+	default:
+		return false, nil
+	}
+}
+
+// CanViewUserGifts applies the v2 gifts audience (everyone / friends / nobody)
+// independently of the profile page visibility, mirroring CanViewUserAchievements.
 func CanViewUserGifts(db *sql.DB, viewerID, targetUserID string) (bool, error) {
 	if viewerID != "" && viewerID != targetUserID {
 		blocked, err := BlockedBy(db, targetUserID, viewerID)
@@ -409,21 +461,22 @@ func CanViewUserGifts(db *sql.DB, viewerID, targetUserID string) (bool, error) {
 			return false, nil
 		}
 	}
-	settings, err := GetSettings(db, targetUserID)
+	if viewerID != "" && viewerID == targetUserID {
+		return true, nil
+	}
+	cfg, err := GetUserVisibilityConfig(db, targetUserID)
 	if err != nil {
 		return false, err
 	}
-	if viewerID == targetUserID {
+	switch cfg.GiftsVisibility {
+	case AudienceEveryone, "":
 		return true, nil
-	}
-	if settings.PrivateHideGifts {
+	case AudienceFriends:
+		if viewerID == "" {
+			return false, nil
+		}
+		return IsMutualFriend(db, viewerID, targetUserID)
+	default:
 		return false, nil
 	}
-	if !settings.PrivateProfile {
-		return true, nil
-	}
-	if viewerID == "" {
-		return false, nil
-	}
-	return IsMutualFriend(db, viewerID, targetUserID)
 }

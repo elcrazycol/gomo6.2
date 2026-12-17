@@ -20,6 +20,7 @@ const (
 	ErrEmojiFormat        ErrorCode = "emoji_format"
 	ErrEmojiUnavailable   ErrorCode = "emoji_unavailable"
 	ErrVideoProcessing    ErrorCode = "video_processing"
+	ErrFlairTooLong       ErrorCode = "flair_too_long"
 )
 
 // ErrorResponseWithCode builds a structured error response carrying a stable

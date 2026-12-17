@@ -11,6 +11,7 @@ export interface Profile {
   avatar_url?: string;
   bio?: string;
   bio_json?: unknown;
+  flair?: string | null;
   garma?: number;
   post_count?: number;
   thread_count?: number;

@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect, useMemo } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useEmojiData, EmojiData, EmojiPackData } from '@/contexts/EmojiDataContext';
 import { storageUrl } from '@/utils/storage';
@@ -31,6 +31,16 @@ interface EmojiPickerProps {
   swapOpen?: boolean;
   /** Panel height in px — the captured keyboard height (keyboardSwap mode). */
   swapHeight?: number;
+  /** Fixed top edge (px from the viewport top) of the keyboard/sheet slot. */
+  swapAnchorTop?: number;
+  /**
+   * True when the panel replaced an OPEN keyboard. In that case it appears
+   * directly in the keyboard's slot (the OS keyboard uncovers it) instead of
+   * playing its own slide animation.
+   */
+  swapHandover?: boolean;
+  /** Closing because the keyboard is returning: stay in the slot, get covered. */
+  swapClosingToKeyboard?: boolean;
   /** Trigger toggled while in keyboardSwap mode. */
   onSwapToggle?: () => void;
   /** Close requested without returning the keyboard (outside tap / Escape). */
@@ -41,17 +51,72 @@ interface EmojiPickerProps {
   triggerAriaLabel?: string;
 }
 
+const TILE_CLASS =
+  'grid aspect-square w-full place-items-center rounded-xl p-1 transition-colors duration-100 hover:bg-muted/60 active:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50';
+
+const EmojiTile = memo(function EmojiTile({
+  url,
+  name,
+  title,
+  onClick,
+}: {
+  url: string;
+  name: string;
+  title: string;
+  onClick: () => void;
+}) {
+  return (
+    <button type="button" className={TILE_CLASS} onClick={onClick} title={title} aria-label={name || title}>
+      <img
+        src={url}
+        alt={name}
+        loading="lazy"
+        decoding="async"
+        draggable={false}
+        className="pointer-events-none h-full w-full select-none object-contain"
+      />
+    </button>
+  );
+});
+
+const EmojiGrid = memo(function EmojiGrid({
+  emojis,
+  onPick,
+}: {
+  emojis: Array<{ key: string; url: string; name: string; title: string }>;
+  onPick: (key: string) => void;
+}) {
+  return (
+    <div className="grid grid-cols-8 gap-0.5">
+      {emojis.map((emoji) => (
+        <EmojiTile
+          key={emoji.key}
+          url={emoji.url}
+          name={emoji.name}
+          title={emoji.title}
+          onClick={() => onPick(emoji.key)}
+        />
+      ))}
+    </div>
+  );
+});
+
+type PickerTab =
+  | { id: 'recent'; kind: 'recent'; title: string; count: number }
+  | { id: string; kind: 'pack'; title: string; count: number; pack: EmojiPackData };
+
 /**
- * Panel layout shared by both the mobile keyboard-replacement sheet and the
- * desktop popover:
+ * Telegram-style emoji panel shared by every picker surface:
  *
- *  • header — sticky tab bar: [недавние] [pack…] [+]; the active tab follows
- *    the section currently under the header as you scroll (scroll-spy) and is
- *    kept centered in the bar;
- *  • body — every pack (and the "Недавние" history section, when non-empty)
- *    stacked one after another in a single scrollable list, so you scroll
- *    pack after pack;
- *  • the rightmost "+" jumps to the emoji catalog page (/emojis).
+ *  • header — horizontal pack tabs (history clock + one icon per pack) and a
+ *    pinned catalog shortcut; tapping a tab switches instantly, no scroll-spy
+ *    work and no stacked all-packs DOM;
+ *  • body — a quiet pack-name caption and an 8-column grid showing ONLY the
+ *    active pack. Picking an emoji from a large pack never mounts every other
+ *    pack's images, which keeps opening/scrolling the keypad lightweight;
+ *  • mobile touch — the trigger swaps the soft keyboard for a bottom sheet sized
+ *    to the captured keyboard height (keyboardSwap mode, see
+ *    useEmojiKeyboardSwap); desktop keeps an anchored popover.
  */
 export const EmojiPicker = ({
   onEmojiSelect,
@@ -61,6 +126,9 @@ export const EmojiPicker = ({
   keyboardSwap = false,
   swapOpen = false,
   swapHeight = 0,
+  swapAnchorTop = 0,
+  swapHandover = false,
+  swapClosingToKeyboard = false,
   onSwapToggle,
   onSwapClose,
   triggerClassName,
@@ -74,31 +142,22 @@ export const EmojiPicker = ({
   const [isMobileSheet, setIsMobileSheet] = useState(false);
   // Keep the keyboard-swap panel mounted through its exit animation after the
   // parent flips swapOpen off so it slides down like the keyboard instead of
-  // popping. The timer lives in a ref and is only cleared on unmount/reopen —
-  // if it were an effect-local cleanup, the re-render caused by the state
-  // change itself would clear it before it ever fires (stuck mounted panel).
+  // popping. This must be a RENDER-PHASE adjustment (see below): firing it from
+  // an effect would unmount the panel for a frame and re-mount it to play the
+  // animation — the visible "panel flies up then slides down" pop on close.
   const [swapClosing, setSwapClosing] = useState(false);
   const swapCloseTimer = useRef<number | null>(null);
   const prevSwapOpen = useRef(swapOpen);
   const panelRef = useRef<HTMLDivElement>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const tabBarRef = useRef<HTMLDivElement>(null);
-  const tabRefs = useRef(new Map<string, HTMLButtonElement>());
-  const sectionRefs = useRef(new Map<string, HTMLElement>());
-  const rafRef = useRef<number | null>(null);
 
   const [recent, setRecent] = useState<RecentEmoji[]>(() => getRecentEmojis());
-  const [activeSectionId, setActiveSectionId] = useState('');
+  const [activeTabId, setActiveTabId] = useState('');
 
   // Keep open pickers in sync when another one records an emoji.
   useEffect(() => subscribeRecentEmojis(() => setRecent(getRecentEmojis())), []);
 
-  // When the swap closes while the panel was up, keep it mounted for its exit
-  // slide. This must be a RENDER-PHASE adjustment (React re-renders the
-  // component immediately BEFORE committing): firing it from an effect would
-  // unmount the panel for a frame and re-mount it to play the animation —
-  // the visible "panel flies up then slides down" pop on close.
   if (keyboardMode && !swapOpen && prevSwapOpen.current && !swapClosing) {
     setSwapClosing(true);
   }
@@ -114,21 +173,21 @@ export const EmojiPicker = ({
       }
       setSwapClosing(false);
       if (!wasOpen) {
-        // Fresh open: always land on the top of the stack (recent emojis),
-        // never mid-stack from a previous session.
+        // Fresh open: always land on the top of the active tab.
         const el = scrollRef.current;
         if (el && typeof el.scrollTo === 'function') el.scrollTo({ top: 0 });
       }
       return;
     }
-    // The close transition itself is driven by the render phase above; here
-    // only the safety net: if the panel's exit animation never fires (reduced
-    // motion / odd browser), unmount it shortly after.
     if (wasOpen && swapCloseTimer.current === null) {
+      // Handover closes have no slide animation (they wait underneath the
+      // rising keyboard); keep them mounted a little longer so a slow keyboard
+      // animation can never uncover a gap while the layout is still settling.
+      const unmountDelay = swapClosingToKeyboard ? 520 : 300;
       swapCloseTimer.current = window.setTimeout(() => {
         setSwapClosing(false);
         swapCloseTimer.current = null;
-      }, 300);
+      }, unmountDelay);
     }
     return () => {
       if (swapCloseTimer.current !== null) {
@@ -136,11 +195,8 @@ export const EmojiPicker = ({
         swapCloseTimer.current = null;
       }
     };
-  }, [keyboardMode, swapOpen]);
+  }, [keyboardMode, swapOpen, swapClosingToKeyboard]);
 
-  // Below the sm breakpoint the panel renders as a bottom sheet (full width,
-  // rounded top corners) — the anchor-based popover cannot be positioned
-  // reliably on small screens and overflows the viewport.
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 639px)');
     const update = () => setIsMobileSheet(mq.matches);
@@ -152,14 +208,12 @@ export const EmojiPicker = ({
   const updatePosition = useCallback(() => {
     if (isMobileSheet || !triggerRef?.current) return;
     const rect = triggerRef.current.getBoundingClientRect();
-    const panelWidth = Math.min(320, window.innerWidth - 16);
+    const panelWidth = Math.min(360, window.innerWidth - 16);
     const buttonCenter = rect.left + rect.width / 2;
     let panelLeft = buttonCenter - panelWidth / 2;
     panelLeft = Math.max(8, Math.min(panelLeft, window.innerWidth - panelWidth - 8));
 
-    const panelHeight = panelRef.current?.offsetHeight || 350;
-    // Prefer opening above the trigger; fall back below, then clamp to the
-    // viewport so the panel is never cut off vertically.
+    const panelHeight = panelRef.current?.offsetHeight || 460;
     let top = rect.top - panelHeight - 8;
     if (top < 8) {
       top = rect.bottom + 8;
@@ -179,6 +233,13 @@ export const EmojiPicker = ({
   }, [open, keyboardMode, triggerRef, updatePosition]);
 
   useEffect(() => {
+    if (keyboardMode || !open) return;
+    const onResize = () => requestAnimationFrame(updatePosition);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [keyboardMode, open, updatePosition]);
+
+  useEffect(() => {
     const active = keyboardMode ? swapOpen || swapClosing : open;
     if (!active) return;
     const handler = (e: MouseEvent) => {
@@ -190,12 +251,8 @@ export const EmojiPicker = ({
       const target = e.target as Element | null;
       if (target?.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")) return;
       // A tap on the composer chrome (pill / toolbar — where the OTHER panel
-      // trigger lives) is a switch, not an outside tap: closing here would
-      // glide the composer down to the bottom while the other panel opens
-      // (the "composer drops on attach↔emoji switch"). Touch-swap only: the
-      // desktop popover keeps closing on any outside tap (including the
-      // composer's own chrome).
-      if (keyboardMode && target?.closest(".composer")) return;
+      // trigger lives) is a switch, not an outside tap.
+      if (keyboardMode && target?.closest('.composer')) return;
       const inPanel =
         (pickerRef.current && pickerRef.current.contains(e.target as Node)) ||
         (panelRef.current && panelRef.current.contains(e.target as Node));
@@ -219,12 +276,6 @@ export const EmojiPicker = ({
     };
   }, [keyboardMode, swapOpen, swapClosing, open, triggerRef, onSwapClose]);
 
-  useEffect(() => {
-    return () => {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-    };
-  }, []);
-
   const availablePacks = useMemo(
     () => [
       ...subscribedPacks,
@@ -233,107 +284,109 @@ export const EmojiPicker = ({
     [subscribedPacks, ownedPacks]
   );
 
-  // The stacked scroll list: history first, then every pack one after another.
-  const sections = useMemo(() => {
-    const list: { id: string; title: string }[] = [];
-    if (recent.length > 0) list.push({ id: 'recent', title: 'Недавние' });
-    for (const pack of availablePacks) list.push({ id: pack.id, title: pack.name });
+  const tabs = useMemo<PickerTab[]>(() => {
+    const list: PickerTab[] = [];
+    if (recent.length > 0) {
+      list.push({ id: 'recent', kind: 'recent', title: 'Недавние', count: recent.length });
+    }
+    for (const pack of availablePacks) {
+      list.push({
+        id: pack.id,
+        kind: 'pack',
+        title: pack.name,
+        count: pack.emojis?.length ?? 0,
+        pack,
+      });
+    }
     return list;
   }, [recent, availablePacks]);
 
-  // Keep the active tab valid while packs stream in / history changes: fall
-  // back to the first section without scrolling the list.
+  // Keep the active tab valid as packs stream in / history changes. Once a tab
+  // is selected it stays selected even when history appears after a pick.
   useEffect(() => {
-    if (sections.length === 0) {
-      setActiveSectionId('');
-      return;
-    }
-    setActiveSectionId((prev) => (sections.some((s) => s.id === prev) ? prev : sections[0].id));
-  }, [sections]);
+    if (tabs.length === 0) return;
+    setActiveTabId((prev) => {
+      if (prev && tabs.some((tab) => tab.id === prev)) return prev;
+      return recent.length > 0 ? 'recent' : tabs[0].id;
+    });
+  }, [tabs, recent.length]);
 
-  const handleScroll = useCallback(() => {
-    const compute = () => {
-      const el = scrollRef.current;
-      if (!el) return;
-      const containerTop = el.getBoundingClientRect().top;
-      let current = sections[0]?.id ?? '';
-      for (const section of sectionRefs.current.values()) {
-        if (section.getBoundingClientRect().top - containerTop <= 32) {
-          current = section.dataset.sectionId ?? current;
-        } else {
-          break;
-        }
-      }
-      // Fully scrolled to the bottom → the last section is active even if its
-      // header never crossed the top (short trailing pack).
-      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 4) {
-        current = sections[sections.length - 1]?.id ?? current;
-      }
-      setActiveSectionId(current);
-    };
-    if (typeof requestAnimationFrame === 'function') {
-      if (rafRef.current !== null) return;
-      rafRef.current = requestAnimationFrame(() => {
-        rafRef.current = null;
-        compute();
-      });
-    } else {
-      compute();
-    }
-  }, [sections]);
+  const activeTab = useMemo(
+    () => tabs.find((tab) => tab.id === activeTabId) ?? tabs[0],
+    [tabs, activeTabId]
+  );
 
-  const scrollToSection = useCallback((id: string) => {
+  const activeRecentItems = useMemo(
+    () =>
+      recent.map((emoji) => ({
+        key: emoji.emojiId,
+        url: emoji.url,
+        name: emoji.name,
+        title: emoji.name,
+      })),
+    [recent]
+  );
+
+  const activePackItems = useMemo(
+    () =>
+      (activeTab?.kind === 'pack' ? activeTab.pack.emojis ?? [] : []).map((emoji: EmojiData) => ({
+        key: emoji.id,
+        url: storageUrl('emojis', emoji.image_url) || '',
+        name: emoji.name,
+        title: (emoji.unicode_triggers || []).join(' ') || 'Кастомный эмодзи',
+      })),
+    [activeTab]
+  );
+
+  const pickEmoji = useCallback(
+    (emoji: EmojiData, pack: EmojiPackData) => {
+      const url = storageUrl('emojis', emoji.image_url) || '';
+      const data = { emojiId: emoji.id, packId: pack.id, url, name: emoji.name };
+      addRecentEmoji(data);
+      onEmojiSelect(data);
+      if (closeOnSelect) {
+        if (keyboardMode) onSwapClose?.();
+        else setOpen(false);
+      }
+    },
+    [closeOnSelect, keyboardMode, onEmojiSelect, onSwapClose]
+  );
+
+  const pickRecent = useCallback(
+    (emoji: RecentEmoji) => {
+      // Re-picking a recent emoji bumps it to the front of the history.
+      addRecentEmoji(emoji);
+      onEmojiSelect(emoji);
+      if (closeOnSelect) {
+        if (keyboardMode) onSwapClose?.();
+        else setOpen(false);
+      }
+    },
+    [closeOnSelect, keyboardMode, onEmojiSelect, onSwapClose]
+  );
+
+  const handleRecentPick = useCallback(
+    (emojiId: string) => {
+      const emoji = recent.find((item) => item.emojiId === emojiId);
+      if (emoji) pickRecent(emoji);
+    },
+    [recent, pickRecent]
+  );
+
+  const handlePackPick = useCallback(
+    (emojiId: string) => {
+      if (activeTab?.kind !== 'pack') return;
+      const emoji = activeTab.pack.emojis?.find((item) => item.id === emojiId);
+      if (emoji) pickEmoji(emoji, activeTab.pack);
+    },
+    [activeTab, pickEmoji]
+  );
+
+  const selectTab = useCallback((id: string) => {
+    setActiveTabId(id);
     const el = scrollRef.current;
-    const section = sectionRefs.current.get(id);
-    if (el && section && typeof el.scrollTo === 'function') {
-      const containerTop = el.getBoundingClientRect().top;
-      const target = section.getBoundingClientRect().top - containerTop + el.scrollTop - 8;
-      el.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
-    }
-    setActiveSectionId(id);
+    if (el && typeof el.scrollTo === 'function') el.scrollTo({ top: 0 });
   }, []);
-
-  // Keep the active tab centered in the (horizontally scrollable) tab bar.
-  useEffect(() => {
-    const bar = tabBarRef.current;
-    const tab = activeSectionId ? tabRefs.current.get(activeSectionId) : null;
-    if (!bar || !tab || typeof bar.scrollTo !== 'function') return;
-    const barRect = bar.getBoundingClientRect();
-    const tabRect = tab.getBoundingClientRect();
-    const left = bar.scrollLeft + (tabRect.left - barRect.left) - bar.clientWidth / 2 + tabRect.width / 2;
-    bar.scrollTo({ left: Math.max(0, left), behavior: 'smooth' });
-  }, [activeSectionId]);
-
-  const setTabRef = (id: string) => (el: HTMLButtonElement | null) => {
-    if (el) tabRefs.current.set(id, el);
-    else tabRefs.current.delete(id);
-  };
-
-  const setSectionRef = (id: string) => (el: HTMLElement | null) => {
-    if (el) sectionRefs.current.set(id, el);
-    else sectionRefs.current.delete(id);
-  };
-
-  const handleEmojiClick = (emoji: EmojiData, pack: EmojiPackData) => {
-    const url = storageUrl('emojis', emoji.image_url);
-    const data = { emojiId: emoji.id, packId: pack.id, url, name: emoji.name };
-    addRecentEmoji(data);
-    onEmojiSelect(data);
-    if (closeOnSelect) {
-      if (keyboardMode) onSwapClose?.();
-      else setOpen(false);
-    }
-  };
-
-  const handleRecentClick = (emoji: RecentEmoji) => {
-    // Re-picking a recent emoji bumps it to the front of the history.
-    addRecentEmoji(emoji);
-    onEmojiSelect(emoji);
-    if (closeOnSelect) {
-      if (keyboardMode) onSwapClose?.();
-      else setOpen(false);
-    }
-  };
 
   const handleTriggerClick = () => {
     if (keyboardMode) onSwapToggle?.();
@@ -347,129 +400,113 @@ export const EmojiPicker = ({
     }
   };
 
-  // Shared panel body: header tab bar + stacked scrollable sections.
+  const closePanel = () => {
+    if (keyboardMode) onSwapClose?.();
+    else setOpen(false);
+  };
+
+  // Shared panel body: pack tab strip + caption + single active grid.
   const renderBody = () => {
     if (isLoading) {
       return (
-        <div className="flex items-center justify-center flex-1 min-h-48">
-          <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary" />
+        <div className="flex min-h-48 flex-1 items-center justify-center">
+          <div className="h-6 w-6 animate-spin rounded-full border-b-2 border-primary" />
         </div>
       );
     }
-    if (sections.length === 0) {
+    if (tabs.length === 0) {
       return (
         <div className="p-6 text-center text-muted-foreground">
-          <PackagePlus className="h-8 w-8 mx-auto mb-2 opacity-50" />
-          <p className="text-sm mb-3">Нет подписанных паков</p>
-          <Link to="/emojis" onClick={() => (keyboardMode ? onSwapClose?.() : setOpen(false))}>
-            <Button variant="outline" size="sm">Найти паки</Button>
+          <PackagePlus className="mx-auto mb-2 h-8 w-8 opacity-50" />
+          <p className="mb-3 text-sm">Нет подписанных паков</p>
+          <Link to="/emojis" onClick={closePanel}>
+            <Button variant="outline" size="sm" className="rounded-full">
+              Найти паки
+            </Button>
           </Link>
         </div>
       );
     }
     return (
-      // flex-1 (not h-full): inside a max-height-constrained flex column this
-      // is the only way the inner scroll container gets a bounded height — a
-      // percentage height would resolve against auto and the stacked list
-      // would be clipped by the panel's overflow-hidden instead of scrolling.
-      <div className="flex flex-col flex-1 min-h-0">
-        {/* Tab bar: history (left) · packs · "+" catalog shortcut (right) */}
-        <div
-          ref={tabBarRef}
-          className="flex gap-1 p-2 border-b overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-        >
-          {recent.length > 0 && (
-            <Button
-              ref={setTabRef('recent')}
-              variant={activeSectionId === 'recent' ? 'default' : 'ghost'}
-              size="sm"
-              className="h-8 w-8 p-0 shrink-0 rounded-full max-sm:h-7 max-sm:w-7"
-              onClick={() => scrollToSection('recent')}
-              title="Недавно использованные"
-              aria-label="Недавно использованные"
-            >
-              <Clock className="h-4 w-4 max-sm:h-3.5 max-sm:w-3.5" />
-            </Button>
-          )}
-          {availablePacks.map((pack) => (
-            <Button
-              key={pack.id}
-              ref={setTabRef(pack.id)}
-              variant={activeSectionId === pack.id ? 'default' : 'ghost'}
-              size="sm"
-              className="h-8 w-8 p-0 shrink-0 max-sm:h-7 max-sm:w-7"
-              onClick={() => scrollToSection(pack.id)}
-              title={pack.name}
-            >
-              {pack.icon_url ? (
-                <img
-                  src={storageUrl('emojis', pack.icon_url)}
-                  alt={pack.name}
-                  className="w-5 h-5 object-contain max-sm:h-4 max-sm:w-4"
-                />
-              ) : (
-                <span className="text-xs">{pack.name.charAt(0)}</span>
-              )}
-            </Button>
-          ))}
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex shrink-0 items-center gap-1 border-b border-border/50 pr-1.5">
+          <div
+            role="tablist"
+            aria-label="Паки эмодзи"
+            className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+            {tabs.map((tab) => {
+              const active = tab.id === activeTab?.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  title={tab.title}
+                  onClick={() => selectTab(tab.id)}
+                  className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+                    active
+                      ? 'bg-primary/15 text-primary ring-1 ring-inset ring-primary/25'
+                      : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                  }`}
+                >
+                  {tab.kind === 'recent' ? (
+                    <Clock className="h-[18px] w-[18px]" strokeWidth={1.8} />
+                  ) : tab.pack.icon_url ? (
+                    <img
+                      src={storageUrl('emojis', tab.pack.icon_url) || ''}
+                      alt={tab.pack.name}
+                      loading="lazy"
+                      decoding="async"
+                      draggable={false}
+                      className="h-6 w-6 select-none object-contain"
+                    />
+                  ) : (
+                    <span className="text-sm font-semibold">{tab.pack.name.charAt(0)}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
           <Link
             to="/emojis"
-            className="ml-auto shrink-0"
-            onClick={() => (keyboardMode ? onSwapClose?.() : setOpen(false))}
+            onClick={closePanel}
             title="Все паки эмодзи"
             aria-label="Все паки эмодзи"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-muted-foreground transition-colors duration-100 hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           >
-            <Button variant="ghost" size="sm" className="h-8 w-8 p-0 rounded-full max-sm:h-7 max-sm:w-7">
-              <Plus className="h-4 w-4 max-sm:h-3.5 max-sm:w-3.5" />
-            </Button>
+            <Plus className="h-[18px] w-[18px]" strokeWidth={1.8} />
           </Link>
         </div>
 
-        {/* Stacked sections: one scroll container, pack after pack */}
+        {activeTab && (
+          <div className="flex shrink-0 items-baseline justify-between gap-2 px-3 pb-1 pt-2.5">
+            <h3 className="truncate text-base font-medium leading-tight text-muted-foreground">
+              {activeTab.title}
+            </h3>
+            <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground/70">
+              {activeTab.count}
+            </span>
+          </div>
+        )}
+
         <div
           ref={scrollRef}
           data-testid="emoji-panel-scroll"
-          className="flex-1 overflow-y-auto overscroll-contain min-h-0"
-          onScroll={handleScroll}
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3 [scrollbar-width:thin]"
         >
-          {recent.length > 0 && (
-            <section ref={setSectionRef('recent')} data-section-id="recent" className="pb-2">
-              <h4 className="text-xs font-medium text-muted-foreground mb-1 px-1">Недавние</h4>
-              <div className="grid grid-cols-8 gap-1 max-sm:grid-cols-7">
-                {recent.map((emoji) => (
-                  <button
-                    key={emoji.emojiId}
-                    className="h-9 w-9 p-0 hover:bg-muted rounded flex items-center justify-center max-sm:h-8 max-sm:w-8"
-                    onClick={() => handleRecentClick(emoji)}
-                    title={emoji.name}
-                  >
-                    <img src={emoji.url} alt={emoji.name} className="w-6 h-6 object-contain max-sm:h-5 max-sm:w-5" />
-                  </button>
-                ))}
+          {activeTab?.kind === 'recent' ? (
+            <EmojiGrid emojis={activeRecentItems} onPick={handleRecentPick} />
+          ) : activeTab?.kind === 'pack' ? (
+            activePackItems.length > 0 ? (
+              <EmojiGrid emojis={activePackItems} onPick={handlePackPick} />
+            ) : (
+              <div className="px-3 py-10 text-center text-sm text-muted-foreground">
+                В паке пока нет эмодзи
               </div>
-            </section>
-          )}
-          {availablePacks.map((pack) => (
-            <section key={pack.id} ref={setSectionRef(pack.id)} data-section-id={pack.id} className="pb-2">
-              <h4 className="text-xs font-medium text-muted-foreground mb-1 px-1">{pack.name}</h4>
-              <div className="grid grid-cols-8 gap-1 max-sm:grid-cols-7">
-                {(pack.emojis || []).map((emoji) => (
-                  <button
-                    key={emoji.id}
-                    className="h-9 w-9 p-0 hover:bg-muted rounded flex items-center justify-center max-sm:h-8 max-sm:w-8"
-                    onClick={() => handleEmojiClick(emoji, pack)}
-                    title={(emoji.unicode_triggers || []).join(' ') || 'Кастомный эмодзи'}
-                  >
-                    <img
-                      src={storageUrl('emojis', emoji.image_url)}
-                      alt={emoji.name}
-                      className="w-6 h-6 object-contain max-sm:h-5 max-sm:w-5"
-                    />
-                  </button>
-                ))}
-              </div>
-            </section>
-          ))}
+            )
+          ) : null}
         </div>
       </div>
     );
@@ -484,11 +521,19 @@ export const EmojiPicker = ({
         aria-label={triggerAriaLabel}
         className={triggerClassName}
         onClick={handleTriggerClick}
+        onMouseDown={(event) => {
+          // Keep focus on the editor until the click handler snapshots the
+          // keyboard geometry and blurs it itself. Letting the trigger steal
+          // focus on mousedown starts the keyboard dismissal BEFORE the panel
+          // measures it — the composer drops, then bounces back when the sheet
+          // opens (the swap jump).
+          if (event.button === 0) event.preventDefault();
+        }}
         onKeyDown={handleTriggerKeyDown}
         ref={triggerRef as React.Ref<HTMLDivElement>}
       >
         {children || (
-          <Button variant="ghost" size="icon" className="h-10 w-10 rounded-xl shrink-0">
+          <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0 rounded-xl">
             <Smile className="h-5 w-5" />
           </Button>
         )}
@@ -499,12 +544,26 @@ export const EmojiPicker = ({
           <div
             ref={pickerRef}
             data-testid="emoji-keyboard-panel"
-            className="fixed inset-x-0 bottom-0 z-[100] flex flex-col overflow-hidden rounded-t-2xl border-t border-border bg-background/95 backdrop-blur-xl shadow-2xl"
+            className="fixed z-[100] flex flex-col overflow-hidden rounded-t-2xl border-t border-border bg-background shadow-[0_-12px_32px_rgba(0,0,0,0.16)]"
             style={{
+              // Pin the panel by its TOP edge instead of `bottom: 0`. The slot
+              // is a fixed screen coordinate (the old keyboard's top), so the
+              // browser's own keyboard dismiss/reveal cannot move it and no
+              // per-frame JS compensation is needed. Handover (replacing an
+              // open keyboard) skips the slide animation: the panel simply sits
+              // in the keyboard's place and is uncovered as the keyboard slides
+              // away. Cold open / outside-tap close keep the slide keyframes.
+              top: swapAnchorTop,
+              left: 0,
+              right: 0,
               height: swapHeight || 300,
-              animation: swapClosing
-                ? 'emoji-sheet-down 240ms cubic-bezier(0.4, 0, 0.2, 1) both'
-                : 'emoji-sheet-up 260ms cubic-bezier(0.22, 1, 0.36, 1) both',
+              ...(swapHandover && (!swapClosing || swapClosingToKeyboard)
+                ? {}
+                : {
+                    animation: swapClosing
+                      ? 'emoji-sheet-down 240ms cubic-bezier(0.4, 0, 0.2, 1) both'
+                      : 'emoji-sheet-up 260ms cubic-bezier(0.22, 1, 0.36, 1) both',
+                  }),
             }}
             onAnimationEnd={(e) => {
               // Only the panel's own exit animation un-mounts it — bubbling
@@ -523,11 +582,12 @@ export const EmojiPicker = ({
           <div
             ref={panelRef}
             data-testid="emoji-picker-popover"
-            className={`fixed z-[100] w-80 max-w-[calc(100vw-16px)] flex flex-col bg-background/95 backdrop-blur-xl border border-border shadow-2xl overflow-hidden rounded-2xl max-sm:inset-x-0 max-sm:bottom-0 max-sm:left-0 max-sm:top-auto max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none max-sm:rounded-t-2xl`}
-            style={{
-              ...(isMobileSheet ? {} : { top: position.top, left: position.left, maxHeight: 'min(520px, 70vh)' }),
-              ...(isMobileSheet ? { maxHeight: '75dvh' } : {}),
-            }}
+            className="fixed z-[100] flex w-[360px] max-w-[calc(100vw-16px)] flex-col overflow-hidden rounded-2xl border border-border bg-background shadow-2xl max-sm:inset-x-0 max-sm:bottom-0 max-sm:left-0 max-sm:top-auto max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none max-sm:rounded-t-2xl"
+            style={
+              isMobileSheet
+                ? { height: 'min(520px, 75dvh)' }
+                : { top: position.top, left: position.left, height: 'min(460px, 65vh)' }
+            }
           >
             {renderBody()}
           </div>,

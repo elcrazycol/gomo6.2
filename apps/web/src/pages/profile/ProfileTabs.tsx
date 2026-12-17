@@ -1,7 +1,6 @@
 import { lazy, Suspense, useLayoutEffect, useRef, useEffect, useState, type PointerEvent as ReactPointerEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
-import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, useSpring } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion, useSpring } from "motion/react";
 import { ChevronDown, Gift, Layers, LayoutGrid, MessageSquareText, Plus, Trophy, Users, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -19,7 +18,7 @@ import {
   travelDirection,
 } from "@/lib/motion";
 import { useProfileAlbums } from "./useProfileAlbums";
-import { TrophyShowcase } from "@/components/TrophyShowcase";
+import { ProfileBadgeWall } from "@/components/profile/ProfileBadgeWall";
 import type { GiftCatalogItem } from "@/components/GiftCard";
 import type { Trophy as TrophyData } from "@/utils/trophies";
 import type { Profile } from "./types";
@@ -69,9 +68,15 @@ export interface ProfileTabsProps {
   wallRefreshKey: number;
   wallCreateOpen: boolean;
   onWallCreateOpenChange: (open: boolean) => void;
-  // Trophies (hand-granted awards only — no quest content)
-  trophies: TrophyData[];
-  trophiesLoaded: boolean;
+  // Badge wall (earned milestone levels + hand-granted awards)
+  badges: TrophyData[];
+  badgesLoaded: boolean;
+  /** Owner-picked featured badge reference from profile_customization. */
+  featuredBadge?: string | null;
+  /** Apply the new featured badge to the page state immediately after save. */
+  onFeaturedBadgeSaved?: (ref: string) => void;
+  /** Reports whether the tab bar has reached its pinned position under the app header. */
+  onBarPinnedChange?: (pinned: boolean) => void;
   // Gifts
   giftCatalog: GiftCatalogItem[];
   onGiftSent: () => void;
@@ -278,8 +283,11 @@ export function ProfileTabs({
   wallRefreshKey,
   wallCreateOpen,
   onWallCreateOpenChange,
-  trophies,
-  trophiesLoaded,
+  badges,
+  badgesLoaded,
+  featuredBadge,
+  onFeaturedBadgeSaved,
+  onBarPinnedChange,
   giftCatalog,
   onGiftSent,
 }: ProfileTabsProps) {
@@ -427,19 +435,23 @@ export function ProfileTabs({
   // the header hides/shows), so no extra geometry bookkeeping is needed.
   const [barStuck, setBarStuck] = useState(false);
 
-  // ── Delayed pin ──────────────────────────────────────────────────────────
-  // The bar is always sticky, but a negative offset cancels that while it is
-  // still arriving: it keeps scrolling under the header exactly like the rest
-  // of the page until ~65% of it is swallowed. At that point the offset springs
-  // back to zero and the bar pops out into its pinned place. Once pinned there
-  // is no per-scroll work at all — CSS sticky holds it, so it cannot jitter
-  // against the scroll.
-  const pinY = useMotionValue(0);
-  const pinAnimRef = useRef<ReturnType<typeof animate> | null>(null);
-  const pinnedRef = useRef(false);
-  const bodyMarginRef = useRef(0);
+  // Separate from the delayed "glass" pin above: the bar is visually at the
+  // top as soon as its flow top reaches the sticky offset (before the 65%
+  // pop-out threshold). The profile page uses this to hide its scroll-to-wall
+  // shortcut once the user has arrived at the tab bar.
+  const barAtTopRef = useRef(false);
+  const onBarPinnedChangeRef = useRef(onBarPinnedChange);
+  useEffect(() => {
+    onBarPinnedChangeRef.current = onBarPinnedChange;
+  }, [onBarPinnedChange]);
 
-  useEffect(() => () => pinAnimRef.current?.stop(), []);
+  // ── Plain sticky pin (no pop-out animation) ─────────────────────────────
+  // The bar is simply sticky under the app header: the moment its flow top
+  // reaches the sticky offset it attaches there and stays put. No delayed pin,
+  // no spring — CSS sticky alone holds it, so there is no per-scroll transform
+  // work and no jump.
+  const stuckRef = useRef(false);
+  const bodyMarginRef = useRef(0);
 
   useEffect(() => {
     const bar = stickyBarRef.current;
@@ -454,51 +466,26 @@ export function ProfileTabs({
         parseFloat(document.documentElement.style.getPropertyValue("--app-header-pad")) || 0;
       const rect = bar.getBoundingClientRect();
       const h = rect.height;
-      // The bar is sticky and translated, so its own rect cannot tell where the
-      // flow put it. The non-sticky body wrapper directly follows the bar's
-      // layout box, so (body top − its margin − bar height) is the honest
-      // position the page has scrolled to.
+      // The bar is sticky, so its own rect reports the pinned position once it
+      // attaches. The non-sticky body wrapper directly follows the bar's layout
+      // box, so (body top − its margin − bar height) is the honest flow top.
       const body = tabBodyWrapRef.current;
       const flowTop = body
         ? body.getBoundingClientRect().top - bodyMarginRef.current - h
-        : rect.top - pinY.get();
+        : rect.top;
 
-      if (reduceMotion) {
-        if (!pinnedRef.current && flowTop <= pad + 1) {
-          pinnedRef.current = true;
-          setBarStuck(true);
-          pinY.set(0);
-        } else if (pinnedRef.current && flowTop > pad + 8) {
-          pinnedRef.current = false;
-          setBarStuck(false);
-        }
-        return;
+      const atTop = flowTop <= pad + 1;
+      if (barAtTopRef.current !== atTop) {
+        barAtTopRef.current = atTop;
+        onBarPinnedChangeRef.current?.(atTop);
       }
 
-      if (!pinnedRef.current) {
-        if (flowTop <= pad - h * 0.65) {
-          // ~65% of the bar is gone under the header: let go and pop out.
-          pinnedRef.current = true;
-          setBarStuck(true);
-          pinAnimRef.current?.stop();
-          pinY.set(-h * 0.65);
-          pinAnimRef.current = animate(pinY, 0, springFor("eject", reduceMotion));
-          return;
-        }
-        // Still arriving: cancel the CSS sticky so the bar keeps scrolling
-        // under the header with the page. Zero once it is below the header.
-        pinY.set(Math.max(-h * 0.65, Math.min(0, flowTop - pad)));
-        return;
-      }
-
-      // Pinned: CSS sticky holds it with zero per-scroll work. Release once the
-      // flow has carried the bar back below the header — at that point its
-      // offset is already zero, so nothing moves.
-      if (flowTop >= pad + 8) {
-        pinnedRef.current = false;
+      if (!stuckRef.current && atTop) {
+        stuckRef.current = true;
+        setBarStuck(true);
+      } else if (stuckRef.current && flowTop > pad + 8) {
+        stuckRef.current = false;
         setBarStuck(false);
-        pinAnimRef.current?.stop();
-        pinY.set(0);
       }
     };
 
@@ -537,7 +524,7 @@ export function ProfileTabs({
       ro.disconnect();
       mo.disconnect();
     };
-  }, [pinY, reduceMotion]);
+  }, []);
 
   const snapToBar = () => {
     const bar = stickyBarRef.current;
@@ -698,7 +685,7 @@ export function ProfileTabs({
         // edges instead of stopping at the page column's padding. The inner
         // row keeps px-4, so the tabs stay aligned with the content.
         className={`profile-tabbar sticky z-30 ${panel ? "profile-tabbar--panel overflow-hidden border border-border/60" : "-mx-4 border-b border-border sm:mx-0 !mt-0"}${barStuck && !panel ? " profile-tabbar--stuck" : ""}`}
-        style={{ top: "var(--app-header-pad, 0px)", y: pinY }}
+        style={{ top: "var(--app-header-pad, 0px)" }}
       >
         {/* One background layer behind the content: an opaque strip while the
             bar travels with the page, frosted once it pins. It sits on the bar
@@ -1013,32 +1000,16 @@ export function ProfileTabs({
         </div>
       )}
 
-      {activeTab === 'achievements' && canViewAchievements && trophiesLoaded && (
+      {activeTab === 'achievements' && canViewAchievements && badgesLoaded && (
         <div>
-          {trophies.length === 0 ? (
-            <p className="text-muted-foreground">{t("profile.noAchievements")}</p>
-          ) : (
-            <div className="space-y-6">
-              {/* Trophy case — the rarest hand-granted awards. Quest
-                  milestones live on the quests page, linked below. */}
-              <TrophyShowcase trophies={trophies} />
-
-              {/* Link to the quests page */}
-              <div className="pt-2">
-                <Link
-                  to={`/achievements/${userId}`}
-                  className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-primary transition-colors group/link"
-                >
-                  <Trophy className="w-4 h-4 group-hover/link:text-amber-400 transition-colors" />
-                  {t("achievements.goToQuests")}
-                  <span className="text-xs text-muted-foreground/50">
-                    ({trophies.length})
-                  </span>
-                  <span className="ml-1 group-hover/link:translate-x-0.5 transition-transform">→</span>
-                </Link>
-              </div>
-            </div>
-          )}
+          <ProfileBadgeWall
+            userId={userId}
+            isOwnProfile={isOwnProfile}
+            badges={badges}
+            loaded={badgesLoaded}
+            featuredBadge={featuredBadge}
+            onFeaturedSaved={onFeaturedBadgeSaved}
+          />
         </div>
       )}
 

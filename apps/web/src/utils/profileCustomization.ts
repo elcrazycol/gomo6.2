@@ -7,7 +7,10 @@ import { PROFILE_CACHE_INVALIDATE_EVENT } from "@/utils/profileCacheEvents";
 
 export interface ProfileCustomization {
   username_css: string | null;
+  flair_css?: string | null;
   background_url: string | null;
+  /** Featured badge on the profile wall: "milestone:<key>:<level>" or "award:<grant_id>". */
+  featured_badge?: string | null;
   /** «QR-код профиля» skin: card colour + custom emoji wallpaper id. */
   qr_color?: string | null;
   qr_emoji_id?: string | null;

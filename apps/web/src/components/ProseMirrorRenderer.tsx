@@ -12,6 +12,7 @@ import { toLinkCardAttrs } from "@/components/editor/link/linkCardSchema";
 import { SpoilerBlockView } from "@/components/editor/spoiler/SpoilerBlockView";
 import { YouTubeEmbedView } from "@/components/editor/youtube/YouTubeEmbedView";
 import { isYouTubeId } from "@/components/editor/youtube/youtubeSchema";
+import { splitTextMentions } from "@/utils/mentionParser";
 
 interface ProsemirrorNode {
   type: string;
@@ -21,17 +22,13 @@ interface ProsemirrorNode {
   text?: string;
 }
 
-const renderInline = (node: ProsemirrorNode, key: string): React.ReactNode => {
-  if (node.type !== "text" || !node.text) return null;
-  // Zero-width placeholders (the empty-editor sentinel) render as nothing so
-  // they do not add a text line's leading around media.
-  if (isZeroWidthText(node.text)) return null;
-
-  let element: React.ReactNode = node.text;
-
-  const marks = node.marks || [];
-  let hasSpoiler = false;
-
+const applyInlineMarks = (
+  content: React.ReactNode,
+  marks: Array<{ type: string; attrs?: Record<string, unknown> }>,
+  isMention: boolean,
+): { element: React.ReactNode; spoiler: boolean } => {
+  let element = content;
+  let spoiler = false;
   for (const mark of marks) {
     switch (mark.type) {
       case "bold":
@@ -47,11 +44,13 @@ const renderInline = (node: ProsemirrorNode, key: string): React.ReactNode => {
         element = <s>{element}</s>;
         break;
       case "link":
-        element = (
-          <a href={mark.attrs?.href as string || ""} target="_blank" rel="noreferrer" className="text-primary underline">
-            {element}
-          </a>
-        );
+        if (!isMention) {
+          element = (
+            <a href={mark.attrs?.href as string || ""} target="_blank" rel="noreferrer" className="text-primary underline">
+              {element}
+            </a>
+          );
+        }
         break;
       case "textStyle": {
         const style: React.CSSProperties = {};
@@ -63,18 +62,42 @@ const renderInline = (node: ProsemirrorNode, key: string): React.ReactNode => {
         break;
       }
       case "spoiler":
-        hasSpoiler = true;
+        spoiler = true;
         break;
       case "hashtag":
         element = <span className="text-primary font-semibold">{element}</span>;
         break;
     }
   }
+  return { element, spoiler };
+};
 
+const renderInline = (node: ProsemirrorNode, key: string): React.ReactNode => {
+  if (node.type !== "text" || !node.text) return null;
+  // Zero-width placeholders (the empty-editor sentinel) render as nothing so
+  // they do not add a text line's leading around media.
+  if (isZeroWidthText(node.text)) return null;
+
+  const marks = node.marks || [];
+  const segments = splitTextMentions(node.text);
+  let hasSpoiler = false;
+  const pieces = segments.map((segment, index) => {
+    const isMention = segment.type === "mention";
+    const base: React.ReactNode = isMention ? (
+      <MentionLink username={segment.username || ""} />
+    ) : (
+      segment.text
+    );
+    const { element, spoiler } = applyInlineMarks(base, marks, isMention);
+    if (spoiler) hasSpoiler = true;
+    return <React.Fragment key={`${key}-${index}`}>{element}</React.Fragment>;
+  });
+
+  let element: React.ReactNode =
+    pieces.length === 1 ? pieces[0] : <>{pieces}</>;
   if (hasSpoiler) {
     element = <CensorBlur>{element}</CensorBlur>;
   }
-
   return <React.Fragment key={key}>{element}</React.Fragment>;
 };
 
@@ -94,7 +117,16 @@ const isEmptyParagraph = (node: ProsemirrorNode): boolean => {
   );
 };
 
-const renderNode = (node: ProsemirrorNode, key: string): React.ReactNode => {
+type TextAlignValue = "left" | "center" | "right";
+
+const normalizeTextAlign = (value: unknown): TextAlignValue | null =>
+  value === "left" || value === "center" || value === "right" ? value : null;
+
+const renderNode = (
+  node: ProsemirrorNode,
+  key: string,
+  defaultTextAlign: TextAlignValue = "left",
+): React.ReactNode => {
   if (node.type === "text") {
     return renderInline(node, key);
   }
@@ -113,7 +145,7 @@ const renderNode = (node: ProsemirrorNode, key: string): React.ReactNode => {
   }
 
   const children = (node.content || [])
-    .map((child, index) => renderNode(child, `${key}-${index}`))
+    .map((child, index) => renderNode(child, `${key}-${index}`, defaultTextAlign))
     .filter(Boolean);
 
   switch (node.type) {
@@ -126,7 +158,7 @@ const renderNode = (node: ProsemirrorNode, key: string): React.ReactNode => {
       let end = nodes.length;
       while (start < end && isEmptyParagraph(nodes[start])) start++;
       while (end > start && isEmptyParagraph(nodes[end - 1])) end--;
-      return <>{nodes.slice(start, end).map((child, index) => renderNode(child, `${key}-${index}`))}</>;
+      return <>{nodes.slice(start, end).map((child, index) => renderNode(child, `${key}-${index}`, defaultTextAlign))}</>;
     }
     case "paragraph": {
       // A paragraph that is nothing but media should not add the text line's
@@ -141,8 +173,13 @@ const renderNode = (node: ProsemirrorNode, key: string): React.ReactNode => {
             child.type === "mediaGroup" ||
             (child.type === "text" && isZeroWidthText(child.text)),
         );
+      const align = normalizeTextAlign(node.attrs?.textAlign) ?? defaultTextAlign;
       return (
-        <div key={key} className={mediaOnly ? "leading-none" : "mb-2"}>
+        <div
+          key={key}
+          className={mediaOnly ? "leading-none" : "mb-2"}
+          style={{ textAlign: align }}
+        >
           {children.length > 0 ? children : <br />}
         </div>
       );
@@ -161,7 +198,7 @@ const renderNode = (node: ProsemirrorNode, key: string): React.ReactNode => {
           <JustifiedGallery
             key={key}
             aspects={aspects}
-            renderItem={(index) => renderNode(items[index], `${key}-${index}`)}
+            renderItem={(index) => renderNode(items[index], `${key}-${index}`, defaultTextAlign)}
           />
         );
       }
@@ -211,8 +248,10 @@ const renderNode = (node: ProsemirrorNode, key: string): React.ReactNode => {
 
 interface ProseMirrorRendererProps {
   json: ProsemirrorNode;
+  /** Paragraphs without an explicit textAlign attr use this (profile bio: center). */
+  defaultTextAlign?: TextAlignValue;
 }
 
-export const ProseMirrorRenderer = ({ json }: ProseMirrorRendererProps) => {
-  return <>{renderNode(json, "root")}</>;
+export const ProseMirrorRenderer = ({ json, defaultTextAlign = "left" }: ProseMirrorRendererProps) => {
+  return <>{renderNode(json, "root", defaultTextAlign)}</>;
 };

@@ -11,8 +11,8 @@ import (
 	"github.com/gomo6/backend/internal/models"
 )
 
-// privacyRowSQL matches CanViewWall's two-flag SELECT.
-const privacyRowSQL = `SELECT COALESCE\(private_profile, false\), COALESCE\(private_hide_wall, false\) FROM privacy_settings WHERE user_id = \$1`
+// privacyRowSQL matches CanViewWall's wall_visibility audience SELECT.
+const privacyRowSQL = `SELECT COALESCE\(\s*visibility->>'wall_visibility'`
 
 func expectVisibleWall(mock sqlmock.Sqlmock, ownerID string) {
 	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM user_blocks WHERE blocker_id = \$1 AND blocked_id = \$2\)`).
@@ -20,7 +20,7 @@ func expectVisibleWall(mock sqlmock.Sqlmock, ownerID string) {
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 	mock.ExpectQuery(privacyRowSQL).
 		WithArgs(ownerID).
-		WillReturnRows(sqlmock.NewRows([]string{"private_profile", "private_hide_wall"}).AddRow(false, false))
+		WillReturnRows(sqlmock.NewRows([]string{"wall_visibility"}).AddRow("everyone"))
 }
 
 func expectHiddenWall(mock sqlmock.Sqlmock, viewerID, ownerID string) {
@@ -29,7 +29,7 @@ func expectHiddenWall(mock sqlmock.Sqlmock, viewerID, ownerID string) {
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 	mock.ExpectQuery(privacyRowSQL).
 		WithArgs(ownerID).
-		WillReturnRows(sqlmock.NewRows([]string{"private_profile", "private_hide_wall"}).AddRow(true, false))
+		WillReturnRows(sqlmock.NewRows([]string{"wall_visibility"}).AddRow("friends"))
 	// A private wall routes to the friendship check (not a friend → hidden).
 	mock.ExpectQuery(`SELECT EXISTS\(\s*SELECT 1 FROM friendships`).
 		WithArgs(viewerID, ownerID).
@@ -40,7 +40,7 @@ func expectHiddenWall(mock sqlmock.Sqlmock, viewerID, ownerID string) {
 func expectNoPrivacyRow(mock sqlmock.Sqlmock, ownerID string) {
 	mock.ExpectQuery(privacyRowSQL).
 		WithArgs(ownerID).
-		WillReturnRows(sqlmock.NewRows([]string{"private_profile", "private_hide_wall"}))
+		WillReturnRows(sqlmock.NewRows([]string{"wall_visibility"}))
 }
 
 // ─── HandleAlbumsGet ────────────────────────────────────────────────────────

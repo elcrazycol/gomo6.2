@@ -82,11 +82,20 @@ export const useNotificationStore = create<NotificationStore>((set, get) => ({
         return update;
       });
 
-      if (notif.type === "award_granted" || notif.type === "award_revoked") {
+      if (
+        notif.type === "award_granted" ||
+        notif.type === "award_revoked" ||
+        notif.type === "badge_granted" ||
+        notif.type === "achievement_unlock"
+      ) {
         // The trophy case is cached per user for 30s — drop the recipient's
-        // awards entry at once, so the profile awards tab shows the grant
-        // (or its revoke) as soon as the user opens it instead of after TTL.
-        if (notif.user_id) invalidateByPrefix(`trophies:awards:${notif.user_id}`);
+        // awards/achievements entries at once, so the profile wall shows the
+        // new badge (or its revoke) as soon as the user opens it instead of
+        // after the TTL.
+        if (notif.user_id) {
+          invalidateByPrefix(`trophies:awards:${notif.user_id}`);
+          invalidateByPrefix(`trophies:achievements:${notif.user_id}`);
+        }
       }
     });
 

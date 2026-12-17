@@ -182,6 +182,10 @@ func (h *FriendsHandler) Subscribe(c *gin.Context) {
 	// Only notify on a genuinely new follow.
 	if inserted > 0 {
 		achievements.EmitAchievement(h.achEngine, subscriberID, achievements.EventFollowAdded)
+		// Profile badge counters (followers / mutual friends) change for both
+		// people in the pair, so trigger the graph badges for both at once.
+		achievements.EmitAchievement(h.achEngine, subscriberID, achievements.EventSocialGraphChanged)
+		achievements.EmitAchievement(h.achEngine, targetID, achievements.EventSocialGraphChanged)
 		subscriberUsername := profiles.UsernameByID(h.db, subscriberID)
 		h.createFriendNotification(targetID, "new_subscriber", subscriberUsername, &subscriberID)
 		if becameFriends {
@@ -297,6 +301,11 @@ func (h *FriendsHandler) Unsubscribe(c *gin.Context) {
 
 	invalidateFriendCaches(h.redis, claims.UserID, targetUserID)
 
+	// Unfollow / friendship dissolution can lower follower or mutual-friend
+	// counts; re-evaluate the graph badges for both users immediately.
+	achievements.EmitAchievement(h.achEngine, claims.UserID, achievements.EventSocialGraphChanged)
+	achievements.EmitAchievement(h.achEngine, targetUserID, achievements.EventSocialGraphChanged)
+
 	c.JSON(http.StatusOK, models.SuccessResponse(gin.H{
 		"status":     "unsubscribed",
 		"was_friend": wasFriend > 0,
@@ -334,9 +343,15 @@ func (h *FriendsHandler) GetFriends(c *gin.Context) {
 		return
 	}
 
-	// Private profile: block friends list from non-friends
-	shouldFilter, ps, err := privacy.ShouldFilterPrivateProfile(h.db, claims.UserID, targetUserID)
-	if err == nil && shouldFilter && ps.PrivateHideFriends {
+	// v2 friends_visibility audience (independent of the profile page).
+	allowed, err := privacy.CanViewAudience(h.db, claims.UserID, targetUserID, func(c privacy.Config) privacy.Audience {
+		return c.FriendsVisibility
+	})
+	if err != nil {
+		httpx.ServerError(c, "handler error", err)
+		return
+	}
+	if !allowed {
 		c.JSON(http.StatusOK, models.SuccessResponse([]models.FriendResponse{}))
 		return
 	}
@@ -416,7 +431,9 @@ func (h *FriendsHandler) GetFriends(c *gin.Context) {
 // @Router       /friends/subscribers [get]
 // @Security     BearerAuth
 func (h *FriendsHandler) GetSubscribers(c *gin.Context) {
-	targetUserID, hidden, ok := h.subscriptionListTarget(c)
+	targetUserID, hidden, ok := h.subscriptionListTarget(c, func(cfg privacy.Config) privacy.Audience {
+		return cfg.SubscribersVisibility
+	})
 	if !ok {
 		return
 	}
@@ -457,7 +474,9 @@ func (h *FriendsHandler) GetSubscribers(c *gin.Context) {
 // @Router       /friends/subscriptions [get]
 // @Security     BearerAuth
 func (h *FriendsHandler) GetSubscriptions(c *gin.Context) {
-	targetUserID, hidden, ok := h.subscriptionListTarget(c)
+	targetUserID, hidden, ok := h.subscriptionListTarget(c, func(cfg privacy.Config) privacy.Audience {
+		return cfg.SubscriptionsVisibility
+	})
 	if !ok {
 		return
 	}
@@ -492,7 +511,7 @@ func (h *FriendsHandler) GetSubscriptions(c *gin.Context) {
 // is requested (the caller by default), enforcing the same private-profile gate
 // as the friends list. Returns (target, hidden, ok): hidden=true means the list
 // must be returned empty; ok=false means a response was already written.
-func (h *FriendsHandler) subscriptionListTarget(c *gin.Context) (string, bool, bool) {
+func (h *FriendsHandler) subscriptionListTarget(c *gin.Context, pick func(privacy.Config) privacy.Audience) (string, bool, bool) {
 	// Optional auth: a public profile's social graph is readable by guests too
 	// (the same privacy gate decides for everyone — a private profile or
 	// private_hide_friends still hides it). Without a user_id only the caller
@@ -516,8 +535,12 @@ func (h *FriendsHandler) subscriptionListTarget(c *gin.Context) (string, bool, b
 		return targetUserID, true, true
 	}
 
-	shouldFilter, ps, err := privacy.ShouldFilterPrivateProfile(h.db, viewerID, targetUserID)
-	if err == nil && shouldFilter && ps.PrivateHideFriends {
+	allowed, err := privacy.CanViewAudience(h.db, viewerID, targetUserID, pick)
+	if err != nil {
+		httpx.ServerError(c, "handler error", err)
+		return "", false, false
+	}
+	if !allowed {
 		return targetUserID, true, true
 	}
 	return targetUserID, false, true

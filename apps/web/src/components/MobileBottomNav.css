@@ -2,6 +2,12 @@
   --mobile-bottom-nav-space: calc(5rem + env(safe-area-inset-bottom, 0px));
 }
 
+/* The new navigation has no bottom bar: bottom-docked UI only needs the safe
+   area instead of the classic 5rem rail reservation. */
+html[data-navigation-style="modern"] {
+  --mobile-bottom-nav-space: env(safe-area-inset-bottom, 0px);
+}
+
 .mobile-bottom-nav {
   position: fixed;
   z-index: 45;
@@ -159,6 +165,13 @@
   .create-fab,
   .profile-wall-fab {
     bottom: 1.5rem;
+  }
+}
+
+@media (max-width: 1023px) {
+  html[data-navigation-style="modern"] .create-fab,
+  html[data-navigation-style="modern"] .profile-wall-fab {
+    bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
   }
 }
 

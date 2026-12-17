@@ -21,9 +21,11 @@ export interface EmojiPackData {
   description: string | null;
   icon_url: string | null;
   author_id: string;
+  author_username?: string;
   emoji_count: number;
   subscriber_count: number;
   is_public: boolean;
+  is_subscribed?: boolean;
   created_at: string;
   updated_at: string;
   emojis?: EmojiData[];
@@ -81,6 +83,17 @@ export const EmojiDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const loadingRef = useRef(false);
   const initialLoadStartedRef = useRef(false);
   const userIdRef = useRef<string | null>(cacheSeed?.userId ?? null);
+  // Latest values readable from the stable (ref-based) batched resolver without
+  // re-creating it on every map update.
+  const allEmojisRef = useRef(allEmojis);
+  const failedEmojiIdsRef = useRef(failedEmojiIds);
+  allEmojisRef.current = allEmojis;
+  failedEmojiIdsRef.current = failedEmojiIds;
+  const resolveQueueRef = useRef<string[]>([]);
+  const resolveQueuedSetRef = useRef<Set<string>>(new Set());
+  const resolveInFlightSetRef = useRef<Set<string>>(new Set());
+  const resolveWaitersRef = useRef<Array<() => void>>([]);
+  const resolveFlushScheduledRef = useRef(false);
   // Single-flight + freshness for the subscriptions fetch: every driver
   // (mount, auth-change, focus, background refresh) funnels through
   // loadSubscribedData, which collapses concurrent calls and reuses a fresh
@@ -134,8 +147,13 @@ export const EmojiDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         return;
       }
 
-      const result = await apiClient.rawRequest<EmojiPackData[]>('/api/v1/my-emoji-subscriptions');
-      const ownPacksResult = await apiClient.rawRequest<EmojiPackData[]>('/api/v1/my-emoji-packs');
+      // Fetch the installed and authored pack lists in parallel — the picker
+      // needs both and waiting for two sequential round-trips delayed the first
+      // tab bar paint.
+      const [result, ownPacksResult] = await Promise.all([
+        apiClient.rawRequest<EmojiPackData[]>('/api/v1/my-emoji-subscriptions'),
+        apiClient.rawRequest<EmojiPackData[]>('/api/v1/my-emoji-packs'),
+      ]);
 
       const toPackArray = (data: EmojiPackData | EmojiPackData[] | null): EmojiPackData[] => {
         if (Array.isArray(data)) return data as EmojiPackData[];
@@ -258,6 +276,7 @@ export const EmojiDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setAllEmojis(prev => {
       const next = new Map(prev);
       for (const emoji of resolved) next.set(emoji.id, emoji);
+      allEmojisRef.current = next;
       return next;
     });
     setFailedEmojiIds(prev => {
@@ -269,13 +288,27 @@ export const EmojiDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       for (const id of requested) {
         if (!resolved.some(emoji => emoji.id === id)) next.add(id);
       }
+      failedEmojiIdsRef.current = next;
       return next;
     });
   }, []);
 
-  const resolveEmojis = useCallback(async (ids: string[]) => {
-    const unresolved = ids.filter(id => !allEmojis.has(id) && !failedEmojiIds.has(id));
-    if (unresolved.length === 0) return;
+  // Batched, deduplicated resolver. A feed with 30 inline emojis used to fire
+  // one resolve request per component (and each duplicate id could race itself);
+  // now every id requested in the same tick collapses into ONE REST call, with
+  // in-flight/queued ids ignored by subsequent callers.
+  const flushResolveQueue = useCallback(async () => {
+    resolveFlushScheduledRef.current = false;
+    const queue = resolveQueueRef.current;
+    if (queue.length === 0) return;
+    const ids = queue.splice(0, queue.length);
+    const queued = resolveQueuedSetRef.current;
+    const inFlight = resolveInFlightSetRef.current;
+    for (const id of ids) {
+      queued.delete(id);
+      inFlight.add(id);
+    }
+    const waiters = resolveWaitersRef.current.splice(0, resolveWaitersRef.current.length);
 
     const toArray = (data: unknown): EmojiData[] => {
       if (Array.isArray(data)) return data as EmojiData[];
@@ -283,45 +316,73 @@ export const EmojiDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     };
 
     try {
-      // Primary path: the REST endpoint through the shared client (cookies,
-      // CSRF, refresh) — it is rate-limited under the generous generic budgets.
-      const rest = await apiClient.rawRequest<unknown>('/api/v1/custom_emojis/resolve', {
-        method: 'POST',
-        body: JSON.stringify({ ids: unresolved }),
-      });
-      const resolved = toArray(rest.data ?? rest);
-      if (resolved.length > 0 || rest.data !== null) {
-        mergeResolvedEmojis(resolved, unresolved);
-        return;
+      try {
+        // Primary path: the REST endpoint through the shared client (cookies,
+        // CSRF, refresh) — it is rate-limited under the generous generic budgets.
+        const rest = await apiClient.rawRequest<unknown>('/api/v1/custom_emojis/resolve', {
+          method: 'POST',
+          body: JSON.stringify({ ids }),
+        });
+        const resolved = toArray(rest.data ?? rest);
+        if (resolved.length > 0 || rest.data !== null) {
+          mergeResolvedEmojis(resolved, ids);
+          return;
+        }
+      } catch {
+        // fall through to the RPC surface below
       }
-    } catch {
-      // fall through to the RPC surface below
-    }
 
-    try {
-      // Fallback: the public RPC endpoint (identical handler, stricter per-IP
-      // budget — only hit when the primary path fails).
-      const rpcResult = await api.rpc('resolve_emojis', { ids: unresolved });
-      if (rpcResult.error && !rpcResult.data) throw rpcResult.error;
-      const resolved = toArray(rpcResult.data);
-      mergeResolvedEmojis(resolved, unresolved);
-    } catch (err) {
-      // A failed resolve (429, network, 5xx) must NOT leave the ids unresolved:
-      // every render of EmojiInline/CustomEmojiNode/NicknameEmoji would then
-      // re-fire this request (REST + RPC fallback = 2 requests per emoji per
-      // render), turning a transient rate-limit into a self-sustaining storm
-      // that burns the global budget. Mark the ids failed so the components
-      // render a neutral placeholder and stop re-requesting; a later
-      // loadSubscribedData / refreshData round-trip clears the failure and
-      // resolves them once the server is healthy again.
-      console.error('Error resolving emojis:', err);
-      setFailedEmojiIds(prev => {
-        const next = new Set(prev);
-        for (const id of unresolved) next.add(id);
-        return next;
-      });
+      try {
+        // Fallback: the public RPC endpoint (identical handler, stricter per-IP
+        // budget — only hit when the primary path fails).
+        const rpcResult = await api.rpc('resolve_emojis', { ids });
+        if (rpcResult.error && !rpcResult.data) throw rpcResult.error;
+        const resolved = toArray(rpcResult.data);
+        mergeResolvedEmojis(resolved, ids);
+      } catch (err) {
+        // A failed resolve (429, network, 5xx) must NOT leave the ids unresolved:
+        // every render would then re-fire this request, turning a transient
+        // rate-limit into a self-sustaining storm. Mark the ids failed so the
+        // components render a neutral placeholder and stop re-requesting; a
+        // later loadSubscribedData / refreshData round-trip clears the failure.
+        console.error('Error resolving emojis:', err);
+        setFailedEmojiIds(prev => {
+          const next = new Set(prev);
+          for (const id of ids) next.add(id);
+          failedEmojiIdsRef.current = next;
+          return next;
+        });
+      }
+    } finally {
+      for (const id of ids) inFlight.delete(id);
+      for (const resolve of waiters) resolve();
     }
-  }, [allEmojis, failedEmojiIds, mergeResolvedEmojis]);
+  }, [mergeResolvedEmojis]);
+
+  const resolveEmojis = useCallback((ids: string[]): Promise<void> => {
+    const queue = resolveQueueRef.current;
+    const queued = resolveQueuedSetRef.current;
+    const inFlight = resolveInFlightSetRef.current;
+    let added = false;
+    for (const id of ids) {
+      if (!id) continue;
+      if (allEmojisRef.current.has(id) || failedEmojiIdsRef.current.has(id) || queued.has(id) || inFlight.has(id)) {
+        continue;
+      }
+      queued.add(id);
+      queue.push(id);
+      added = true;
+    }
+    if (!added) return Promise.resolve();
+    const done = new Promise<void>((resolve) => {
+      resolveWaitersRef.current.push(resolve);
+    });
+    if (!resolveFlushScheduledRef.current) {
+      resolveFlushScheduledRef.current = true;
+      void Promise.resolve().then(flushResolveQueue);
+    }
+    return done;
+  }, [flushResolveQueue]);
 
   const subscribeToPack = useCallback(async (packId: string, pack?: EmojiPackData): Promise<boolean> => {
     const { data: { user } } = await api.auth.getUser();
@@ -398,7 +459,9 @@ export const EmojiDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const refreshData = useCallback(async () => {
     loadingRef.current = false;
-    await loadSubscribedData();
+    // Mutations (adding/removing emojis, editing pack metadata) must bypass the
+    // 60s freshness window — this was a no-op right after a write before.
+    await loadSubscribedData(true);
   }, [loadSubscribedData]);
 
   const getEmojiUrl = useCallback((emojiId: string): string | null => {

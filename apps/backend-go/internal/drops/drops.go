@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gomo6/backend/internal/achievements"
 	"github.com/gomo6/backend/internal/httpx"
 	"github.com/gomo6/backend/internal/logsafe"
 	"github.com/gomo6/backend/internal/models"
@@ -21,11 +22,18 @@ import (
 )
 
 type DropsHandler struct {
-	db *sql.DB
+	db        *sql.DB
+	achEngine *achievements.Engine
 }
 
 func NewDropsHandler(db *sql.DB) *DropsHandler {
 	return &DropsHandler{db: db}
+}
+
+// SetAchievementEngine wires the badge engine for spend-triggered profile
+// badges (gem transfers / purchases).
+func (h *DropsHandler) SetAchievementEngine(e *achievements.Engine) {
+	h.achEngine = e
 }
 
 // GetDropsBalance — GET /api/v1/user/drops (protected)
@@ -256,6 +264,8 @@ func (h *DropsHandler) TransferDrops(c *gin.Context) {
 		return
 	}
 
+	// Spending badge trigger (best-effort; after commit).
+	achievements.EmitAchievement(h.achEngine, senderID, achievements.EventGemsSpent)
 	logsafe.Printf("[Drops] Transfer: %s → %s amount=%d", senderID, recipientID, req.Amount)
 	c.JSON(http.StatusOK, models.SuccessResponse(models.TransferResult{
 		TransactionID: senderTxID,

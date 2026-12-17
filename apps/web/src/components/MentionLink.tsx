@@ -1,115 +1,85 @@
-import { useState, useEffect } from "react";
-import { api } from "@/integrations/api/compat";
 import { Link } from "react-router-dom";
-import { User } from "lucide-react";
-import { storageUrl } from "@/utils/storage";
 import { UserAvatar } from "@/components/UserAvatar";
 import { profileUrl } from "@/utils/entityUrl";
+import { useMentionProfile } from "@/utils/mentionProfiles";
 
 interface MentionLinkProps {
   username: string;
 }
 
-// Global cache for user mentions
-const userCache = new Map<string, { exists: boolean; data?: unknown; avatarUrl?: string | null; publicId?: number | null }>();
+const inlineMention =
+  "inline max-w-full align-baseline font-medium no-underline transition-colors break-words";
 
+/**
+ * Rendered @-mention: just the small avatar (when the user has one and privacy
+ * allows it) followed by @username, inline with the post text — no chip/pill.
+ *
+ * The route comes from the resolved profile's public_id when allowed, else its
+ * UUID, so a private-profile viewer who cannot see the public number still gets
+ * a valid profile link. The avatar URL is whatever the server's AvatarFor rule
+ * returned for this viewer (real avatar, owner's public-avatar stand-in, or
+ * nothing); the mention loader re-resolves on every `profile-cache:invalidate`
+ * so an avatar or privacy change is reflected while the page stays open.
+ */
 export const MentionLink = ({ username }: MentionLinkProps) => {
-  const [userExists, setUserExists] = useState<boolean | null>(null);
-  const [userData, setUserData] = useState<unknown>(null);
-  const [userId, setUserId] = useState<string>("");
-  const [userPublicId, setUserPublicId] = useState<number | null>(null);
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const handle = username.trim().replace(/^@+/, "");
+  const { profile, loaded } = useMentionProfile(handle);
 
-  useEffect(() => {
-    // Check cache first
-    if (userCache.has(username)) {
-      const cached = userCache.get(username)!;
-      setUserExists(cached.exists);
-      setUserData(cached.data);
-      setUserId((cached.data as { id?: string })?.id || "");
-      setUserPublicId(cached.publicId ?? null);
-      setAvatarUrl(storageUrl("post-images", cached.avatarUrl ?? null));
-      return;
-    }
+  if (!handle) return null;
 
-    const checkUserExists = async () => {
-      try {
-        const { data, error } = await api
-          .from('profiles')
-          .select('id, public_id, username, is_anonymous, avatar_url')
-          .eq('username', username)
-          .single();
+  if (loaded && profile && !profile.hidden) {
+    const hasAvatar = Boolean(profile.avatar_url);
+    const to = profileUrl({ id: profile.id, public_id: profile.public_id ?? null });
+    const linkClass = `${inlineMention} text-primary hover:text-primary/80 hover:underline`;
 
-        if (error || !data) {
-          setUserExists(false);
-          userCache.set(username, { exists: false });
-        } else {
-          setUserExists(true);
-          setUserData(data);
-          setUserId(data.id);
-          setUserPublicId((data as { public_id?: number | null }).public_id ?? null);
-          const resolvedAvatar = storageUrl("post-images", data.avatar_url);
-          setAvatarUrl(resolvedAvatar);
-          userCache.set(username, {
-            exists: true,
-            data,
-            avatarUrl: resolvedAvatar,
-            publicId: (data as { public_id?: number | null }).public_id ?? null,
-          });
-        }
-      } catch (error) {
-        setUserExists(false);
-        userCache.set(username, { exists: false });
-      }
-    };
-
-    checkUserExists();
-  }, [username]);
-
-  if (userExists === null) {
-    // Loading state
-    return (
-      <span className="inline-flex items-center gap-1.5 h-6 px-2 py-0.5 text-xs font-medium bg-muted/30 border border-border/30 rounded-md">
-        <div className="w-3.5 h-3.5 rounded-full bg-muted flex items-center justify-center animate-pulse">
-          <User className="w-2 h-2 text-muted-foreground" />
-        </div>
-        <span className="text-muted-foreground truncate max-w-20">
-          {username}
-        </span>
-      </span>
+    const content = (
+      <>
+        {hasAvatar && (
+          <span
+            className="inline-block shrink-0 overflow-hidden rounded-full"
+            style={{ width: 20, height: 20, marginLeft: "0.32em", marginRight: 1, verticalAlign: "-0.45em" }}
+          >
+            <UserAvatar
+              src={profile.avatar_url}
+              userId={profile.id}
+              alt={`${profile.username} avatar`}
+              className="h-full w-full text-[10px]"
+            />
+          </span>
+        )}
+        <span>@{profile.username}</span>
+      </>
     );
-  }
 
-  if (userExists && userData) {
-    return (        <Link
-        to={profileUrl({ id: (userData as { id: string }).id, public_id: userPublicId })}
-        className={`inline-flex items-center gap-1.5 h-6 px-2 py-0.5 text-xs font-medium bg-muted/50 hover:bg-primary/10 hover:text-primary border border-border/40 hover:border-primary/30 transition-all duration-200 cursor-pointer rounded-md group`}
-        title={`Профиль пользователя ${username}`}
+    if (!to) {
+      return <span className={linkClass}>{content}</span>;
+    }
+    return (
+      <Link
+        to={to}
+        className={linkClass}
+        title={`Профиль пользователя @${profile.username}`}
+        data-mention-link={profile.username}
       >
-        <UserAvatar
-          src={avatarUrl}
-          userId={userId}
-          alt={`${username} avatar`}
-          className="w-3.5 h-3.5 flex-shrink-0"
-          fallback={
-            <User className="w-2 h-2 text-muted-foreground group-hover:text-primary transition-colors" />
-          }
-        />		<span className={`text-link font-medium truncate max-w-20`}>
-          {username}
-        </span>
+        {content}
       </Link>
     );
   }
 
-  // User doesn't exist, show as disabled panel
+  // Loading: same inline footprint without a link yet. Missing or privacy-
+  // hidden (block / anonymous / profile_visibility=nobody): muted
+  // non-clickable text, no avatar and no hint about why.
+  const muted = loaded;
   return (
-    <span className="inline-flex items-center gap-1.5 h-6 px-2 py-0.5 text-xs font-medium bg-muted/20 border border-border/20 rounded-md opacity-60">
-      <div className="w-3.5 h-3.5 rounded-full bg-muted/40 flex items-center justify-center">
-        <User className="w-2 h-2 text-muted-foreground/60" />
-      </div>
-      <span className="text-muted-foreground truncate max-w-20">
-        {username}
-      </span>
+    <span
+      className={`${inlineMention} ${
+        muted
+          ? "text-muted-foreground"
+          : "text-primary/80"
+      }`}
+      data-mention-pending={muted ? undefined : "true"}
+    >
+      @{handle}
     </span>
   );
 };

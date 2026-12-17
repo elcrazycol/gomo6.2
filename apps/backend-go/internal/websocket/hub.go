@@ -1006,14 +1006,32 @@ func (h *Hub) canViewWallRoom(userID, targetID string) bool {
 // now-playing visibility, so presence events never leak private profiles to
 // strangers (M2/M3).
 func (h *Hub) canViewPresenceRoom(userID, targetID string) bool {
+	if userID == targetID {
+		return true
+	}
+	if h.db == nil {
+		return false
+	}
 	// A block held by the target hides their live presence unconditionally —
 	// even from a mutual friend, and even on a public profile.
-	if h.db != nil && userID != targetID {
-		if blocked, err := privacy.BlockedBy(h.db, targetID, userID); err == nil && blocked {
+	if blocked, err := privacy.BlockedBy(h.db, targetID, userID); err == nil && blocked {
+		return false
+	}
+	cfg, err := privacy.GetUserVisibilityConfig(h.db, targetID)
+	if err != nil {
+		return false
+	}
+	switch cfg.OnlineVisibility {
+	case privacy.AudienceEveryone, "":
+		if cfg.Anonymous {
 			return false
 		}
+		return true
+	case privacy.AudienceFriends:
+		return userID != "" && h.areFriends(userID, targetID)
+	default:
+		return false
 	}
-	return h.canViewNowPlayingRoom(userID, targetID)
 }
 
 // canViewNowPlayingRoom reports whether userID may receive realtime Spotify
@@ -1831,14 +1849,26 @@ func (h *Hub) SendPresenceSnapshot(client *Client, userID string) {
 	if h.db != nil {
 		// A block held by the target outranks every other rule: the viewer sees
 		// a long-gone account, never the real activity time.
-		if blocked, err := privacy.BlockedBy(h.db, userID, client.UserID); err == nil && blocked {
+		blocked := false
+		if b, err := privacy.BlockedBy(h.db, userID, client.UserID); err == nil && b {
+			blocked = true
 			online = false
 			lastSeen = time.Now().UTC().Add(-blockedPresenceAge)
 		}
-		var show bool
-		if err := h.db.QueryRow("SELECT COALESCE(show_online_status, true) FROM privacy_settings WHERE user_id = $1", userID).Scan(&show); err == nil && !show {
-			online = false
-			lastSeen = time.Time{}
+		if !blocked {
+			if cfg, err := privacy.GetUserVisibilityConfig(h.db, userID); err == nil {
+				isOwner := client.UserID == userID
+				friend := false
+				if !isOwner && (cfg.OnlineVisibility == privacy.AudienceFriends || cfg.LastSeenVisibility == privacy.AudienceFriends) {
+					friend = h.areFriends(client.UserID, userID)
+				}
+				if !privacy.Allows(cfg.OnlineVisibility, isOwner, friend, client.UserID == "") {
+					online = false
+				}
+				if !privacy.Allows(cfg.LastSeenVisibility, isOwner, friend, client.UserID == "") {
+					lastSeen = time.Time{}
+				}
+			}
 		}
 	}
 	data := map[string]interface{}{
@@ -1950,9 +1980,10 @@ func (h *Hub) broadcastUserStatus(userID, username string, isOnline bool) {
 		return
 	}
 	if h.db != nil {
-		var show bool
-		if err := h.db.QueryRow("SELECT COALESCE(show_online_status, true) FROM privacy_settings WHERE user_id = $1", userID).Scan(&show); err == nil && !show {
-			return
+		if cfg, err := privacy.GetUserVisibilityConfig(h.db, userID); err == nil {
+			if cfg.Anonymous || cfg.OnlineVisibility == privacy.AudienceNobody {
+				return
+			}
 		}
 	}
 

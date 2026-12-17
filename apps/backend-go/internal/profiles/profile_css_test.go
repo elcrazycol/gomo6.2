@@ -106,11 +106,40 @@ func TestSanitizeProfileBadgeText(t *testing.T) {
 	}
 }
 
+func TestSanitizeFeaturedBadge(t *testing.T) {
+	valid := []string{
+		"milestone:entries:1",
+		"milestone:likes_received:12",
+		"award:11111111-2222-3333-4444-555555555555",
+	}
+	for _, in := range valid {
+		if got := SanitizeFeaturedBadge(in); got != in {
+			t.Errorf("SanitizeFeaturedBadge(%q) = %q, want unchanged", in, got)
+		}
+	}
+	invalid := []string{
+		"",
+		"entries:1",
+		"milestone:Entries:1",
+		"milestone:entries:0",
+		"milestone:entries:abc",
+		"award:not-a-uuid",
+		"<script>alert(1)</script>",
+		"milestone:entries:1;DROP TABLE users",
+	}
+	for _, in := range invalid {
+		if got := SanitizeFeaturedBadge(in); got != "" {
+			t.Errorf("SanitizeFeaturedBadge(%q) = %q, want empty", in, got)
+		}
+	}
+}
+
 // ─── SanitizeProfileCustomizationRow (read path, legacy rows) ───────────────
 
 func TestSanitizeProfileCustomizationRow(t *testing.T) {
 	row := map[string]interface{}{
 		"username_css":       "color: red; position: fixed",
+		"flair_css":          "background-image: linear-gradient(90deg, #a78bfa, #f472b6); position: fixed",
 		"profile_badge_css":  "background: url(https://evil.example/x)",
 		"profile_badge_text": "B\tADGE",
 		"background_url":     "https://evil.example/tracker.png",
@@ -119,6 +148,9 @@ func TestSanitizeProfileCustomizationRow(t *testing.T) {
 	SanitizeProfileCustomizationRow(row)
 	if row["username_css"] != "color: red" {
 		t.Fatalf("unexpected username_css: %v", row["username_css"])
+	}
+	if row["flair_css"] != "background-image: linear-gradient(90deg, #a78bfa, #f472b6)" {
+		t.Fatalf("unexpected flair_css: %v", row["flair_css"])
 	}
 	if row["profile_badge_css"] != "" {
 		t.Fatalf("unexpected badge_css: %v", row["profile_badge_css"])

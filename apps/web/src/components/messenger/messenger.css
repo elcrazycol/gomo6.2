@@ -3212,12 +3212,12 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
 /* ── Composer above the keyboard ─────────────────────────────────────────────
 
    The composer never leaves the flow: on mobile the chat panel's bottom edge is
-   the keyboard's top edge (`bottom: max(--kb-inset, --kb-sheet)`, see the
+   the keyboard's top edge (`bottom: max(--kb-lift, --kb-inset)`, see the
    ≤980px .chat-panel rule), so the panel — and with it the composer, its last
-   grid row — ends exactly where the keyboard begins. A keyboard-swap sheet
-   (emoji/attach) takes the same slot via `--kb-sheet`, so the hand-over between
-   the two never moves the composer. No fixed/flow switching, no measuring, no
-   reserved space — nothing to flicker. */
+   grid row — ends exactly where the keyboard begins. During a keyboard-swap
+   sheet (emoji/attach) MessageComposer pins the panel to a fixed top-anchored
+   height equal to that same edge, so the hand-over between the keyboard and
+   the sheet never moves the composer or reflows the message list. */
 
 .composer-row {
   position: relative;
@@ -4734,14 +4734,11 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
     top: 0;
     left: 0;
     right: 0;
-    /* Two occupants share the bottom slot: the keyboard and a keyboard-swap
-       sheet (--kb-sheet, the emoji/attach panel). They hand the slot over to
-       each other — the max keeps the composer perfectly still while the
-       keyboard closes and the panel opens, instead of moving twice.
-       The keyboard side is `--kb-lift` when the platform reports live geometry
-       (lib/mobileKeyboard.ts: it is the keyboard height MINUS what the layout
-       already gave up, signed, so the descent rides too), else `--kb-inset`. */
-    bottom: max(var(--kb-sheet, 0px), var(--kb-lift, var(--kb-inset, 0px)));
+    /* Keyboard side: `--kb-lift` when the platform reports live geometry,
+       else `--kb-inset`. During an emoji/attach sheet swap MessageComposer
+       pins the panel with an inline top-anchored height instead, so this rule
+       only drives the plain keyboard state. */
+    bottom: max(var(--kb-lift, 0px), var(--kb-inset, 0px));
     z-index: 30;
     background: oklch(var(--background));
     grid-template-rows: auto 1fr auto;

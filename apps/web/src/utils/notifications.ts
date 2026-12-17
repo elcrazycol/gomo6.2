@@ -18,6 +18,14 @@ export interface NotificationParams {
   level?: number;
   /** Grant/revoke reason for award notifications. */
   reason?: string;
+  /** Rich profile-badge notification fields. */
+  badge_key?: string;
+  badge_title?: string;
+  badge_description?: string;
+  badge_icon?: string;
+  badge_image_url?: string;
+  perks?: Record<string, unknown>;
+  badge_auto?: boolean;
   /** Resolved display name (filled in by notificationTitle). */
   name?: string;
 }
@@ -48,7 +56,7 @@ export function notificationLink(notif: Notification, threadSlug?: string): stri
   if (type === "achievement_unlock") {
     return notif.user_id ? `/achievements/${notif.user_id}` : "#";
   }
-  if (type === "award_granted" || type === "award_revoked") {
+  if (type === "award_granted" || type === "award_revoked" || type === "badge_granted") {
     return notif.user_id ? profileUrl({ id: notif.user_id }) : "#";
   }
 
@@ -229,6 +237,16 @@ export function notificationTitle(notif: Notification, t: TFunction, actorName?:
         } else {
           key = "notif.awardGrantedSystem";
           values = { name };
+        }
+        break;
+      }
+      case "badge_granted": {
+        if (params.actor) {
+          key = "notif.badgeGranted";
+          values = { actor: params.actor };
+        } else {
+          key = "notif.badgeGrantedSystem";
+          values = {};
         }
         break;
       }

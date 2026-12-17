@@ -2,12 +2,16 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { motion, useReducedMotion } from "motion/react";
-import { Edit2, MessageSquare, Plus, QrCode, Smile, UserMinus } from "lucide-react";
+import { MessageSquare, Plus, QrCode, Smile, UserMinus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AdminBadge } from "@/components/AdminBadge";
 import { PostActionsMenu } from "@/components/PostActionsMenu";
 import { AvatarUploadProgress } from "@/components/AvatarUploadProgress";
 import { NicknameEmoji } from "@/components/NicknameEmoji";
+import { BadgeFace, badgeSearchText } from "@/components/profile/BadgeFace";
+import { BadgeDetailDialog } from "@/components/profile/BadgeDetailDialog";
+import { ProfileFlair, normalizeFlairText } from "@/components/profile/ProfileFlair";
+import { badgeRef, trophyName, type Trophy } from "@/utils/trophies";
 import { UserAvatar } from "@/components/UserAvatar";
 import { StoryRing } from "@/components/stories/StoryRing";
 import { useQrDesign } from "@/components/profile/qr/ProfileQrButton";
@@ -48,6 +52,8 @@ export interface ProfileHeaderProps {
   /** Display-name editing field (shown next to the emoji picker in edit mode). */
   newDisplayName: string;
   onNewDisplayNameChange: (value: string) => void;
+  /** Live flair draft while editing own profile (previews underneath @username). */
+  flairDraft?: string;
   customization: ProfileCustomization | null;
   nicknameEmojiId: string | null;
   showOnlineStatus: boolean;
@@ -56,8 +62,10 @@ export interface ProfileHeaderProps {
   onAvatarUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onNicknameEmojiSelect: (sel: { emojiId: string }) => void;
   onNicknameEmojiRemove: () => void;
-  /** isEditing ? save-and-exit : start editing. */
-  onEditClick: () => void;
+  /** Owner-picked featured badge, rendered as a small inline icon next to the nickname. */
+  featuredBadge?: Trophy | null;
+  /** Applies the new featured ref to page state immediately after save. */
+  onFeaturedSaved?: (ref: string) => void;
   onUsernameClick: () => void;
   onOpenMessages: () => void;
   /** The viewer blocked this profile — the actions menu offers «Разблокировать». */
@@ -95,6 +103,7 @@ export function ProfileHeader({
   avatarDragHandlers,
   newDisplayName,
   onNewDisplayNameChange,
+  flairDraft,
   customization,
   nicknameEmojiId,
   showOnlineStatus,
@@ -103,7 +112,8 @@ export function ProfileHeader({
   onAvatarUpload,
   onNicknameEmojiSelect,
   onNicknameEmojiRemove,
-  onEditClick,
+  featuredBadge = null,
+  onFeaturedSaved,
   onUsernameClick,
   onOpenMessages,
   blockedByMe = false,
@@ -128,6 +138,7 @@ export function ProfileHeader({
   // while a story exists) offers both explicitly: «Открыть историю» /
   // «Открыть аватары», Telegram-style.
   const [avatarMenuOpen, setAvatarMenuOpen] = useState(false);
+  const [featuredDialogOpen, setFeaturedDialogOpen] = useState(false);
   // Fixed viewport position: the menu is portalled, because the avatar lives
   // inside the banner's transformed/overflow-hidden stack where an absolutely
   // positioned panel would be clipped or painted under the stats row.
@@ -264,273 +275,299 @@ export function ProfileHeader({
   // entrance (see ContentEnter in Profile.tsx). Micro-interactions (hover/press)
   // stay on the controls.
 
+  const avatarElement = avatarVisible && !forumMode ? (
+    <motion.div
+      style={morphOrigin({ x: 0 })}
+      className="-mt-12 shrink-0 sm:-mt-14"
+    >
+      <StoryRing total={isEditing ? 0 : storyCount} read={storyReadCount} closeFriends={storyCloseFriends}>
+        <div className="relative">
+          <motion.div
+            {...(isOwnProfile && isEditing ? avatarDragHandlers : {})}
+            {...hoverLift(reduceMotion, 1.03)}
+            {...pressFeedback(reduceMotion, 0.95)}
+            transition={springFor("snappy", reduceMotion)}
+            className={`w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-muted flex items-center justify-center overflow-hidden cursor-pointer ring-4 ring-card ${
+              isOwnProfile && isEditing && isAvatarDragging
+                ? "ring-2 ring-primary ring-offset-2 ring-offset-background"
+                : ""
+            }`}
+            animate={{ scale: isOwnProfile && isEditing && isAvatarDragging ? 1.05 : 1 }}
+            ref={(el) => {
+              avatarArtRef.current = el;
+              avatarRef?.(el);
+            }}
+            data-testid="profile-avatar"
+            onPointerDown={handleAvatarPointerDown}
+            onPointerMove={handleAvatarPointerMove}
+            onPointerUp={cancelLongPress}
+            onPointerCancel={cancelLongPress}
+            onPointerLeave={cancelLongPress}
+            // A long press with a story has its own menu — never let the
+            // native image menu/selection fight it on touch devices.
+            onContextMenu={hasStory ? (event) => event.preventDefault() : undefined}
+            onClick={handleAvatarClick}
+          >
+            <UserAvatar src={avatarUrl} userId={profile.id} alt="Avatar" className="w-full h-full" />
+          </motion.div>
+          {avatarUploading && <AvatarUploadProgress percent={avatarUploadPercent} />}
+          {/* The avatar itself is the upload control in edit mode (see
+              handleAvatarClick) — no camera badge on top of it. */}
+          {isOwnProfile && isEditing && (
+            <input
+              ref={avatarFileRef}
+              type="file"
+              accept="image/*,video/*"
+              onChange={onAvatarUpload}
+              className="hidden"
+            />
+          )}
+          {isOwnProfile && !isEditing && onAddStory && (
+            <motion.button
+              type="button"
+              onClick={onAddStory}
+              aria-label={t("stories.addYourStory")}
+              title={t("stories.addYourStory")}
+              {...hoverLift(reduceMotion, 1.08)}
+              {...pressFeedback(reduceMotion, 0.9)}
+              // Leaves on a spring before the photo lifts (it belongs to the
+              // avatar, not to the photo) and springs back when it lands.
+              animate={{
+                scale: avatarMorphing ? 0.2 : 1,
+                opacity: avatarMorphing ? 0 : 1,
+              }}
+              transition={springFor("pop", reduceMotion)}
+              className="absolute -bottom-1 -right-1 grid h-7 w-7 place-items-center rounded-full border-2 border-background bg-primary text-primary-foreground"
+              style={{ pointerEvents: avatarMorphing ? "none" : undefined }}
+            >
+              <Plus className="h-3.5 w-3.5" strokeWidth={3} />
+            </motion.button>
+          )}
+        </div>
+      </StoryRing>
+    </motion.div>
+  ) : null;
+
+  const nameContent = isEditing && isOwnProfile ? (
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+      <span
+        ref={nameEditRef}
+        contentEditable
+        suppressContentEditableWarning
+        role="textbox"
+        aria-label={t("auth.displayName")}
+        spellCheck={false}
+        onInput={(event) => onNewDisplayNameChange(event.currentTarget.textContent ?? "")}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            event.currentTarget.blur();
+          }
+        }}
+        onPaste={(event) => {
+          // Plain text only: a pasted fragment must not smuggle markup
+          // into the editable name.
+          event.preventDefault();
+          const text = event.clipboardData.getData("text/plain").replace(/\s+/g, " ").trim();
+          document.execCommand("insertText", false, text);
+        }}
+        className="min-w-[2ch] max-w-full whitespace-pre-wrap break-words bg-transparent text-xl font-bold leading-tight outline-none sm:text-2xl"
+        style={customization?.username_css ? parseCssToStyle(customization.username_css) : undefined}
+      />
+      {/* The emoji is the control itself — no button, no plate. */}
+      <Suspense fallback={null}>
+        <EmojiPicker
+          closeOnSelect
+          triggerClassName="inline-flex shrink-0 self-center"
+          triggerAriaLabel={nicknameEmojiId ? t("profile.changeEmoji") : t("profile.chooseEmoji")}
+          onEmojiSelect={(selection) => {
+            if (nicknameEmojiId && selection.emojiId === nicknameEmojiId) {
+              onNicknameEmojiRemove();
+              return;
+            }
+            onNicknameEmojiSelect(selection);
+          }}
+          triggerRef={nicknameEmojiButtonRef}
+        >
+          <span
+            title={nicknameEmojiId ? t("profile.changeEmoji") : t("profile.chooseEmoji")}
+            className="-m-1 inline-flex items-center p-1 text-xl leading-none sm:text-2xl"
+          >
+            {nicknameEmojiId ? (
+              <NicknameEmoji emojiId={nicknameEmojiId} sizeClassName="h-[25px] w-[25px]" />
+            ) : (
+              <Smile className="h-[0.82em] w-[0.82em] text-muted-foreground/50" />
+            )}
+          </span>
+        </EmojiPicker>
+      </Suspense>
+    </div>
+  ) : (
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <h1
+        className="text-2xl sm:text-[28px] font-bold tracking-tight leading-tight"
+        style={customization?.username_css ? parseCssToStyle(customization.username_css) : undefined}
+      >
+        {profile.display_name?.trim() || profile.username}
+      </h1>
+      {(nicknameEmojiId || profile.nickname_emoji_id) && (
+        <NicknameEmoji emojiId={nicknameEmojiId || profile.nickname_emoji_id} sizeClassName="h-[25px] w-[25px]" />
+      )}
+      <AdminBadge userId={profile.id} iconClassName="h-[25px] w-[25px]" />
+      {/* Featured badge — only when the owner actually picked one. It sits
+          inline with the nickname, like the nickname emoji / admin mark. */}
+      {featuredBadge && !(isOwnProfile && isEditing) && (
+        <button
+          type="button"
+          onClick={() => setFeaturedDialogOpen(true)}
+          title={trophyName(t, featuredBadge)}
+          aria-label={badgeSearchText(t, featuredBadge)}
+          className="inline-flex shrink-0 items-center justify-center rounded-md transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+        >
+          <BadgeFace trophy={featuredBadge} className="h-[25px] w-[25px]" />
+        </button>
+      )}
+      {profile.is_service && (
+        <span
+          className="px-2 py-1 rounded text-xs font-medium ml-2 bg-primary/10 text-primary"
+          title={t("profile.serviceNoMessages")}
+        >
+          {t("profile.serviceBadge")}
+        </span>
+      )}
+    </div>
+  );
+
+  // Foreign profile: write + follow + the «⋯» menu live under the @username
+  // row (centered, with the dots on the right). The QR page stays in the menu.
+  const profileActionsElement =
+    !isOwnProfile && currentUser && !forumMode && !profile.is_service ? (
+      <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+        <Button
+          type="button"
+          size="sm"
+          onClick={onOpenMessages}
+          title={t("profile.write")}
+          className="h-9 gap-1.5 rounded-full px-4"
+        >
+          <MessageSquare className="h-4 w-4" />
+          {t("profile.write")}
+        </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => void toggleFollow()}
+          title={isFollowing ? "Отписаться" : "Подписаться"}
+          className="h-9 gap-1.5 rounded-full px-4"
+        >
+          {isFollowing ? <UserMinus className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+          {isFollowing ? "Отписаться" : "Подписаться"}
+        </Button>
+        <PostActionsMenu
+          targetType="user"
+          targetId={profile.id}
+          reportLabel="Пожаловаться на пользователя"
+          reportTargetLabel="на пользователя"
+          triggerTitle="Действия"
+          triggerClassName="h-9 w-9 rounded-full border-0 bg-transparent hover:bg-foreground/5"
+          blockedByMe={blockedByMe}
+          onToggleBlock={onToggleBlock}
+        >
+          <DropdownMenuItem
+            onSelect={(event) => {
+              event.preventDefault();
+              setQrOpen(true);
+            }}
+            className="cursor-pointer px-3 py-2 transition-colors hover:bg-primary/15 hover:text-primary focus:bg-primary/15 focus:text-primary"
+          >
+            <QrCode className="mr-3 h-4 w-4" />
+            {t("profile.qrButton")}
+          </DropdownMenuItem>
+        </PostActionsMenu>
+      </div>
+    ) : null;
+
+  const usernameRow = (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+      <button
+        type="button"
+        className={`max-w-full truncate text-left text-[15px] text-muted-foreground ${isOwnProfile ? 'hover:text-primary cursor-pointer transition-colors' : ''}`}
+        onClick={isOwnProfile ? onUsernameClick : undefined}
+        disabled={!isOwnProfile}
+      >
+        @{profile.username}
+      </button>
+      {showOnlineStatus && (profile.is_online || lastSeenAgo) && (
+        <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[13px] text-muted-foreground">
+          {profile.is_online ? (
+            <>
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              <span>{t("time.online")}</span>
+            </>
+          ) : (
+            <span>{lastSeenAgo}</span>
+          )}
+        </span>
+      )}
+    </div>
+  );
+
+  const activeFlair = normalizeFlairText(
+    isEditing && isOwnProfile && flairDraft !== undefined ? flairDraft : profile.flair,
+  );
+  const flairElement = activeFlair ? (
+    <div className={forumMode ? "mt-1.5" : "mt-1.5 flex max-w-full justify-center"}>
+      <ProfileFlair
+        flair={activeFlair}
+        css={customization?.flair_css}
+        centered={!forumMode}
+        onClick={
+          isEditing && isOwnProfile
+            ? () => document.getElementById("profile-flair-input")?.focus()
+            : undefined
+        }
+      />
+    </div>
+  ) : null;
+
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-      <div className="flex min-w-0 flex-1 items-start gap-3 sm:gap-4">
-        {/* Avatar */}
-        {avatarVisible && !forumMode && (
+      {forumMode ? (
+        /* Forum mode keeps the compact left-aligned identity for the side panel. */
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+          <div className="flex min-w-0 flex-1 items-start gap-3 sm:gap-4">
+            <motion.div style={morphOrigin({ x: 0 })} className="min-w-0 flex-1">
+              <div className="relative">
+                <div className="flex items-end justify-between gap-2 sm:gap-3">
+                  {nameContent}
+                </div>
+              </div>
+              {usernameRow}
+              {flairElement}
+            </motion.div>
+          </div>
+        </div>
+      ) : (
+        /* Social layout — WPD composition: the avatar is the centered hero
+           overlapping the cover, the nickname sits underneath it. */
+        <div className="flex flex-col items-center">
+          {avatarElement}
           <motion.div
             style={morphOrigin({ x: 0 })}
-            className="-mt-12 shrink-0 sm:-mt-14"
+            className="mt-2 flex min-w-0 max-w-full flex-col items-center"
           >
-          <StoryRing total={isEditing ? 0 : storyCount} read={storyReadCount} closeFriends={storyCloseFriends}>
-            <div className="relative">
-              <motion.div
-                {...(isOwnProfile && isEditing ? avatarDragHandlers : {})}
-                {...hoverLift(reduceMotion, 1.03)}
-                {...pressFeedback(reduceMotion, 0.95)}
-                transition={springFor("snappy", reduceMotion)}
-                className={`w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-muted flex items-center justify-center overflow-hidden cursor-pointer ring-4 ring-card ${
-                  isOwnProfile && isEditing && isAvatarDragging
-                    ? "ring-2 ring-primary ring-offset-2 ring-offset-background"
-                    : ""
-                }`}
-                animate={{ scale: isOwnProfile && isEditing && isAvatarDragging ? 1.05 : 1 }}
-                ref={(el) => {
-                  avatarArtRef.current = el;
-                  avatarRef?.(el);
-                }}
-                data-testid="profile-avatar"
-                onPointerDown={handleAvatarPointerDown}
-                onPointerMove={handleAvatarPointerMove}
-                onPointerUp={cancelLongPress}
-                onPointerCancel={cancelLongPress}
-                onPointerLeave={cancelLongPress}
-                // A long press with a story has its own menu — never let the
-                // native image menu/selection fight it on touch devices.
-                onContextMenu={hasStory ? (event) => event.preventDefault() : undefined}
-                onClick={handleAvatarClick}
-              >
-                <UserAvatar src={avatarUrl} userId={profile.id} alt="Avatar" className="w-full h-full" />
-              </motion.div>
-              {avatarUploading && <AvatarUploadProgress percent={avatarUploadPercent} />}
-              {/* The avatar itself is the upload control in edit mode (see
-                  handleAvatarClick) — no camera badge on top of it. */}
-              {isOwnProfile && isEditing && (
-                <input
-                  ref={avatarFileRef}
-                  type="file"
-                  accept="image/*,video/*"
-                  onChange={onAvatarUpload}
-                  className="hidden"
-                />
-              )}
-              {isOwnProfile && !isEditing && onAddStory && (
-                <motion.button
-                  type="button"
-                  onClick={onAddStory}
-                  aria-label={t("stories.addYourStory")}
-                  title={t("stories.addYourStory")}
-                  {...hoverLift(reduceMotion, 1.08)}
-                  {...pressFeedback(reduceMotion, 0.9)}
-                  // Leaves on a spring before the photo lifts (it belongs to the
-                  // avatar, not to the photo) and springs back when it lands.
-                  animate={{
-                    scale: avatarMorphing ? 0.2 : 1,
-                    opacity: avatarMorphing ? 0 : 1,
-                  }}
-                  transition={springFor("pop", reduceMotion)}
-                  className="absolute -bottom-1 -right-1 grid h-7 w-7 place-items-center rounded-full border-2 border-background bg-primary text-primary-foreground"
-                  style={{ pointerEvents: avatarMorphing ? "none" : undefined }}
-                >
-                  <Plus className="h-3.5 w-3.5" strokeWidth={3} />
-                </motion.button>
-              )}
-
+            <div className="flex max-w-full flex-wrap items-center justify-center gap-x-2 gap-y-1">
+              {nameContent}
             </div>
-          </StoryRing>
+            <div className="mt-0.5 flex justify-center">
+              {usernameRow}
+            </div>
+            {flairElement}
+            {profileActionsElement}
           </motion.div>
-        )}
-
-        {/* User Info */}
-        <motion.div
-          style={morphOrigin({ x: 0 })}
-          className="min-w-0 flex-1">
-          {/* The wrapper's top edge is the cover's bottom edge. The name row
-              sits directly ABOVE that edge (absolute, bottom-full), so the
-              name's bottom lands exactly on the cover's bottom and the
-              @username's top starts exactly there — no gap, no overlap. */}
-          <div className="relative">
-          <div
-            className={`flex items-end justify-between gap-2 sm:gap-3${
-              forumMode ? "" : " absolute inset-x-0 bottom-full seeded-scope-dark-text"
-            }`}
-          >
-          <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            {isEditing && isOwnProfile ? (
-              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                <span
-                  ref={nameEditRef}
-                  contentEditable
-                  suppressContentEditableWarning
-                  role="textbox"
-                  aria-label={t("auth.displayName")}
-                  spellCheck={false}
-                  onInput={(event) => onNewDisplayNameChange(event.currentTarget.textContent ?? "")}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      event.currentTarget.blur();
-                    }
-                  }}
-                  onPaste={(event) => {
-                    // Plain text only: a pasted fragment must not smuggle markup
-                    // into the editable name.
-                    event.preventDefault();
-                    const text = event.clipboardData.getData("text/plain").replace(/\s+/g, " ").trim();
-                    document.execCommand("insertText", false, text);
-                  }}
-                  className="min-w-[2ch] max-w-full whitespace-pre-wrap break-words bg-transparent text-xl font-bold leading-tight outline-none sm:text-2xl"
-                  style={customization?.username_css ? parseCssToStyle(customization.username_css) : undefined}
-                />
-                {/* The emoji is the control itself — no button, no plate. */}
-                <Suspense fallback={null}>
-                  <EmojiPicker
-                    closeOnSelect
-                    triggerClassName="inline-flex shrink-0 self-center"
-                    triggerAriaLabel={nicknameEmojiId ? t("profile.changeEmoji") : t("profile.chooseEmoji")}
-                    onEmojiSelect={(selection) => {
-                      if (nicknameEmojiId && selection.emojiId === nicknameEmojiId) {
-                        onNicknameEmojiRemove();
-                        return;
-                      }
-                      onNicknameEmojiSelect(selection);
-                    }}
-                    triggerRef={nicknameEmojiButtonRef}
-                  >
-                    <span
-                      title={nicknameEmojiId ? t("profile.changeEmoji") : t("profile.chooseEmoji")}
-                      className="-m-1 inline-flex items-center p-1 text-xl leading-none sm:text-2xl"
-                    >
-                      {nicknameEmojiId ? (
-                        <NicknameEmoji emojiId={nicknameEmojiId} />
-                      ) : (
-                        <Smile className="h-[0.82em] w-[0.82em] text-muted-foreground/50" />
-                      )}
-                    </span>
-                  </EmojiPicker>
-                </Suspense>
-              </div>
-            ) : (
-              <div className="flex items-center gap-2 flex-wrap">
-                <h1
-                  className="text-2xl sm:text-[28px] font-bold tracking-tight leading-tight"
-                  style={customization?.username_css ? parseCssToStyle(customization.username_css) : undefined}
-                >
-                  {profile.display_name?.trim() || profile.username}
-                </h1>
-                {(nicknameEmojiId || profile.nickname_emoji_id) && <NicknameEmoji emojiId={nicknameEmojiId || profile.nickname_emoji_id} />}
-                <AdminBadge userId={profile.id} />
-                {profile.is_service && (
-                  <span
-                    className="px-2 py-1 rounded text-xs font-medium ml-2 bg-primary/10 text-primary"
-                    title={t("profile.serviceNoMessages")}
-                  >
-                    {t("profile.serviceBadge")}
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-          </div>
-
-          {/* Owner: the edit/save pencil sits right next to the nickname. The
-              QR page and the studio moved out of the header. */}
-          {isOwnProfile && !forumMode && (
-            <div className="flex shrink-0 items-center gap-1">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={onEditClick}
-                title={isEditing ? t("common.save") : t("common.edit")}
-                aria-label={isEditing ? t("common.save") : t("common.edit")}
-                className="h-9 w-9 shrink-0 rounded-lg text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
-              >
-                {isEditing ? (
-                  <span className="text-lg leading-none text-green-500">✓</span>
-                ) : (
-                  <Edit2 className="h-4 w-4" />
-                )}
-              </Button>
-            </div>
-          )}
-
-          {/* Foreign profile: the write action and the «⋯» menu sit right next
-              to the nickname. Follow and the QR page live inside the menu. */}
-          {!isOwnProfile && currentUser && !forumMode && !profile.is_service && (
-            <div className="flex shrink-0 items-center gap-1">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                onClick={onOpenMessages}
-                title={t("profile.write")}
-                aria-label={t("profile.write")}
-                className="h-9 w-9 shrink-0 rounded-lg text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
-              >
-                <MessageSquare className="h-4 w-4" />
-              </Button>
-              <PostActionsMenu
-                targetType="user"
-                targetId={profile.id}
-                reportLabel="Пожаловаться на пользователя"
-                reportTargetLabel="на пользователя"
-                triggerTitle="Действия"
-                triggerClassName="h-9 w-9 rounded-lg border-0 bg-transparent hover:bg-foreground/5"
-                blockedByMe={blockedByMe}
-                onToggleBlock={onToggleBlock}
-              >
-                <DropdownMenuItem
-                  onClick={() => void toggleFollow()}
-                  className="cursor-pointer px-3 py-2 transition-colors hover:bg-primary/15 hover:text-primary focus:bg-primary/15 focus:text-primary"
-                >
-                  {isFollowing ? <UserMinus className="mr-3 h-4 w-4" /> : <Plus className="mr-3 h-4 w-4" />}
-                  {isFollowing ? "Отписаться" : "Подписаться"}
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onSelect={(event) => {
-                    event.preventDefault();
-                    setQrOpen(true);
-                  }}
-                  className="cursor-pointer px-3 py-2 transition-colors hover:bg-primary/15 hover:text-primary focus:bg-primary/15 focus:text-primary"
-                >
-                  <QrCode className="mr-3 h-4 w-4" />
-                  {t("profile.qrButton")}
-                </DropdownMenuItem>
-              </PostActionsMenu>
-            </div>
-          )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <button
-              type="button"
-              className={`max-w-full truncate text-left text-[15px] text-muted-foreground ${isOwnProfile ? 'hover:text-primary cursor-pointer transition-colors' : ''}`}
-              onClick={isOwnProfile ? onUsernameClick : undefined}
-              disabled={!isOwnProfile}
-            >
-              @{profile.username}
-            </button>
-            {showOnlineStatus && (profile.is_online || lastSeenAgo) && (
-              <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[13px] text-muted-foreground">
-                {profile.is_online ? (
-                  <>
-                    <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                    <span>{t("time.online")}</span>
-                  </>
-                ) : (
-                  <span>{lastSeenAgo}</span>
-                )}
-              </span>
-            )}
-          </div>
-          </div>
-        </motion.div>
-      </div>
-      </div>
+        </div>
+      )}
 
       <ProfileQrDialog
         open={qrOpen}
@@ -540,6 +577,17 @@ export function ProfileHeader({
         canEdit={false}
         onDesignChange={handleQrDesignChange}
       />
+
+      {featuredBadge && (
+        <BadgeDetailDialog
+          trophy={featuredDialogOpen ? featuredBadge : null}
+          onClose={() => setFeaturedDialogOpen(false)}
+          userId={profile.id}
+          isOwnProfile={isOwnProfile}
+          featuredRef={badgeRef(featuredBadge)}
+          onFeaturedSaved={onFeaturedSaved}
+        />
+      )}
 
       {/* Long-press choice: live story or the avatar gallery. Portalled to the
           body and viewport-positioned — the avatar sits inside the banner's

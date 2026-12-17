@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -258,17 +259,30 @@ func (h *AwardsAdminHandler) GrantAward(c *gin.Context) {
 	}
 
 	var req struct {
-		UserID   string `json:"user_id" binding:"required"`
-		AwardKey string `json:"award_key" binding:"required"`
-		Reason   string `json:"reason"`
+		UserID      string `json:"user_id" binding:"required"`
+		AwardKey    string `json:"award_key" binding:"required"`
+		Reason      string `json:"reason"`
+		EvidenceURL string `json:"evidence_url"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
 		return
 	}
+	evidenceURL := strings.TrimSpace(req.EvidenceURL)
+	if evidenceURL != "" {
+		if len(evidenceURL) > 500 ||
+			(!strings.HasPrefix(evidenceURL, "https://") &&
+				!strings.HasPrefix(evidenceURL, "http://") &&
+				!strings.HasPrefix(evidenceURL, "/")) ||
+			strings.ContainsAny(evidenceURL, " \t\r\n") {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid evidence_url"))
+			return
+		}
+	}
 
-	var kind, awardTitle string
-	if err := h.db.QueryRow(`SELECT kind, COALESCE(title, '') FROM achievements WHERE group_key = $1`, req.AwardKey).Scan(&kind, &awardTitle); err != nil {
+	var kind, awardTitle, awardDescription, awardIcon, awardImageURL, levelImages, rawPerks string
+	if err := h.db.QueryRow(`SELECT kind, COALESCE(title, ''), COALESCE(description, ''), COALESCE(icon, 'sparkles'), COALESCE(image_url, ''), COALESCE(level_images, '{}'::jsonb)::text, COALESCE(perks, '{}'::jsonb)::text FROM achievements WHERE group_key = $1`, req.AwardKey).
+		Scan(&kind, &awardTitle, &awardDescription, &awardIcon, &awardImageURL, &levelImages, &rawPerks); err != nil {
 		if err == sql.ErrNoRows {
 			c.JSON(http.StatusNotFound, models.ErrorResponse("Award not found"))
 			return
@@ -280,25 +294,42 @@ func (h *AwardsAdminHandler) GrantAward(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse("Not a hand-granted award"))
 		return
 	}
+	awardImageURL = resolveBadgeImage(awardImageURL, levelImages, 1)
+	var awardPerks map[string]interface{}
+	if rawPerks != "" {
+		_ = json.Unmarshal([]byte(rawPerks), &awardPerks)
+	}
 
 	var grantID string
 	if err := h.db.QueryRow(`
-INSERT INTO user_awards (user_id, award_key, awarded_by, reason)
-VALUES ($1, $2, $3, $4) RETURNING id`,
-		req.UserID, req.AwardKey, staffID, req.Reason,
+INSERT INTO user_awards (user_id, award_key, awarded_by, reason, evidence_url)
+VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+		req.UserID, req.AwardKey, staffID, req.Reason, evidenceURL,
 	).Scan(&grantID); err != nil {
 		httpx.ServerError(c, "handler error", err)
 		return
 	}
 
 	// Notify after a successful commit — never before, so a failed insert
-	// cannot produce a phantom notification.
-	h.notify(req.UserID, "award_granted", &models.NotificationParams{
-		AwardKey:   req.AwardKey,
-		AwardTitle: awardTitle,
-		Reason:     req.Reason,
-		Actor:      h.username(staffID),
+	// cannot produce a phantom notification. The rich badge_granted card shows
+	// the badge art, title, description and perks; the granter is the staff
+	// member (autoguy handles automatically earned badges).
+	h.notify(req.UserID, staffID, "badge_granted", &models.NotificationParams{
+		AwardKey:         req.AwardKey,
+		AwardTitle:       awardTitle,
+		BadgeKey:         req.AwardKey,
+		BadgeTitle:       awardTitle,
+		BadgeDescription: awardDescription,
+		BadgeIcon:        awardIcon,
+		BadgeImageURL:    awardImageURL,
+		Perks:            awardPerks,
+		Reason:           req.Reason,
+		Actor:            h.username(staffID),
 	})
+	// Meta badges (badge count) include hand-granted awards.
+	if h.engine != nil {
+		achievements.EmitAchievement(h.engine, req.UserID, achievements.EventBadgeGranted)
+	}
 
 	c.JSON(http.StatusCreated, models.SuccessResponse(gin.H{"id": grantID}))
 }
@@ -340,12 +371,15 @@ RETURNING user_id, award_key`, req.ID, staffID, req.Reason).Scan(&userID, &award
 
 	var awardTitle string
 	_ = h.db.QueryRow(`SELECT COALESCE(title, '') FROM achievements WHERE group_key = $1`, awardKey).Scan(&awardTitle)
-	h.notify(userID, "award_revoked", &models.NotificationParams{
+	h.notify(userID, staffID, "award_revoked", &models.NotificationParams{
 		AwardKey:   awardKey,
 		AwardTitle: awardTitle,
 		Reason:     req.Reason,
 		Actor:      h.username(staffID),
 	})
+	if h.engine != nil {
+		achievements.EmitAchievement(h.engine, userID, achievements.EventBadgeGranted)
+	}
 
 	c.JSON(http.StatusOK, models.SuccessResponse(gin.H{"ok": true}))
 }
@@ -537,13 +571,18 @@ WHERE 1=1`
 }
 
 // notify sends an in-app notification (no toast), best-effort.
-func (h *AwardsAdminHandler) notify(userID, notifType string, params *models.NotificationParams) {
+func (h *AwardsAdminHandler) notify(userID, actorID, notifType string, params *models.NotificationParams) {
 	if h.notif == nil || userID == "" {
 		return
+	}
+	var actor *string
+	if actorID != "" {
+		actor = &actorID
 	}
 	if _, err := h.notif.CreateNotification(notifications.CreateParams{
 		RecipientID: userID,
 		Type:        notifType,
+		ActorID:     actor,
 		Params:      params,
 	}); err != nil {
 		// The grant is already committed; a failed notification must not fail

@@ -59,13 +59,15 @@ func TestMarshalNotificationParams_Valid(t *testing.T) {
 }
 
 func TestUnmarshalNotificationParams_Empty(t *testing.T) {
-	if got := unmarshalNotificationParams(nil); got != (models.NotificationParams{}) {
+	got := unmarshalNotificationParams(nil)
+	if got.Actor != "" || got.Count != 0 || len(got.Perks) != 0 {
 		t.Fatalf("expected zero params for empty input, got %+v", got)
 	}
 }
 
 func TestUnmarshalNotificationParams_Malformed(t *testing.T) {
-	if got := unmarshalNotificationParams(json.RawMessage("{not-json")); got != (models.NotificationParams{}) {
+	got := unmarshalNotificationParams(json.RawMessage("{not-json"))
+	if got.Actor != "" || got.Count != 0 || len(got.Perks) != 0 {
 		t.Fatalf("expected zero params for malformed input, got %+v", got)
 	}
 }

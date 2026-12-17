@@ -5,7 +5,7 @@ import {
   Trophy,
   Plus,
   Search,
-  Upload,
+  ImagePlus,
   Pencil,
   Trash2,
   X,
@@ -47,6 +47,7 @@ interface AwardRow {
   category?: string;
   kind?: string;
   origin?: string;
+  profile_badge?: boolean;
   image_url?: string | null;
   level_images?: Record<string, string>;
   achievement_type?: string;
@@ -111,8 +112,18 @@ function iconFor(name?: string): LucideIcon {
   return ICON_CHOICES.find((i) => i.name === name)?.Icon ?? Trophy;
 }
 
+const CODE_AWARD_TITLES: Record<string, string> = {
+  "achievements.b_award_bug_hunter.title": "Баг-хантер",
+  "achievements.b_award_idea_guy.title": "Идейный",
+  "achievements.b_award_translator.title": "Переводчик",
+  "achievements.b_award_survivor.title": "Выживший",
+  "achievements.b_award_founder.title": "Первопроходец",
+  "achievements.b_award_keeper.title": "Хранитель порядка",
+};
+
 function awardName(a: AwardRow): string {
-  return a.title || a.name || a.group_key;
+  const raw = a.title || a.name || a.group_key;
+  return CODE_AWARD_TITLES[raw] || raw;
 }
 
 /** Owner share for one level, from the computed owner-share map. */
@@ -138,8 +149,9 @@ function formatPercent(v: number | null): string {
 
 export default function Awards() {
   const qc = useQueryClient();
-  const [tab, setTab] = useState<"catalog" | "grants">("catalog");
+  const [tab, setTab] = useState<"catalog" | "badges" | "grants">("catalog");
   const [search, setSearch] = useState("");
+  const [badgeSearch, setBadgeSearch] = useState("");
 
   const [editing, setEditing] = useState<AwardRow | "new" | null>(null);
   const [grantTo, setGrantTo] = useState<AwardRow | null>(null);
@@ -158,9 +170,12 @@ export default function Awards() {
     queryFn: () => apiJson<AutoRule[]>("/api/v1/admin/awards/rules"),
   });
 
-  // Stock quests (milestones) are hidden here by design: this panel manages
-  // hand-granted awards only. Quests stay visible to users on their page.
+  // Quest ladders (profile_badge=false) stay on the quests page and are not
+  // shown here. «Каталог» manages hand-granted awards; «Бейджи» shows the
+  // WPD-style profile badge catalog (milestones + manual/event badges) so any
+  // badge artwork can be swapped in one click.
   const awards = (catalog.data ?? []).filter((a) => a.kind === "award");
+  const allBadges = (catalog.data ?? []).filter((a) => a.profile_badge === true);
   const rulesByKey = useMemo(
     () => new Map((rules.data ?? []).map((r) => [r.award_key, r])),
     [rules.data],
@@ -172,6 +187,30 @@ export default function Awards() {
       return true;
     });
   }, [awards, search]);
+  const filteredBadges = useMemo(() => {
+    const q = badgeSearch.trim().toLowerCase();
+    if (!q) return allBadges;
+    return allBadges.filter((a) => {
+      const title = awardName(a).toLowerCase();
+      return a.group_key.toLowerCase().includes(q) || title.includes(q) || (a.category ?? "").toLowerCase().includes(q);
+    });
+  }, [allBadges, badgeSearch]);
+
+  const handleArtUploaded = (key: string, level: number, imageUrl: string) => {
+    qc.setQueryData<AwardRow[]>(["awards", "catalog"], (rows) =>
+      rows?.map((row) => {
+        if (row.group_key !== key) return row;
+        if (level > 0) {
+          return {
+            ...row,
+            level_images: { ...(row.level_images ?? {}), [String(level)]: imageUrl },
+          };
+        }
+        return { ...row, image_url: imageUrl };
+      }),
+    );
+    qc.invalidateQueries({ queryKey: ["awards"] });
+  };
 
   const grantRows = grants.data ?? [];
   const activeGrants = grantRows.filter((g) => !g.revoked_at);
@@ -193,59 +232,66 @@ export default function Awards() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
-            <Trophy className="w-5 h-5 text-primary" />
-            Награды
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Ручные награды: арт, окно автопроверки, ручные и автоматические выдачи.
-          </p>
-        </div>
-        <Button onClick={() => setEditing("new")}>
-          <Plus className="w-4 h-4 mr-1.5" />
-          Создать награду
+    <div className="space-y-5">
+      {/* Header — clean title with a compact create action on the right */}
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">Награды</h1>
+        <Button
+          onClick={() => setEditing("new")}
+          size="icon"
+          variant="secondary"
+          aria-label="Создать награду"
+          title="Создать награду"
+          className="h-9 w-9 shrink-0 rounded-lg border border-border/70 shadow-sm"
+        >
+          <Plus className="h-4 w-4" />
         </Button>
       </div>
 
-      {/* Tabs */}
-      <div className="flex items-center gap-1 border-b border-border">
-        {[
-          { key: "catalog" as const, label: `Каталог (${awards.length})` },
-          { key: "grants" as const, label: `Выдачи (${activeGrants.length})` },
-        ].map((t) => (
-          <button
-            key={t.key}
-            onClick={() => setTab(t.key)}
-            className={cn(
-              "relative px-3 py-2 text-sm font-medium transition-colors",
-              tab === t.key ? "text-foreground" : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {t.label}
-            {tab === t.key && (
-              <span className="absolute -bottom-px left-0 right-0 h-0.5 rounded-full bg-primary" />
-            )}
-          </button>
-        ))}
+      {/* Tabs — horizontally scrollable on narrow screens */}
+      <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+        <div className="flex min-w-max items-center gap-1 border-b border-border">
+          {[
+            { key: "catalog" as const, label: "Каталог", count: awards.length },
+            { key: "badges" as const, label: "Бейджи", count: allBadges.length },
+            { key: "grants" as const, label: "Выдачи", count: activeGrants.length },
+          ].map((t) => (
+            <button
+              key={t.key}
+              onClick={() => setTab(t.key)}
+              className={cn(
+                "relative flex items-center gap-1.5 whitespace-nowrap px-3 py-2.5 text-sm font-medium transition-colors",
+                tab === t.key ? "text-foreground" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {t.label}
+              <span
+                className={cn(
+                  "inline-flex min-w-[1.25rem] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums leading-none",
+                  tab === t.key ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground",
+                )}
+              >
+                {t.count}
+              </span>
+              {tab === t.key && (
+                <span className="absolute -bottom-px left-0 right-0 h-0.5 rounded-full bg-primary" />
+              )}
+            </button>
+          ))}
+        </div>
       </div>
 
       {tab === "catalog" ? (
         <>
           {/* Toolbar */}
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="relative flex-1 min-w-[220px]">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Поиск по названию или ключу"
-                className="pl-9"
-              />
-            </div>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Поиск по названию или ключу"
+              className="h-10 pl-9"
+            />
           </div>
 
           {catalog.isLoading ? (
@@ -258,7 +304,7 @@ export default function Awards() {
               hint="Создай первую награду: название, арт и окно автопроверки."
             />
           ) : (
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {filtered.map((a) => (
                 <AwardCard
                   key={a.group_key}
@@ -281,6 +327,35 @@ export default function Awards() {
                       toast.error((e as Error).message);
                     }
                   }}
+                />
+              ))}
+            </div>
+          )}
+        </>
+      ) : tab === "badges" ? (
+        <>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={badgeSearch}
+              onChange={(e) => setBadgeSearch(e.target.value)}
+              placeholder="Поиск по ключу, названию или категории"
+              className="h-10 pl-9"
+            />
+          </div>
+          {catalog.isLoading ? (
+            <div className="flex items-center justify-center py-16 text-muted-foreground">
+              <Loader2 className="w-5 h-5 animate-spin" />
+            </div>
+          ) : filteredBadges.length === 0 ? (
+            <EmptyState title="Ничего не найдено" hint="Попробуй другой ключ или категорию." />
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {filteredBadges.map((row) => (
+                <BadgeArtCard
+                  key={row.group_key}
+                  row={row}
+                  onUploaded={handleArtUploaded}
                 />
               ))}
             </div>
@@ -371,44 +446,45 @@ function AwardCard({
   const Icon = iconFor(award.icon);
   const thumb = award.image_url || null;
   const topRarity = rarityOf(award, 1);
+  const isCode = award.origin === "code";
 
   return (
-    <div className="group rounded-lg border border-border bg-card p-4 transition-colors hover:border-border/80">
-      <div className="flex gap-4">
+    <div className="group flex flex-col rounded-xl border border-border/70 bg-card p-3.5 transition-colors hover:border-border sm:p-4">
+      <div className="flex gap-3 sm:gap-4">
         {/* Art */}
-        <div className="flex-shrink-0 w-16 h-16 rounded-md bg-muted/60 border border-border/60 flex items-center justify-center overflow-hidden">
+        <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border/60 bg-muted/40 sm:h-16 sm:w-16">
           {thumb ? (
             <img
               src={thumb}
               alt=""
-              className="w-full h-full object-contain"
+              className="h-full w-full object-contain"
               loading="lazy"
             />
           ) : (
-            <Icon className="w-7 h-7 text-muted-foreground" />
+            <Icon className="h-6 w-6 text-muted-foreground/70" />
           )}
         </div>
 
         {/* Body */}
-        <div className="flex-1 min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="font-medium truncate">{awardName(award)}</p>
-              <p className="font-mono text-[11px] text-muted-foreground truncate">
+              <p className="truncate font-medium">{awardName(award)}</p>
+              <p className="truncate font-mono text-[11px] text-muted-foreground">
                 {award.group_key}
               </p>
             </div>
-            <span className="text-sm tabular-nums text-muted-foreground whitespace-nowrap">
+            <span className="shrink-0 whitespace-nowrap text-sm tabular-nums text-muted-foreground">
               {formatPercent(topRarity)}
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 mt-2">
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <Tag tone={thumb ? "primary" : "warn"}>{thumb ? "с артом" : "без арта"}</Tag>
             {rule ? (
               <span
                 title={ruleSummary(rule)}
-                className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide bg-primary/15 text-primary"
+                className="inline-flex items-center rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-primary"
               >
                 авто · {formatRuleWindow(rule)}
               </span>
@@ -423,7 +499,7 @@ function AwardCard({
           </div>
 
           {rule && (
-            <p className="mt-2 text-xs text-muted-foreground truncate" title={ruleSummary(rule)}>
+            <p className="mt-2 truncate text-xs text-muted-foreground" title={ruleSummary(rule)}>
               {ruleSummary(rule)}
             </p>
           )}
@@ -431,34 +507,165 @@ function AwardCard({
       </div>
 
       {/* Actions */}
-      <div className="flex items-center gap-1.5 mt-3 pt-3 border-t border-border/60">
-        <Button size="sm" variant="secondary" onClick={onGrant}>
-          <Award className="w-3.5 h-3.5 mr-1" />
+      <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-3">
+        <Button size="sm" variant="secondary" onClick={onGrant} className="h-8 px-2.5 text-xs">
+          <Award className="mr-1 h-3.5 w-3.5" />
           Выдать
         </Button>
         {rule && (
-          <Button size="sm" variant="secondary" onClick={onEvaluate} disabled={evaluating}>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={onEvaluate}
+            disabled={evaluating}
+            className="h-8 px-2.5 text-xs"
+          >
             {evaluating ? (
-              <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" />
+              <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" />
             ) : (
-              <Sparkles className="w-3.5 h-3.5 mr-1" />
+              <Sparkles className="mr-1 h-3.5 w-3.5" />
             )}
-            Проверить и выдать
+            Проверить
           </Button>
         )}
-        <Button size="sm" variant="ghost" onClick={onEdit} className="ml-auto">
-          <Pencil className="w-3.5 h-3.5 mr-1" />
-          Править
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={onDelete}
-          className="text-destructive hover:text-destructive"
-        >
-          <Trash2 className="w-3.5 h-3.5" />
-        </Button>
+        {!isCode && (
+          <>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={onEdit}
+              className="ml-auto h-8 px-2.5 text-xs"
+            >
+              <Pencil className="mr-1 h-3.5 w-3.5" />
+              Править
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={onDelete}
+              aria-label={`Удалить награду «${awardName(award)}»`}
+              className="h-8 w-8 px-0 text-destructive hover:text-destructive"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          </>
+        )}
+        {isCode && (
+          <span className="ml-auto max-w-full text-[10px] leading-tight text-muted-foreground">
+            системный · арт во вкладке «Бейджи»
+          </span>
+        )}
       </div>
+    </div>
+  );
+}
+
+/** One catalog badge with instant-upload art slots (one per milestone level,
+ *  or a single slot for one-time milestones / hand-granted awards). */
+function BadgeArtCard({
+  row,
+  onUploaded,
+}: {
+  row: AwardRow;
+  onUploaded: (key: string, level: number, imageUrl: string) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const pendingLevelRef = useRef(0);
+  const [busyLevel, setBusyLevel] = useState<number | null>(null);
+
+  const levels = row.levels?.length
+    ? [...row.levels]
+        .map((l, i) => (typeof l.level === "number" ? l.level : i + 1))
+        .sort((a, b) => a - b)
+    : [0];
+
+  const pick = (level: number) => {
+    if (busyLevel !== null) return;
+    pendingLevelRef.current = level;
+    inputRef.current?.click();
+  };
+
+  const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const level = pendingLevelRef.current;
+    setBusyLevel(level);
+    try {
+      const url = await uploadAwardArt(row.group_key, file, level > 0 ? level : undefined);
+      if (url) onUploaded(row.group_key, level, url);
+      toast.success(level > 0 ? `Обновлено: ${row.group_key} · ур. ${level}` : `Обновлено: ${row.group_key}`);
+    } catch (err) {
+      toast.error((err as Error).message);
+    } finally {
+      setBusyLevel(null);
+    }
+  };
+
+  const imageFor = (level: number): string | null =>
+    level > 0
+      ? row.level_images?.[String(level)] || row.image_url || null
+      : row.image_url || null;
+
+  return (
+    <div className="rounded-xl border border-border/70 bg-card p-3 transition-colors hover:border-border sm:p-4">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <p className="truncate font-mono text-xs font-medium">{row.group_key}</p>
+            <Tag tone={row.kind === "award" ? "primary" : "muted"}>
+              {row.kind === "award" ? "награда" : "веха"}
+            </Tag>
+          </div>
+          <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
+            {row.category || "—"}
+            {levels.length > 1 ? ` · ${levels.length} ${plural(levels.length, "уровень", "уровня", "уровней")}` : ""}
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-3 grid grid-cols-4 gap-2 sm:grid-cols-5">
+        {levels.map((level) => {
+          const img = imageFor(level);
+          const busy = busyLevel === level;
+          return (
+            <button
+              key={level}
+              type="button"
+              onClick={() => pick(level)}
+              disabled={busyLevel !== null}
+              title="Заменить изображение"
+              className="group relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-xl border border-border/70 bg-muted/25 p-1.5 transition-colors hover:border-primary/60 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+            >
+              {img ? (
+                <img src={img} alt="" className="h-full w-full object-contain" loading="lazy" />
+              ) : (
+                <ImageIcon className="h-5 w-5 text-muted-foreground/40" />
+              )}
+              <span className="absolute left-1 top-1 rounded-md bg-black/60 px-1.5 py-0.5 text-[9px] font-medium leading-none text-white backdrop-blur-sm">
+                {level > 0 ? `ур. ${level}` : "арт"}
+              </span>
+              {busy ? (
+                <span className="absolute inset-0 flex items-center justify-center bg-black/55">
+                  <Loader2 className="h-4 w-4 animate-spin text-white" />
+                </span>
+              ) : (
+                <span className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-md bg-background/90 text-foreground shadow-sm ring-1 ring-border/60 transition-colors group-hover:bg-primary group-hover:text-primary-foreground">
+                  <ImagePlus className="h-3 w-3" />
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        className="hidden"
+        onChange={onFile}
+      />
     </div>
   );
 }
@@ -534,33 +741,42 @@ function GrantRows({
   return (
     <div className="divide-y divide-border/60">
       {rows.map((g) => (
-        <div key={g.id} className="flex items-center gap-3 px-4 py-2.5">
-          <div className="w-7 h-7 rounded-full bg-muted flex items-center justify-center text-[11px] font-semibold uppercase flex-shrink-0">
+        <div key={g.id} className="flex items-start gap-2.5 px-3 py-3 sm:items-center sm:gap-3 sm:px-4">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-[11px] font-semibold uppercase">
             {g.username?.[0] ?? "?"}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-sm truncate">
+            <p className="break-words text-sm leading-snug">
               <span className="font-medium">@{g.username || g.user_id.slice(0, 8)}</span>
               <span className="text-muted-foreground"> · </span>
               <span>{byKey.get(g.award_key) ? awardName(byKey.get(g.award_key)!) : g.award_key}</span>
               {g.auto_granted && (
-                <span className="ml-1.5 inline-flex items-center rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-primary">
+                <span className="ml-1.5 inline-flex items-center rounded-full bg-primary/15 px-2 py-0.5 align-middle text-[10px] font-medium uppercase tracking-wide text-primary">
                   авто
                 </span>
               )}
             </p>
             {(g.reason || g.awarded_by) && (
-              <p className="text-xs text-muted-foreground truncate">
+              <p className="mt-0.5 break-words text-xs text-muted-foreground">
                 {[g.awarded_by ? `@${g.awarded_by}` : "", g.reason].filter(Boolean).join(" · ")}
               </p>
             )}
+            <time className="mt-1 block text-[11px] text-muted-foreground sm:hidden">
+              {new Date(g.awarded_at).toLocaleDateString("ru-RU")}
+            </time>
           </div>
-          <time className="text-xs text-muted-foreground whitespace-nowrap">
+          <time className="hidden whitespace-nowrap text-xs text-muted-foreground sm:block">
             {new Date(g.awarded_at).toLocaleDateString("ru-RU")}
           </time>
           {onRevoke && !g.revoked_at && (
-            <Button size="sm" variant="ghost" onClick={() => onRevoke(g)} className="text-muted-foreground">
-              <Undo2 className="w-3.5 h-3.5" />
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => onRevoke(g)}
+              aria-label="Отозвать награду"
+              className="h-8 w-8 shrink-0 px-0 text-muted-foreground"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
             </Button>
           )}
         </div>
@@ -593,29 +809,33 @@ function Modal({
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center p-4 sm:p-8 overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-8">
       <div className="fixed inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} />
       <div
         className={cn(
-          "relative w-full rounded-xl border border-border bg-card shadow-2xl my-auto",
+          "relative flex max-h-[calc(100dvh-1.5rem)] w-full flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl sm:max-h-[calc(100dvh-4rem)] sm:rounded-xl",
           wide ? "max-w-2xl" : "max-w-lg",
         )}
       >
-        <div className="flex items-start justify-between gap-4 p-5 border-b border-border/60">
-          <div>
-            <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
-            {subtitle && <p className="text-sm text-muted-foreground mt-0.5">{subtitle}</p>}
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border/60 p-4 sm:p-5">
+          <div className="min-w-0">
+            <h2 className="text-base font-semibold tracking-tight sm:text-lg">{title}</h2>
+            {subtitle && (
+              <p className="mt-0.5 truncate text-xs text-muted-foreground sm:text-sm">{subtitle}</p>
+            )}
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 -m-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+            aria-label="Закрыть"
+            className="-m-1.5 shrink-0 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
-            <X className="w-4 h-4" />
+            <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="p-5 space-y-4">{children}</div>
+        <div className="space-y-4 overflow-y-auto p-4 sm:p-5">{children}</div>
         {footer && (
-          <div className="flex items-center justify-end gap-2 p-4 border-t border-border/60">
+          <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-border/60 p-4 sm:flex-row sm:items-center sm:justify-end">
             {footer}
           </div>
         )}
@@ -654,10 +874,11 @@ function defaultLocalInput(offsetDays: number): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-async function uploadAwardArt(awardKey: string, file: File): Promise<void> {
+async function uploadAwardArt(awardKey: string, file: File, level?: number): Promise<string> {
   const token = api.getToken();
   const form = new FormData();
   form.append("key", awardKey);
+  if (level && level > 0) form.append("level", String(level));
   form.append("file", file);
   const res = await fetch("/api/v1/admin/awards/image", {
     method: "POST",
@@ -666,6 +887,7 @@ async function uploadAwardArt(awardKey: string, file: File): Promise<void> {
   });
   const json = await res.json().catch(() => null);
   if (!res.ok) throw new Error(json?.error || `Ошибка ${res.status}`);
+  return (json?.data?.image_url ?? json?.image_url ?? "") as string;
 }
 
 function AwardEditor({
@@ -808,11 +1030,11 @@ function AwardEditor({
       wide
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose} className="w-full sm:w-auto">
             Отмена
           </Button>
-          <Button onClick={save} disabled={busy}>
-            {busy && <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />}
+          <Button onClick={save} disabled={busy} className="w-full sm:w-auto">
+            {busy && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
             {isEdit ? "Сохранить" : "Создать"}
           </Button>
         </>
@@ -834,7 +1056,7 @@ function AwardEditor({
           rows={2}
         />
       </Field>
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label="Иконка (запасная, если нет арта)">
           <div className="flex flex-wrap gap-1.5">
             {ICON_CHOICES.map(({ name, Icon }) => (
@@ -865,12 +1087,12 @@ function AwardEditor({
       </div>
 
       {/* Art */}
-      <Field label="Фотокарточка награды" hint="PNG/JPG/WebP/GIF до 5 МБ. Видна в профиле во всю карточку.">
-        <div className="flex items-start gap-3">
+      <Field label="Фотокарточка награды" hint="PNG/JPG/WebP/GIF до 5 МБ. Видна в профиле как есть.">
+        <div className="flex flex-col items-start gap-3 sm:flex-row">
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
-            className="w-28 h-28 rounded-lg border border-dashed border-border hover:border-primary/50 transition-colors flex items-center justify-center overflow-hidden bg-muted/30"
+            className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-dashed border-border bg-muted/30 transition-colors hover:border-primary/50 sm:h-28 sm:w-28"
           >
             {preview ? (
               <img src={preview} alt="" className="w-full h-full object-contain" />
@@ -880,7 +1102,7 @@ function AwardEditor({
           </button>
           <div className="flex-1 min-w-0 space-y-1.5">
             <Button size="sm" variant="secondary" onClick={() => inputRef.current?.click()}>
-              <Upload className="w-3.5 h-3.5 mr-1" />
+              <ImagePlus className="mr-1 h-3.5 w-3.5" />
               {preview ? "Заменить" : "Выбрать файл"}
             </Button>
             {file && <p className="text-xs text-muted-foreground truncate">{file.name}</p>}
@@ -911,7 +1133,7 @@ function AwardEditor({
         </label>
         {ruleOn && (
           <>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label="Активность с" hint="Включительно">
                 <Input
                   type="datetime-local"
@@ -927,7 +1149,7 @@ function AwardEditor({
                 />
               </Field>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3">
               <Field label="Постов на стене ≥">
                 <Input type="number" min={0} value={minWallPosts} onChange={(e) => setMinWallPosts(Number(e.target.value))} />
               </Field>
@@ -1015,11 +1237,11 @@ function GrantModal({
       onClose={onClose}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose} className="w-full sm:w-auto">
             Отмена
           </Button>
-          <Button onClick={grant} disabled={busy || !selected}>
-            {busy && <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />}
+          <Button onClick={grant} disabled={busy || !selected} className="w-full sm:w-auto">
+            {busy && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
             Выдать
           </Button>
         </>

@@ -6,7 +6,6 @@ import (
 	"crypto/md5"
 	"encoding/json"
 	"fmt"
-	"hash/crc32"
 	"image"
 	"image/color"
 	"image/png"
@@ -92,6 +91,12 @@ type uploadResponse struct {
 			Height      int    `json:"height"`
 			ContentType string `json:"content_type"`
 		} `json:"variants"`
+		Emoji *struct {
+			Width       int    `json:"width"`
+			Height      int    `json:"height"`
+			Animated    bool   `json:"animated"`
+			ContentType string `json:"content_type"`
+		} `json:"emoji"`
 	} `json:"data"`
 }
 
@@ -388,10 +393,42 @@ func TestDeleteFile_GiftLayers_NonAdmin_Forbidden(t *testing.T) {
 
 // ─── Emoji validation ────────────────────────────────────────────────────────
 
-func TestUploadFileWithKey_Emoji_TooLarge(t *testing.T) {
+func TestUploadFileWithKey_Emoji_HighResIsNormalized(t *testing.T) {
+	h, f := setupStorageHandlerWithS3(t, nil)
+	// A 1000×1000 upload used to be rejected by the old 128px limit. It must
+	// now be accepted and downscaled/compressed server-side automatically.
+	req := newMultipartUploadRequest(t, "file", "photo.png", testPNG(t, 1000, 1000), map[string]string{
+		"bucket": "emojis",
+		"key":    "user-1/emoji.png",
+	})
+	c, w := storageContext(t, req, &auth.Claims{UserID: "user-1"})
+
+	h.UploadFileWithKey(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 for high-res emoji, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp uploadResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("json unmarshal: %v", err)
+	}
+	if resp.Data.Emoji == nil {
+		t.Fatal("expected emoji metadata in upload response")
+	}
+	if resp.Data.Emoji.Width > 512 || resp.Data.Emoji.Height > 512 {
+		t.Fatalf("emoji was not downscaled: %dx%d", resp.Data.Emoji.Width, resp.Data.Emoji.Height)
+	}
+	if !strings.HasSuffix(resp.Data.Key, ".jpg") {
+		t.Fatalf("opaque emoji should normalize to jpeg key, got %q", resp.Data.Key)
+	}
+	if _, ok := f.get("emojis", resp.Data.Key); !ok {
+		t.Error("normalized emoji object was not stored")
+	}
+}
+
+func TestUploadFileWithKey_Emoji_InvalidImage(t *testing.T) {
 	h, _ := setupStorageHandlerWithS3(t, nil)
-	big := make([]byte, 600*1024) // > 512KB
-	req := newMultipartUploadRequest(t, "file", "emoji.png", big, map[string]string{
+	req := newMultipartUploadRequest(t, "file", "emoji.png", []byte("not an image"), map[string]string{
 		"bucket": "emojis",
 		"key":    "user-1/emoji.png",
 	})
@@ -400,48 +437,11 @@ func TestUploadFileWithKey_Emoji_TooLarge(t *testing.T) {
 	h.UploadFileWithKey(c)
 
 	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for oversized emoji, got %d: %s", w.Code, w.Body.String())
+		t.Fatalf("expected 400 for invalid emoji, got %d: %s", w.Code, w.Body.String())
 	}
-	if !strings.Contains(w.Body.String(), "too large") {
-		t.Errorf("expected size error, got: %s", w.Body.String())
+	if !strings.Contains(w.Body.String(), "invalid emoji image") {
+		t.Errorf("expected invalid image error, got: %s", w.Body.String())
 	}
-}
-
-func TestUploadFileWithKey_Emoji_InvalidDimensions(t *testing.T) {
-	h, _ := setupStorageHandlerWithS3(t, nil)
-	// A valid PNG header claiming 1000x1000 (well under the 10MB read cap) —
-	// must be rejected by the 128px emoji dimension limit, not by CRC/decode.
-	req := newMultipartUploadRequest(t, "file", "emoji.png", bigPNGHeader(t, 1000, 1000), map[string]string{
-		"bucket": "emojis",
-		"key":    "user-1/emoji.png",
-	})
-	c, w := storageContext(t, req, &auth.Claims{UserID: "user-1"})
-
-	h.UploadFileWithKey(c)
-
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for oversized emoji dimensions, got %d: %s", w.Code, w.Body.String())
-	}
-	if !strings.Contains(w.Body.String(), "128") {
-		t.Errorf("expected dimension-limit message, got: %s", w.Body.String())
-	}
-}
-
-// bigPNGHeader builds a syntactically valid PNG signature + IHDR chunk for the
-// given dimensions (no IDAT) so image.DecodeConfig succeeds and dimension
-// checks run. The IHDR CRC is computed properly.
-func bigPNGHeader(t *testing.T, width, height uint32) []byte {
-	t.Helper()
-	ihdrData := []byte{
-		byte(width >> 24), byte(width >> 16), byte(width >> 8), byte(width),
-		byte(height >> 24), byte(height >> 16), byte(height >> 8), byte(height),
-		8, 2, 0, 0, 0, // 8-bit, truecolor, no compression/filter/interlace
-	}
-	chunk := append([]byte("IHDR"), ihdrData...)
-	crc := crc32.ChecksumIEEE(chunk)
-	header := append([]byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0d"), chunk...)
-	header = append(header, byte(crc>>24), byte(crc>>16), byte(crc>>8), byte(crc))
-	return header
 }
 
 func TestUploadFileWithKey_Emoji_Success(t *testing.T) {
@@ -457,7 +457,11 @@ func TestUploadFileWithKey_Emoji_Success(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
 	}
-	if _, ok := f.get("emojis", "user-1/emoji.png"); !ok {
+	var resp uploadResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("json unmarshal: %v", err)
+	}
+	if _, ok := f.get("emojis", resp.Data.Key); !ok {
 		t.Error("emoji object was not stored")
 	}
 }
@@ -932,24 +936,6 @@ func TestIsImageKey(t *testing.T) {
 		if isImageKey(k) {
 			t.Errorf("expected %q to NOT be an image key", k)
 		}
-	}
-}
-
-func TestValidateEmojiUpload_Valid(t *testing.T) {
-	if err := validateEmojiUpload(testPNG(t, 64, 64)); err != nil {
-		t.Fatalf("valid emoji rejected: %v", err)
-	}
-}
-
-func TestValidateEmojiUpload_InvalidImage(t *testing.T) {
-	if err := validateEmojiUpload([]byte("not an image")); err == nil {
-		t.Fatal("expected invalid image error")
-	}
-}
-
-func TestValidateEmojiUpload_TooLarge(t *testing.T) {
-	if err := validateEmojiUpload(make([]byte, 600*1024)); err == nil {
-		t.Fatal("expected size error")
 	}
 }
 

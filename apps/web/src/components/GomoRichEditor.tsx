@@ -8,10 +8,11 @@ import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import Underline from "@tiptap/extension-underline";
 import Link from "@tiptap/extension-link";
-import Mention from "@tiptap/extension-mention";
+import { MentionExtension } from "@/components/editor/MentionExtension";
+import TextAlign from "@tiptap/extension-text-align";
 import { TextStyle } from "@tiptap/extension-text-style";
 import Color from "@tiptap/extension-color";
-import { Bold, Check, Eye, Italic, Link2, Palette, Strikethrough, Trash2, Type, UnderlineIcon } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, Bold, Check, Eye, Italic, Link2, Palette, Strikethrough, Trash2, Type, UnderlineIcon } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverPanel, PopoverTrigger } from "@/components/ui/popover";
 import { ColorPicker } from "@/components/ui/color-picker";
@@ -41,6 +42,10 @@ interface GomoRichEditorProps {
   maxHeightClassName?: string;
   /** Hide the formatting toolbar while a compact composer is idle. */
   showToolbar?: boolean;
+  /** Enable per-paragraph alignment controls (profile bio). */
+  enableTextAlign?: boolean;
+  /** Default paragraph alignment when text-align is enabled (default center for bio). */
+  defaultTextAlign?: "left" | "center" | "right";
   /** Show the selection bubble (bold / italic / underline / strike / spoiler)
    *  instead of a persistent toolbar. Used by the messenger composer: the
    *  formatting lives where the text is, not in a row above the input. */
@@ -114,6 +119,7 @@ export const Toolbar = ({ editor, className = "" }: { editor: Editor; className?
   const [isLinkDialogOpen, setIsLinkDialogOpen] = useState(false);
   const [linkDraft, setLinkDraft] = useState("");
   const [isSizeDialogOpen, setIsSizeDialogOpen] = useState(false);
+  const hasTextAlign = editor.extensionManager.extensions.some((ext) => ext.name === "textAlign");
 
   // Re-render the toolbar when the selection/marks change so toggle buttons
   // can show their active state (editor.isActive at the caret).
@@ -121,6 +127,9 @@ export const Toolbar = ({ editor, className = "" }: { editor: Editor; className?
     editor,
     selector: ({ editor: e }) => {
       const charExtension = e.extensionManager.extensions.find((ext) => ext.name === "characterCount");
+      const textAlignExt = e.extensionManager.extensions.find((ext) => ext.name === "textAlign");
+      const defaultAlign =
+        (textAlignExt?.options as { defaultAlignment?: string | null } | undefined)?.defaultAlignment ?? null;
       return {
         bold: e.isActive("bold"),
         italic: e.isActive("italic"),
@@ -128,6 +137,10 @@ export const Toolbar = ({ editor, className = "" }: { editor: Editor; className?
         strike: e.isActive("strike"),
         link: e.isActive("link"),
         spoiler: e.isActive("spoiler"),
+        textAlign:
+          (e.getAttributes("paragraph") as { textAlign?: string | null } | undefined)?.textAlign ??
+          defaultAlign ??
+          "left",
         characters: (e.storage.characterCount as { characters?: () => number } | undefined)?.characters?.() ?? 0,
         limit: (charExtension?.options as { limit?: number | null } | undefined)?.limit ?? null,
         fontSize: (e.getAttributes("textStyle") as { fontSize?: string } | undefined)?.fontSize ?? null,
@@ -300,6 +313,35 @@ export const Toolbar = ({ editor, className = "" }: { editor: Editor; className?
         <ToolButton active={active.spoiler} title="Спойлер (размытие)" onClick={toggleBlur}><Eye className="h-4 w-4" /></ToolButton>
       </div>
 
+      {hasTextAlign && (
+        <>
+          <span className="mx-0.5 h-5 w-px shrink-0 bg-border/70" aria-hidden="true" />
+          <div className="flex items-center gap-0.5">
+            <ToolButton
+              active={active.textAlign === "left"}
+              title="По левому краю"
+              onClick={() => editor.chain().focus().setTextAlign("left").run()}
+            >
+              <AlignLeft className="h-4 w-4" />
+            </ToolButton>
+            <ToolButton
+              active={active.textAlign === "center"}
+              title="По центру"
+              onClick={() => editor.chain().focus().setTextAlign("center").run()}
+            >
+              <AlignCenter className="h-4 w-4" />
+            </ToolButton>
+            <ToolButton
+              active={active.textAlign === "right"}
+              title="По правому краю"
+              onClick={() => editor.chain().focus().setTextAlign("right").run()}
+            >
+              <AlignRight className="h-4 w-4" />
+            </ToolButton>
+          </div>
+        </>
+      )}
+
       <span className="mx-1 hidden shrink-0 px-1 font-mono text-[11px] tabular-nums text-muted-foreground sm:inline">
         {active.limit ? `${active.characters}/${active.limit}` : active.characters}
       </span>
@@ -351,6 +393,8 @@ export const GomoRichEditor = forwardRef<GomoRichEditorHandle, GomoRichEditorPro
   resetKey,
   maxLength,
   showToolbar = true,
+  enableTextAlign = false,
+  defaultTextAlign = "center",
   showSelectionToolbar = false,
   toolbarClassName,
   autoFocus = false,
@@ -400,7 +444,7 @@ export const GomoRichEditor = forwardRef<GomoRichEditorHandle, GomoRichEditorPro
         openOnClick: false,
         HTMLAttributes: { class: "text-primary underline" },
       }),
-      Mention.configure({
+      MentionExtension.configure({
         HTMLAttributes: { class: "mention" },
         suggestion: mentionSuggestion,
       }),
@@ -420,9 +464,18 @@ export const GomoRichEditor = forwardRef<GomoRichEditorHandle, GomoRichEditorPro
       CustomTabExtension,
       CustomEmojiNode,
       createCustomEmojiSuggestionExtension(() => customEmojiListRef.current),
+      ...(enableTextAlign
+        ? [
+            TextAlign.configure({
+              types: ["paragraph"],
+              alignments: ["left", "center", "right"],
+              defaultAlignment: defaultTextAlign,
+            }),
+          ]
+        : []),
       ...(extraExtensions ?? []),
     ],
-    [placeholder, maxLength, enableMediaDrop, extraExtensions]
+    [placeholder, maxLength, enableMediaDrop, extraExtensions, enableTextAlign, defaultTextAlign]
   );
 
   const handleChange = useCallback(

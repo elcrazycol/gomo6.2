@@ -2,10 +2,12 @@ package handlers
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/gomo6/backend/internal/httpx"
 
@@ -132,6 +134,7 @@ func (h *NotificationsHandler) GetNotifications(c *gin.Context) {
 		notifications = notifications[:limit]
 	}
 
+	h.enrichNotifications(notifications)
 	h.fillNotificationPublicIDs(notifications)
 
 	notificationCount := len(notifications)
@@ -141,6 +144,173 @@ func (h *NotificationsHandler) GetNotifications(c *gin.Context) {
 		Count:   &notificationCount,
 		HasMore: &hasMore,
 	})
+}
+
+// badgeCatalogInfo is the live award/badge row used to refresh old
+// notifications after an admin replaced badge artwork.
+type badgeCatalogInfo struct {
+	icon        string
+	imageURL    string
+	levelImages string
+}
+
+// enrichNotifications refreshes persisted badge notifications at read time:
+//   - the badge art/icon comes from the current achievements row (so replacing
+//     artwork in the admin panel updates existing notifications too);
+//   - the old synthetic "autoguy" actor becomes the real AutoGuy system user,
+//     and staff usernames resolve to their real user ids, so the notification
+//     avatar and clickable @handle work for both old and new rows.
+func (h *NotificationsHandler) enrichNotifications(notifications []models.Notification) {
+	if h.db == nil || len(notifications) == 0 {
+		return
+	}
+	type pending struct {
+		idx    int
+		params map[string]interface{}
+		key    string
+		level  int
+		actor  string
+	}
+	var works []pending
+	badgeKeys := map[string]bool{}
+	actorNames := map[string]bool{}
+
+	for i := range notifications {
+		n := &notifications[i]
+		if len(n.Params) == 0 || string(n.Params) == "null" {
+			continue
+		}
+		var p map[string]interface{}
+		if err := json.Unmarshal(n.Params, &p); err != nil || p == nil {
+			continue
+		}
+		actor, _ := p["actor"].(string)
+		changed := false
+		if strings.EqualFold(actor, "autoguy") || strings.EqualFold(actor, AutoBadgeActor) {
+			if actor != AutoBadgeActor {
+				p["actor"] = AutoBadgeActor
+				actor = AutoBadgeActor
+				changed = true
+			}
+		}
+		key := ""
+		if n.Type == "badge_granted" || n.Type == "award_granted" {
+			key, _ = p["badge_key"].(string)
+			if key == "" {
+				key, _ = p["award_key"].(string)
+			}
+			if key == "" {
+				key, _ = p["group_key"].(string)
+			}
+			if key != "" {
+				badgeKeys[key] = true
+			}
+			if actor == "" {
+				if auto, _ := p["badge_auto"].(bool); auto {
+					actor = AutoBadgeActor
+					p["actor"] = AutoBadgeActor
+					changed = true
+				}
+			}
+			if actor != "" && n.RelatedUserID == nil {
+				lookup := actor
+				if strings.EqualFold(actor, AutoBadgeActor) || strings.EqualFold(actor, "autoguy") {
+					lookup = AutoBadgeUsername
+				}
+				actorNames[strings.ToLower(lookup)] = true
+			}
+		}
+		level := 1
+		if v, ok := p["level"].(float64); ok && v > 0 {
+			level = int(v)
+		}
+		works = append(works, pending{idx: i, params: p, key: key, level: level, actor: actor})
+		if changed {
+			if b, err := json.Marshal(p); err == nil {
+				n.Params = b
+			}
+		}
+	}
+	if len(works) == 0 {
+		return
+	}
+
+	catalog := map[string]badgeCatalogInfo{}
+	if len(badgeKeys) > 0 {
+		keys := make([]string, 0, len(badgeKeys))
+		for k := range badgeKeys {
+			keys = append(keys, k)
+		}
+		rows, err := h.db.Query(`
+			SELECT group_key, COALESCE(icon, 'sparkles'), COALESCE(image_url, ''),
+			       COALESCE(level_images, '{}'::jsonb)::text
+			FROM achievements WHERE group_key = ANY($1)`, pq.Array(keys))
+		if err == nil {
+			for rows.Next() {
+				var k string
+				var info badgeCatalogInfo
+				if rows.Scan(&k, &info.icon, &info.imageURL, &info.levelImages) == nil {
+					catalog[k] = info
+				}
+			}
+			rows.Close()
+		}
+	}
+
+	actorIDs := map[string]string{}
+	if len(actorNames) > 0 {
+		names := make([]string, 0, len(actorNames))
+		for name := range actorNames {
+			names = append(names, name)
+		}
+		rows, err := h.db.Query(`
+			SELECT lower(username), id::text FROM users
+			WHERE lower(username) = ANY($1)`, pq.Array(names))
+		if err == nil {
+			for rows.Next() {
+				var username, id string
+				if rows.Scan(&username, &id) == nil {
+					actorIDs[username] = id
+				}
+			}
+			rows.Close()
+		}
+	}
+
+	for _, w := range works {
+		n := &notifications[w.idx]
+		changed := false
+		if w.key != "" {
+			if info, ok := catalog[w.key]; ok {
+				if info.icon != "" {
+					if cur, _ := w.params["badge_icon"].(string); cur != info.icon {
+						w.params["badge_icon"] = info.icon
+						changed = true
+					}
+				}
+				image := resolveBadgeImage(info.imageURL, info.levelImages, w.level)
+				if cur, _ := w.params["badge_image_url"].(string); cur != image {
+					w.params["badge_image_url"] = image
+					changed = true
+				}
+			}
+		}
+		if n.RelatedUserID == nil && w.actor != "" {
+			lookup := strings.ToLower(w.actor)
+			if lookup == "autoguy" {
+				lookup = AutoBadgeUsername
+			}
+			if id, ok := actorIDs[lookup]; ok && id != "" {
+				idCopy := id
+				n.RelatedUserID = &idCopy
+			}
+		}
+		if changed {
+			if b, err := json.Marshal(w.params); err == nil {
+				n.Params = b
+			}
+		}
+	}
 }
 
 // fillNotificationPublicIDs resolves the related UUIDs to the human-readable
@@ -197,17 +367,17 @@ func (h *NotificationsHandler) fillNotificationPublicIDs(notifications []models.
 
 	for rows.Next() {
 		var kind, id string
-		var publicID int64
-		if err := rows.Scan(&kind, &id, &publicID); err != nil {
+		var publicID sql.NullInt64
+		if err := rows.Scan(&kind, &id, &publicID); err != nil || !publicID.Valid {
 			continue
 		}
 		switch kind {
 		case "user":
-			users[id] = publicID
+			users[id] = publicID.Int64
 		case "thread":
-			threads[id] = publicID
+			threads[id] = publicID.Int64
 		case "wall_post":
-			wallPosts[id] = publicID
+			wallPosts[id] = publicID.Int64
 		}
 	}
 
@@ -287,7 +457,10 @@ func (h *NotificationsHandler) GetNotification(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, models.SuccessResponse(notification))
+	list := []models.Notification{notification}
+	h.enrichNotifications(list)
+	h.fillNotificationPublicIDs(list)
+	c.JSON(http.StatusOK, models.SuccessResponse(list[0]))
 }
 
 // MarkAsRead godoc

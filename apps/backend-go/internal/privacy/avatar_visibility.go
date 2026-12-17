@@ -63,9 +63,9 @@ func (v ProfileVisibility) AvatarFor(viewerID, targetID string, real *string) *s
 	if v.identityHidden(viewerID, targetID) {
 		return nil
 	}
-	if v.Filter || v.hidesAvatar(viewerID, targetID) {
-		// Private profile (page filtered) or hidden avatar: strangers get the
-		// face the owner uploaded for them, if any.
+	if v.hidesAvatar(viewerID, targetID) {
+		// Avatar hidden by its own audience: strangers get the face the owner
+		// uploaded for them, if any.
 		return v.PublicAvatar()
 	}
 	return real
@@ -91,7 +91,7 @@ func AvatarReplacements(db *sql.DB, viewerID string, targetIDs []string) (map[st
 			replacements[id] = nil
 			continue
 		}
-		if v.Filter || v.hidesAvatar(viewerID, id) {
+		if v.hidesAvatar(viewerID, id) {
 			replacements[id] = v.PublicAvatar()
 		}
 	}

@@ -23,7 +23,8 @@ export const mentionSuggestion: Omit<
   SuggestionOptions<ProfileSearchResult, ProfileSearchResult>,
   "editor"
 > = {
-  items: ({ query }) => searchProfiles(query),
+  items: ({ query, signal }) => searchProfiles(query, signal),
+  debounce: 120,
 
   command: ({ editor, range, props }) => {
     editor
@@ -32,8 +33,9 @@ export const mentionSuggestion: Omit<
       .insertContentAt(range, [
         {
           type: "mention",
-          attrs: { id: props.id, label: props.username },
+          attrs: { id: props.id, label: props.username, mentionSuggestionChar: "@" },
         },
+        { type: "text", text: " " },
       ])
       .run();
   },

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useParams, useNavigate, useLocation, useNavigationType } from "react-router-dom";
-import { ImagePlus, Trash2 } from "lucide-react";
+import { ArrowDown, Edit2, ImagePlus, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { api } from "@/integrations/api/compat";
 import { storageUrl } from "@/utils/storage";
@@ -24,7 +24,12 @@ import { ProfileHeader } from "./profile/ProfileHeader";
 import { ProfileStats } from "./profile/ProfileStats";
 import { ProfileEditPanel } from "./profile/ProfileEditPanel";
 import { ProfileTabs, type ProfileTab } from "./profile/ProfileTabs";
+import { ProfileBadgeShowcase } from "@/components/profile/ProfileBadgeShowcase";
+import { pickFeaturedBadge } from "@/utils/trophies";
 import { ProfilePinnedThreads } from "./profile/ProfilePinnedThreads";
+import { MediaAttachmentsProvider } from "@/components/editor/media/mediaViewContext";
+import { ensureAttachmentIds, type MediaAttachment } from "@/components/editor/media/mediaSchema";
+import type { AttachmentMeta } from "@/utils/mediaUpload";
 import { HiddenProfileView } from "./profile/HiddenProfileView";
 import { messengerApi } from "@/services/messengerApi";
 import { wsService } from "@/services/websocket";
@@ -113,7 +118,7 @@ const Profile = () => {
   // The create-post form is opened from a floating button that stays on screen
   // on every profile tab; this state drives the form inside ProfileWall.
   const [wallCreateOpen, setWallCreateOpen] = useState(false);
-  const [allowWallPostsFromOthers, setAllowWallPostsFromOthers] = useState(true);
+  const [wallPostsPolicy, setWallPostsPolicy] = useState<"everyone" | "friends" | "nobody">("everyone");
   const [activeTab, setActiveTab] = useState<ProfileTab>('achievements');
   const [showThreadsTab, setShowThreadsTab] = useState(true);
   const [showProfileStats, setShowProfileStats] = useState(false);
@@ -258,13 +263,9 @@ const Profile = () => {
     let customization: Awaited<ReturnType<typeof getProfileCustomization>> | null = null;
     if (profileId) {
       [privacyRes, customization] = await Promise.all([
-        // The generic /privacy_settings endpoint is viewer-scoped (returns only
-        // the caller's own row), so a foreign profile must use the public
-        // /users/:id/privacy endpoint — the same rules the server enforces on
-        // content (private_profile + private_hide_*).
-        isOwnProfileBySession
-          ? fetch(`/api/v1/privacy_settings?user_id=eq.${profileId}`)
-          : fetch(`/api/v1/users/${profileId}/privacy`),
+        // /users/:id/privacy derives every section gate from the owner's v2
+        // privacy config (audiences), for both the owner and foreign viewers.
+        fetch(`/api/v1/users/${profileId}/privacy`),
         getProfileCustomization(profileId),
       ]);
     }
@@ -277,9 +278,7 @@ const Profile = () => {
       if (privacyRes) {
         try {
           const privacyJson = await privacyRes.json();
-          privacyData = isOwnProfileBySession
-            ? ((privacyJson.data?.[0] ?? null) as ProfilePrivacyData | null)
-            : ((privacyJson.data ?? null) as ProfilePrivacyData | null);
+          privacyData = (privacyJson.data ?? null) as ProfilePrivacyData | null;
         } catch {
           privacyData = null;
         }
@@ -289,7 +288,7 @@ const Profile = () => {
         setShowLastSeen(privacyData.show_last_seen ?? true);
         setShowOnlineStatus(privacyData.show_online_status ?? true);
         setShowProfileWall(privacyData.show_profile_wall ?? true);
-        setAllowWallPostsFromOthers(privacyData.allow_wall_posts_from_others ?? true);
+        setWallPostsPolicy(privacyData.wall_posts_policy ?? (privacyData.allow_wall_posts_from_others === false ? "nobody" : "everyone"));
         setShowThreadsTab(privacyData.show_threads_tab ?? true);
         setShowProfileStats(privacyData.show_profile_stats ?? true);
         setShowDetailedStats(privacyData.show_detailed_stats ?? false);
@@ -397,8 +396,10 @@ const Profile = () => {
     if (!profile?.id) return;
     const profileId = profile.id;
     const reload = () => {
+      // Dispatches the profile-cache invalidation event, whose listener below
+      // performs the single reload (calling loadProfile here as well doubled
+      // the fetch and could race two responses).
       dispatchProfileCacheInvalidate(profileId);
-      void loadProfile();
     };
     const offProfile = wsService.on("profile_updated", (message) => {
       const changed = (message.data as { user_id?: string } | undefined)?.user_id;
@@ -575,9 +576,13 @@ const Profile = () => {
   };
 
   const isPrivate = privateProfile && privacyChecked;  const isNonFriendOnPrivate = isPrivate && !isOwnProfile && isMutualFriend === false;
-  // A wall is hidden from the viewer when they are neither the owner nor a
-  // mutual friend AND (the profile is private OR the owner hid the wall).
-  const wallHiddenFromViewer = !isOwnProfile && isMutualFriend === false && (privateProfile || privateHideWall);
+  // Every field follows its own v2 audience: a private profile page no longer
+  // hides a wall opened to everyone. Only the wall audience itself hides it.
+  const wallHiddenFromViewer = !isOwnProfile && isMutualFriend === false && privateHideWall;
+  const allowWallPostsFromOthers =
+    isOwnProfile ||
+    wallPostsPolicy === "everyone" ||
+    (wallPostsPolicy === "friends" && isMutualFriend === true);
 
   // Per-section visibility for a non-owner, non-friend viewer: the owner's
   // private_hide_* toggles apply on private AND public profiles alike
@@ -778,6 +783,37 @@ const Profile = () => {
     }
   };
 
+  // Scroll action next to «Написать на стене»: switch to the wall tab if
+  // needed and bring the wall (its sticky bar + post stream) into view —
+  // skipping the now-huge achievements showcase above the tabs. The scroll
+  // button itself is only shown while the tab bar is not pinned yet.
+  const [wallScrollRequest, setWallScrollRequest] = useState(0);
+  const [wallBarPinned, setWallBarPinned] = useState(false);
+  const handleScrollToWall = () => {
+    if (activeTab !== 'wall') {
+      setWallCreateOpen(false);
+      setActiveTab('wall');
+    }
+    setWallScrollRequest((n) => n + 1);
+  };
+  useLayoutEffect(() => {
+    if (!wallScrollRequest) return;
+    const body = document.querySelector<HTMLElement>('[data-profile-tab]');
+    if (!body) return;
+    const bar = document.querySelector<HTMLElement>('.profile-tabbar');
+    const barHeight = bar ? bar.getBoundingClientRect().height : 0;
+    const headerPad =
+      parseFloat(document.documentElement.style.getPropertyValue('--app-header-pad')) || 0;
+    const bodyDocTop = body.getBoundingClientRect().top + window.scrollY;
+    // Land with the bar's flow top exactly at the sticky offset so it pins
+    // under the app header and the wall content begins right beneath it.
+    const target = Math.max(0, bodyDocTop - barHeight - headerPad);
+    window.scrollTo({
+      top: target,
+      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+    });
+  }, [wallScrollRequest, prefersReducedMotion]);
+
   // ── Derived profile-background values ────────────────────────────────────
   // The owner uploads one image (background_url storage key); every viewer
   // picks how it is displayed (Settings → Внешний вид → «Отображение фонов»).
@@ -792,7 +828,20 @@ const Profile = () => {
   const cardVariantActive = bgVariant === 'card' && !!bgUrl && !editing.isEditing;
   // The banner variant renders the bio inside the header card, so the body
   // below the tabs must not repeat it.
-  const heroBio = showBannerStrip && !cardVariantActive && !editing.isEditing && Boolean(profile?.bio);
+  const hasBioContent = Boolean(profile?.bio || profile?.bio_json);
+  const heroBio = showBannerStrip && !cardVariantActive && !editing.isEditing && hasBioContent;
+
+  // Bio media blocks resolve their attachmentId against this pool (same pool
+  // as post attachments, stripped server-side together with the bio).
+  const bioAttachments = useMemo<MediaAttachment[]>(
+    () =>
+      ensureAttachmentIds(
+        Array.isArray(profile?.bio_attachments)
+          ? (profile!.bio_attachments as AttachmentMeta[])
+          : [],
+      ),
+    [profile?.bio_attachments],
+  );
 
   // Forum layout styling — the main column becomes a stack of the same panels
   // as the side column; the owner's background is rendered as a blurred
@@ -826,6 +875,23 @@ const Profile = () => {
   // so the row fades in without reflow instead of popping over bare
   // background.
 
+  // Picking a featured badge paints the new choice straight into page state;
+  // the cache refresh that follows confirms the same value from the server.
+  const handleFeaturedBadgeSaved = useCallback((ref: string) => {
+    setCustomization((prev) => ({
+      username_css: prev?.username_css ?? null,
+      background_url: prev?.background_url ?? null,
+      ...(prev ?? {}),
+      featured_badge: ref,
+    }));
+  }, []);
+
+  // Owner-picked featured badge shown next to the nickname (null until chosen).
+  const featuredTrophy = useMemo(
+    () => pickFeaturedBadge(data.badges, customization?.featured_badge ?? null),
+    [data.badges, customization?.featured_badge],
+  );
+
   const headerElement = profile ? (
     <ProfileHeader
       profile={profile}
@@ -839,8 +905,11 @@ const Profile = () => {
       avatarDragHandlers={editing.avatarDragHandlers}
       newDisplayName={editing.newDisplayName}
       onNewDisplayNameChange={editing.setNewDisplayName}
+      flairDraft={editing.flair}
       customization={customization}
       nicknameEmojiId={nicknameEmojiId}
+      featuredBadge={featuredTrophy}
+      onFeaturedSaved={handleFeaturedBadgeSaved}
       showOnlineStatus={showOnlineStatus}
       currentUser={currentUser}
       onAvatarClick={openAvatarGallery}
@@ -849,7 +918,6 @@ const Profile = () => {
       onAvatarUpload={editing.handleAvatarUpload}
       onNicknameEmojiSelect={editing.handleNicknameEmojiSelect}
       onNicknameEmojiRemove={editing.handleNicknameEmojiRemove}
-      onEditClick={editing.isEditing ? editing.handleSaveAndExit : editing.startEditing}
       onUsernameClick={() => editing.setShowUsernameDialog(true)}
       onOpenMessages={() => navigate(`/messages?user=${resolvedUserId}`)}
       blockedByMe={blockedByMe}
@@ -860,6 +928,22 @@ const Profile = () => {
       storyCloseFriends={storyCloseFriends}
       onOpenStories={openProfileStories}
       onAddStory={addProfileStory}
+    />
+  ) : null;
+
+  // Compact badge showcase under the profile header — visible without opening
+  // the «Награды» tab. Hidden when achievements are private for this viewer or
+  // when the profile has no earned badges yet.
+  const showBadgeShowcase =
+    canViewSection(privateHideAchievements) && data.badgesLoaded && data.badges.length > 0;
+  const badgeShowcaseElement = showBadgeShowcase ? (
+    <ProfileBadgeShowcase
+      userId={resolvedUserId}
+      isOwnProfile={isOwnProfile}
+      badges={data.badges}
+      featuredBadge={customization?.featured_badge ?? null}
+      panel={forumMode}
+      onFeaturedSaved={handleFeaturedBadgeSaved}
     />
   ) : null;
 
@@ -895,8 +979,11 @@ const Profile = () => {
       wallRefreshKey={wallRefreshKey}
       wallCreateOpen={wallCreateOpen}
       onWallCreateOpenChange={setWallCreateOpen}
-      trophies={data.trophies}
-      trophiesLoaded={data.trophiesLoaded}
+      badges={data.badges}
+      badgesLoaded={data.badgesLoaded}
+      featuredBadge={customization?.featured_badge ?? null}
+      onFeaturedBadgeSaved={handleFeaturedBadgeSaved}
+      onBarPinnedChange={setWallBarPinned}
       giftCatalog={data.giftCatalog}
       onGiftSent={() => {
         data.incrementGiftCount();
@@ -910,8 +997,27 @@ const Profile = () => {
       initial={false}
       animate={{ maxWidth: panelVisible ? 1024 : 672 }}
       transition={springFor("soft", prefersReducedMotion)}
-      className="mx-auto p-4 isolate overflow-x-clip"
+      className="relative mx-auto p-4 isolate overflow-x-clip"
     >
+        {/* Owner edit/save control — pinned to the top-right corner over the
+            profile cover/background instead of sitting next to the nickname. */}
+        {profile && !profile.content_hidden && isOwnProfile && !forumMode && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={editing.isEditing ? editing.handleSaveAndExit : editing.startEditing}
+            title={editing.isEditing ? t("common.save") : t("common.edit")}
+            aria-label={editing.isEditing ? t("common.save") : t("common.edit")}
+            className="absolute right-4 top-4 z-30 h-9 w-9 shrink-0 border-0 bg-transparent text-white/75 shadow-none backdrop-blur-none transition-[color,transform] hover:scale-110 hover:bg-transparent hover:text-white [&>svg]:drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)]"
+          >
+            {editing.isEditing ? (
+              <span className="text-lg leading-none text-green-500">✓</span>
+            ) : (
+              <Edit2 className="h-4 w-4" />
+            )}
+          </Button>
+        )}
         {/* Full-page profile background. In forum mode the owner's background
             is a soft, blurred backdrop behind the whole layout; otherwise the
             viewer picks the sharp page/page_dim treatment. */}
@@ -1047,13 +1153,19 @@ const Profile = () => {
                   {SHOW_PROFILE_STATS_ROW && (
                     <ProfileStats profile={profile} show={statsSummaryAllowed} onOpenWall={() => setActiveTab('wall')} />
                   )}
-                  {profile.bio && !isNonFriendOnPrivate && (
+                  {hasBioContent && (
                     <div className="border-t border-border/50 pt-3 text-sm">
-                      <ProcessedContent content={profile.bio} contentJson={(profile as { bio_json?: unknown }).bio_json} currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
+                      <MediaAttachmentsProvider
+                        value={{ attachments: bioAttachments, inlineMedia: true, galleryKey: `bio-${profile.id}` }}
+                      >
+                        <ProcessedContent content={profile.bio || ""} contentJson={(profile as { bio_json?: unknown }).bio_json} defaultTextAlign="center" currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
+                      </MediaAttachmentsProvider>
                     </div>
                   )}
                 </div>
               </section>
+
+              {badgeShowcaseElement}
 
               {/* Spotify Now Playing — renders its own card only while playing. */}
               {!isNonFriendOnPrivate && (
@@ -1129,7 +1241,7 @@ const Profile = () => {
                       <button
                         type="button"
                         onClick={editing.handleBackgroundRemove}
-                        className="absolute top-3 right-3 z-20 grid h-8 w-8 place-items-center text-white/70 drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] transition-colors hover:text-destructive"
+                        className="absolute top-3 left-3 z-20 grid h-8 w-8 place-items-center text-white/70 drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] transition-colors hover:text-destructive"
                         title={t("profile.removeBg")}
                         aria-label={t("profile.removeBg")}
                       >
@@ -1153,7 +1265,11 @@ const Profile = () => {
                 {headerElement}
                 {heroBio && (
                   <div className="mt-3 text-[15px] leading-relaxed">
-                    <ProcessedContent content={profile.bio as string} contentJson={(profile as { bio_json?: unknown }).bio_json} currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
+                    <MediaAttachmentsProvider
+                      value={{ attachments: bioAttachments, inlineMedia: true, galleryKey: `bio-${profile.id}` }}
+                    >
+                      <ProcessedContent content={profile.bio as string} contentJson={(profile as { bio_json?: unknown }).bio_json} defaultTextAlign="center" currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
+                    </MediaAttachmentsProvider>
                   </div>
                 )}
               </div>
@@ -1176,6 +1292,10 @@ const Profile = () => {
                 isOwnProfile={isOwnProfile}
                 onOpenStudio={() => navigate("/settings/prof-studio")}
                 profile={profile}
+                flair={editing.flair}
+                onFlairChange={editing.setFlair}
+                bioAttachments={editing.bioAttachments}
+                onBioAttachmentsChange={editing.setBioAttachments}
                 bio={editing.bio}
                 bioJson={editing.bioJson}
                 bioEditorResetKey={editing.bioEditorResetKey}
@@ -1183,6 +1303,7 @@ const Profile = () => {
                 onBioChange={editing.onBioChange}
                 onCropCancel={() => editing.setCropImage(null)}
                 onCropComplete={editing.handleCropConfirm}
+                onSaveAndExit={editing.handleSaveAndExit}
               />
             </motion.div>
           ) : (
@@ -1201,11 +1322,17 @@ const Profile = () => {
                 <ProfileStats profile={profile} show onOpenWall={() => setActiveTab('wall')} />
               )}
 
-              {profile.bio && !isNonFriendOnPrivate && !heroBio && (
+              {hasBioContent && !heroBio && (
                 <div className="text-sm">
-  <ProcessedContent content={profile.bio} contentJson={(profile as { bio_json?: unknown }).bio_json} currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
+                  <MediaAttachmentsProvider
+                    value={{ attachments: bioAttachments, inlineMedia: true, galleryKey: `bio-${profile.id}` }}
+                  >
+                    <ProcessedContent content={profile.bio} contentJson={(profile as { bio_json?: unknown }).bio_json} defaultTextAlign="center" currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
+                  </MediaAttachmentsProvider>
                 </div>
               )}
+
+              {badgeShowcaseElement}
 
               {/* Spotify Now Playing */}
               {!isNonFriendOnPrivate && (
@@ -1289,17 +1416,38 @@ const Profile = () => {
           onSave={editing.handleUsernameChange}
         />
 
-        {/* Floating "Написать на стене" button — always on screen so a post can
-            be created from any profile tab. Anchored to the right edge of the
+        {/* Floating profile actions: a small scroll-to-wall button sits to the
+            left of the «Написать на стене» FAB only while the tab bar has not
+            pinned under the header yet. Anchored to the right edge of the
             content column (which shifts when the forum panel is open); on
-            narrow screens it falls back to a normal corner FAB. */}
-        {canPostOnWall && (
-          <CreateFab
-            onClick={handleWallCreateClick}
-            label={wallCreateOpen ? "Скрыть форму" : "Написать на стене"}
-            active={wallCreateOpen}
-            right={fabRight}
-          />
+            narrow screens the row falls back to a normal corner FAB. */}
+        {(canPostOnWall || (wallContentVisible && !editing.isEditing && !wallBarPinned)) && (
+          <div
+            className="create-fab profile-wall-fab fixed z-40 flex items-center gap-2"
+            style={{ right: fabRight }}
+          >
+            {wallContentVisible && !editing.isEditing && !wallBarPinned && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="icon"
+                onClick={handleScrollToWall}
+                title={t("profile.scrollToWall")}
+                aria-label={t("profile.scrollToWall")}
+                className="h-10 w-10 shrink-0 rounded-2xl border border-border/70 bg-card/90 text-foreground shadow-lg backdrop-blur-sm transition-transform hover:scale-105 active:scale-95"
+              >
+                <ArrowDown className="h-4 w-4" />
+              </Button>
+            )}
+            {canPostOnWall && (
+              <CreateFab
+                floating={false}
+                onClick={handleWallCreateClick}
+                label={wallCreateOpen ? "Скрыть форму" : "Написать на стене"}
+                active={wallCreateOpen}
+              />
+            )}
+          </div>
         )}
       </motion.main>
   );

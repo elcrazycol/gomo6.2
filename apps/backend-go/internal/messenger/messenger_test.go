@@ -136,21 +136,21 @@ func expectMessageExtrasJSON(mock sqlmock.Sqlmock, attachments, reactions, voice
 func expectDirectMessageAllowed(mock sqlmock.Sqlmock, senderID, recipientID string) {
 	mock.ExpectQuery(`FROM user_blocks`).
 		WithArgs(senderID, recipientID).
-		WillReturnRows(sqlmock.NewRows([]string{"blocked", "friends", "allow_dm"}).AddRow(false, false, true))
+		WillReturnRows(sqlmock.NewRows([]string{"blocked", "friends", "dm_policy"}).AddRow(false, false, "everyone"))
 }
 
 // expectDirectMessageBlocked mocks the 1:1 write gate as blocked.
 func expectDirectMessageBlocked(mock sqlmock.Sqlmock, senderID, recipientID string) {
 	mock.ExpectQuery(`FROM user_blocks`).
 		WithArgs(senderID, recipientID).
-		WillReturnRows(sqlmock.NewRows([]string{"blocked", "friends", "allow_dm"}).AddRow(true, false, true))
+		WillReturnRows(sqlmock.NewRows([]string{"blocked", "friends", "dm_policy"}).AddRow(true, false, "everyone"))
 }
 
 // expectDirectMessageFriendsOnly mocks a friends-only inbox for a non-friend.
 func expectDirectMessageFriendsOnly(mock sqlmock.Sqlmock, senderID, recipientID string) {
 	mock.ExpectQuery(`FROM user_blocks`).
 		WithArgs(senderID, recipientID).
-		WillReturnRows(sqlmock.NewRows([]string{"blocked", "friends", "allow_dm"}).AddRow(false, false, false))
+		WillReturnRows(sqlmock.NewRows([]string{"blocked", "friends", "dm_policy"}).AddRow(false, false, "friends"))
 }
 
 // insertMessageRowColumns is the RETURNING projection of a message insert

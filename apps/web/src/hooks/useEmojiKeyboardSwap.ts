@@ -53,36 +53,68 @@ export function useEmojiKeyboardSwap(
   const { isTouch } = useMobileKeyboard();
   const [open, setOpen] = useState(false);
   const [height, setHeight] = useState(0);
+  /** Fixed top edge (px from the viewport top) of the keyboard/sheet slot. */
+  const [anchorTop, setAnchorTop] = useState(0);
+  /**
+   * True when the panel is replacing an OPEN keyboard. The picker then shows
+   * itself in the keyboard's exact slot (no slide-down/slide-up dance): the OS
+   * keyboard slides away and reveals the panel underneath while the composer
+   * stays pinned. A cold open (keyboard already closed) uses the normal slide.
+   */
+  const [handover, setHandover] = useState(false);
+  /**
+   * True when the close was requested by returning the keyboard (trigger
+   * re-tap / focusing the editor), so the panel should stay in the slot and be
+   * covered by the rising keyboard instead of sliding down first.
+   */
+  const [closingToKeyboard, setClosingToKeyboard] = useState(false);
   const openRef = useRef(open);
   /** Until this timestamp the panel is still sliding out (and still visible). */
   const closingUntilRef = useRef(0);
   openRef.current = open;
 
   const openPanel = useCallback(() => {
-    // Snapshot the metrics BEFORE blurring: the blur starts the keyboard
-    // dismissal, which collapses --kb-inset to 0 within a debounce window.
-    // `keyboardHeight` is the REAL keyboard height on every engine — on Android
-    // the layout has already given the space back, so the inset is 0 there and
-    // the panel would have nothing to size itself from.
+    // Snapshot the geometry BEFORE blurring: the blur starts the keyboard
+    // dismissal. Everything the handover needs is captured as ONE fixed top
+    // coordinate + one height — the composer and panel then hold those exact
+    // numbers while the OS keyboard animates away, so no per-frame JS
+    // compensation is needed and the chat list never reflows.
     const kb = getMobileKeyboardState();
     const keyboard = kb.keyboardHeight;
     const provisional = Math.round(
       Math.max(PROVISIONAL_MIN, Math.min(PROVISIONAL_MAX, window.innerHeight * PROVISIONAL_RATIO))
     );
-    setHeight(keyboard >= MIN_KB_HEIGHT ? keyboard : provisional);
+    const handoverNow = kb.isOpen && keyboard >= MIN_KB_HEIGHT;
+    const sheetHeight = handoverNow ? keyboard : provisional;
+    // Screen y of the keyboard's top edge (which is also the final top edge of
+    // the sheet):
+    //  - handover: innerHeight already excludes the keyboard on Android
+    //    resizes-content; engines that overlay the keyboard report the covered
+    //    part in keyboardInset.
+    //  - cold open: the sheet sits above the bottom edge of the window.
+    const top = handoverNow
+      ? Math.max(0, Math.round(window.innerHeight - kb.keyboardInset))
+      : Math.max(0, Math.round(window.innerHeight - sheetHeight));
+    setHeight(sheetHeight);
+    setAnchorTop(top);
+    setHandover(handoverNow);
+    setClosingToKeyboard(false);
+    setOpen(true);
 
     // Dismiss the keyboard: blur whatever editable is focused. ProseMirror
-    // keeps the caret in its state, so the insertion point survives.
+    // keeps the caret in its state, so the insertion point survives. The
+    // trigger cancels mousedown focus so this is the moment the keyboard
+    // actually starts closing — after the geometry snapshot above.
     const active = document.activeElement;
     if (active instanceof HTMLElement && isEditableElement(active)) {
       active.blur();
     }
-    setOpen(true);
   }, []);
 
   const closePanel = useCallback(
     (refocus: boolean) => {
       closingUntilRef.current = performance.now() + CLOSE_ANIMATION_MS;
+      setClosingToKeyboard(refocus);
       setOpen(false);
       if (refocus) {
         // Bring the keyboard back with the caret intact.
@@ -109,7 +141,12 @@ export function useEmojiKeyboardSwap(
     if (!open) return;
     const onFocusIn = (e: FocusEvent) => {
       const t = e.target;
-      if (t instanceof HTMLElement && isEditableElement(t)) setOpen(false);
+      if (t instanceof HTMLElement && isEditableElement(t)) {
+        // Tapping the editor while the panel is up returns the keyboard: let
+        // the panel be covered by the rising keyboard instead of sliding down.
+        setClosingToKeyboard(true);
+        setOpen(false);
+      }
     };
     document.addEventListener("focusin", onFocusIn);
     return () => document.removeEventListener("focusin", onFocusIn);
@@ -120,5 +157,5 @@ export function useEmojiKeyboardSwap(
   // must not dismiss it — only an outside click / Escape / trigger / tapping
   // the editor does (all handled above and in EmojiPicker).
 
-  return { isTouch, open, height, toggle, closePanel, isSheetVisible };
+  return { isTouch, open, height, anchorTop, toggle, closePanel, isSheetVisible, handover, closingToKeyboard };
 }

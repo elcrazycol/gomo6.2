@@ -586,13 +586,13 @@ func TestEnginePost_WallPosts_ForbiddenForeignWall(t *testing.T) {
 	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM user_blocks WHERE blocker_id = \$1 AND blocked_id = \$2\)`).
 		WithArgs("u2", "u1").
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
-	mock.ExpectQuery(`SELECT COALESCE\(private_profile, false\), COALESCE\(private_hide_wall, false\) FROM privacy_settings WHERE user_id = \$1`).
+	mock.ExpectQuery(`SELECT COALESCE\(\s*visibility->>'wall_visibility'`).
 		WithArgs("u2").
-		WillReturnRows(sqlmock.NewRows([]string{"private", "hide_wall"}).AddRow(false, false))
+		WillReturnRows(sqlmock.NewRows([]string{"wall_visibility"}).AddRow("everyone"))
 
-	mock.ExpectQuery(`SELECT COALESCE\(allow_wall_posts_from_others, true\) FROM privacy_settings WHERE user_id = \$1`).
-		WithArgs("u2").
-		WillReturnRows(sqlmock.NewRows([]string{"coalesce"}).AddRow(false))
+	mock.ExpectQuery(`SELECT COALESCE\(ps\.visibility->>'wall_posts_policy'`).
+		WithArgs("u2", "u1").
+		WillReturnRows(sqlmock.NewRows([]string{"policy", "friends"}).AddRow("nobody", false))
 
 	c, w := newRequestContext("POST", "/api/v1/profile_wall_posts", map[string]string{
 		"user_id": "u2",
@@ -613,13 +613,13 @@ func TestEnginePost_WallPosts_AllowedForeignWall(t *testing.T) {
 		WithArgs("u2", "u1").
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 	// Privacy gate: u2's profile is public and the wall is not hidden → allowed.
-	mock.ExpectQuery(`SELECT COALESCE\(private_profile, false\), COALESCE\(private_hide_wall, false\) FROM privacy_settings WHERE user_id = \$1`).
+	mock.ExpectQuery(`SELECT COALESCE\(\s*visibility->>'wall_visibility'`).
 		WithArgs("u2").
-		WillReturnRows(sqlmock.NewRows([]string{"private", "hide_wall"}).AddRow(false, false))
+		WillReturnRows(sqlmock.NewRows([]string{"wall_visibility"}).AddRow("everyone"))
 
-	mock.ExpectQuery(`SELECT COALESCE\(allow_wall_posts_from_others, true\) FROM privacy_settings WHERE user_id = \$1`).
-		WithArgs("u2").
-		WillReturnRows(sqlmock.NewRows([]string{"coalesce"}).AddRow(true))
+	mock.ExpectQuery(`SELECT COALESCE\(ps\.visibility->>'wall_posts_policy'`).
+		WithArgs("u2", "u1").
+		WillReturnRows(sqlmock.NewRows([]string{"policy", "friends"}).AddRow("everyone", false))
 	mock.ExpectQuery(`(?s).*INSERT INTO profile_wall_posts.*RETURNING \*`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "user_id", "author_id"}).
 			AddRow("post1", "u2", "u1"))
@@ -1275,7 +1275,7 @@ func TestEnginePost_EmojiPacks_StripsCounters(t *testing.T) {
 	// icon_url, is_public, name, slug. The forged counters must be absent and
 	// author_id must be forced to the caller.
 	mock.ExpectQuery(`INSERT INTO emoji_packs \(author_id, description, icon_url, is_public, name, slug\) VALUES \(\$1, \$2, \$3, \$4, \$5, \$6\) RETURNING \*`).
-		WithArgs("u1", "desc", "icon.png", "true", "My Pack", "my-pack").
+		WithArgs("u1", "desc", "u1/icon.png", "true", "My Pack", "my-pack").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "author_id", "name"}).
 			AddRow("p1", "u1", "My Pack"))
 
@@ -1283,7 +1283,7 @@ func TestEnginePost_EmojiPacks_StripsCounters(t *testing.T) {
 		"name":             "My Pack",
 		"slug":             "my-pack",
 		"description":      "desc",
-		"icon_url":         "icon.png",
+		"icon_url":         "u1/icon.png",
 		"is_public":        "true",
 		"emoji_count":      "999",
 		"subscriber_count": "999",
@@ -1428,6 +1428,9 @@ func TestInvalidateProfileCustomizationCoversPublicAppearance(t *testing.T) {
 		"data:/api/v1/profile_customization?user_id=u1|viewer=anon",
 		// The hover card embeds the same fields.
 		"data:/api/v1/profiles?id=eq.u1|viewer=anon",
+		// Batched profile summary (profile page / getProfileCustomization).
+		"data:/api/v1/profiles/summary?ids=u1|viewer=anon",
+		"data:/api/v1/profiles/summary?ids=u1,u2|viewer=u3",
 	}
 	otherUserKey := "data:/api/v1/users/u2/customization?|viewer=anon"
 

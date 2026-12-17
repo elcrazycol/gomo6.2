@@ -288,9 +288,10 @@ var genericTables = []TableMeta{
 		AfterWrite:        afterChannelsWrite,
 	}, {
 		Name: "custom_emojis",
-		// image_url is validated against the authenticated user's storage by
-		// validateCustomEmojiAsset; unicode_triggers by
-		// validateCustomEmojiTriggers (migration 087).
+		// image_url is validated against the authenticated user's storage and
+		// unicode_triggers (optional, 0-3) are canonicalized by the
+		// PrepareBody hook; the target pack ownership is enforced on POST and
+		// on any PUT that changes pack_id.
 		ReadAccess: GuestRead,
 		Writes:     []TableRoute{{Method: "POST"}, {Method: "PUT", Wildcard: true}, {Method: "DELETE", Wildcard: true}},
 		WriteGroup: RLSWrite,
@@ -298,10 +299,11 @@ var genericTables = []TableMeta{
 			"pack_id": true, "name": true, "image_url": true, "is_animated": true, "sort_order": true,
 			"unicode_triggers": true,
 		},
-		EmojiVisibility: true,
-		HandlerScope:    "pack_id IN (SELECT id FROM emoji_packs WHERE author_id = $%d)",
-		PrepareBody:     prepareCustomEmojisBody,
-		InvalidateCache: invalidateCustomEmojisCache,
+		EmojiVisibility:  true,
+		HandlerScope:     "pack_id IN (SELECT id FROM emoji_packs WHERE author_id = $%d)",
+		PrepareBody:      prepareCustomEmojisBody,
+		InvalidateCache:  invalidateCustomEmojisCache,
+		EmitAchievements: emitCustomEmojisAchievements,
 	},
 	{
 		Name: "emoji_packs",
@@ -389,10 +391,13 @@ var genericTables = []TableMeta{
 		ReadAccess:   ProtectedRead,
 		ReadWildcard: true,
 		// user_id is forced to the caller by OwnSingle.
-		WritableColumns: map[string]bool{"poll_id": true, "option_ids": true, "option_index": true},
-		UserScopedRead:  true,
-		PostOwner:       OwnSingle,
-		WriteOwner:      OwnSingle,
+		WritableColumns:  map[string]bool{"poll_id": true, "option_ids": true, "option_index": true},
+		Writes:           fullWrites(),
+		WriteGroup:       GenericWrite,
+		UserScopedRead:   true,
+		PostOwner:        OwnSingle,
+		WriteOwner:       OwnSingle,
+		EmitAchievements: emitPollVotesAchievements,
 	},
 	{
 		Name:         "polls",
@@ -713,6 +718,7 @@ var genericTables = []TableMeta{
 		UserScopedRead:  true,
 		PostOwner:       OwnSingle,
 		WriteOwner:      OwnSingle,
+		PrepareBody:     prepareUserEmojiSubscriptionsBody,
 		InvalidateCache: invalidateUserEmojiSubscriptionsCache,
 	},
 	{

@@ -46,6 +46,8 @@ type User struct {
 	ThemeTokens        json.RawMessage `json:"theme_tokens,omitempty" db:"theme_tokens"`
 	Bio                *string         `json:"bio" db:"bio"`
 	BioJSON            json.RawMessage `json:"bio_json,omitempty" db:"bio_json"`
+	BioAttachments     json.RawMessage `json:"bio_attachments,omitempty" db:"bio_attachments"`
+	Flair              *string         `json:"flair" db:"flair"`
 	Garma              *int            `json:"garma" db:"garma"`
 	Drops              *int            `json:"drops" db:"drops"`
 	WalletAddress      string          `json:"wallet_address" db:"wallet_address"`
@@ -310,6 +312,16 @@ type NotificationParams struct {
 	AwardTitle string `json:"award_title,omitempty"`
 	// Reason is the grant/revoke reason shown for award_granted/award_revoked.
 	Reason string `json:"reason,omitempty"`
+	// Badge fields for badge_granted: the rich WPD-style notification card
+	// renders the badge face, title, description and permanent perks without
+	// an extra catalogue fetch.
+	BadgeKey         string                 `json:"badge_key,omitempty"`
+	BadgeTitle       string                 `json:"badge_title,omitempty"`
+	BadgeDescription string                 `json:"badge_description,omitempty"`
+	BadgeIcon        string                 `json:"badge_icon,omitempty"`
+	BadgeImageURL    string                 `json:"badge_image_url,omitempty"`
+	Perks            map[string]interface{} `json:"perks,omitempty"`
+	BadgeAuto        bool                   `json:"badge_auto,omitempty"`
 }
 
 // Achievement — multi-level grouped achievement definition.

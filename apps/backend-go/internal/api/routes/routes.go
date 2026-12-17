@@ -225,9 +225,9 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	// path instead of a package-level global.
 	notifService := notifications.New(db, redis, wsHub, pushService)
 	// Milestone unlocks land in the notifications panel (no toast).
-	achEngine.Notifier = handlers.NewAchievementNotifier(notifService)
+	achEngine.Notifier = handlers.NewAchievementNotifier(notifService, db)
 	// Automatic award grants notify "@curator вручил награду".
-	achEngine.AwardNotifier = handlers.NewAchievementNotifier(notifService)
+	achEngine.AwardNotifier = handlers.NewAchievementNotifier(notifService, db)
 	likesHandler.SetNotifier(notifService)
 
 	rpcHandler := rpc.NewRPCHandler(db)
@@ -306,6 +306,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	giftsHandler.SetMessenger(messengerHandler)
 	giftAdminHandler := gifts.NewGiftAdminHandler(db)
 	dropsHandler := drops.NewDropsHandler(db)
+	dropsHandler.SetAchievementEngine(achEngine)
 	friendsHandler := handlers.NewFriendsHandler(db)
 	friendsHandler.SetRedis(redis)
 	friendsHandler.SetWebSocketHub(wsHub)
@@ -521,6 +522,10 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		// Batch display data for every author on a page: replaces the per-user
 		// profiles + user_roles + customization triple (the frontend N+1).
 		rest.GET("/profiles/summary", profilesHandler.GetProfileSummaries)
+		// @-mention autocomplete + batched mention-chip resolution (privacy-applied
+		// avatar/profile projection; registered before the /profiles/:id param route).
+		rest.GET("/profiles/search", profilesHandler.SearchMentionUsers)
+		rest.GET("/profiles/mentions", profilesHandler.GetMentionProfiles)
 		rest.GET("/profiles/:id", profilesHandler.GetProfile)
 		rest.GET("/boards", boardsHandler.GetBoards)
 		rest.GET("/boards/:id", boardsHandler.GetBoard)
@@ -611,7 +616,8 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		genericRead := rest.Group("")
 		{
 			// Emoji routes that are NOT part of the generic CRUD surface: the
-			// by-slug public gate and the guest emoji resolver.
+			// public catalog, the by-slug public gate and the guest emoji resolver.
+			genericRead.GET("/emoji_packs/catalog", emojiPacksHandler.GetCatalog)
 			genericRead.GET("/emoji_packs/by-slug/:slug", emojiPacksHandler.GetPackBySlug)
 			genericRead.POST("/custom_emojis/resolve", emojiPacksHandler.ResolveEmojis)
 		}
@@ -1410,7 +1416,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	// flat and a restart stops it cleanly; per-user recompute is idempotent, so
 	// an interrupted pass converges on the next run or lazily via live events.
 	if redis != nil {
-		backfillKey := "achievements:backfill:v4"
+		backfillKey := "achievements:backfill:v5"
 		claimed, err := redis.SetNX(context.Background(), backfillKey, "1", 0).Result()
 		if err == nil && claimed {
 			go func() {

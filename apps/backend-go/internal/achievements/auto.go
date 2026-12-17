@@ -181,6 +181,10 @@ func (e *Engine) evaluateAutoRule(ctx context.Context, r AutoRule) ([]AutoGrant,
 			e.AwardNotifier.NotifyAwardGranted(g.UserID, g.AwardKey, g.Actor, g.Title)
 		}
 	}
+	// Automatic grants also feed the meta badge-count badge.
+	for _, g := range grants {
+		EmitAchievement(e, g.UserID, EventBadgeGranted)
+	}
 	return grants, nil
 }
 

@@ -124,6 +124,7 @@ describe("ProfileStudio", () => {
 
     expect(await screen.findByText("Студия профиля")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Никнейм" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: "Флейр" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Тема" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Как в теме" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Цвет" })).toBeInTheDocument();
@@ -138,6 +139,22 @@ describe("ProfileStudio", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Тема" }));
     expect(mockNavigate).toHaveBeenCalledWith("/settings/prof-studio/theme", { replace: true });
+  });
+
+  it("opens the flair tab and autosaves flair_css", async () => {
+    customizationRow = { flair_css: "" };
+    renderStudio("/settings/prof-studio/flair");
+    await screen.findByText("Студия профиля");
+
+    expect(screen.getByRole("button", { name: "Флейр" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByText("Цвет флейра")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Цвет" }));
+    fireEvent.change(screen.getByLabelText("Цвет в HEX"), { target: { value: "#00ff00" } });
+
+    await waitFor(() => expect(mockUpsert).toHaveBeenCalled(), { timeout: 2500 });
+    const payload = mockUpsert.mock.calls[mockUpsert.mock.calls.length - 1][0];
+    expect(payload.flair_css).toBe("color: #00ff00");
   });
 
   it("shows the profile name in the live preview", async () => {

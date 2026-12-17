@@ -265,6 +265,9 @@ func (e *Engine) openChest(ctx context.Context, table, ledgerType, ref, desc, us
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("achievements: open commit: %w", err)
 	}
+	// Profile badge trigger: how many chests this user has opened (quest +
+	// daily vaults). Best-effort like every other achievement emission.
+	EmitAchievement(e, userID, EventChestOpened)
 	return res, nil
 }
 

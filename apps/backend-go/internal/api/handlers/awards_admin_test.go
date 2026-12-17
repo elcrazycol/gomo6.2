@@ -150,12 +150,13 @@ func TestDeleteAwardRule_OK(t *testing.T) {
 func TestGrantAward_OK(t *testing.T) {
 	h, mock := setupAwardsAdminHandler(t)
 	expectAwardManager(mock, "curator-1", true)
-	// The kind lookup also resolves the display title for the notification.
-	mock.ExpectQuery(`SELECT kind, COALESCE\(title, ''\) FROM achievements WHERE group_key = \$1`).
+	// The lookup also resolves the badge card fields for the notification.
+	mock.ExpectQuery(`SELECT kind, COALESCE\(title, ''\), COALESCE\(description, ''\), COALESCE\(icon, 'sparkles'\), COALESCE\(image_url, ''\), COALESCE\(level_images, '\{\}'::jsonb\)::text, COALESCE\(perks, '\{\}'::jsonb\)::text FROM achievements WHERE group_key = \$1`).
 		WithArgs("hw2026").
-		WillReturnRows(sqlmock.NewRows([]string{"kind", "title"}).AddRow("award", "Хэллоуин 2026"))
+		WillReturnRows(sqlmock.NewRows([]string{"kind", "title", "description", "icon", "image_url", "level_images", "perks"}).
+			AddRow("award", "Хэллоуин 2026", "За активность", "trophy", "", "{}", "{}"))
 	mock.ExpectQuery(`INSERT INTO user_awards`).
-		WithArgs("user-9", "hw2026", "curator-1", "за активность").
+		WithArgs("user-9", "hw2026", "curator-1", "за активность", "").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("grant-1"))
 
 	body := map[string]interface{}{"user_id": "user-9", "award_key": "hw2026", "reason": "за активность"}

@@ -6,6 +6,8 @@ interface NicknameEmojiProps {
   /** custom_emojis row id (users.nickname_emoji_id) */
   emojiId?: string | null;
   className?: string;
+  /** Overrides the default `h-[1em] w-auto` sizing (e.g. to match a badge). */
+  sizeClassName?: string;
   title?: string;
 }
 
@@ -15,7 +17,7 @@ interface NicknameEmojiProps {
  * emojis in the editor). Renders nothing while unknown or after a failed
  * resolve, so nicknames degrade gracefully when an emoji is deleted.
  */
-export const NicknameEmoji = ({ emojiId, className, title }: NicknameEmojiProps) => {
+export const NicknameEmoji = ({ emojiId, className, sizeClassName, title }: NicknameEmojiProps) => {
   const { allEmojis, resolveEmojis } = useEmojiData();
   const emoji = emojiId ? allEmojis.get(emojiId) : undefined;
 
@@ -32,7 +34,7 @@ export const NicknameEmoji = ({ emojiId, className, title }: NicknameEmojiProps)
       src={storageUrl("emojis", emoji.image_url)}
       alt={emoji.name}
       title={title ?? emoji.name}
-      className={`inline-block h-[1em] w-auto object-contain align-baseline select-none pointer-events-none shrink-0 ${className ?? ""}`}
+      className={`inline-block ${sizeClassName ?? "h-[1em] w-auto"} object-contain align-baseline select-none pointer-events-none shrink-0 ${className ?? ""}`}
       draggable={false}
     />
   );

@@ -137,7 +137,12 @@ export function useTrophies(
     return eventManager.on("new_notification", (message) => {
       const data = message.data as { type?: string; user_id?: string } | undefined;
       if (!data) return;
-      if (data.type !== "award_granted" && data.type !== "award_revoked") return;
+      if (
+        data.type !== "award_granted" &&
+        data.type !== "award_revoked" &&
+        data.type !== "badge_granted" &&
+        data.type !== "achievement_unlock"
+      ) return;
       if (data.user_id && data.user_id !== userId) return;
       void reload();
     });

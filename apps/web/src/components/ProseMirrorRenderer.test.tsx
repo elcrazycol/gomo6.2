@@ -43,6 +43,30 @@ describe("ProseMirrorRenderer", () => {
     expect(screen.getByText("ку")).toBeInTheDocument();
   });
 
+  it("uses defaultTextAlign for legacy paragraphs without textAlign and honors per-paragraph overrides", () => {
+    const { container } = render(
+      <ProseMirrorRenderer
+        defaultTextAlign="center"
+        json={{
+          type: "doc",
+          content: [
+            { type: "paragraph", content: [{ type: "text", text: "центр по умолчанию" }] },
+            { type: "paragraph", attrs: { textAlign: "left" }, content: [{ type: "text", text: "слева" }] },
+            { type: "paragraph", attrs: { textAlign: "right" }, content: [{ type: "text", text: "справа" }] },
+            { type: "paragraph", attrs: { textAlign: "justify" }, content: [{ type: "text", text: "неизвестно" }] },
+          ],
+        } as Parameters<typeof ProseMirrorRenderer>[0]["json"]}
+      />,
+    );
+    const blocks = Array.from(container.querySelectorAll("[class~='mb-2']")) as HTMLElement[];
+    expect(blocks).toHaveLength(4);
+    expect(blocks[0].style.textAlign).toBe("center");
+    expect(blocks[1].style.textAlign).toBe("left");
+    expect(blocks[2].style.textAlign).toBe("right");
+    // Unknown values fall back to the supplied default (never injected raw).
+    expect(blocks[3].style.textAlign).toBe("center");
+  });
+
   it("does not render trailing empty paragraphs (Enter-to-submit leftovers)", () => {
     const { container } = renderDoc([
       { type: "paragraph", content: [{ type: "text", text: "ку" }] },
@@ -72,6 +96,22 @@ describe("ProseMirrorRenderer", () => {
     const blocks = container.querySelectorAll("[class~='mb-2']");
     expect(blocks).toHaveLength(1);
     expect(blocks[0]).toHaveTextContent("ку");
+  });
+
+  it("renders @username inside plain text nodes as a mention link", () => {
+    renderDoc([
+      { type: "paragraph", content: [{ type: "text", text: "Привет @bob, проверь" }] },
+    ]);
+    const mention = screen.getByRole("link", { name: "@bob" });
+    expect(mention).toHaveAttribute("href", "/u/bob");
+    expect(screen.getByText(/Привет/)).toBeInTheDocument();
+  });
+
+  it("does not turn emails in text nodes into mentions", () => {
+    renderDoc([
+      { type: "paragraph", content: [{ type: "text", text: "mail user@example.com" }] },
+    ]);
+    expect(screen.queryByRole("link", { name: /@/ })).not.toBeInTheDocument();
   });
 
   it("renders a horizontal rule", () => {

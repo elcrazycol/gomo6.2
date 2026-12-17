@@ -140,6 +140,14 @@ func ResolveProfileVisibilityBatch(db *sql.DB, viewerID string, targetIDs []stri
 		}
 	}
 
+	// Parse the v2 config first (folding legacy flags when the visibility JSON
+	// predates v2) so the friendship requirement follows the real audiences.
+	for _, id := range unique {
+		row := settings[id]
+		row.Config = parseConfigWithLegacy(row.Preset, row.Anonymous, row.VisibilityRaw, row.Settings, row.ShowOnlineStatus)
+		settings[id] = row
+	}
+
 	// Only the targets whose decision depends on a friendship need the second
 	// query. The owner branch is handled without one.
 	needsFriend := make([]string, 0, len(unique))
@@ -153,8 +161,14 @@ func ResolveProfileVisibilityBatch(db *sql.DB, viewerID string, targetIDs []stri
 			// already the strongest possible hide.
 			continue
 		}
-		ps := row.Settings
-		if ps.PrivateProfile || ps.PrivateHideAvatar || ps.PrivateHideStats || row.Config.HasFriendsAudience() {
+		cfg := row.Config
+		if cfg.HasFriendsAudience() ||
+			cfg.ProfileVisibility == AudienceFriends || cfg.AvatarVisibility == AudienceFriends ||
+			cfg.CountersVisibility == AudienceFriends || cfg.StatsVisibility == AudienceFriends ||
+			cfg.OnlineVisibility == AudienceFriends || cfg.LastSeenVisibility == AudienceFriends ||
+			cfg.WallVisibility == AudienceFriends || cfg.ThreadsVisibility == AudienceFriends ||
+			cfg.GiftsVisibility == AudienceFriends || cfg.AchievementsVisibility == AudienceFriends ||
+			cfg.FriendsVisibility == AudienceFriends {
 			needsFriend = append(needsFriend, id)
 		}
 	}
@@ -169,47 +183,35 @@ func ResolveProfileVisibilityBatch(db *sql.DB, viewerID string, targetIDs []stri
 
 	for _, id := range unique {
 		row := settings[id]
-		ps := row.Settings
+		cfg := row.Config
 		blockedByMe := row.BlockedByMe
-		switch {
-		case viewerID != "" && viewerID == id:
+		if viewerID != "" && viewerID == id {
 			// The owner always sees everything, even on a private profile.
-			visibility[id] = ProfileVisibility{}
-		case row.Blocked:
+			visibility[id] = ProfileVisibility{Config: cfg, IsFriend: true, BlockedByMe: blockedByMe}
+			continue
+		}
+		isFriend := friends[id]
+		isGuest := viewerID == ""
+		v := ProfileVisibility{Config: cfg, IsFriend: isFriend, BlockedByMe: blockedByMe}
+		if row.Blocked {
 			// The target blocked the viewer: Telegram's "empty account" rule.
 			// The whole profile is hidden, and the viewer receives no hint about
 			// why — no Flag, no label. BlockedByMe is false by definition (a
 			// self-block is impossible).
-			visibility[id] = ProfileVisibility{Blocked: true, Filter: true, HideAvatar: true, HideStats: true, HidePresence: true}
-		case ps.PrivateProfile:
-			// A private profile is fully filtered unless the viewer is a mutual
-			// friend. Anonymous viewers were excluded above and are not friends.
-			// The friend branch still carries the Config below: a friend must
-			// receive the per-field audiences (a "friends" audience is exactly
-			// the case they satisfy).
-			if friends[id] {
-				visibility[id] = ProfileVisibility{HidePresence: !row.ShowOnlineStatus}
-			} else {
-				visibility[id] = ProfileVisibility{Filter: true, HideAvatar: ps.PrivateHideAvatar, HidePresence: true}
-			}
-		default:
-			// Public profile: the avatar/stats toggles apply to everyone but the
-			// owner and mutual friends. show_online_status applies to everyone
-			// (including friends and guests).
-			vis := ProfileVisibility{HidePresence: !row.ShowOnlineStatus}
-			if (ps.PrivateHideAvatar || ps.PrivateHideStats) && !friends[id] {
-				vis.HideAvatar = ps.PrivateHideAvatar
-				vis.HideStats = ps.PrivateHideStats
-			}
-			visibility[id] = vis
+			v.Blocked = true
+			v.Filter = true
+			v.HideAvatar = true
+			v.HideStats = true
+			v.HidePresence = true
+			visibility[id] = v
+			continue
 		}
-		// The viewer's own block is orthogonal to what they may read.
-		v := visibility[id]
-		v.Config = parseConfigWithLegacy(row.Preset, row.Anonymous, row.VisibilityRaw, row.Settings, row.ShowOnlineStatus)
-		v.IsFriend = friends[id]
-		if blockedByMe {
-			v.BlockedByMe = true
-		}
+		// Every field is independent (privacy v2): private_profile does NOT
+		// override a field whose own audience allows this viewer.
+		v.Filter = !Allows(cfg.ProfileVisibility, false, isFriend, isGuest)
+		v.HideAvatar = !Allows(cfg.AvatarVisibility, false, isFriend, isGuest)
+		v.HideStats = !Allows(cfg.CountersVisibility, false, isFriend, isGuest)
+		v.HidePresence = !Allows(cfg.OnlineVisibility, false, isFriend, isGuest)
 		visibility[id] = v
 	}
 
@@ -391,10 +393,8 @@ func StripHiddenPresence(db *sql.DB, viewerID string, userIDs []string, online [
 			continue
 		}
 		v := vis[id]
-		if v.Blocked || v.Filter || v.HideStats || v.HidePresence ||
-			v.AnonymousFor(viewerID, id) ||
-			!v.AllowsFor(v.Config.OnlineVisibility, viewerID, id) ||
-			!v.AllowsFor(v.Config.LastSeenVisibility, viewerID, id) {
+		if v.Blocked || v.AnonymousFor(viewerID, id) ||
+			!v.AllowsFor(v.Config.OnlineVisibility, viewerID, id) {
 			*online[i] = false
 		}
 	}

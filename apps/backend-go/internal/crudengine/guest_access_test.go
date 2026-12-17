@@ -22,7 +22,7 @@ func TestHandleProfileWallPostsGet_Anonymous_ReadsPublicWall(t *testing.T) {
 	// the public-wall predicate and the user_id filter only (no viewer arg —
 	// the guest viewer reference is SQL NULL).
 	mock.ExpectQuery(`(?s).*SELECT p\.id.*FROM profile_wall_posts p LEFT JOIN users u.*` +
-		`COALESCE\(ps\.private_profile, false\) = false AND COALESCE\(ps\.private_hide_wall, false\) = false.*is_pinned = true.*`).
+		`COALESCE\(ps\.show_profile_wall, true\) = true AND \(COALESCE\(ps\.private_hide_wall, false\) = false.*is_pinned = true.*`).
 		WithArgs("u1").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "user_id", "author_id", "title", "content", "created_at", "updated_at", "is_pinned", "pinned_order", "author"}))
 	mock.ExpectQuery(`(?s).*SELECT p\.id.*FROM profile_wall_posts p LEFT JOIN users u.*is_pinned = false.*`).
@@ -138,9 +138,10 @@ func TestHandleUserAchievementsGet_Anonymous_ReadsPublicProfile(t *testing.T) {
 	mock.ExpectQuery(`(?s).*FROM privacy_settings WHERE user_id = \$1`).
 		WithArgs("u1").
 		WillReturnRows(sqlmock.NewRows([]string{
+			"preset", "anonymous_mode", "visibility", "show_online_status",
 			"private_profile", "private_hide_avatar", "private_hide_wall", "private_hide_threads",
 			"private_hide_stats", "private_hide_friends", "private_hide_gifts", "private_hide_achievements",
-		}).AddRow(false, false, false, false, false, false, false, false))
+		}).AddRow("public", false, []byte("{}"), true, false, false, false, false, false, false, false, false))
 
 	mock.ExpectQuery(`(?s).*FROM user_achievements ua.*LEFT JOIN achievements a.*WHERE user_id = \$1.*ua\.user_id = \$2.*`).
 		WithArgs("u1", "u1").
@@ -171,9 +172,10 @@ func TestHandleUserAchievementsGet_Anonymous_PrivateHiddenAchievements_Empty(t *
 	mock.ExpectQuery(`(?s).*FROM privacy_settings WHERE user_id = \$1`).
 		WithArgs("u1").
 		WillReturnRows(sqlmock.NewRows([]string{
+			"preset", "anonymous_mode", "visibility", "show_online_status",
 			"private_profile", "private_hide_avatar", "private_hide_wall", "private_hide_threads",
 			"private_hide_stats", "private_hide_friends", "private_hide_gifts", "private_hide_achievements",
-		}).AddRow(true, false, false, false, false, false, false, true))
+		}).AddRow("private", false, []byte("{}"), true, true, false, false, false, false, false, false, true))
 
 	c, w := newRequestContext("GET", "/api/v1/user_achievements?user_id=eq.u1", nil, nil)
 	h.HandleTableRequest(c)

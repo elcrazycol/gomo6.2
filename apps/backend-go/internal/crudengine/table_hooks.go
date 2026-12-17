@@ -134,6 +134,13 @@ func invalidateProfileCustomizationCache(h *Engine, _ *gin.Context, result map[s
 	cache.InvalidateByPattern(h.redis, fmt.Sprintf("data:/api/v1/users/%s/customization*", userID))
 	// Also invalidate profile hover card cache (contains customization)
 	cache.InvalidateByPattern(h.redis, fmt.Sprintf("data:/api/v1/profiles*id=eq.%s*", userID))
+	// The batched profile summary endpoint (used by getProfileCustomization /
+	// the profile page itself) caches its response in Redis under
+	// `data:/api/v1/profiles/summary?ids=...` — the old patterns above do not
+	// match it, which kept the previous featured_badge/nickname style alive
+	// until the 30s TTL expired. Summary responses can batch several users, so
+	// clear the summary cache as a whole on a profile customization write.
+	cache.InvalidateByPattern(h.redis, "data:/api/v1/profiles/summary*")
 }
 
 // invalidatePrivacySettingsCache clears the privacy keys and every response
@@ -365,4 +372,30 @@ func emitProfileCustomizationAchievements(h *Engine, result map[string]interface
 	if uid := profiles.RowUserID(result["user_id"]); uid != "" {
 		achievements.EmitAchievement(e, uid, achievements.EventProfileStyled)
 	}
+}
+
+func emitPollVotesAchievements(h *Engine, result map[string]interface{}) {
+	e := h.achEngine
+	if uid := profiles.RowUserID(result["user_id"]); uid != "" {
+		achievements.EmitAchievement(e, uid, achievements.EventPollVoted)
+	}
+}
+
+// emitCustomEmojisAchievements resolves the pack owner for a custom emoji
+// write and triggers the emoji-creator badge. The generic row only carries
+// pack_id, so the author is looked up from emoji_packs (nil-safe / best-effort).
+func emitCustomEmojisAchievements(h *Engine, result map[string]interface{}) {
+	e := h.achEngine
+	if e == nil || h.db == nil {
+		return
+	}
+	packID := crud.WallResultString(result["pack_id"])
+	if packID == "" {
+		return
+	}
+	var uid string
+	if err := h.db.QueryRow(`SELECT author_id::text FROM emoji_packs WHERE id = $1::uuid`, packID).Scan(&uid); err != nil || uid == "" {
+		return
+	}
+	achievements.EmitAchievement(e, uid, achievements.EventEmojiCreated)
 }

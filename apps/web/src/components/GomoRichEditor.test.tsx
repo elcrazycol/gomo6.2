@@ -74,6 +74,18 @@ const installFontsMock = () => {
 };
 
 describe("GomoRichEditor maxHeightClassName", () => {
+  it("shows paragraph alignment controls only when text alignment is enabled", () => {
+    stubRAF();
+    const { queryByTitle, unmount } = render(<GomoRichEditor onChange={vi.fn()} />);
+    expect(queryByTitle("По центру")).not.toBeInTheDocument();
+    unmount();
+
+    const enabled = render(<GomoRichEditor onChange={vi.fn()} enableTextAlign defaultTextAlign="center" />);
+    expect(enabled.getByTitle("По левому краю")).toBeInTheDocument();
+    expect(enabled.getByTitle("По центру")).toHaveAttribute("aria-pressed", "true");
+    expect(enabled.getByTitle("По правому краю")).toBeInTheDocument();
+  });
+
   it("merges maxHeightClassName into the contenteditable class alongside the min height", () => {
     stubRAF();
     const { container } = render(

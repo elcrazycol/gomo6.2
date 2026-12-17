@@ -57,9 +57,48 @@ describe("useEmojiKeyboardSwap", () => {
 
     expect(result.current.open).toBe(true);
     expect(result.current.height).toBe(300); // the keyboard's real height
+    expect(result.current.handover).toBe(true); // replacing a live keyboard
+    expect(result.current.closingToKeyboard).toBe(false);
     expect(blurSpy).toHaveBeenCalled();
 
     el.remove();
+  });
+
+  it("marks a cold open as non-handover and marks refocus closes as closing-to-keyboard", () => {
+    mockGetState.mockReturnValue({ isTouch: true, isOpen: false, keyboardInset: 0, keyboardHeight: 0, viewportHeight: 800 });
+    Object.defineProperty(window, "innerHeight", { value: 800, configurable: true });
+    mockIsEditable.mockReturnValue(false);
+
+    const ref = makeEditorRef();
+    const { result } = renderHook(() => useEmojiKeyboardSwap(ref as any));
+
+    act(() => result.current.toggle());
+    expect(result.current.handover).toBe(false);
+    expect(result.current.height).toBe(320); // 40% of 800
+    expect(result.current.anchorTop).toBe(480); // 800 - 320
+
+    act(() => result.current.closePanel(true));
+    expect(result.current.closingToKeyboard).toBe(true);
+    expect(ref.current.focus).toHaveBeenCalled();
+  });
+
+  it("anchors a handover at the keyboard top on both resizes-content and inset engines", () => {
+    Object.defineProperty(window, "innerHeight", { value: 500, configurable: true });
+    // Android resizes-content: innerHeight already excludes the keyboard.
+    mockGetState.mockReturnValue({ isTouch: true, isOpen: true, keyboardInset: 0, keyboardHeight: 300, viewportHeight: 500 });
+    mockIsEditable.mockReturnValue(false);
+    const first = renderHook(() => useEmojiKeyboardSwap(makeEditorRef() as any));
+    act(() => first.result.current.toggle());
+    expect(first.result.current.handover).toBe(true);
+    expect(first.result.current.anchorTop).toBe(500);
+    expect(first.result.current.height).toBe(300);
+
+    // iOS/overlay engine: innerHeight is full, keyboardInset is the keyboard height.
+    Object.defineProperty(window, "innerHeight", { value: 800, configurable: true });
+    mockGetState.mockReturnValue({ isTouch: true, isOpen: true, keyboardInset: 300, keyboardHeight: 300, viewportHeight: 500 });
+    const second = renderHook(() => useEmojiKeyboardSwap(makeEditorRef() as any));
+    act(() => second.result.current.toggle());
+    expect(second.result.current.anchorTop).toBe(500);
   });
 
   it("falls back to a provisional height when the keyboard was never open", () => {

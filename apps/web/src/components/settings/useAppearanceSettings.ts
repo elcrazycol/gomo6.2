@@ -25,6 +25,12 @@ import {
 import { getTransitionStyle, setTransitionStyle as persistTransitionStyle, type TransitionStyle } from "@/lib/viewTransitions";
 import { getMrRandomCount, setMrRandomCount as persistMrRandomCount } from "@/lib/mrRandom";
 import { getProfileViewMode, setProfileViewMode as persistProfileViewMode, type ProfileViewMode } from "@/lib/profileViewMode";
+import {
+  DEFAULT_NAVIGATION_STYLE,
+  getNavigationStyle,
+  setNavigationStyle as persistNavigationStyle,
+  type NavigationStyle,
+} from "@/lib/navigationStyle";
 import { applyCustomFont, getStoredCustomFont, storeCustomFont } from "@/lib/customFont";
 
 /**
@@ -42,6 +48,7 @@ export const useAppearanceSettings = (userId?: string | null) => {
   const [transitionStyle, setTransitionStyleState] = useState<TransitionStyle>(getTransitionStyle);
   const [mrRandomCount, setMrRandomCountState] = useState<number>(getMrRandomCount);
   const [profileViewMode, setProfileViewModeState] = useState<ProfileViewMode>(getProfileViewMode);
+  const [navigationStyle, setNavigationStyleState] = useState<NavigationStyle>(getNavigationStyle);
 
   const autoplayMode = useAnimatedVideoStore((state) => state.autoplayMode);
   const setAutoplayMode = useAnimatedVideoStore((state) => state.setAutoplayMode);
@@ -129,6 +136,11 @@ export const useAppearanceSettings = (userId?: string | null) => {
     persistProfileViewMode(next);
   }, []);
 
+  const setNavigationStyle = useCallback((next: NavigationStyle) => {
+    setNavigationStyleState(next);
+    persistNavigationStyle(next);
+  }, []);
+
   const setLanguage = useCallback((code: string) => {
     void changeLanguage(code, userId).catch((error) => {
       console.error("Failed to change language", error);
@@ -144,9 +156,10 @@ export const useAppearanceSettings = (userId?: string | null) => {
     setTransitionStyle("fade");
     setMrRandomCount(1);
     setProfileViewMode("social");
+    setNavigationStyle(DEFAULT_NAVIGATION_STYLE);
     setAutoplayMode("always");
     toast.success("Внешний вид сброшен к значениям по умолчанию");
-  }, [setColorTheme, setModePref, setFont, setPublishStyle, setHeaderBehavior, setTransitionStyle, setMrRandomCount, setProfileViewMode, setAutoplayMode]);
+  }, [setColorTheme, setModePref, setFont, setPublishStyle, setHeaderBehavior, setTransitionStyle, setMrRandomCount, setProfileViewMode, setNavigationStyle, setAutoplayMode]);
 
   return {
     colorTheme,
@@ -158,6 +171,7 @@ export const useAppearanceSettings = (userId?: string | null) => {
     transitionStyle,
     mrRandomCount,
     profileViewMode,
+    navigationStyle,
     autoplayMode,
     language,
     setColorTheme,
@@ -169,6 +183,7 @@ export const useAppearanceSettings = (userId?: string | null) => {
     setTransitionStyle,
     setMrRandomCount,
     setProfileViewMode,
+    setNavigationStyle,
     setAutoplayMode,
     setLanguage,
     resetAppearance,

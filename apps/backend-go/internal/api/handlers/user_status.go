@@ -68,8 +68,7 @@ func (h *UserStatusHandler) GetOnlineUsers(c *gin.Context) {
 	filtered := make([]string, 0, len(onlineUserIDs))
 	for _, id := range onlineUserIDs {
 		vis := visibility[id]
-		if vis.Blocked || vis.Filter || vis.HidePresence ||
-			vis.AnonymousFor(viewerID, id) ||
+		if vis.Blocked || vis.AnonymousFor(viewerID, id) ||
 			!vis.AllowsFor(vis.Config.OnlineVisibility, viewerID, id) {
 			continue
 		}
@@ -116,21 +115,23 @@ func (h *UserStatusHandler) GetUserStatus(c *gin.Context) {
 		c.JSON(http.StatusOK, blockedUserStatus(userID))
 		return
 	}
-	// An anonymous account has no presence. A friends-only profile hides it
-	// from non-friends; a "nobody" online toggle hides it from everyone.
-	if vis.AnonymousFor(viewerID, userID) ||
-		!vis.AllowsFor(vis.Config.ProfileVisibility, viewerID, userID) ||
-		!vis.AllowsFor(vis.Config.OnlineVisibility, viewerID, userID) {
+	// Presence is governed by its own independent v2 audiences: online and
+	// last_seen never hide each other, and a private profile does not hide a
+	// presence explicitly opened to everyone.
+	onlineAllowed := !vis.AnonymousFor(viewerID, userID) &&
+		vis.AllowsFor(vis.Config.OnlineVisibility, viewerID, userID)
+	lastSeenAllowed := !vis.AnonymousFor(viewerID, userID) &&
+		vis.AllowsFor(vis.Config.LastSeenVisibility, viewerID, userID)
+	if !onlineAllowed && !lastSeenAllowed {
 		c.JSON(http.StatusOK, UserStatusResponse{UserID: userID, IsOnline: false})
 		return
 	}
-	lastSeenAllowed := vis.AllowsFor(vis.Config.LastSeenVisibility, viewerID, userID)
 
 	// Redis is the source of truth for online state; the DB is only a fallback
 	// for users the presence store has never seen or when Redis is unavailable.
 	if h.hub != nil {
 		if online, lastSeen := h.hub.GetPresenceStatus(userID); online || !lastSeen.IsZero() {
-			resp := UserStatusResponse{UserID: userID, IsOnline: online}
+			resp := UserStatusResponse{UserID: userID, IsOnline: online && onlineAllowed}
 			if lastSeenAllowed && !lastSeen.IsZero() {
 				resp.LastSeen = &lastSeen
 			}
@@ -168,12 +169,14 @@ func (h *UserStatusHandler) GetUserStatus(c *gin.Context) {
 		return
 	}
 
-	// If the legacy toggle or the v2 audience hides presence, return offline.
-	if !showStatus || !lastSeenAllowed {
+	_ = showStatus // legacy column kept in the query; v2 config is authoritative
+	if !onlineAllowed {
 		status.IsOnline = false
-		status.LastSeen = nil
-	} else if lastSeen.Valid {
+	}
+	if lastSeenAllowed && lastSeen.Valid {
 		status.LastSeen = &lastSeen.Time
+	} else {
+		status.LastSeen = nil
 	}
 
 	c.JSON(http.StatusOK, status)
@@ -273,21 +276,16 @@ func (h *UserStatusHandler) GetBulkUserStatus(c *gin.Context) {
 			statuses = append(statuses, blockedUserStatus(status.UserID))
 			continue
 		}
-		// Anonymous account or a profile/presence audience that excludes the
-		// viewer → offline, no last_seen.
-		if vis.AnonymousFor(viewerID, status.UserID) ||
-			!vis.AllowsFor(vis.Config.ProfileVisibility, viewerID, status.UserID) ||
-			!vis.AllowsFor(vis.Config.OnlineVisibility, viewerID, status.UserID) {
+		// Online and last_seen are independent audiences; anonymous mode
+		// hides both.
+		_ = showStatus // v2 config is authoritative
+		anon := vis.AnonymousFor(viewerID, status.UserID)
+		if anon || !vis.AllowsFor(vis.Config.OnlineVisibility, viewerID, status.UserID) {
 			status.IsOnline = false
-			status.LastSeen = nil
-			statuses = append(statuses, status)
-			continue
 		}
-		lastSeenAllowed := vis.AllowsFor(vis.Config.LastSeenVisibility, viewerID, status.UserID)
-		if !showStatus || !lastSeenAllowed {
-			status.IsOnline = false
+		if anon || !vis.AllowsFor(vis.Config.LastSeenVisibility, viewerID, status.UserID) || !lastSeen.Valid {
 			status.LastSeen = nil
-		} else if lastSeen.Valid {
+		} else {
 			status.LastSeen = &lastSeen.Time
 		}
 
@@ -330,7 +328,6 @@ func (h *UserStatusHandler) bulkStatusFromRedis(c *gin.Context, userIDs []string
 			continue
 		}
 		if vis.AnonymousFor(viewerID, id) ||
-			!vis.AllowsFor(vis.Config.ProfileVisibility, viewerID, id) ||
 			!vis.AllowsFor(vis.Config.OnlineVisibility, viewerID, id) {
 			result = append(result, UserStatusResponse{UserID: id, IsOnline: false})
 			continue

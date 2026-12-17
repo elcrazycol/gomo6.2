@@ -93,13 +93,13 @@ func TestGetProfiles_Success_IDFilter(t *testing.T) {
 	})
 
 	rows := sqlmock.NewRows([]string{
-		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json",
+		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens",
 	}).AddRow("550e8400-e29b-41d4-a716-446655440000", 42, "testuser", "testuser", nil, "test@example.com",
-		"localhost:8080", nil, false, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
+		"localhost:8080", nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
 		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
 	)
 
@@ -125,7 +125,7 @@ func TestGetProfiles_Success_IDInFilter(t *testing.T) {
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id IN \(\$1,\$2\).*ORDER BY created_at DESC.*LIMIT \$3 OFFSET \$4`).
 		WithArgs("u1", "u2", 50, 0).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "public_id", "username", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json",
+			"id", "public_id", "username", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
 			"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 			"is_online", "last_seen_at",
 			"created_at", "is_remote", "is_anonymous", "is_service",
@@ -147,13 +147,13 @@ func TestGetProfiles_Success_UsernameFilter(t *testing.T) {
 	})
 
 	rows := sqlmock.NewRows([]string{
-		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json",
+		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens",
 	}).AddRow("u1", 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
-		nil, false, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
+		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
 		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
 	)
 
@@ -195,14 +195,14 @@ func TestGetProfiles_BatchPrivacy_NoPerRowQueries(t *testing.T) {
 
 	const n = 40
 	rows := sqlmock.NewRows([]string{
-		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json",
+		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens",
 	})
 	for i := 0; i < n; i++ {
-		rows.AddRow(fmt.Sprintf("u%02d", i), 42, "user", "user", nil, "e@example.com", "localhost:8080", nil, false, nil, nil,
+		rows.AddRow(fmt.Sprintf("u%02d", i), 42, "user", "user", nil, "e@example.com", "localhost:8080", nil, false, nil, nil, nil, nil,
 			0, 0, 0, 0, 0, 0, 0, 0, false, nil, time.Now(), false, false, false, nil, "banner", false, nil)
 	}
 
@@ -240,13 +240,13 @@ func TestGetProfile_Success(t *testing.T) {
 	// Only the SELECT query is expected.
 
 	row := sqlmock.NewRows([]string{
-		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json",
+		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens",
 	}).AddRow(testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
-		nil, false, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
+		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
 		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
 	)
 
@@ -361,13 +361,13 @@ func TestUpdateProfile_InvalidatesAuthorContentCache(t *testing.T) {
 
 	// GetProfile tail call.
 	selectRow := sqlmock.NewRows([]string{
-		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json",
+		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens",
 	}).AddRow(testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
-		nil, false, "Updated bio!", nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
+		nil, false, "Updated bio!", nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
 		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
 	)
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1`).
@@ -450,13 +450,13 @@ func TestUpdateProfile_NoAuthorContent_NothingToInvalidate(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"user_id"}))
 
 	selectRow := sqlmock.NewRows([]string{
-		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json",
+		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens",
 	}).AddRow(testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
-		nil, false, "Updated bio!", nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
+		nil, false, "Updated bio!", nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
 		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
 	)
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1`).
@@ -497,13 +497,13 @@ func TestGetProfile_EmailHiddenFromAnonymous(t *testing.T) {
 	c.Params = []gin.Param{{Key: "id", Value: testProfileUUID1}}
 
 	row := sqlmock.NewRows([]string{
-		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json",
+		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens",
 	}).AddRow(testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
-		nil, false, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
+		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
 		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
 	)
 
@@ -538,13 +538,13 @@ func TestGetProfile_OtherUserSeesNoEmail(t *testing.T) {
 	c.Params = []gin.Param{{Key: "id", Value: testProfileUUID2}}
 
 	row := sqlmock.NewRows([]string{
-		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json",
+		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens",
 	}).AddRow(testProfileUUID2, 42, "user2", "user2", nil, "user2@example.com", "localhost:8080",
-		nil, false, nil, nil, 50, 5, 1, 0, 0, 0, 0, 0, false,
+		nil, false, nil, nil, nil, nil, 50, 5, 1, 0, 0, 0, 0, 0, false,
 		nil, time.Now(), false, false, false, nil, "banner", false, nil,
 	)
 
@@ -576,13 +576,13 @@ func TestGetProfile_OwnerSeesEmail(t *testing.T) {
 	c.Params = []gin.Param{{Key: "id", Value: testProfileUUID1}}
 
 	row := sqlmock.NewRows([]string{
-		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json",
+		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens",
 	}).AddRow(testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
-		nil, false, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
+		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
 		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
 	)
 
@@ -614,13 +614,13 @@ func TestGetProfile_ViewsReceivedCountReturned(t *testing.T) {
 	c.Params = []gin.Param{{Key: "id", Value: testProfileUUID1}}
 
 	row := sqlmock.NewRows([]string{
-		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json",
+		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens",
 	}).AddRow(testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
-		nil, false, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
+		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
 		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
 	)
 
@@ -652,13 +652,13 @@ func TestGetProfile_ViewsReceivedCountStrippedForNonFriendOnPrivate(t *testing.T
 	c.Params = []gin.Param{{Key: "id", Value: testProfileUUID1}}
 
 	row := sqlmock.NewRows([]string{
-		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json",
+		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens",
 	}).AddRow(testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
-		nil, false, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
+		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
 		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
 	)
 
@@ -695,14 +695,14 @@ func TestGetProfiles_EmailsHiddenFromAnonymous(t *testing.T) {
 	c, w := newGETContext("/api/v1/profiles", map[string]string{"id": "in.(u1,u2)"})
 
 	rows := sqlmock.NewRows([]string{
-		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json",
+		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens",
-	}).AddRow("u1", 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080", nil, false, nil, nil,
+	}).AddRow("u1", 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080", nil, false, nil, nil, nil, nil,
 		100, 10, 2, 3, 7, 25, 5, 777, true, time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
-	).AddRow("u2", 42, "user2", "user2", nil, "user2@example.com", "localhost:8080", nil, false, nil, nil,
+	).AddRow("u2", 42, "user2", "user2", nil, "user2@example.com", "localhost:8080", nil, false, nil, nil, nil, nil,
 		50, 5, 1, 0, 0, 0, 0, 0, false, nil, time.Now(), false, false, false, nil, "banner", false, nil,
 	)
 
@@ -746,13 +746,13 @@ func TestGetProfile_ReturnsSanitizedBackgroundURL(t *testing.T) {
 
 	// The row carries a valid storage key in background_url.
 	row := sqlmock.NewRows([]string{
-		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json",
+		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens",
 	}).AddRow(testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
-		nil, false, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
+		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
 		time.Now(), time.Now(), false, false, false, "u1/background_1.webp", "banner", false, nil,
 	)
 
@@ -785,13 +785,13 @@ func TestGetProfile_StripsMaliciousBackgroundURL(t *testing.T) {
 
 	// A forged row with an absolute URL must never reach the client.
 	row := sqlmock.NewRows([]string{
-		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json",
+		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens",
 	}).AddRow(testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
-		nil, false, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
+		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
 		time.Now(), time.Now(), false, false, false, "https://evil.example/tracker.png", "banner", false, nil,
 	)
 
@@ -835,13 +835,13 @@ func TestUpdateProfile_Success_UpdateBio(t *testing.T) {
 
 	// GetProfile is called at the end — id testProfileUUID1 is not a UUID, so RecomputeUserProfileStats won't fire
 	selectRow := sqlmock.NewRows([]string{
-		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json",
+		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens",
 	}).AddRow(testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
-		nil, false, "Updated bio!", nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
+		nil, false, "Updated bio!", nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
 		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
 	)
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1`).
@@ -911,13 +911,13 @@ func TestUpdateProfile_Success_UpdateAvatar(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	selectRow := sqlmock.NewRows([]string{
-		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json",
+		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens",
 	}).AddRow(testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
-		&avatarURL, false, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
+		&avatarURL, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
 		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
 	)
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1`).
@@ -974,14 +974,14 @@ func TestUpdateProfile_Success_SetNicknameEmoji(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	selectRow := sqlmock.NewRows([]string{
-		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json",
+		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens",
 	}).AddRow(
 		testProfileUUID1, 42, "testuser", "testuser", "11111111-1111-1111-1111-111111111111", "test@example.com", "localhost:8080",
-		nil, false, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
+		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
 		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
 	)
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1`).
@@ -1021,14 +1021,14 @@ func TestUpdateProfile_Success_ClearNicknameEmoji(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	selectRow := sqlmock.NewRows([]string{
-		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json",
+		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens",
 	}).AddRow(
 		testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
-		nil, false, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
+		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
 		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
 	)
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1`).
@@ -1091,13 +1091,13 @@ func TestGetProfile_ByPublicID(t *testing.T) {
 	c.Params = []gin.Param{{Key: "id", Value: "42"}}
 
 	row := sqlmock.NewRows([]string{
-		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json",
+		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens",
 	}).AddRow("550e8400-e29b-41d4-a716-446655440000", 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
-		nil, false, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
+		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
 		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
 	)
 
@@ -1132,13 +1132,13 @@ func TestGetProfiles_PublicIDFilter(t *testing.T) {
 	})
 
 	rows := sqlmock.NewRows([]string{
-		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json",
+		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens",
 	}).AddRow("550e8400-e29b-41d4-a716-446655440000", 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
-		nil, false, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
+		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
 		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
 	)
 
@@ -1190,13 +1190,13 @@ func TestGetProfiles_BlockedByTargetErasesProfile(t *testing.T) {
 	}, &auth.Claims{UserID: "viewer"})
 
 	rows := sqlmock.NewRows([]string{
-		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json",
+		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens",
 	}).AddRow("u1", 42, "alice", "Alice", "emoji-1", "alice@example.com", "localhost:8080",
-		"alice.png", false, "bio text", nil, 100, 10, 2, 3, 7, 25, 5, 777,
+		"alice.png", false, "bio text", nil, nil, "flair text", 100, 10, 2, 3, 7, 25, 5, 777,
 		true, time.Now(), time.Now(), false, false, false,
 		"bg.png", "page", true, []byte(`{"--primary":"1 2% 3%"}`),
 	)
@@ -1228,7 +1228,7 @@ func TestGetProfiles_BlockedByTargetErasesProfile(t *testing.T) {
 	if p["blocked_by_me"] == true {
 		t.Fatal("the blocked side must never receive blocked_by_me")
 	}
-	if p["avatar_url"] != nil || p["background_url"] != nil || p["bio"] != nil {
+	if p["avatar_url"] != nil || p["background_url"] != nil || p["bio"] != nil || p["flair"] != nil {
 		t.Fatalf("visual fields must be stripped: %#v", p)
 	}
 	if p["garma"] != nil || p["thread_count"] != nil || p["post_count"] != nil {
@@ -1260,13 +1260,13 @@ func TestGetProfiles_BlockerStillSeesTarget(t *testing.T) {
 	}, &auth.Claims{UserID: "viewer"})
 
 	rows := sqlmock.NewRows([]string{
-		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json",
+		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens",
 	}).AddRow("u1", 42, "alice", "Alice", nil, "alice@example.com", "localhost:8080",
-		"alice.png", false, "bio text", nil, 100, 10, 2, 3, 7, 25, 5, 777,
+		"alice.png", false, "bio text", nil, nil, "flair text", 100, 10, 2, 3, 7, 25, 5, 777,
 		true, time.Now(), time.Now(), false, false, false,
 		"bg.png", "banner", false, nil,
 	)
@@ -1287,7 +1287,7 @@ func TestGetProfiles_BlockerStillSeesTarget(t *testing.T) {
 	if p["blocked_by_me"] != true {
 		t.Fatalf("expected blocked_by_me, got %#v", p)
 	}
-	if p["avatar_url"] == nil || p["bio"] == nil {
+	if p["avatar_url"] == nil || p["bio"] == nil || p["flair"] != "flair text" {
 		t.Fatalf("the blocker must keep the full profile, got %#v", p)
 	}
 	if p["content_hidden"] == true {
@@ -1307,5 +1307,119 @@ func TestUpdateProfile_RejectsExternalAvatar(t *testing.T) {
 
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for external avatar, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestUpdateProfile_Success_SetAndNormalizeFlair(t *testing.T) {
+	handler, mock := setupProfilesHandler(t)
+	claims := &auth.Claims{UserID: testProfileUUID1, Username: "testuser"}
+	body := map[string]interface{}{
+		"flair": "  главный   шиз\nвсего   треда  ",
+	}
+	c, w := newPUTContext("/api/v1/profiles/u1", body, claims, map[string]string{"id": testProfileUUID1})
+
+	mock.ExpectExec(`UPDATE users SET updated_at = NOW\(\), flair = \$1 WHERE id = \$2`).
+		WithArgs("главный шиз всего треда", testProfileUUID1).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	selectRow := sqlmock.NewRows([]string{
+		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
+		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"is_online", "last_seen_at",
+		"created_at", "is_remote", "is_anonymous", "is_service",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+	}).AddRow(
+		testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
+		nil, false, nil, nil, nil, "главный шиз всего треда", 100, 10, 2, 3, 7, 25, 5, 777, true,
+		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
+	)
+	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1`).
+		WithArgs(testProfileUUID1).
+		WillReturnRows(selectRow)
+
+	expectPrivacyBatch(mock)
+
+	handler.UpdateProfile(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp models.APIResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("failed to unmarshal: %v", err)
+	}
+	profile := profileFromAPIResponse(t, resp)
+	if profile.Flair == nil || *profile.Flair != "главный шиз всего треда" {
+		t.Fatalf("expected normalized flair, got %v", profile.Flair)
+	}
+}
+
+func TestUpdateProfile_Success_ClearFlair(t *testing.T) {
+	handler, mock := setupProfilesHandler(t)
+	claims := &auth.Claims{UserID: testProfileUUID1, Username: "testuser"}
+	body := map[string]interface{}{
+		"flair": "   \t\n ",
+	}
+	c, w := newPUTContext("/api/v1/profiles/u1", body, claims, map[string]string{"id": testProfileUUID1})
+
+	mock.ExpectExec(`UPDATE users SET updated_at = NOW\(\), flair = NULL WHERE id = \$1`).
+		WithArgs(testProfileUUID1).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	selectRow := sqlmock.NewRows([]string{
+		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
+		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"is_online", "last_seen_at",
+		"created_at", "is_remote", "is_anonymous", "is_service",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+	}).AddRow(
+		testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
+		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
+		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
+	)
+	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1`).
+		WithArgs(testProfileUUID1).
+		WillReturnRows(selectRow)
+
+	expectPrivacyBatch(mock)
+
+	handler.UpdateProfile(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp models.APIResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("failed to unmarshal: %v", err)
+	}
+	profile := profileFromAPIResponse(t, resp)
+	if profile.Flair != nil {
+		t.Fatalf("expected cleared flair=nil, got %q", *profile.Flair)
+	}
+}
+
+func TestUpdateProfile_RejectsFlairOver100Chars(t *testing.T) {
+	handler, _ := setupProfilesHandler(t)
+	claims := &auth.Claims{UserID: testProfileUUID1, Username: "testuser"}
+	tooLong := ""
+	for i := 0; i < 101; i++ {
+		tooLong += "я"
+	}
+	body := map[string]interface{}{
+		"flair": tooLong,
+	}
+	c, w := newPUTContext("/api/v1/profiles/u1", body, claims, map[string]string{"id": testProfileUUID1})
+
+	handler.UpdateProfile(c)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for 101-rune flair, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp models.APIResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if resp.Code == nil || *resp.Code != string(models.ErrFlairTooLong) {
+		t.Fatalf("expected code=%q, got %v", models.ErrFlairTooLong, resp.Code)
 	}
 }

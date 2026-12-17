@@ -38,6 +38,17 @@ func settingsRow(privateProfile, hideAvatar, hideWall, hideThreads, hideStats, h
 
 const settingsQuery = `SELECT COALESCE\(private_profile, false\).*FROM privacy_settings WHERE user_id = \$1`
 
+// configRow builds a row for the v2 visibility config lookup (preset, anonymous,
+// visibility JSON, show_online_status + the 8 legacy flags).
+func configRow(preset string, anonymous bool, visibility string, privateProfile, hideThreads, hideFriends, hideGifts, hideAchievements bool) *sqlmock.Rows {
+	return sqlmock.NewRows([]string{
+		"preset", "anonymous_mode", "visibility", "show_online_status",
+		"private_profile", "private_hide_avatar", "private_hide_wall", "private_hide_threads",
+		"private_hide_stats", "private_hide_friends", "private_hide_gifts", "private_hide_achievements",
+	}).AddRow(preset, anonymous, []byte(visibility), true,
+		privateProfile, false, false, hideThreads, false, hideFriends, hideGifts, hideAchievements)
+}
+
 // ──────────────────────────── GetSettings ────────────────────────────
 
 func TestGetSettings_Success(t *testing.T) {
@@ -83,12 +94,12 @@ func TestGetSettings_NoRow_Defaults(t *testing.T) {
 	}
 }
 
-// A missing privacy_settings row defaults to hidden achievements/gifts/friends/
-// threads — the same defaults the COALESCE columns encode. Regression guard for
-// achievements leaking to guests when the row was absent.
-func TestCanViewUserAchievements_NoRow_HidesFromOthers(t *testing.T) {
+// A missing privacy_settings row is a fully public profile (privacy v2), so
+// guests can see the achievements/badges of a fresh account. Before this was
+// aligned, admins saw the badges while guests got an empty hall.
+func TestCanViewUserAchievements_NoRow_PublicByDefault(t *testing.T) {
 	db, mock := newMock(t)
-	mock.ExpectQuery(settingsQuery).
+	mock.ExpectQuery(`SELECT COALESCE\(preset.*FROM privacy_settings WHERE user_id = \$1`).
 		WithArgs("u1").
 		WillReturnError(sql.ErrNoRows)
 
@@ -96,8 +107,8 @@ func TestCanViewUserAchievements_NoRow_HidesFromOthers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if can {
-		t.Fatal("expected achievements to be hidden by default when no settings row exists")
+	if !can {
+		t.Fatal("expected achievements of a user without a privacy row to be public")
 	}
 }
 
@@ -287,12 +298,8 @@ func TestCanViewUserContent_PrivateProfileWithThreadsShown(t *testing.T) {
 // ──────────────────────────── CanViewUserAchievements ────────────────────────────
 
 func TestCanViewUserAchievements_OwnerSeesHidden(t *testing.T) {
-	db, mock := newMock(t)
+	db, _ := newMock(t)
 	// The owner always sees their own achievements, even when hidden.
-	mock.ExpectQuery(settingsQuery).
-		WithArgs("u1").
-		WillReturnRows(settingsRow(false, false, false, false, false, false, false, true))
-
 	can, err := CanViewUserAchievements(db, "u1", "u1")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -305,25 +312,25 @@ func TestCanViewUserAchievements_OwnerSeesHidden(t *testing.T) {
 func TestCanViewUserAchievements_HiddenAchievements(t *testing.T) {
 	db, mock := newMock(t)
 	expectNotBlocked(mock, "target", "viewer")
-	mock.ExpectQuery(settingsQuery).
+	mock.ExpectQuery(`FROM privacy_settings WHERE user_id = \$1`).
 		WithArgs("target").
-		WillReturnRows(settingsRow(false, false, false, false, false, false, false, true))
+		WillReturnRows(configRow("custom", false, "{}", false, false, false, false, true))
 
 	can, err := CanViewUserAchievements(db, "viewer", "target")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if can {
-		t.Fatal("expected achievements to be hidden when private_hide_achievements is set")
+		t.Fatal("expected achievements to be hidden when legacy private_hide_achievements is set")
 	}
 }
 
 func TestCanViewUserAchievements_PublicProfile(t *testing.T) {
 	db, mock := newMock(t)
 	expectNotBlocked(mock, "target", "viewer")
-	mock.ExpectQuery(settingsQuery).
+	mock.ExpectQuery(`FROM privacy_settings WHERE user_id = \$1`).
 		WithArgs("target").
-		WillReturnRows(settingsRow(false, false, false, false, false, false, false, false))
+		WillReturnRows(configRow("public", false, "{}", false, false, false, false, false))
 
 	can, err := CanViewUserAchievements(db, "viewer", "target")
 	if err != nil {
@@ -336,9 +343,9 @@ func TestCanViewUserAchievements_PublicProfile(t *testing.T) {
 
 func TestCanViewUserAchievements_PrivateAnonymous(t *testing.T) {
 	db, mock := newMock(t)
-	mock.ExpectQuery(settingsQuery).
+	mock.ExpectQuery(`FROM privacy_settings WHERE user_id = \$1`).
 		WithArgs("target").
-		WillReturnRows(settingsRow(true, false, false, false, false, false, false, false))
+		WillReturnRows(configRow("private", false, "{}", true, false, false, false, false))
 
 	can, err := CanViewUserAchievements(db, "", "target")
 	if err != nil {
@@ -352,9 +359,9 @@ func TestCanViewUserAchievements_PrivateAnonymous(t *testing.T) {
 func TestCanViewUserAchievements_PrivateFriend(t *testing.T) {
 	db, mock := newMock(t)
 	expectNotBlocked(mock, "target", "viewer")
-	mock.ExpectQuery(settingsQuery).
+	mock.ExpectQuery(`FROM privacy_settings WHERE user_id = \$1`).
 		WithArgs("target").
-		WillReturnRows(settingsRow(true, false, false, false, false, false, false, false))
+		WillReturnRows(configRow("private", false, "{}", true, false, false, false, false))
 	mock.ExpectQuery(`SELECT EXISTS.*FROM friendships.*`).
 		WithArgs("viewer", "target").
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
@@ -371,9 +378,9 @@ func TestCanViewUserAchievements_PrivateFriend(t *testing.T) {
 func TestCanViewUserAchievements_PrivateNonFriend(t *testing.T) {
 	db, mock := newMock(t)
 	expectNotBlocked(mock, "target", "viewer")
-	mock.ExpectQuery(settingsQuery).
+	mock.ExpectQuery(`FROM privacy_settings WHERE user_id = \$1`).
 		WithArgs("target").
-		WillReturnRows(settingsRow(true, false, false, false, false, false, false, false))
+		WillReturnRows(configRow("private", false, "{}", true, false, false, false, false))
 	mock.ExpectQuery(`SELECT EXISTS.*FROM friendships.*`).
 		WithArgs("viewer", "target").
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
@@ -387,30 +394,47 @@ func TestCanViewUserAchievements_PrivateNonFriend(t *testing.T) {
 	}
 }
 
+// Regression: a private profile whose v2 «Кто видит мои достижения» toggle is
+// set to everyone (demo's setup) must still expose its badge hall to guests.
+func TestCanViewUserAchievements_PrivateProfileWithEveryoneAudience(t *testing.T) {
+	db, mock := newMock(t)
+	mock.ExpectQuery(`FROM privacy_settings WHERE user_id = \$1`).
+		WithArgs("target").
+		WillReturnRows(configRow("custom", false, `{"achievements_visibility":"everyone"}`, true, false, false, false, false))
+
+	can, err := CanViewUserAchievements(db, "", "target")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !can {
+		t.Fatal("explicit achievements_visibility=everyone must expose badges even on a private profile")
+	}
+}
+
 // ──────────────────────────── CanViewUserGifts ────────────────────────────
 
 func TestCanViewUserGifts_HiddenGifts(t *testing.T) {
 	db, mock := newMock(t)
 	expectNotBlocked(mock, "target", "viewer")
-	mock.ExpectQuery(settingsQuery).
+	mock.ExpectQuery(`FROM privacy_settings WHERE user_id = \$1`).
 		WithArgs("target").
-		WillReturnRows(settingsRow(false, false, false, false, false, false, true, false))
+		WillReturnRows(configRow("custom", false, "{}", false, false, false, true, false))
 
 	can, err := CanViewUserGifts(db, "viewer", "target")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if can {
-		t.Fatal("expected gifts to be hidden when private_hide_gifts is set")
+		t.Fatal("expected gifts to be hidden when legacy private_hide_gifts is set")
 	}
 }
 
 func TestCanViewUserGifts_PublicProfile(t *testing.T) {
 	db, mock := newMock(t)
 	expectNotBlocked(mock, "target", "viewer")
-	mock.ExpectQuery(settingsQuery).
+	mock.ExpectQuery(`FROM privacy_settings WHERE user_id = \$1`).
 		WithArgs("target").
-		WillReturnRows(settingsRow(false, false, false, false, false, false, false, false))
+		WillReturnRows(configRow("public", false, "{}", false, false, false, false, false))
 
 	can, err := CanViewUserGifts(db, "viewer", "target")
 	if err != nil {
@@ -424,9 +448,9 @@ func TestCanViewUserGifts_PublicProfile(t *testing.T) {
 func TestCanViewUserGifts_PrivateNonFriend(t *testing.T) {
 	db, mock := newMock(t)
 	expectNotBlocked(mock, "target", "viewer")
-	mock.ExpectQuery(settingsQuery).
+	mock.ExpectQuery(`FROM privacy_settings WHERE user_id = \$1`).
 		WithArgs("target").
-		WillReturnRows(settingsRow(true, false, false, false, false, false, false, false))
+		WillReturnRows(configRow("private", false, "{}", true, false, false, false, false))
 	mock.ExpectQuery(`SELECT EXISTS.*FROM friendships.*`).
 		WithArgs("viewer", "target").
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
@@ -440,17 +464,31 @@ func TestCanViewUserGifts_PrivateNonFriend(t *testing.T) {
 	}
 }
 
+// A private profile whose gift audience is explicitly everyone still exposes
+// gifts to guests; a nobody audience hides them even from friends.
+func TestCanViewUserGifts_V2AudienceIndependentOfProfile(t *testing.T) {
+	db, mock := newMock(t)
+	mock.ExpectQuery(`FROM privacy_settings WHERE user_id = \$1`).
+		WithArgs("target").
+		WillReturnRows(configRow("custom", false, `{"gifts_visibility":"everyone"}`, true, false, false, false, true))
+	can, err := CanViewUserGifts(db, "", "target")
+	if err != nil || !can {
+		t.Fatalf("gifts_visibility=everyone must be visible to guest, can=%v err=%v", can, err)
+	}
+}
+
 // ──────────────────────────── CanViewWall ────────────────────────────
 
-// wallSettingsQuery matches the two-flag privacy_settings SELECT that
-// CanViewWall runs (the historical wall gate query shape, kept so the sqlmock
-// contracts in crudengine/routes/hub tests stay valid).
-const wallSettingsQuery = `SELECT COALESCE\(private_profile, false\), COALESCE\(private_hide_wall, false\) FROM privacy_settings WHERE user_id = \$1`
+// wallSettingsQuery matches the single audience SELECT CanViewWall runs.
+const wallSettingsQuery = `SELECT COALESCE\(\s*visibility->>'wall_visibility'`
 
-// wallSettingsRow builds a row for the two-flag privacy_settings SELECT that
-// CanViewWall runs.
+// wallSettingsRow builds a row for CanViewWall's audience SELECT.
 func wallSettingsRow(privateProfile, hideWall bool) *sqlmock.Rows {
-	return sqlmock.NewRows([]string{"private_profile", "private_hide_wall"}).AddRow(privateProfile, hideWall)
+	audience := "everyone"
+	if privateProfile || hideWall {
+		audience = "friends"
+	}
+	return sqlmock.NewRows([]string{"wall_visibility"}).AddRow(audience)
 }
 
 // blockedQueryRe matches the single block-direction lookup BlockedBy /
@@ -484,7 +522,7 @@ func TestCanViewWall_NoPrivacyRow_PublicByDefault(t *testing.T) {
 	expectNotBlocked(mock, "owner", "viewer")
 	mock.ExpectQuery(wallSettingsQuery).
 		WithArgs("owner").
-		WillReturnRows(sqlmock.NewRows([]string{"private_profile", "private_hide_wall"}))
+		WillReturnRows(sqlmock.NewRows([]string{"wall_visibility"}))
 
 	can, err := CanViewWall(db, "viewer", "owner")
 	if err != nil {
@@ -620,7 +658,8 @@ func TestWallVisibilityClause(t *testing.T) {
 	clause := WallVisibilityClause("p.user_id", "ps", "$2")
 	for _, want := range []string{
 		"p.user_id = $2",
-		"COALESCE(ps.private_profile, false) = false AND COALESCE(ps.private_hide_wall, false) = false",
+		"COALESCE(ps.show_profile_wall, true) = true",
+		"COALESCE(ps.private_hide_wall, false) = false",
 		"SELECT 1 FROM friendships f",
 		"f.user1_id = p.user_id AND f.user2_id = $2",
 		"f.user1_id = $2 AND f.user2_id = p.user_id",

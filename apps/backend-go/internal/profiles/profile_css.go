@@ -25,6 +25,24 @@ const maxProfileCSSLen = 4096
 // already limits it to 20 characters).
 const maxProfileBadgeTextLen = 60
 
+// featuredBadgeRe is the accepted reference format for
+// profile_customization.featured_badge: either a milestone level
+// ("milestone:<group_key>:<level>") or a hand-granted award row
+// ("award:<user_award uuid>"). Ownership is resolved by the client against the
+// profile owner's own badge list, so a forged reference can never display
+// someone else's badge.
+var featuredBadgeRe = regexp.MustCompile(`^(?:milestone:[a-z0-9_]{1,64}:[1-9][0-9]?|award:[0-9a-fA-F-]{36})$`)
+
+// SanitizeFeaturedBadge accepts only a well-formed badge reference, returning
+// "" for anything else (which clears the featured badge).
+func SanitizeFeaturedBadge(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" || len(s) > 160 || !featuredBadgeRe.MatchString(s) {
+		return ""
+	}
+	return s
+}
+
 // allowedProfileCSSProps is the server-side allow-list of CSS properties.
 // Anything that could overlay the page (position, z-index, transform, float),
 // hide content (display, visibility), load remote resources (url()) or run
@@ -262,6 +280,9 @@ func SanitizeProfileCustomizationRow(row map[string]interface{}) {
 	if s, ok := row["username_css"].(string); ok {
 		row["username_css"] = SanitizeProfileCSS(s)
 	}
+	if s, ok := row["flair_css"].(string); ok {
+		row["flair_css"] = SanitizeProfileCSS(s)
+	}
 	if s, ok := row["profile_badge_css"].(string); ok {
 		row["profile_badge_css"] = SanitizeProfileCSS(s)
 	}
@@ -286,5 +307,8 @@ func SanitizeProfileCustomizationRow(row map[string]interface{}) {
 		} else {
 			row["qr_emoji_id"] = nil
 		}
+	}
+	if s, ok := row["featured_badge"].(string); ok {
+		row["featured_badge"] = SanitizeFeaturedBadge(s)
 	}
 }

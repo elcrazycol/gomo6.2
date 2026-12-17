@@ -256,3 +256,49 @@ func TestGetProfileSummaries_HiddenAvatarIsStripped(t *testing.T) {
 		t.Fatalf("hidden avatar leaked: %q", *got.AvatarURL)
 	}
 }
+
+// Regression: a private profile whose v2 «Кто видит бейджи и ник-стиль»
+// audience is everyone must keep its featured badge and nickname CSS in the
+// summary even for a guest; the banner/theme stay private.
+func TestGetProfileSummaries_PrivateProfileKeepsBadgesWhenAudienceEveryone(t *testing.T) {
+	h, mock := setupSummaryHandler(t)
+
+	expectSummaryUsers(mock).AddRow(summaryTargetID, 42, "demo", "Demo", nil, nil)
+	expectSummaryPrivacy(mock).AddRow(
+		summaryTargetID, true, true, true, true, "custom", false,
+		[]byte(`{"badges_visibility":"everyone","achievements_visibility":"everyone"}`), false, false,
+	)
+	// Guest: badge audience everyone, so no friendship lookup is needed.
+	rows := sqlmock.NewRows([]string{
+		"user_id", "username_css", "profile_badge_text", "profile_badge_css",
+		"background_url", "background_variant", "background_color", "card_background",
+		"text_color", "theme_color", "theme_enabled", "theme_tokens", "font_family",
+		"font_size", "layout_type", "qr_color", "qr_emoji_id", "featured_badge",
+	})
+	mock.ExpectQuery(`FROM profile_customization`).WithArgs(sqlmock.AnyArg()).WillReturnRows(rows)
+	rows.AddRow(
+		summaryTargetID, "color: purple", "VIP", "", "bg/key.png", "banner", "#ffffff", "#f8f9fa",
+		"#000000", "#000000", true, []byte(`{"--primary":"265 85% 62%"}`), "system-ui", 16, "default",
+		"#ffffff", nil, "milestone:b_featured:1",
+	)
+
+	c, w := testutil.NewGETContext("/api/v1/profiles/summary", map[string]string{"ids": summaryTargetID})
+	h.GetProfileSummaries(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	got := decodeSummaries(t, w.Body.Bytes())[0]
+	if got.Customization["featured_badge"] != "milestone:b_featured:1" {
+		t.Fatalf("featured_badge must survive for guests when badges audience is everyone, got %v", got.Customization)
+	}
+	if got.Customization["username_css"] != "color: purple" {
+		t.Fatalf("username_css must survive with badges audience everyone, got %v", got.Customization)
+	}
+	if _, leaked := got.Customization["background_url"]; leaked {
+		t.Fatalf("private profile banner must stay hidden, got %v", got.Customization)
+	}
+	if _, leaked := got.Customization["theme_enabled"]; leaked {
+		t.Fatalf("private profile theme must stay hidden, got %v", got.Customization)
+	}
+}

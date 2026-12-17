@@ -99,26 +99,121 @@ var sourceCountQueries = map[string]string{
 	"tenure_days": `SELECT (CURRENT_DATE - created_at::date)::int FROM users WHERE id = $1`,
 }
 
-// derivedValue computes a derived quest's value from live data. The only
-// derived quest in the MVP is the onboarding meta (qs_complete): the number
-// of first-steps quests the user has completed (level >= 1).
+// derivedValue computes a derived milestone's value from live data.
+// qs_complete is the onboarding meta quest; the b_* map covers the WPD-style
+// profile badges (tenure, spending, collections, single content milestones,
+// secrets and the badge-count meta).
 func (e *Engine) derivedValue(ctx context.Context, userID, key string) (int, error) {
 	if e.db == nil {
 		return 0, sql.ErrConnDone
 	}
-	if key != "qs_complete" {
-		return 0, nil
-	}
-	var value int
-	err := e.db.QueryRowContext(ctx, `
+	if key == "qs_complete" {
+		var value int
+		err := e.db.QueryRowContext(ctx, `
 SELECT COUNT(*)::int FROM user_achievements ua
 JOIN achievements a ON a.id = ua.achievement_id
 WHERE ua.user_id = $1 AND ua.current_level >= 1 AND a.group_key = ANY($2)`,
-		userID, pq.Array(firstStepsQuests())).Scan(&value)
+			userID, pq.Array(firstStepsQuests())).Scan(&value)
+		return value, err
+	}
+	q, ok := badgeDerivedQueries[key]
+	if !ok {
+		return 0, nil
+	}
+	var value int
+	err := e.db.QueryRowContext(ctx, q, userID).Scan(&value)
 	if err != nil {
 		return 0, err
 	}
 	return value, nil
+}
+
+// badgeDerivedQueries are the live source queries of ProfileBadges groups.
+var badgeDerivedQueries = map[string]string{
+	"b_tenure":         `SELECT GREATEST(0, (CURRENT_DATE - created_at::date)::int) FROM users WHERE id = $1`,
+	"b_gifts_sent":     `SELECT COUNT(*)::int FROM user_gifts WHERE sender_id = $1`,
+	"b_gifts_received": `SELECT COUNT(*)::int FROM user_gifts WHERE recipient_id = $1`,
+	"b_spend_gems": `SELECT COALESCE(SUM(GREATEST(0, -amount)), 0)::int FROM drops_transactions
+WHERE user_id = $1 AND amount < 0 AND type IN ('gift_send', 'gift_upgrade', 'transfer_send', 'purchase')`,
+	"b_chests": `SELECT (
+  (SELECT COUNT(*)::int FROM quest_chests WHERE user_id = $1 AND opened_at IS NOT NULL)
+  + (SELECT COUNT(*)::int FROM daily_chests WHERE user_id = $1 AND opened_at IS NOT NULL)
+)`,
+	"b_gift_upgrade": `SELECT COUNT(*)::int FROM user_gifts WHERE sender_id = $1 AND is_upgraded = TRUE`,
+	"b_emoji_creator": `SELECT COUNT(*)::int FROM custom_emojis ce
+JOIN emoji_packs ep ON ep.id = ce.pack_id WHERE ep.author_id = $1`,
+	"b_polls":          `SELECT COUNT(*)::int FROM poll_votes WHERE user_id = $1`,
+	"b_avatar_history": `SELECT COUNT(*)::int FROM avatar_history WHERE user_id = $1`,
+	"b_profile_styled": `SELECT CASE WHEN EXISTS (
+  SELECT 1 FROM profile_customization pc WHERE pc.user_id = $1::uuid AND (
+    COALESCE(pc.username_css, '') <> '' OR COALESCE(pc.background_url, '') <> '' OR
+    COALESCE(pc.custom_css, '') <> '' OR COALESCE(pc.profile_badge_css, '') <> '' OR
+    COALESCE(pc.theme_tokens::text, 'null') NOT IN ('null', '{}')
+  )
+) THEN 1 ELSE 0 END`,
+	"b_featured": `SELECT CASE WHEN EXISTS (
+  SELECT 1 FROM profile_customization pc WHERE pc.user_id = $1::uuid AND COALESCE(pc.featured_badge, '') <> ''
+) THEN 1 ELSE 0 END`,
+	"b_badge_count": `SELECT (
+  COALESCE((SELECT SUM(ua.current_level)::int FROM user_achievements ua
+    JOIN achievements a ON a.id = ua.achievement_id
+    WHERE ua.user_id = $1 AND a.profile_badge AND a.kind = 'milestone'), 0)
+  + COALESCE((SELECT COUNT(*)::int FROM user_awards WHERE user_id = $1 AND revoked_at IS NULL), 0)
+)`,
+	"b_first_thread": `SELECT COUNT(*)::int FROM threads t WHERE t.user_id = $1`,
+	"b_threads_100":  `SELECT COUNT(*)::int FROM threads t WHERE t.user_id = $1`,
+	"b_comments_1000": `SELECT (
+  (SELECT COUNT(*)::int FROM posts p WHERE p.user_id = $1)
+  + (SELECT COUNT(*)::int FROM profile_wall_post_comments wc WHERE wc.user_id = $1)
+)`,
+	"b_likes_given_1000": `SELECT (
+  (SELECT COUNT(*)::int FROM post_likes pl WHERE pl.user_id = $1)
+  + (SELECT COUNT(*)::int FROM thread_likes tl WHERE tl.user_id = $1)
+  + (SELECT COUNT(*)::int FROM profile_wall_post_likes wl WHERE wl.user_id = $1)
+  + (SELECT COUNT(*)::int FROM profile_wall_comment_likes cl WHERE cl.user_id = $1)
+)`,
+	"b_likes_received_1000": `SELECT (
+  (SELECT COUNT(*)::int FROM post_likes pl JOIN posts po ON po.id = pl.post_id WHERE po.user_id = $1)
+  + (SELECT COUNT(*)::int FROM thread_likes tl JOIN threads th ON th.id = tl.thread_id WHERE th.user_id = $1)
+  + (SELECT COUNT(*)::int FROM profile_wall_post_likes wl JOIN profile_wall_posts wp ON wp.id = wl.post_id WHERE wp.author_id = $1)
+  + (SELECT COUNT(*)::int FROM profile_wall_comment_likes cl JOIN profile_wall_post_comments wc ON wc.id = cl.comment_id WHERE wc.user_id = $1)
+)`,
+	"b_media_100": `SELECT (
+  (SELECT COUNT(*)::int FROM threads t WHERE t.user_id = $1 AND COALESCE(t.attachments::text, '') NOT IN ('', 'null', '[]'))
+  + (SELECT COUNT(*)::int FROM posts p WHERE p.user_id = $1 AND COALESCE(p.attachments::text, '') NOT IN ('', 'null', '[]'))
+  + (SELECT COUNT(*)::int FROM profile_wall_posts w WHERE w.author_id = $1 AND (COALESCE(w.image_url, '') <> '' OR COALESCE(w.attachments::text, '') NOT IN ('', 'null', '[]')))
+)`,
+	"b_wall_posts_500": `SELECT COUNT(*)::int FROM profile_wall_posts w WHERE w.author_id = $1`,
+	"b_friends_10": `SELECT COUNT(*)::int FROM subscriptions s1 WHERE s1.subscriber_id = $1
+  AND EXISTS (SELECT 1 FROM subscriptions s2 WHERE s2.subscriber_id = s1.target_id AND s2.target_id = $1)`,
+	"b_followers_100":  `SELECT COUNT(*)::int FROM subscriptions s WHERE s.target_id = $1`,
+	"b_subs_joined_20": `SELECT COUNT(*)::int FROM gomosub_memberships gm WHERE gm.user_id = $1`,
+	"b_sub_created":    `SELECT COUNT(*)::int FROM boards b WHERE b.owner_id = $1::uuid AND COALESCE(b.is_gomosub, FALSE)`,
+	"b_streak_30": `SELECT CASE WHEN (SELECT MAX(visit_date) FROM user_daily_visits WHERE user_id = $1) >= CURRENT_DATE - 1 THEN COALESCE((
+  SELECT COUNT(*)::int FROM (
+    SELECT visit_date, ROW_NUMBER() OVER (ORDER BY visit_date DESC) AS rn
+    FROM user_daily_visits WHERE user_id = $1
+  ) t
+  WHERE t.visit_date = ((SELECT MAX(visit_date) FROM user_daily_visits WHERE user_id = $1) - ((t.rn - 1) || ' days')::interval)::date
+), 0) ELSE 0 END`,
+	"b_grass": `SELECT CASE WHEN EXISTS (
+  SELECT 1 FROM (
+    SELECT visit_date, LAG(visit_date) OVER (ORDER BY visit_date) AS prev
+    FROM user_daily_visits WHERE user_id = $1
+  ) t WHERE t.prev IS NOT NULL AND (t.visit_date - t.prev) >= 3
+) THEN 1 ELSE 0 END`,
+	"b_night_watch": `SELECT CASE WHEN EXISTS (
+  SELECT 1 FROM threads t WHERE t.user_id = $1 AND EXTRACT(HOUR FROM t.created_at) BETWEEN 3 AND 4
+  UNION ALL
+  SELECT 1 FROM posts p WHERE p.user_id = $1 AND EXTRACT(HOUR FROM p.created_at) BETWEEN 3 AND 4
+  UNION ALL
+  SELECT 1 FROM profile_wall_posts w WHERE w.author_id = $1 AND EXTRACT(HOUR FROM w.created_at) BETWEEN 3 AND 4
+  UNION ALL
+  SELECT 1 FROM profile_wall_post_comments wc WHERE wc.user_id = $1 AND EXTRACT(HOUR FROM wc.created_at) BETWEEN 3 AND 4
+) THEN 1 ELSE 0 END`,
+	"b_anon_gift": `SELECT CASE WHEN EXISTS (
+  SELECT 1 FROM user_gifts WHERE sender_id = $1 AND is_anonymous = TRUE
+) THEN 1 ELSE 0 END`,
 }
 
 // firstStepsQuests lists the 9 onboarding quests the meta quest counts.

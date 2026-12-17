@@ -21,6 +21,8 @@ interface ProcessedContentProps {
   postAuthorPublicId?: number | null;
   authorUsername?: string;
   showHiddenIndicators?: boolean; // Whether to show indicators for hidden parts
+  /** Default alignment for paragraphs without an explicit textAlign attr (profile bio: center). */
+  defaultTextAlign?: "left" | "center" | "right";
 }
 
 export const ProcessedContent = ({
@@ -34,7 +36,8 @@ export const ProcessedContent = ({
   postAuthorId,
   postAuthorPublicId,
   authorUsername,
-  showHiddenIndicators = true
+  showHiddenIndicators = true,
+  defaultTextAlign,
 }: ProcessedContentProps) => {
   const [visibilityResult, setVisibilityResult] = useState<VisibilityResult | null>(null);
   // No fake loading phase: the common post (no visibility tags) renders its
@@ -122,7 +125,7 @@ export const ProcessedContent = ({
 
   const renderContent = (text: string) => {
     if (contentJson) {
-      const richResult = <RichContentRenderer contentJson={contentJson} />;
+      const richResult = <RichContentRenderer contentJson={contentJson} defaultTextAlign={defaultTextAlign} />;
       if (richResult) return richResult;
     }
 
@@ -309,10 +312,17 @@ export const ProcessedContent = ({
     }
     // No hidden reason and empty plain text — try rich content rendering
     if (contentJson) {
-      return <RichContentRenderer contentJson={contentJson} />;
+      return <RichContentRenderer contentJson={contentJson} defaultTextAlign={defaultTextAlign} />;
     }
     if (content.trim()) {
-      return <div className="whitespace-pre-wrap text-sm sm:text-base break-words">{renderContent(content)}</div>;
+      return (
+        <div
+          className="whitespace-pre-wrap text-sm sm:text-base break-words"
+          style={defaultTextAlign && defaultTextAlign !== "left" ? { textAlign: defaultTextAlign } : undefined}
+        >
+          {renderContent(content)}
+        </div>
+      );
     }
     return <span className="text-muted-foreground italic">Пустой комментарий</span>;
   }

@@ -9,6 +9,8 @@ export interface Profile {
   nickname_emoji_id?: string | null;
   bio: string | null;
   bio_json?: unknown;
+  bio_attachments?: unknown;
+  flair?: string | null;
   is_anonymous: boolean;
   /** Official notification account: no DMs, read-only thread. */
   is_service?: boolean;
@@ -56,6 +58,7 @@ export interface ProfilePrivacyData {
   show_online_status?: boolean;
   show_profile_wall?: boolean;
   allow_wall_posts_from_others?: boolean;
+  wall_posts_policy?: "everyone" | "friends" | "nobody";
   show_threads_tab?: boolean;
   show_profile_stats?: boolean;
   show_detailed_stats?: boolean;
