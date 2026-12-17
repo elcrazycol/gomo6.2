@@ -129,8 +129,6 @@ const FeedObservedRow = ({
   );
 };
 
-const INITIAL_CASCADE_LIMIT = 3;
-
 /**
  * Unified personalized feed (threads + wall posts).
  *
@@ -445,11 +443,11 @@ export const ThreadFeed = ({
         ) : (
           <PostStream>
             {rows.map((row, index) => {
-              const cascade = runInitialCascade && index < INITIAL_CASCADE_LIMIT;
+              const cascade = runInitialCascade;
               const rowProps = {
                 "data-motion": cascade ? "cascade-row" : undefined,
                 className: cascade ? "stream-cascade-row" : undefined,
-                style: cascade ? { animationDelay: `${index * 55}ms` } : undefined,
+                style: cascade ? { animationDelay: `${Math.min(index, 8) * 45}ms` } : undefined,
               };
               const observed = (
                 <FeedObservedRow
