@@ -9,11 +9,13 @@ import (
 	"time"
 )
 
-// ActiveDays is the window that defines the "active" base for rarity: a user
-// counts toward the denominator if they visited within this many days. Rarity is
-// therefore "share of the living audience", not of every dead account ever.
-const ActiveDays = 90
-
+// Rarity is the share of real (non-service) registered accounts that own a
+// badge level — not just the handful of accounts with a recent visit row
+// (visits are only recorded on a couple of pages, so an "active" denominator
+// made a badge owned by every tracked user show as 100% even though other
+// accounts on the site did not own it). System/service accounts (AutoGuy,
+// COALESCE(is_service,false)) are excluded from both numerator and denominator.
+//
 // TenureMaxLevel covers up to 30 years on the site (level 1 = half a year,
 // level n>=2 = n-1 years). Tenure is the only unbounded series, so the rarity
 // worker enumerates its levels up to this horizon.
@@ -39,8 +41,8 @@ func (e *Engine) RarityLoop(ctx context.Context, every time.Duration) {
 	}
 }
 
-// RecomputeRarity computes, for every catalog row, the share of active users who
-// own each level, and stores it as a JSON map {level: percent} in
+// RecomputeRarity computes, for every catalog row, the share of real accounts
+// who own each level, and stores it as a JSON map {level: percent} in
 // achievements.rarity. The frontend shows the number as-is.
 func (e *Engine) RecomputeRarity(ctx context.Context) error {
 	if e.db == nil {
@@ -51,17 +53,17 @@ func (e *Engine) RecomputeRarity(ctx context.Context) error {
 		return fmt.Errorf("achievements: rarity base: %w", err)
 	}
 
-	// Milestone holders by current level (only among active users).
+	// Milestone holders by current level (real accounts only).
 	milestoneCounts, err := e.rarityMilestoneCounts(ctx)
 	if err != nil {
 		return err
 	}
-	// Hand-granted award holders (active, not revoked).
+	// Hand-granted award holders (active grant, real accounts only).
 	awardCounts, err := e.rarityAwardCounts(ctx)
 	if err != nil {
 		return err
 	}
-	// Tenure holders per level (active users older than each boundary).
+	// Tenure holders per level (real accounts older than each boundary).
 	tenureCounts, err := e.rarityTenureCounts(ctx)
 	if err != nil {
 		return err
@@ -125,40 +127,35 @@ FROM achievements`)
 		}
 	}
 
-	e.logf("rarity: recomputed for %d group(s), base=%d active user(s)", len(entries), base)
+	e.logf("rarity: recomputed for %d group(s), base=%d user(s)", len(entries), base)
 	return nil
 }
 
-// rarityBase returns the number of active users (visited within ActiveDays).
-// Falls back to the total user count so the denominator is never zero.
+// rarityBase returns the number of real (non-service) registered accounts.
+// Falls back to 1 so the denominator is never zero.
 func (e *Engine) rarityBase(ctx context.Context) (int, error) {
 	var base int
 	if err := e.db.QueryRowContext(ctx, `
-SELECT COUNT(DISTINCT user_id)::int FROM user_daily_visits
-WHERE visit_date >= CURRENT_DATE - $1::int`, ActiveDays).Scan(&base); err != nil {
+SELECT COUNT(*)::int FROM users WHERE COALESCE(is_service, false) = false`).Scan(&base); err != nil {
 		return 0, err
 	}
-	if base == 0 {
-		_ = e.db.QueryRowContext(ctx, `SELECT COUNT(*)::int FROM users`).Scan(&base)
-	}
-	if base == 0 {
+	if base <= 0 {
 		base = 1
 	}
 	return base, nil
 }
 
 // rarityMilestoneCounts returns, per group_key, a map current_level → owners
-// (active users only).
+// (real accounts only).
 func (e *Engine) rarityMilestoneCounts(ctx context.Context) (map[string]map[int]int, error) {
 	rows, err := e.db.QueryContext(ctx, `
 SELECT a.group_key, ua.current_level, COUNT(DISTINCT ua.user_id)::int
 FROM user_achievements ua
 JOIN achievements a ON a.id = ua.achievement_id
+JOIN users u ON u.id = ua.user_id
 WHERE ua.current_level > 0
-  AND ua.user_id IN (
-    SELECT user_id FROM user_daily_visits WHERE visit_date >= CURRENT_DATE - $1::int
-  )
-GROUP BY a.group_key, ua.current_level`, ActiveDays)
+  AND COALESCE(u.is_service, false) = false
+GROUP BY a.group_key, ua.current_level`)
 	if err != nil {
 		return nil, fmt.Errorf("achievements: rarity milestones: %w", err)
 	}
@@ -178,16 +175,15 @@ GROUP BY a.group_key, ua.current_level`, ActiveDays)
 	return out, rows.Err()
 }
 
-// rarityAwardCounts returns owners per award_key (active users, active grants).
+// rarityAwardCounts returns owners per award_key (real accounts, active grants).
 func (e *Engine) rarityAwardCounts(ctx context.Context) (map[string]int, error) {
 	rows, err := e.db.QueryContext(ctx, `
 SELECT ua.award_key, COUNT(DISTINCT ua.user_id)::int
 FROM user_awards ua
+JOIN users u ON u.id = ua.user_id
 WHERE ua.revoked_at IS NULL
-  AND ua.user_id IN (
-    SELECT user_id FROM user_daily_visits WHERE visit_date >= CURRENT_DATE - $1::int
-  )
-GROUP BY ua.award_key`, ActiveDays)
+  AND COALESCE(u.is_service, false) = false
+GROUP BY ua.award_key`)
 	if err != nil {
 		return nil, fmt.Errorf("achievements: rarity awards: %w", err)
 	}
@@ -204,18 +200,16 @@ GROUP BY ua.award_key`, ActiveDays)
 	return out, rows.Err()
 }
 
-// rarityTenureCounts returns, per tenure level, the number of active users whose
-// account is old enough: level 1 = half a year, level n>=2 = n-1 years.
+// rarityTenureCounts returns, per tenure level, the number of real accounts
+// whose account is old enough: level 1 = half a year, level n>=2 = n-1 years.
 func (e *Engine) rarityTenureCounts(ctx context.Context) (map[int]int, error) {
 	rows, err := e.db.QueryContext(ctx, `
 SELECT g.n, COUNT(u.id)::int
-FROM generate_series(1, $2::int) AS g(n)
+FROM generate_series(1, $1::int) AS g(n)
 LEFT JOIN users u
-  ON u.created_at <= NOW() - make_interval(days => CASE WHEN g.n = 1 THEN 183 ELSE (g.n - 1) * 365 END)
- AND u.id IN (
-   SELECT user_id FROM user_daily_visits WHERE visit_date >= CURRENT_DATE - $1::int
- )
-GROUP BY g.n`, ActiveDays, TenureMaxLevel)
+  ON COALESCE(u.is_service, false) = false
+ AND u.created_at <= NOW() - make_interval(days => CASE WHEN g.n = 1 THEN 183 ELSE (g.n - 1) * 365 END)
+GROUP BY g.n`, TenureMaxLevel)
 	if err != nil {
 		return nil, fmt.Errorf("achievements: rarity tenure: %w", err)
 	}
