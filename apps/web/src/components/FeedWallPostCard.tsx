@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Forward, LayoutGrid } from "lucide-react";
+import { Forward } from "lucide-react";
 import { toast } from "sonner";
 
 import { ProcessedContent } from "@/components/ProcessedContent";
@@ -17,7 +17,6 @@ import {
   PostCardShell,
   PostCardHeader,
   PostCardActions,
-  PostSourceChip,
 } from "@/components/post/PostCardChrome";
 
 import { pauseAllInlineMedia } from "@/utils/mediaPlayback";
@@ -117,7 +116,6 @@ export const FeedWallPostCard = ({
         isAnonymous={post.author.is_anonymous}
         avatarUrl={post.author.avatar_url}
         createdAt={post.created_at}
-        chips={<PostSourceChip icon={<LayoutGrid className="shrink-0 text-primary" />} label="Стена" />}
         trailing={
           currentUserId ? (
             <PostActionsMenu
