@@ -34,7 +34,7 @@ import type { AvatarDragHandlers, Profile } from "./types";
 // Heavy interaction-only component — split into a separate chunk so the
 // profile page's initial JS is small on mobile. Loaded on first use (edit
 // mode) instead of on every visit.
-const EmojiPicker = lazy(() => import("@/components/EmojiPicker").then((m) => ({ default: m.EmojiPicker })));
+const EmojiPanel = lazy(() => import("@/components/emoji/EmojiPanel").then((m) => ({ default: m.EmojiPanel })));
 
 export interface ProfileHeaderProps {
   profile: Profile;
@@ -375,8 +375,9 @@ export function ProfileHeader({
       />
       {/* The emoji is the control itself — no button, no plate. */}
       <Suspense fallback={null}>
-        <EmojiPicker
+        <EmojiPanel
           closeOnSelect
+          title={t("profile.chooseEmoji")}
           triggerClassName="inline-flex shrink-0 self-center"
           triggerAriaLabel={nicknameEmojiId ? t("profile.changeEmoji") : t("profile.chooseEmoji")}
           onEmojiSelect={(selection) => {
@@ -398,7 +399,7 @@ export function ProfileHeader({
               <Smile className="h-[0.82em] w-[0.82em] text-muted-foreground/50" />
             )}
           </span>
-        </EmojiPicker>
+        </EmojiPanel>
       </Suspense>
     </div>
   ) : (

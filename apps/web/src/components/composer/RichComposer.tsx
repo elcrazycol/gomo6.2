@@ -22,7 +22,7 @@ import { InkBar, InkButton, glassGhostButtonClass } from "@/components/ui/ink-ba
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { EmojiPicker } from "@/components/EmojiPicker";
+import { EmojiPanel } from "@/components/emoji/EmojiPanel";
 import { GomoRichEditor, Toolbar, type GomoRichEditorHandle } from "@/components/GomoRichEditor";
 import { PublishButton } from "@/components/PublishButton";
 import { getPublishButtonStyle } from "@/lib/publishButtonStyle";
@@ -687,7 +687,7 @@ export const RichComposer = ({
       if (root?.contains(target)) return;
       if (
         target.closest(
-          '[data-radix-popper-content-wrapper], [role="dialog"], [data-testid="emoji-keyboard-panel"], [data-testid="emoji-picker-popover"]',
+          '[data-radix-popper-content-wrapper], [role="dialog"], [data-testid="emoji-keyboard-panel"], [data-testid="emoji-picker-popover"], [data-testid="emoji-panel-overlay"]',
         )
       ) {
         return;
@@ -755,6 +755,19 @@ export const RichComposer = ({
     ],
     [],
   );
+
+  // The overlay emoji panel blurs the editor so the keyboard closes; when it
+  // closes, restore the ProseMirror focus through tiptap (keeps the caret and
+  // brings the keyboard back) if the editor was the focus owner.
+  const restoreComposerFocus = useCallback((target: HTMLElement | null) => {
+    const handle = editorRef.current;
+    const dom = handle?.getEditor?.()?.view?.dom;
+    if (target && dom && (target === dom || dom.contains(target))) {
+      handle?.focus();
+      return true;
+    }
+    return false;
+  }, []);
 
   const imageAttachments = useMemo(() => attachments.filter((att) => att.type === "image"), [attachments]);
   const imageGallery: LightboxItem[] = useMemo(
@@ -1343,16 +1356,21 @@ export const RichComposer = ({
             data-testid="inline-media-file-input"
             onChange={handleFiles}
           />
-          <EmojiPicker
+          <EmojiPanel
             onEmojiSelect={(data) => {
-              editorRef.current?.focus();
-              editorRef.current?.insertEmoji(data);
+              // The panel owns the screen and the editor is intentionally
+              // blurred: insert at the saved caret without refocusing.
+              editorRef.current?.insertEmoji(data, { focus: false });
             }}
+            onUnicodeEmojiSelect={(emoji) => {
+              editorRef.current?.insertText(emoji, { focus: false });
+            }}
+            onRestoreFocus={restoreComposerFocus}
           >
             <InkButton title="Эмодзи">
               <Smile className="h-5 w-5" />
             </InkButton>
-          </EmojiPicker>
+          </EmojiPanel>
           <InkButton
             title="Команды (/)"
             aria-label="Открыть меню команд"

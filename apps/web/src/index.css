@@ -438,6 +438,34 @@ html.kb-open body {
   to { transform: translateY(100%); }
 }
 
+/* Overlay emoji panel (components/emoji/EmojiPanel.tsx). Only transform and
+   opacity animate — no layout writes, so it cannot fight the soft keyboard. */
+@keyframes emoji-panel-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes emoji-panel-sheet-in {
+  from { opacity: 0; transform: translateY(22px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.emoji-panel-backdrop-in {
+  animation: emoji-panel-fade-in 140ms ease-out both;
+}
+
+.emoji-panel-sheet-in {
+  animation: emoji-panel-sheet-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .emoji-panel-backdrop-in,
+  .emoji-panel-sheet-in {
+    animation: none;
+  }
+}
+
 /* Keyboard-aware bottom anchors: base offset + keyboard inset. */
 .kb-bottom-2 {
   bottom: calc(0.5rem + var(--kb-inset, 0px));

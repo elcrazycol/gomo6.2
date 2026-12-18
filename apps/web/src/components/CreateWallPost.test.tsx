@@ -9,6 +9,7 @@ import { toast } from "sonner";
 // hoisted, so shared spies must live in vi.hoisted).
 const editorSpies = vi.hoisted(() => ({
   insertEmojiOpts: [] as any[],
+  insertTextCalls: [] as any[],
   focusCalls: [] as boolean[],
 }));
 
@@ -50,7 +51,8 @@ vi.mock("@/components/GomoRichEditor", () => {
             focus: () => {
               editorSpies.focusCalls.push(true);
             },
-            insertText: (text: string) => {
+            insertText: (text: string, opts?: { focus?: boolean }) => {
+              editorSpies.insertTextCalls.push({ text, opts: opts ?? null });
               onChange?.({
                 json: contentJson || {},
                 text: (legacyContent || "") + text,
@@ -97,20 +99,20 @@ vi.mock("@/components/GomoRichEditor", () => {
   };
 });
 
-vi.mock("@/components/EmojiPicker", () => ({
-  EmojiPicker: ({ onEmojiSelect, children, onSwapToggle, swapOpen, onSwapClose }: any) => (
-    <div data-testid="emoji-picker" data-swap-open={swapOpen ? "true" : "false"}>
-      <button data-testid="swap-toggle" onClick={() => onSwapToggle?.()}>
-        swap
-      </button>
-      <button data-testid="swap-close" onClick={() => onSwapClose?.()}>
-        close-swap
+vi.mock("@/components/emoji/EmojiPanel", () => ({
+  EmojiPanel: ({ onEmojiSelect, onUnicodeEmojiSelect, children, onRestoreFocus }: any) => (
+    <div data-testid="emoji-panel">
+      <button data-testid="restore-focus" onClick={() => onRestoreFocus?.(document.activeElement)}>
+        restore
       </button>
       <button
         data-testid="insert-emoji"
         onClick={() => onEmojiSelect({ emojiId: "test-emoji-id", packId: "test-pack", url: "/test.webp", name: "test" })}
       >
         😀
+      </button>
+      <button data-testid="insert-unicode" onClick={() => onUnicodeEmojiSelect?.("🔥")}>
+        🔥
       </button>
       {children}
     </div>
@@ -226,6 +228,7 @@ describe("CreateWallPost", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     editorSpies.insertEmojiOpts.length = 0;
+    editorSpies.insertTextCalls.length = 0;
     editorSpies.focusCalls.length = 0;
     localStorage.clear();
   });
@@ -735,48 +738,32 @@ describe("CreateWallPost", () => {
     });
   });
 
-  it("opens the keyboard-swap panel on toggle and closes via onSwapClose", async () => {
+  it("inserts a custom emoji into the editor without refocusing (overlay panel keeps keyboard closed)", async () => {
     setupApiMocks();
     render(<Component {...defaultProps} />);
-
-    const picker = screen.getByTestId("emoji-picker");
-    expect(picker).toHaveAttribute("data-swap-open", "false");
-
-    await userEvent.click(screen.getByTestId("swap-toggle"));
-    expect(picker).toHaveAttribute("data-swap-open", "true");
-
-    await userEvent.click(screen.getByTestId("swap-close"));
-    expect(picker).toHaveAttribute("data-swap-open", "false");
-  });
-
-  it("inserts emoji WITHOUT refocusing while the swap panel is open", async () => {
-    setupApiMocks();
-    render(<Component {...defaultProps} />);
-
-    // Open the keyboard-replacement panel.
-    await userEvent.click(screen.getByTestId("swap-toggle"));
-    expect(screen.getByTestId("emoji-picker")).toHaveAttribute("data-swap-open", "true");
 
     await userEvent.click(screen.getByTestId("insert-emoji"));
 
     await waitFor(() => {
       expect(screen.getByTestId("rich-editor-textarea")).toHaveValue("[e:test-emoji-id]");
     });
-    // No focus() → keyboard stays hidden, caret preserved.
     expect(editorSpies.insertEmojiOpts).toEqual([{ focus: false }]);
     expect(editorSpies.focusCalls.length).toBe(0);
   });
 
-  it("refocuses the editor (keyboard returns) when the swap panel is toggled closed", async () => {
+  it("inserts a standard Unicode emoji without refocusing", async () => {
     setupApiMocks();
     render(<Component {...defaultProps} />);
 
-    await userEvent.click(screen.getByTestId("swap-toggle"));
-    await userEvent.click(screen.getByTestId("swap-toggle"));
+    await userEvent.click(screen.getByTestId("insert-unicode"));
 
-    expect(screen.getByTestId("emoji-picker")).toHaveAttribute("data-swap-open", "false");
-    expect(editorSpies.focusCalls.length).toBe(1);
+    await waitFor(() => {
+      expect(screen.getByTestId("rich-editor-textarea")).toHaveValue("🔥");
+    });
+    expect(editorSpies.insertTextCalls).toEqual([{ text: "🔥", opts: { focus: false } }]);
+    expect(editorSpies.focusCalls.length).toBe(0);
   });
+
 
   describe("drag & drop", () => {
     it("shows the drop hint while a file drag hovers the composer", () => {

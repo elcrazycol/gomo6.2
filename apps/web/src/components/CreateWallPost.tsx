@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "@/integrations/api/compat";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { EmojiPicker } from "@/components/EmojiPicker";
+import { EmojiPanel } from "@/components/emoji/EmojiPanel";
 import { GomoRichEditor, type GomoRichEditorHandle } from "@/components/GomoRichEditor";
 import { RichContentRenderer } from "@/components/RichContentRenderer";
 import { PublishButton } from "@/components/PublishButton";
@@ -17,8 +17,6 @@ import {
   type AttachmentUploadPhase,
 } from "@/utils/mediaUpload";
 import { storageUrl } from "@/utils/storage";
-import { useEmojiKeyboardSwap } from "@/hooks/useEmojiKeyboardSwap";
-import { getMobileKeyboardState, isEditableElement } from "@/lib/mobileKeyboard";
 import { useFileDrop } from "@/hooks/useFileDrop";
 import { EMPTY_EDITOR_STATE } from "@/utils/contentConverter";
 import type { WallPost } from "@/utils/wallNormalizers";
@@ -125,16 +123,9 @@ export const CreateWallPost = ({
   onBeforeCreate,
 }: CreateWallPostProps) => {
   const editorRef = useRef<GomoRichEditorHandle>(null);
-  const emojiButtonRef = useRef<HTMLButtonElement>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const composerRootRef = useRef<HTMLDivElement | null>(null);
   const draftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const emojiSheetSlotRef = useRef(0);
-  const emojiSheetHeightRef = useRef(0);
-
-  // Touch: the emoji trigger swaps the soft keyboard for the panel (same
-  // height, same slide) and back — see useEmojiKeyboardSwap.
-  const emojiSwap = useEmojiKeyboardSwap(editorRef);
 
   const [content, setContent] = useState(editingPost?.content || "");
   const [contentJson, setContentJson] = useState<unknown>(editingPost?.content_json || null);
@@ -198,7 +189,13 @@ export const CreateWallPost = ({
       const target = e.target as HTMLElement | null;
       if (!target) return;
       if (root?.contains(target)) return;
-      if (target.closest('[data-testid="emoji-keyboard-panel"], [data-testid="emoji-picker-popover"]')) return;
+      if (
+        target.closest(
+          '[data-testid="emoji-keyboard-panel"], [data-testid="emoji-picker-popover"], [data-testid="emoji-panel-overlay"]',
+        )
+      ) {
+        return;
+      }
       e.preventDefault();
     };
     document.addEventListener("touchmove", onTouchMove, { passive: false, capture: true });
@@ -248,104 +245,18 @@ export const CreateWallPost = ({
     };
   }, [isEditing, draftKey, content, contentJson, attachments]);
 
-  // Escape closes the composer — unless the emoji panel is up, where Escape
-  // belongs to the panel (closes it, keyboard back).
+  // Escape closes the composer. The emoji panel's own capture-phase handler
+  // stops propagation while it is open, so Escape closes the panel first.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !emojiSwap.open) {
+      if (e.key === "Escape") {
         e.preventDefault();
         close();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [close, emojiSwap.open]);
-
-  // Emoji panel ↔ keyboard: freeze the composer to a fixed top-anchored height
-  // for the duration of the swap (the old keyboard's top edge), instead of
-  // chasing the keyboard's animated bottom offset. While the OS keyboard
-  // slides away/up the composer and its toolbar simply stay put; releasing the
-  // inline geometry once the keyboard has climbed back gives the exact same
-  // height naturally, so there is no jump and no per-frame JS.
-  useLayoutEffect(() => {
-    const root = composerRootRef.current;
-    if (!root) return;
-    if (emojiSwap.open) {
-      const anchor = emojiSwap.anchorTop ?? emojiSwap.height;
-      const sheetHeight = Math.max(0, Math.round(anchor - root.getBoundingClientRect().top));
-      // Cold open (keyboard was already closed): glide the height in sync with
-      // the panel's slide-up. The forced layout read activates the transition
-      // before the value changes.
-      let clearColdTimer: number | null = null;
-      if (emojiSheetSlotRef.current === 0 && !emojiSwap.handover) {
-        root.style.transition = "height 240ms cubic-bezier(0.22, 1, 0.36, 1)";
-        void root.offsetHeight;
-        clearColdTimer = window.setTimeout(() => {
-          root.style.removeProperty("transition");
-        }, 280);
-      } else {
-        root.style.removeProperty("transition");
-      }
-      emojiSheetSlotRef.current = emojiSwap.height;
-      emojiSheetHeightRef.current = sheetHeight;
-      root.style.bottom = "auto";
-      root.style.height = `${sheetHeight}px`;
-      return () => {
-        if (clearColdTimer !== null) window.clearTimeout(clearColdTimer);
-      };
-    }
-
-    const held = emojiSheetSlotRef.current;
-    if (held === 0) return;
-    let released = false;
-    let releaseTimer: number | null = null;
-    const release = (animate: boolean) => {
-      if (released) return;
-      released = true;
-      emojiSheetSlotRef.current = 0;
-      if (animate) {
-        const kb = getMobileKeyboardState();
-        const top = root.getBoundingClientRect().top;
-        const target = Math.max(
-          emojiSheetHeightRef.current,
-          Math.round(window.innerHeight - kb.keyboardInset - top),
-        );
-        root.style.transition = "height 220ms cubic-bezier(0.22, 1, 0.36, 1)";
-        void root.offsetHeight;
-        root.style.height = `${target}px`;
-        releaseTimer = window.setTimeout(() => {
-          root.style.removeProperty("transition");
-          root.style.removeProperty("bottom");
-          root.style.removeProperty("height");
-        }, 240);
-      } else {
-        root.style.removeProperty("transition");
-        root.style.removeProperty("bottom");
-        root.style.removeProperty("height");
-      }
-    };
-    const keyboardReturning = isEditableElement(document.activeElement);
-    if (!keyboardReturning) {
-      release(true);
-      return;
-    }
-    let raf = 0;
-    const poll = () => {
-      const kb = getMobileKeyboardState();
-      if (Math.max(kb.keyboardInset, kb.keyboardHeight) >= held - 4) {
-        release(false);
-        return;
-      }
-      raf = requestAnimationFrame(poll);
-    };
-    raf = requestAnimationFrame(poll);
-    const timer = window.setTimeout(() => release(false), 1200);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.clearTimeout(timer);
-      if (releaseTimer !== null) window.clearTimeout(releaseTimer);
-    };
-  }, [emojiSwap.open, emojiSwap.height, emojiSwap.anchorTop, emojiSwap.handover]);
+  }, [close]);
 
   const imageAttachments = useMemo(
     () => attachments.filter((att) => att.type === "image"),
@@ -353,16 +264,20 @@ export const CreateWallPost = ({
   );
 
   const handleEmojiSelect = (data: { emojiId: string; packId: string; url: string; name: string }) => {
-    if (emojiSwap.open) {
-      // Panel replaced the keyboard: insert at the saved caret WITHOUT
-      // refocusing, so the keyboard stays hidden and the user can keep
-      // adding emojis. ProseMirror preserves the selection across the blur.
-      editorRef.current?.insertEmoji(data, { focus: false });
-    } else {
-      editorRef.current?.focus();
-      editorRef.current?.insertEmoji(data);
-    }
+    // The overlay panel blurs the editor: insert at the saved caret WITHOUT
+    // refocusing so the keyboard stays hidden while the panel is open.
+    editorRef.current?.insertEmoji(data, { focus: false });
   };
+
+  const restoreComposerFocus = useCallback((target: HTMLElement | null) => {
+    const handle = editorRef.current;
+    const dom = handle?.getEditor?.()?.view?.dom;
+    if (target && dom && (target === dom || dom.contains(target))) {
+      handle?.focus();
+      return true;
+    }
+    return false;
+  }, []);
 
   // Shared upload path for the paperclip button and drag & drop — goes to the
   // private, authorization-gated "wall" bucket. Picked files show up in the
@@ -779,20 +694,14 @@ export const CreateWallPost = ({
 
         {/* Toolbar */}
         <div className="px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom,0px))] md:pb-1.5 border-t border-border/60 flex items-center gap-0.5 shrink-0">
-          <EmojiPicker
+          <EmojiPanel
             onEmojiSelect={handleEmojiSelect}
-            triggerRef={emojiButtonRef}
-            keyboardSwap
-            swapOpen={emojiSwap.open}
-            swapHeight={emojiSwap.height}
-            swapAnchorTop={emojiSwap.anchorTop}
-            swapHandover={emojiSwap.handover}
-            swapClosingToKeyboard={emojiSwap.closingToKeyboard}
-            onSwapToggle={emojiSwap.toggle}
-            onSwapClose={() => emojiSwap.closePanel(false)}
+            onUnicodeEmojiSelect={(emoji) => {
+              editorRef.current?.insertText(emoji, { focus: false });
+            }}
+            onRestoreFocus={restoreComposerFocus}
           >
             <Button
-              ref={emojiButtonRef}
               type="button"
               variant="ghost"
               size="icon"
@@ -801,7 +710,7 @@ export const CreateWallPost = ({
             >
               <Smile className="h-5 w-5" />
             </Button>
-          </EmojiPicker>
+          </EmojiPanel>
           <Button
             type="button"
             variant="ghost"

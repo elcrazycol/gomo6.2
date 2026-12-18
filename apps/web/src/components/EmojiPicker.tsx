@@ -153,6 +153,12 @@ export const EmojiPicker = ({
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const [recent, setRecent] = useState<RecentEmoji[]>(() => getRecentEmojis());
+  // The messenger picker inserts custom emoji nodes only; Unicode picks from
+  // the overlay panel share the history store but are skipped here.
+  const recentCustom = useMemo(
+    () => recent.filter((emoji) => emoji.kind !== 'unicode'),
+    [recent],
+  );
   const [activeTabId, setActiveTabId] = useState('');
 
   // Keep open pickers in sync when another one records an emoji.
@@ -286,8 +292,8 @@ export const EmojiPicker = ({
 
   const tabs = useMemo<PickerTab[]>(() => {
     const list: PickerTab[] = [];
-    if (recent.length > 0) {
-      list.push({ id: 'recent', kind: 'recent', title: 'Недавние', count: recent.length });
+    if (recentCustom.length > 0) {
+      list.push({ id: 'recent', kind: 'recent', title: 'Недавние', count: recentCustom.length });
     }
     for (const pack of availablePacks) {
       list.push({
@@ -299,7 +305,7 @@ export const EmojiPicker = ({
       });
     }
     return list;
-  }, [recent, availablePacks]);
+  }, [recentCustom, availablePacks]);
 
   // Keep the active tab valid as packs stream in / history changes. Once a tab
   // is selected it stays selected even when history appears after a pick.
@@ -307,9 +313,9 @@ export const EmojiPicker = ({
     if (tabs.length === 0) return;
     setActiveTabId((prev) => {
       if (prev && tabs.some((tab) => tab.id === prev)) return prev;
-      return recent.length > 0 ? 'recent' : tabs[0].id;
+      return recentCustom.length > 0 ? 'recent' : tabs[0].id;
     });
-  }, [tabs, recent.length]);
+  }, [tabs, recentCustom.length]);
 
   const activeTab = useMemo(
     () => tabs.find((tab) => tab.id === activeTabId) ?? tabs[0],
@@ -318,13 +324,13 @@ export const EmojiPicker = ({
 
   const activeRecentItems = useMemo(
     () =>
-      recent.map((emoji) => ({
+      recentCustom.map((emoji) => ({
         key: emoji.emojiId,
         url: emoji.url,
         name: emoji.name,
         title: emoji.name,
       })),
-    [recent]
+    [recentCustom]
   );
 
   const activePackItems = useMemo(
@@ -367,10 +373,10 @@ export const EmojiPicker = ({
 
   const handleRecentPick = useCallback(
     (emojiId: string) => {
-      const emoji = recent.find((item) => item.emojiId === emojiId);
+      const emoji = recentCustom.find((item) => item.emojiId === emojiId);
       if (emoji) pickRecent(emoji);
     },
-    [recent, pickRecent]
+    [recentCustom, pickRecent]
   );
 
   const handlePackPick = useCallback(

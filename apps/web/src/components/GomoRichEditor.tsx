@@ -72,7 +72,10 @@ interface GomoRichEditorProps {
 
 export interface GomoRichEditorHandle {
   focus: () => void;
-  insertText: (text: string) => void;
+  /** Insert plain text (e.g. a Unicode emoji). `focus: false` keeps the
+      current selection and does NOT summon the soft keyboard — used by the
+      overlay emoji panel while the editor stays blurred. */
+  insertText: (text: string, opts?: { focus?: boolean }) => void;
   /** Wipe the editor content synchronously (used to clear the composer in the
       same tick as send, instead of waiting for the parent's async round-trip). */
   clear: () => void;
@@ -640,8 +643,12 @@ export const GomoRichEditor = forwardRef<GomoRichEditorHandle, GomoRichEditorPro
         }
       });
     },
-    insertText: (text: string) => {
-      editor?.chain().focus().insertContent(text).run();
+    insertText: (text: string, opts) => {
+      if (opts?.focus === false) {
+        editor?.chain().insertContent(text).run();
+      } else {
+        editor?.chain().focus().insertContent(text).run();
+      }
     },
     clear: () => {
       // Emits an update, so the parent's draft lands on "" in the same tick.

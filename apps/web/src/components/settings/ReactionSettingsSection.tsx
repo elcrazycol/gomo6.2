@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
  * by any of the viewer's custom emojis.
  *
  * Both "pick" affordances open the same panel the messenger composer uses
- * (`CustomEmojiPicker` → `EmojiPicker`), so packs, recents and gestures are
+ * (`CustomEmojiPicker` → `EmojiPanel`), so packs, recents and gestures are
  * identical everywhere.
  */
 

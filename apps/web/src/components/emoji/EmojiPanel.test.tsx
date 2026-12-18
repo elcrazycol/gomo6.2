@@ -1,0 +1,237 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { addRecentEmoji, getRecentEmojis } from "@/lib/recentEmojis";
+import { EmojiPanel } from "./EmojiPanel";
+
+const mockPacks = [
+  {
+    id: "pack-1",
+    name: "Коты",
+    slug: "cats",
+    description: null,
+    icon_url: null,
+    author_id: "u1",
+    emoji_count: 2,
+    subscriber_count: 1,
+    is_public: true,
+    created_at: "",
+    updated_at: "",
+    emojis: [
+      { id: "e-1", pack_id: "pack-1", name: "fire", image_url: "fire.webp", is_animated: false, unicode_triggers: ["огонь"] },
+      { id: "e-2", pack_id: "pack-1", name: "cat", image_url: "cat.webp", is_animated: false, unicode_triggers: [] },
+    ],
+  },
+];
+
+vi.mock("@/contexts/EmojiDataContext", () => ({
+  useEmojiData: () => ({
+    subscribedPacks: mockPacks,
+    ownedPacks: [],
+    isLoading: false,
+  }),
+}));
+
+vi.mock("@/utils/storage", () => ({
+  storageUrl: (_bucket: string, key: string) => `https://cdn/${key}`,
+}));
+
+const renderPanel = (props: Partial<React.ComponentProps<typeof EmojiPanel>> = {}) => {
+  const onEmojiSelect = vi.fn();
+  const onUnicodeEmojiSelect = vi.fn();
+  const utils = render(
+    <MemoryRouter>
+      <EmojiPanel
+        onEmojiSelect={onEmojiSelect}
+        onUnicodeEmojiSelect={onUnicodeEmojiSelect}
+        {...props}
+      >
+        <span>Открыть эмодзи</span>
+      </EmojiPanel>
+    </MemoryRouter>,
+  );
+  return { ...utils, onEmojiSelect, onUnicodeEmojiSelect };
+};
+
+describe("EmojiPanel", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  it("opens an overlay dialog, blurs the focused editor and restores focus on close", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <textarea data-testid="editor" />
+        <EmojiPanel onEmojiSelect={vi.fn()}>
+          <button type="button">😀</button>
+        </EmojiPanel>
+      </MemoryRouter>,
+    );
+    const editor = screen.getByTestId("editor") as HTMLTextAreaElement;
+    editor.focus();
+    expect(document.activeElement).toBe(editor);
+
+    await user.click(screen.getByTestId("emoji-panel-trigger"));
+
+    expect(screen.getByTestId("emoji-panel")).toBeInTheDocument();
+    expect(editor).not.toHaveFocus();
+
+    await user.click(screen.getByRole("button", { name: "Закрыть" }));
+    expect(screen.queryByTestId("emoji-panel")).not.toBeInTheDocument();
+    expect(editor).toHaveFocus();
+  });
+
+  it("restores the editor even if the browser blurred it before the click landed", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <textarea data-testid="editor" />
+        <EmojiPanel onEmojiSelect={vi.fn()}>
+          <button type="button">😀</button>
+        </EmojiPanel>
+      </MemoryRouter>,
+    );
+    const editor = screen.getByTestId("editor") as HTMLTextAreaElement;
+    const trigger = screen.getByTestId("emoji-panel-trigger");
+    editor.focus();
+
+    // Touch tap can blur the editable before React's click handler runs.
+    fireEvent.pointerDown(trigger, { button: 0, pointerType: "touch" });
+    editor.blur();
+    await user.click(trigger);
+    expect(screen.getByTestId("emoji-panel")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Закрыть" }));
+    expect(editor).toHaveFocus();
+  });
+
+  it("lets a parent restore focus through its imperative handle", async () => {
+    const user = userEvent.setup();
+    const onRestoreFocus = vi.fn(() => true);
+    render(
+      <MemoryRouter>
+        <textarea data-testid="editor" />
+        <EmojiPanel onEmojiSelect={vi.fn()} onRestoreFocus={onRestoreFocus}>
+          <button type="button">😀</button>
+        </EmojiPanel>
+      </MemoryRouter>,
+    );
+    const editor = screen.getByTestId("editor");
+    editor.focus();
+
+    await user.click(screen.getByTestId("emoji-panel-trigger"));
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    expect(onRestoreFocus).toHaveBeenCalledWith(editor);
+    expect(screen.queryByTestId("emoji-panel")).not.toBeInTheDocument();
+  });
+
+  it("stops Escape from closing the surface underneath", async () => {
+    const user = userEvent.setup();
+    const onWindowKey = vi.fn();
+    window.addEventListener("keydown", onWindowKey);
+    renderPanel();
+    await user.click(screen.getByRole("button", { name: "Открыть эмодзи" }));
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    window.removeEventListener("keydown", onWindowKey);
+
+    expect(screen.queryByTestId("emoji-panel")).not.toBeInTheDocument();
+    expect(onWindowKey).not.toHaveBeenCalled();
+  });
+
+  it("closes on backdrop pointer down but not on clicks inside the sheet", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(screen.getByRole("button", { name: "Открыть эмодзи" }));
+
+    await user.click(screen.getByTestId("emoji-panel"));
+    expect(screen.getByTestId("emoji-panel")).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("emoji-panel-backdrop"));
+    expect(screen.queryByTestId("emoji-panel")).not.toBeInTheDocument();
+  });
+
+  it("picks custom emojis (keeping the panel open) and records history", async () => {
+    const user = userEvent.setup();
+    const { onEmojiSelect } = renderPanel();
+    await user.click(screen.getByRole("button", { name: "Открыть эмодзи" }));
+
+    // Default tab is the pack when no recents exist? Recents tab is active,
+    // so open the pack tab named after it.
+    await user.click(screen.getByRole("tab", { name: "Коты" }));
+    await user.click(screen.getByRole("button", { name: "fire" }));
+
+    expect(onEmojiSelect).toHaveBeenCalledWith({
+      emojiId: "e-1",
+      packId: "pack-1",
+      url: "https://cdn/fire.webp",
+      name: "fire",
+    });
+    expect(screen.getByTestId("emoji-panel")).toBeInTheDocument();
+    expect(getRecentEmojis()[0].emojiId).toBe("e-1");
+  });
+
+  it("shows standard Unicode categories and emits unicode picks", async () => {
+    const user = userEvent.setup();
+    const { onUnicodeEmojiSelect } = renderPanel();
+    await user.click(screen.getByRole("button", { name: "Открыть эмодзи" }));
+
+    await user.click(screen.getByRole("tab", { name: "Обычные" }));
+    expect(screen.getByRole("tab", { name: "Смайлы" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Жесты" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "улыбка" }));
+    expect(onUnicodeEmojiSelect).toHaveBeenCalledWith("😀");
+    expect(getRecentEmojis()[0]).toMatchObject({ kind: "unicode", unicode: "😀" });
+
+    await user.click(screen.getByRole("tab", { name: "Жесты" }));
+    expect(screen.getByRole("button", { name: "палец вверх" })).toBeInTheDocument();
+  });
+
+  it("shows mixed custom and unicode recents in one tab", async () => {
+    addRecentEmoji({ emojiId: "e-2", packId: "pack-1", url: "https://cdn/cat.webp", name: "cat" });
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(screen.getByRole("button", { name: "Открыть эмодзи" }));
+
+    expect(screen.getByRole("tab", { name: "Недавние" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: "cat" })).toHaveAttribute("title", "cat");
+  });
+
+  it("closes right after a pick when closeOnSelect is set", async () => {
+    const user = userEvent.setup();
+    const { onEmojiSelect } = renderPanel({ closeOnSelect: true });
+    await user.click(screen.getByRole("button", { name: "Открыть эмодзи" }));
+    await user.click(screen.getByRole("tab", { name: "Коты" }));
+    await user.click(screen.getByRole("button", { name: "fire" }));
+
+    expect(onEmojiSelect).toHaveBeenCalled();
+    expect(screen.queryByTestId("emoji-panel")).not.toBeInTheDocument();
+  });
+
+  it("hides the Unicode tab when no Unicode handler is provided (custom-only pickers)", async () => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <EmojiPanel onEmojiSelect={vi.fn()}>
+          <button type="button">open</button>
+        </EmojiPanel>
+      </MemoryRouter>,
+    );
+    await user.click(screen.getByTestId("emoji-panel-trigger"));
+    expect(screen.queryByRole("tab", { name: "Обычные" })).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Недавние" })).toBeInTheDocument();
+  });
+
+  it("opens with a non-zero fixed viewport snapshot", async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(screen.getByRole("button", { name: "Открыть эмодзи" }));
+    const overlay = screen.getByTestId("emoji-panel-overlay");
+    expect(parseInt(overlay.style.height, 10)).toBeGreaterThan(0);
+    expect(parseInt(overlay.style.width, 10)).toBeGreaterThan(0);
+  });
+});

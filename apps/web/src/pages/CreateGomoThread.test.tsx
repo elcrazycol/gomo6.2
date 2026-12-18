@@ -81,7 +81,7 @@ vi.mock("@/components/GomoRichEditor", () => {
   });
   return { GomoRichEditor: MockEditor, Toolbar: () => null };
 });
-vi.mock("@/components/EmojiPicker", () => ({ EmojiPicker: ({ children }: any) => <>{children}</> }));
+vi.mock("@/components/emoji/EmojiPanel", () => ({ EmojiPanel: ({ children }: any) => <>{children}</> }));
 vi.mock("@/components/Lightbox", () => ({ Lightbox: () => null }));
 
 const mockNavigate = vi.fn();

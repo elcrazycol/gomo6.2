@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { getRecentEmojis, addRecentEmoji, subscribeRecentEmojis } from "./recentEmojis";
+import { getRecentEmojis, addRecentEmoji, addRecentUnicodeEmoji, subscribeRecentEmojis } from "./recentEmojis";
 
 describe("recentEmojis", () => {
   beforeEach(() => {
@@ -53,5 +53,17 @@ describe("recentEmojis", () => {
     const list = getRecentEmojis();
     expect(list.length).toBe(1);
     expect(list[0].emojiId).toBe("ok");
+  });
+
+  it("keeps Unicode picks in the same recency list and dedupes them", () => {
+    addRecentEmoji({ emojiId: "a", packId: "p", url: "u", name: "A" });
+    addRecentUnicodeEmoji("😀", "улыбка");
+    addRecentUnicodeEmoji("🔥", "огонь");
+    addRecentUnicodeEmoji("😀", "улыбка");
+
+    const list = getRecentEmojis();
+    expect(list.map((e) => e.emojiId)).toEqual(["😀", "🔥", "a"]);
+    expect(list[0]).toMatchObject({ kind: "unicode", unicode: "😀", name: "улыбка" });
+    expect(list[2].kind).toBeUndefined();
   });
 });

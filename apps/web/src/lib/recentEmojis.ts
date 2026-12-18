@@ -14,6 +14,10 @@ export interface RecentEmoji {
   packId: string;
   url: string;
   name: string;
+  /** Unicode picks are stored in the same recency list but rendered as text. */
+  kind?: "custom" | "unicode";
+  /** The literal Unicode character for a `kind: "unicode"` entry. */
+  unicode?: string;
 }
 
 const STORAGE_KEY = "gomo6-recent-emojis:v1";
@@ -34,7 +38,10 @@ export function getRecentEmojis(): RecentEmoji[] {
           typeof item.emojiId === "string" &&
           typeof item.packId === "string" &&
           typeof item.url === "string" &&
-          typeof item.name === "string"
+          typeof item.name === "string" &&
+          (item.kind === undefined ||
+            item.kind === "custom" ||
+            (item.kind === "unicode" && typeof item.unicode === "string"))
       )
       .slice(0, MAX_RECENT);
   } catch {
@@ -43,18 +50,44 @@ export function getRecentEmojis(): RecentEmoji[] {
   }
 }
 
-/** Records a pick: prepends, dedupes by emojiId and caps the list size. */
-export function addRecentEmoji(emoji: RecentEmoji): void {
-  const next = [emoji, ...getRecentEmojis().filter((e) => e.emojiId !== emoji.emojiId)].slice(
-    0,
-    MAX_RECENT
-  );
+function persistRecent(next: RecentEmoji[]): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
   } catch {
     // Storage full / private mode — the panel still works for this session.
   }
   window.dispatchEvent(new CustomEvent(CHANGE_EVENT));
+}
+
+/** Records a custom-emoji pick: prepends, dedupes by emojiId and caps the list. */
+export function addRecentEmoji(emoji: RecentEmoji): void {
+  // Custom entries stay in the original four-field shape (no `kind`) so the
+  // messenger picker's emitted payload and old stored histories are unchanged.
+  const { kind: _kind, unicode: _unicode, ...entry } = emoji;
+  const next = [
+    entry,
+    ...getRecentEmojis().filter(
+      (e) => e.emojiId !== entry.emojiId || e.kind === "unicode"
+    ),
+  ].slice(0, MAX_RECENT);
+  persistRecent(next);
+}
+
+/** Records a standard Unicode emoji pick in the same recency list. */
+export function addRecentUnicodeEmoji(unicode: string, name?: string): void {
+  const entry: RecentEmoji = {
+    kind: "unicode",
+    emojiId: unicode,
+    unicode,
+    packId: "unicode",
+    url: "",
+    name: name || unicode,
+  };
+  const next = [
+    entry,
+    ...getRecentEmojis().filter((e) => !(e.kind === "unicode" && e.emojiId === unicode)),
+  ].slice(0, MAX_RECENT);
+  persistRecent(next);
 }
 
 /** Subscribes to history changes (e.g. another picker recorded an emoji). */
