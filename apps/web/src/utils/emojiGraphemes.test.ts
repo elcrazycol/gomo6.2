@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { isEmojiSequence, normalizeEmojiTriggers, splitEmojiGraphemes } from "./emojiGraphemes";
+import {
+  firstGrapheme,
+  isComplexGrapheme,
+  isEmojiSequence,
+  lastGrapheme,
+  normalizeEmojiTriggers,
+  splitEmojiGraphemes,
+} from "./emojiGraphemes";
 
 describe("emojiGraphemes", () => {
   it("keeps ZWJ and skin-tone sequences together when Segmenter is unavailable", () => {
@@ -27,5 +34,19 @@ describe("emojiGraphemes", () => {
     expect(isEmojiSequence("1️⃣")).toBe(true);
     expect(isEmojiSequence("👨‍👩‍👧‍👦")).toBe(true);
     expect(isEmojiSequence("plain text")).toBe(false);
+  });
+
+  it("finds whole grapheme clusters around the caret for emoji deletion", () => {
+    expect(lastGrapheme("abc❤️")).toBe("❤️");
+    expect(lastGrapheme("x👨‍👩‍👧‍👦")).toBe("👨‍👩‍👧‍👦");
+    expect(lastGrapheme("🇷🇺!")).toBe("!");
+    expect(firstGrapheme("😀😃")).toBe("😀");
+    expect(firstGrapheme("ab")).toBe("a");
+    expect(isComplexGrapheme("😀")).toBe(true);
+    expect(isComplexGrapheme("❤️")).toBe(true);
+    expect(isComplexGrapheme("👨‍👩‍👧‍👦")).toBe(true);
+    expect(isComplexGrapheme("☺")).toBe(true);
+    expect(isComplexGrapheme("a")).toBe(false);
+    expect(isComplexGrapheme(" ")).toBe(false);
   });
 });

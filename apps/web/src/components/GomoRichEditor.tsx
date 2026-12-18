@@ -27,6 +27,10 @@ import { CustomEmojiNode } from "@/components/emoji/CustomEmojiNode";
 import { createTagSuggestionsExtension, isTagPopupActive } from "@/components/editor/tagSuggestions";
 import { useTagsCatalog } from "@/hooks/useTagsCatalog";
 import { isSlashPopupActive } from "@/components/editor/slash/slashCommands";
+import {
+  handleBeforeInputEmojiDelete,
+  handleKeyDownEmojiDelete,
+} from "@/components/editor/deleteEmojiGrapheme";
 
 interface GomoRichEditorProps {
   contentJson?: unknown;
@@ -520,6 +524,12 @@ export const GomoRichEditor = forwardRef<GomoRichEditorHandle, GomoRichEditorPro
         event.preventDefault();
         onFilesPastedRef.current(files, view.state.selection.from);
         return true;
+      },
+      handleKeyDown: (view: EditorView, event: KeyboardEvent) =>
+        handleKeyDownEmojiDelete(view, event),
+      handleDOMEvents: {
+        beforeinput: (view: EditorView, event: Event) =>
+          handleBeforeInputEmojiDelete(view, event),
       },
     },
     onUpdate: ({ editor: e }) => {
