@@ -214,7 +214,7 @@ const TagFeed = () => {
 
   return (
     <div className="bg-background min-h-screen">
-      <div className="mx-auto w-full max-w-[1000px] px-4 pb-28 pt-5 sm:pt-7 lg:pb-8">
+      <div className="mx-auto w-full max-w-[1000px] px-4 pb-28 lg:pb-8">
         <div className="space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">

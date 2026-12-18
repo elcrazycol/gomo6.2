@@ -220,7 +220,7 @@ const Index = () => {
   if (loading) {
     return (
       <div className="bg-background min-h-screen">
-        <div className="mx-auto w-full max-w-[1000px] px-4 pb-28 pt-5 sm:pt-7 lg:pb-8">
+        <div className="mx-auto w-full max-w-[1000px] px-4 pb-28 lg:pb-8">
           <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_272px] lg:gap-8">
             <div className="min-w-0">
               {targetMode === "feed" ? (
@@ -241,7 +241,7 @@ const Index = () => {
 
   return (
     <div className="bg-background min-h-screen">
-      <div className="mx-auto w-full max-w-[1000px] px-4 pb-28 pt-5 sm:pt-7 lg:pb-8">
+      <div className="mx-auto w-full max-w-[1000px] px-4 pb-28 lg:pb-8">
         <div className="flex flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_272px] lg:gap-8">
           {/* Main Feed — recommendations only: the «Рекомендации / Подписки»
               toggle and the subscriptions view behind it were removed. */}
