@@ -73,13 +73,13 @@ export const AdminBadge = memo(({ userId, className, iconClassName }: AdminBadge
       <Tooltip>
         <TooltipTrigger asChild>
           <span
-            className={cn("inline-flex shrink-0 items-center justify-center align-middle text-primary cursor-default", className)}
+            className={cn("inline-flex shrink-0 items-center justify-center text-primary cursor-default", className)}
             data-testid="admin-badge"
             data-admin-badge="true"
             role="img"
             aria-label="команда сайта"
           >
-            <Gomo6Mark className={cn("h-6 w-6 shrink-0", iconClassName)} strokeWidth={220} />
+            <Gomo6Mark className={cn("h-[1em] w-[1em] shrink-0", iconClassName)} strokeWidth={220} />
           </span>
         </TooltipTrigger>
         <TooltipContent className="rounded-full border-primary/30 bg-card/95 px-3 py-1 text-xs font-medium shadow-lg backdrop-blur">

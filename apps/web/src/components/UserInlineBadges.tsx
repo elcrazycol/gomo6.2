@@ -139,7 +139,9 @@ export const INLINE_USER_BADGES: InlineUserBadgeDefinition[] = [
   {
     id: "admin",
     render: ({ userId, badgeSizeClassName }) => (
-      <AdminBadge userId={userId} iconClassName={badgeSizeClassName} />
+      // Same square size as the nickname emoji / featured badge — the admin
+      // mark is just another badge, never a visually larger one.
+      <AdminBadge userId={userId} iconClassName={badgeSizeClassName ?? "h-[1em] w-[1em]"} />
     ),
   },
 ];
