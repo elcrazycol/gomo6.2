@@ -60,10 +60,14 @@ export function BadgeFace({
   trophy,
   size = "tile",
   className,
+  /** Inline badges (next to nicknames) render flat: the large glow/drop
+   *  shadow designed for showcase tiles turns into a blurry halo at 16px. */
+  flat = false,
 }: {
   trophy: Trophy;
   size?: "tile" | "featured";
   className?: string;
+  flat?: boolean;
 }) {
   const Icon = getAchievementIcon(trophy.icon);
   const glow = TROPHY_TIER_GLOW[trophy.tier] ?? TROPHY_TIER_GLOW.common;
@@ -88,7 +92,7 @@ export function BadgeFace({
           alt=""
           draggable={false}
           className="absolute inset-0 h-full w-full object-contain"
-          style={{ filter: `drop-shadow(0 4px 9px rgba(0,0,0,0.34)) drop-shadow(0 0 12px rgba(${glow} / 0.24))` }}
+          style={flat ? undefined : { filter: `drop-shadow(0 4px 9px rgba(0,0,0,0.34)) drop-shadow(0 0 12px rgba(${glow} / 0.24))` }}
           onError={() => setFailedArtUrl(customArtUrl)}
         />
       ) : (
@@ -96,9 +100,13 @@ export function BadgeFace({
           <svg
             viewBox="0 0 100 100"
             className="absolute inset-0 h-full w-full overflow-visible"
-            style={{
-              filter: `drop-shadow(0 4px 9px rgba(0,0,0,0.34)) drop-shadow(0 0 12px rgba(${glow} / 0.24))`,
-            }}
+            style={
+              flat
+                ? undefined
+                : {
+                    filter: `drop-shadow(0 4px 9px rgba(0,0,0,0.34)) drop-shadow(0 0 12px rgba(${glow} / 0.24))`,
+                  }
+            }
           >
             <defs>
               <linearGradient id={`badge-bg-${uid}`} x1="20" y1="0" x2="82" y2="100" gradientUnits="userSpaceOnUse">

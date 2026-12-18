@@ -62,6 +62,7 @@ const FeaturedInlineBadge = ({
   const face = (
     <BadgeFace
       trophy={trophy}
+      flat
       className={cn(sizeClassName ?? "h-[1em] w-[1em]", "shrink-0")}
     />
   );
