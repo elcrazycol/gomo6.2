@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { animate, motion, useDragControls, useMotionValue, useReducedMotion, useTransform } from "motion/react";
-import { EASE_OUT_EXPO, springFor } from "@/lib/motion";
+import { springFor } from "@/lib/motion";
 import {
   computeKeyboardMetrics,
   getMobileKeyboardState,
@@ -80,6 +80,8 @@ import {
 /** The sheet is flicked away rather than slid: closing from the X or Escape
     should feel like the same downward swipe that dismisses it. */
 const DISMISS_VELOCITY = 1000;
+/** Soft, overshoot-free entrance curve for the full-height composer sheet. */
+const SHEET_ENTER_EASE: [number, number, number, number] = [0.32, 0.72, 0, 1];
 
 /**
  * Keyboard ride for the composer sheet.
@@ -688,10 +690,6 @@ export const RichComposer = ({
   const [isDesktop] = useState(
     () => typeof window !== "undefined" && window.matchMedia?.("(min-width: 768px)").matches,
   );
-  // Decided once, same as isDesktop above.
-  const [isTouchDevice] = useState(
-    () => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches,
-  );
   // Live tiptap instance for the formatting toolbar, captured after commit
   // (rAF poll: tiptap creates the instance in its own effect). The toolbar is
   // rendered OUTSIDE the editor's scroll container (a fixed row above it): a
@@ -731,18 +729,17 @@ export const RichComposer = ({
       sheetY.set(0);
       return;
     }
-    // Touch: glide up with an ease instead of the composer spring. The spring
-    // overshoots (~10% of a full-height travel) and the keyboard usually rises
-    // in the same moment (autofocused title) — the overshoot then reads as the
-    // sheet jumping on open. The ease lands exactly and never fights the
-    // keyboard ride (see useSheetKeyboardInset).
-    if (isTouchDevice) {
-      const controls = animate(sheetY, 0, { duration: 0.28, ease: EASE_OUT_EXPO });
-      return () => controls.stop();
-    }
-    const controls = animate(sheetY, 0, springFor("composer", reduceMotion));
+    // One soft, critically-damped curve for every viewport. The old spring
+    // had ~10% overshoot, so a full-height sheet flew past the top edge and
+    // bounced back — a heavy landing instead of a light rise. A tween decelerates
+    // into place and stops exactly at 0, so it also never fights the keyboard
+    // ride (see useSheetKeyboardInset).
+    const controls = animate(sheetY, 0, {
+      duration: isDesktop ? 0.3 : 0.44,
+      ease: SHEET_ENTER_EASE,
+    });
     return () => controls.stop();
-  }, [isTouchDevice, reduceMotion, sheetY]);
+  }, [isDesktop, reduceMotion, sheetY]);
 
   // The dim and the solid pad dissolve as the sheet travels down, so pulling
   // the sheet by its top handle peeks at the content underneath instead of a
@@ -1375,7 +1372,7 @@ export const RichComposer = ({
         }}
         onDragLeave={() => setIsDragging(false)}
         onDrop={handleRootDrop}
-        className={`group/panel fixed inset-x-0 bottom-0 top-[max(1.4rem,env(safe-area-inset-top,0px))] flex w-full flex-col overflow-hidden rounded-t-2xl border-t border-border/60 bg-background md:relative md:top-0 md:border md:border-border/60 md:bg-card/85 md:shadow-2xl md:backdrop-blur-2xl ${
+        className={`group/panel fixed inset-x-0 bottom-0 top-0 flex w-full flex-col overflow-hidden rounded-none border-t border-border/60 bg-background md:relative md:top-0 md:border md:border-border/60 md:bg-card/85 md:shadow-2xl md:backdrop-blur-2xl ${
           fullscreen
             ? "md:h-[100dvh] md:max-h-none md:max-w-none md:rounded-none"
             : "md:h-auto md:max-h-[85vh] md:max-w-2xl md:rounded-2xl"
@@ -1394,7 +1391,7 @@ export const RichComposer = ({
         {/* Header — doubles as the sheet's drag handle on phones. The grip is
             decorative; the whole header (except its buttons) starts the drag. */}
         <div
-          className="relative flex shrink-0 touch-none items-center gap-1 border-b border-border/60 px-2 py-2 pt-3 md:touch-auto md:pt-2"
+          className="relative flex shrink-0 touch-none items-center gap-1 border-b border-border/60 px-2 pb-2 pt-0 md:touch-auto md:pt-2"
           onPointerDown={(event) => {
             if (isDesktop) return;
             if ((event.target as HTMLElement).closest("button")) return;
