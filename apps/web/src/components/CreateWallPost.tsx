@@ -194,7 +194,7 @@ export const CreateWallPost = ({
       if (root?.contains(target)) return;
       if (
         target.closest(
-          '[data-testid="emoji-keyboard-panel"], [data-testid="emoji-picker-popover"], [data-testid="emoji-panel-overlay"]',
+          '[data-testid="emoji-panel-overlay"]',
         )
       ) {
         return;

@@ -129,27 +129,70 @@ vi.mock("./VoiceRecorder", () => ({
   ),
 }));
 
-vi.mock("@/components/EmojiPicker", () => ({
-  EmojiPicker: ({ onEmojiSelect, children, onSwapToggle, swapOpen, onSwapClose }: any) => (
-    <div data-testid="emoji-picker" data-swap-open={swapOpen ? "true" : "false"}>
-      <button data-testid="swap-toggle" onClick={() => onSwapToggle?.()}>
-        swap
-      </button>
-      <button data-testid="swap-close" onClick={() => onSwapClose?.()}>
-        close-swap
-      </button>
-      <button
-        data-testid="insert-emoji"
-        onClick={() =>
-          onEmojiSelect({ emojiId: "test-emoji-id", packId: "test-pack", url: "/test.webp", name: "test" })
-        }
-      >
-        😀
-      </button>
-      {children}
-    </div>
-  ),
-}));
+vi.mock("@/components/emoji/EmojiPanel", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const React = require("react");
+  const EmojiPanel = React.forwardRef(function MockEmojiPanel(
+    {
+      onEmojiSelect,
+      onUnicodeEmojiSelect,
+      onOpenChange,
+      onKeyboardTransitionStart,
+      onKeyboardTransitionCancel,
+      onPanelClose,
+      children,
+    }: any,
+    ref: any
+  ) {
+    const [open, setOpen] = React.useState(false);
+    const openRef = React.useRef(false);
+    openRef.current = open;
+    const close = (restore = true, keyboardExpected = false) => {
+      if (!openRef.current) return;
+      openRef.current = false;
+      setOpen(false);
+      onOpenChange?.(false);
+      onPanelClose?.(restore || keyboardExpected);
+    };
+    React.useImperativeHandle(ref, () => ({ close, isOpen: () => openRef.current }));
+    return (
+      <div data-testid="emoji-panel" data-open={open ? "true" : "false"}>
+        <div
+          onClick={() => {
+            if (openRef.current) {
+              close(true, false);
+              return;
+            }
+            openRef.current = true;
+            setOpen(true);
+            onOpenChange?.(true);
+            onKeyboardTransitionStart?.({ slotHeight: 300, keyboardOpen: false });
+          }}
+        >
+          {children}
+        </div>
+        <button
+          type="button"
+          data-testid="insert-emoji"
+          onClick={() =>
+            onEmojiSelect({ emojiId: "test-emoji-id", packId: "test-pack", url: "/test.webp", name: "test" })
+          }
+        >
+          custom
+        </button>
+        <button type="button" data-testid="insert-unicode" onClick={() => onUnicodeEmojiSelect?.("😀")}>
+          unicode
+        </button>
+        {open && (
+          <button type="button" data-testid="emoji-panel-close" onClick={() => close(true, false)}>
+            close panel
+          </button>
+        )}
+      </div>
+    );
+  });
+  return { EmojiPanel };
+});
 
 const { mockEmojiSwap } = vi.hoisted(() => ({
   mockEmojiSwap: {
@@ -456,9 +499,42 @@ describe("MessageComposer", () => {
     mockEmojiSwap.open = true;
     fireEvent.click(screen.getByRole("button", { name: "Прикрепить файл" }));
     expect(screen.getByTestId("attach-sheet")).toBeInTheDocument();
-    // The emoji picker is no longer the active sheet — the swap stays up,
-    // only the slot's content switched.
-    expect(screen.getByTestId("emoji-picker")).toHaveAttribute("data-swap-open", "false");
+    // Both sheets never stack: switching to attach leaves the emoji trigger
+    // inactive.
+    expect(screen.getByTestId("emoji-panel")).toHaveAttribute("data-open", "false");
+    expect(screen.getByRole("button", { name: "Добавить эмодзи" })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("touch: opening the attach sheet from the emoji panel hands the slot over without stacking", async () => {
+    mockMobileKeyboard.isTouch = true;
+    mockEmojiSwap.toggle.mockImplementation(() => {
+      mockEmojiSwap.open = true;
+      mockEmojiSwap.height = 300;
+    });
+    setup();
+    await userEvent.click(screen.getByRole("button", { name: "Добавить эмодзи" }));
+    expect(screen.getByTestId("emoji-panel")).toHaveAttribute("data-open", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "Прикрепить файл" }));
+
+    expect(screen.getByTestId("emoji-panel")).toHaveAttribute("data-open", "false");
+    expect(mockEmojiSwap.toggle).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("attach-sheet")).toBeInTheDocument();
+    expect(screen.getByTestId("attach-sheet")).not.toHaveClass("is-closing");
+  });
+
+  it("touch: opening the emoji panel from the attach sheet closes attach immediately", async () => {
+    mockMobileKeyboard.isTouch = true;
+    setup();
+    mockEmojiSwap.open = true;
+    fireEvent.click(screen.getByRole("button", { name: "Прикрепить файл" }));
+    expect(screen.getByTestId("attach-sheet")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Добавить эмодзи" }));
+
+    expect(screen.getByTestId("emoji-panel")).toHaveAttribute("data-open", "true");
+    expect(screen.queryByTestId("attach-sheet")).not.toBeInTheDocument();
+    expect(mockEmojiSwap.closePanel).toHaveBeenCalledWith(false);
   });
 
   it("keeps the full input height regardless of focus, paperclip always on the left", () => {
@@ -747,47 +823,43 @@ describe("MessageComposer", () => {
   });
 
   describe("emoji picker", () => {
-    it("inserts an emoji through the editor handle", async () => {
+    it("inserts a custom emoji through the editor handle without refocusing", async () => {
       const { setDraft } = setup();
       await userEvent.click(screen.getByTestId("insert-emoji"));
       await waitFor(() => expect(setDraft).toHaveBeenCalledWith("[e:test-emoji-id]"));
-      expect(editorSpies.focusCalls.length).toBe(1);
-    });
-
-    it("inserts WITHOUT refocusing while the swap panel is open", async () => {
-      mockEmojiSwap.open = true;
-      setup();
-      await userEvent.click(screen.getByTestId("insert-emoji"));
       expect(editorSpies.insertEmojiOpts).toEqual([{ focus: false }]);
       expect(editorSpies.focusCalls.length).toBe(0);
     });
 
-    it("keeps the composer expanded while the swap panel is open", () => {
-      mockEmojiSwap.open = true;
-      setup();
-      expect(screen.getByTestId("gomo-rich-editor")).toHaveAttribute("data-min-height", "min-h-[20px]");
+    it("inserts a standard Unicode emoji through the editor handle without refocusing", async () => {
+      const { setDraft } = setup();
+      await userEvent.click(screen.getByTestId("insert-unicode"));
+      await waitFor(() => expect(setDraft).toHaveBeenCalledWith("😀"));
+      expect(editorSpies.focusCalls.length).toBe(0);
     });
 
-    it("toggles the swap panel via the emoji trigger", async () => {
+    it("toggles the shared emoji panel via the composer trigger", async () => {
       setup();
-      await userEvent.click(screen.getByTestId("swap-toggle"));
-      expect(mockEmojiSwap.toggle).toHaveBeenCalled();
+      const trigger = screen.getByRole("button", { name: "Добавить эмодзи" });
+      expect(screen.getByTestId("emoji-panel")).toHaveAttribute("data-open", "false");
+
+      await userEvent.click(trigger);
+      expect(screen.getByTestId("emoji-panel")).toHaveAttribute("data-open", "true");
+      expect(screen.getByRole("button", { name: "Скрыть эмодзи" })).toHaveAttribute("aria-pressed", "true");
+      expect(document.querySelector(".composer")).toHaveClass("is-sheet-open");
+
+      await userEvent.click(screen.getByRole("button", { name: "Скрыть эмодзи" }));
+      expect(screen.getByTestId("emoji-panel")).toHaveAttribute("data-open", "false");
+      expect(screen.getByRole("button", { name: "Добавить эмодзи" })).toHaveAttribute("aria-pressed", "false");
     });
 
-    it("closes a re-tap while the sheet is still sliding out instead of reopening", () => {
-      // The panel stays visible through its ~300ms exit slide while `open` is
-      // already false; deciding on `open` alone reopened it, so the trigger read
-      // as "does nothing" on a second press.
-      mockEmojiSwap.open = false;
-      mockEmojiSwap.isSheetVisible = () => true;
-      mockEmojiSwap.toggle = vi.fn();
-      mockEmojiSwap.closePanel = vi.fn();
+    it("inserts without refocusing while the emoji panel stays open", async () => {
       setup();
-
-      fireEvent.click(screen.getByTestId("swap-toggle"));
-
-      expect(mockEmojiSwap.closePanel).toHaveBeenCalled();
-      expect(mockEmojiSwap.toggle).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole("button", { name: "Добавить эмодзи" }));
+      await userEvent.click(screen.getByTestId("insert-emoji"));
+      expect(editorSpies.insertEmojiOpts).toEqual([{ focus: false }]);
+      expect(editorSpies.focusCalls.length).toBe(0);
+      expect(screen.getByTestId("emoji-panel")).toHaveAttribute("data-open", "true");
     });
   });
 

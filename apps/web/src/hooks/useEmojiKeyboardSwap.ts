@@ -21,7 +21,7 @@ const PROVISIONAL_MIN = 280;
 const CLOSE_ANIMATION_MS = 300;
 
 /**
- * Mobile emoji-panel ↔ soft-keyboard swap ("Telegram-style").
+ * Mobile touch attach-sheet ↔ soft-keyboard swap ("Telegram-style").
  *
  * On touch devices tapping the emoji trigger no longer opens a popover —
  * instead the soft keyboard slides away and an emoji panel slides up into
@@ -155,7 +155,7 @@ export function useEmojiKeyboardSwap(
   // Deliberately NO page-scroll close: the panel is a scrollable surface
   // itself (stacked packs), and scrolling the page behind the bottom sheet
   // must not dismiss it — only an outside click / Escape / trigger / tapping
-  // the editor does (all handled above and in EmojiPicker).
+  // the editor does (all handled above and by the attach sheet outside handler).
 
   return { isTouch, open, height, anchorTop, toggle, closePanel, isSheetVisible, handover, closingToKeyboard };
 }

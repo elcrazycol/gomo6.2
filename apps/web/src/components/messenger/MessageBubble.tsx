@@ -210,7 +210,7 @@ export const MessageBubble = memo(function MessageBubble({
       && (
         active.closest?.(".composer")
         || active.closest?.(".composer-attach-sheet")
-        || active.closest?.('[data-testid="emoji-keyboard-panel"], [data-testid="emoji-picker-popover"]')
+        || active.closest?.('[data-testid="emoji-panel"], [data-testid="emoji-panel-overlay"]')
       ),
     );
     // ...or one of the swap sheets is actually open (its focus may already

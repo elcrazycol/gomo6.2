@@ -22,6 +22,8 @@ import {
   useMemo,
   useRef,
   useState,
+  forwardRef,
+  useImperativeHandle,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -79,6 +81,13 @@ type PanelTab =
   | { id: "unicode"; kind: "unicode"; title: string; count: number }
   | { id: string; kind: "pack"; title: string; count: number; pack: EmojiPackData };
 
+export interface EmojiPanelHandle {
+  /** Close the panel programmatically. */
+  close: (restoreFocus?: boolean, keyboardExpected?: boolean) => void;
+  /** True while the panel is mounted/open. */
+  isOpen: () => boolean;
+}
+
 export interface EmojiKeyboardTransitionInfo {
   /** Height of the keyboard slot the panel occupies (px). */
   slotHeight: number;
@@ -112,6 +121,8 @@ interface EmojiPanelProps {
    * its imperative handle); otherwise the panel focuses the saved element.
    */
   onRestoreFocus?: (target: HTMLElement | null) => boolean | void;
+  /** Notified when the panel becomes visible / closes. */
+  onOpenChange?: (open: boolean) => void;
   /**
    * The panel is taking the keyboard slot (touch devices). `keyboardOpen` is
    * true when the OS keyboard is up and will retract first; hosts freeze/dock
@@ -223,7 +234,7 @@ function resolveKeyboardSlotHeight(keyboardHeight: number, keyboardOpen: boolean
   return clampSlotHeight(vh * 0.4, vh);
 }
 
-export const EmojiPanel = ({
+export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function EmojiPanel({
   onEmojiSelect,
   onUnicodeEmojiSelect,
   closeOnSelect = false,
@@ -237,7 +248,8 @@ export const EmojiPanel = ({
   onKeyboardTransitionStart,
   onKeyboardTransitionCancel,
   onPanelClose,
-}: EmojiPanelProps) => {
+  onOpenChange,
+}, ref) {
   const { subscribedPacks, ownedPacks, isLoading = false } = useEmojiData();
   const unicodeEnabled = Boolean(onUnicodeEmojiSelect);
 
@@ -262,6 +274,7 @@ export const EmojiPanel = ({
   const pendingFocusRef = useRef<HTMLElement | null>(null);
   const pendingOpenCleanupRef = useRef<(() => void) | null>(null);
   const keyboardTransitionActiveRef = useRef(false);
+  const openRef = useRef(false);
 
   // Keep the latest callbacks in refs so the pick handler and tile props stay
   // referentially stable for the whole lifetime of the panel.
@@ -272,6 +285,7 @@ export const EmojiPanel = ({
     onKeyboardTransitionStart,
     onKeyboardTransitionCancel,
     onPanelClose,
+    onOpenChange,
     closeOnSelect,
   });
   callbacksRef.current = {
@@ -281,6 +295,7 @@ export const EmojiPanel = ({
     onKeyboardTransitionStart,
     onKeyboardTransitionCancel,
     onPanelClose,
+    onOpenChange,
     closeOnSelect,
   };
 
@@ -418,6 +433,10 @@ export const EmojiPanel = ({
   }, [open, tabs, recentItems.length, unicodeEnabled]);
 
   const closePanel = useCallback((restoreFocus = true, keyboardExpected = false) => {
+    if (openRef.current) {
+      openRef.current = false;
+      callbacksRef.current.onOpenChange?.(false);
+    }
     setOpen(false);
     const target = restoreTargetRef.current;
     const hadFocus = hadFocusRef.current;
@@ -437,6 +456,16 @@ export const EmojiPanel = ({
     }
   }, []);
 
+  useImperativeHandle(
+    ref,
+    () => ({
+      close: (restoreFocus = true, keyboardExpected = false) =>
+        closePanel(restoreFocus, keyboardExpected),
+      isOpen: () => openRef.current,
+    }),
+    [closePanel],
+  );
+
   const revealPanel = useCallback(() => {
     // The keyboard is fully gone here, so the snapshot is the final
     // full-screen box: the overlay never resizes or chases the keyboard.
@@ -450,6 +479,10 @@ export const EmojiPanel = ({
         ? "unicode"
         : availablePacks[0]?.id ?? "recent";
     setActiveTabId(initialTab);
+    if (!openRef.current) {
+      openRef.current = true;
+      callbacksRef.current.onOpenChange?.(true);
+    }
     setOpen(true);
   }, [availablePacks, unicodeEnabled]);
 
@@ -659,7 +692,7 @@ export const EmojiPanel = ({
       }
       if (
         dockSheet &&
-        target.closest('[data-kb-sheet], [data-testid="wall-post-composer"]')
+        target.closest('[data-kb-sheet], [data-testid="wall-post-composer"], .composer')
       ) {
         return;
       }
@@ -685,6 +718,7 @@ export const EmojiPanel = ({
       restoreTargetRef.current = null;
       pendingFocusRef.current = null;
       hadFocusRef.current = false;
+      openRef.current = false;
     },
     [],
   );
@@ -1028,6 +1062,6 @@ export const EmojiPanel = ({
       {panelOverlay}
     </>
   );
-};
+});
 
 export default EmojiPanel;

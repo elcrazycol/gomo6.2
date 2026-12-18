@@ -788,7 +788,7 @@ export const RichComposer = ({
       if (root?.contains(target)) return;
       if (
         target.closest(
-          '[data-radix-popper-content-wrapper], [role="dialog"], [data-testid="emoji-keyboard-panel"], [data-testid="emoji-picker-popover"], [data-testid="emoji-panel-overlay"]',
+          '[data-radix-popper-content-wrapper], [role="dialog"], [data-testid="emoji-panel-overlay"]',
         )
       ) {
         return;

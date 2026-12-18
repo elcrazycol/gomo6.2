@@ -2,11 +2,19 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { createPortal } from "react-dom";
 import { SendHorizontal, X, Pencil, CornerDownRight, Paperclip, Image as ImageIcon, FileText, Smile, Camera, ChevronRight } from "lucide-react";
 import { GomoRichEditor, type GomoRichEditorHandle } from "@/components/GomoRichEditor";
-import { EmojiPicker } from "@/components/EmojiPicker";
+import {
+  EmojiPanel,
+  type EmojiKeyboardTransitionInfo,
+  type EmojiPanelHandle,
+} from "@/components/emoji/EmojiPanel";
 
 import { useEmojiKeyboardSwap } from "@/hooks/useEmojiKeyboardSwap";
 import { useMobileKeyboard } from "@/hooks/useMobileKeyboard";
-import { getMobileKeyboardState, isEditableElement } from "@/lib/mobileKeyboard";
+import {
+  getMobileKeyboardState,
+  isEditableElement,
+  subscribeMobileKeyboard,
+} from "@/lib/mobileKeyboard";
 import { hapticSuccess, hapticTick } from "@/lib/haptics";
 import { EMPTY_EDITOR_STATE } from "@/utils/contentConverter";
 import {
@@ -34,8 +42,7 @@ const DOCUMENT_ACCEPT = [
   // videos, so this is the only way to send a track from the phone.
   ".mp3", ".ogg", ".wav", ".flac", ".m4a", ".aac",
 ].join(",");
-// Duration of the emoji sheet's own exit slide (EmojiPicker: emoji-sheet-down
-// 240ms). The attach sheet reuses it for its delayed unmount.
+// Duration of the attach sheet's exit slide (240ms) before it unmounts.
 const EMOJI_EXIT_MS = 240;
 
 interface Props {
@@ -89,9 +96,9 @@ function getPastedFiles(e: React.ClipboardEvent<HTMLElement>): File[] {
  * style):
  *
  *  • the input grows with its content up to a max height, then scrolls;
- *  • the emoji button (right, before send) swaps the soft keyboard for the
- *    emoji panel on touch and opens a popover on desktop
- *    (useEmojiKeyboardSwap + EmojiPicker keyboardSwap);
+ *  • the emoji button (right, before send) opens the shared overlay
+ *    EmojiPanel — Telegram-style keyboard slot on touch, compact dialog on
+ *    desktop;
  *  • the ▢ button opens the "full" composer: the formatting toolbar (bold /
  *    color / blur / …) slides in above the input;
  *  • reply / edit / attachment / upload banners stay in flow above the input.
@@ -132,7 +139,6 @@ export const MessageComposer = memo(function MessageComposer({
       (composerRef as React.MutableRefObject<GomoRichEditorHandle | null>).current = node;
     }
   }, [composerRef]);
-  const emojiButtonRef = useRef<HTMLButtonElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   // Pending native-picker session (launched from the touch attach sheet):
   // while it is up the app has visibly handed the screen to iOS; the close
@@ -146,17 +152,23 @@ export const MessageComposer = memo(function MessageComposer({
   const sheetSlotRef = useRef(0);
   const sheetAnchorRef = useRef(0);
   const swapTransitionTimerRef = useRef<number | null>(null);
-  // The emoji panel and the touch attach sheet share ONE keyboard-slot swap
-  // (useEmojiKeyboardSwap): only one of them can occupy the keyboard's space
-  // at a time. `activeSheet` tells which one is up.
+  // The touch attach sheet still uses the keyboard-swap hook (the emoji panel
+  // is the shared overlay EmojiPanel with its own keyboard-slot lifecycle).
+  // `activeSheet` is "attach" while that sheet occupies the slot.
   const swap = useEmojiKeyboardSwap(editorRef);
   const { isTouch } = useMobileKeyboard();
-  const [activeSheet, setActiveSheet] = useState<"emoji" | "attach" | null>(null);
-  /**
-   * The keyboard slot belongs to the emoji panel unless the attach sheet owns it.
-   * A single derived value — no third "null" state to desync from `swap.open`.
-   */
-  const emojiPanelOpen = swap.open && activeSheet !== "attach";
+  const [activeSheet, setActiveSheet] = useState<"attach" | null>(null);
+  const emojiPanelRef = useRef<EmojiPanelHandle>(null);
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const emojiOpenRef = useRef(false);
+  // The emoji panel keeps the chat panel pinned above its keyboard-height slot.
+  const emojiChatFrozenRef = useRef(false);
+  const emojiFreezeWatchCleanupRef = useRef<(() => void) | null>(null);
+  const emojiUnfreezeTimerRef = useRef<number | null>(null);
+  // Switching from the new emoji panel to the attach sheet (or back): the
+  // next owner takes over the frozen slot instead of bouncing it open.
+  const switchingToAttachRef = useRef(false);
+  const skipAttachCloseAnimationRef = useRef(false);
   // While the attach sheet is closing it stays mounted (with the exit slide)
   // and unmounts after a short delay — so closing reads as one smooth motion.
   const [attachClosing, setAttachClosing] = useState(false);
@@ -331,7 +343,7 @@ export const MessageComposer = memo(function MessageComposer({
     // Outside-tap / Escape: close WITHOUT the keyboard returning — the
     // composer glides down in sync with the sheet's exit slide.
     setActiveSheet(null);
-    swap.closePanel(false);
+    if (swap.open) swap.closePanel(false);
   }, [swap]);
 
   const handleFileSelect = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -381,36 +393,20 @@ export const MessageComposer = memo(function MessageComposer({
     input.click();
   }, [endAttachSession]);
 
-  // Trigger semantics for the shared keyboard slot: re-tap on the open
-  // sheet's own trigger closes it (keyboard returns); tapping the OTHER
-  // trigger while a sheet is up switches the slot's content without
-  // summoning the keyboard. The composer's lift while a sheet is up is owned
-  // by the sheet effect below (freeze-once local --kb-inset) — the triggers
-  // do no measuring themselves.
-  const handleEmojiTrigger = useCallback(() => {
-    // A closing attach sheet must not linger over the emoji panel.
-    setAttachClosing(false);
+  // Closing the attach sheet when the emoji trigger is tapped — the new
+  // EmojiPanel owns opening itself, so we only hand the slot over and let the
+  // attach sheet unmount immediately (no exit slide over the emoji panel).
+  const handleEmojiTriggerClick = useCallback(() => {
     if (swap.open && activeSheet === "attach") {
-      setActiveSheet("emoji");
-      return;
-    }
-    if (swap.open && activeSheet === "emoji") {
+      skipAttachCloseAnimationRef.current = true;
+      setAttachClosing(false);
       setActiveSheet(null);
-      swap.closePanel(true);
-      return;
+      swap.closePanel(false);
     }
-    // Already closing (the exit slide keeps it visible for ~300ms): a press in
-    // that window means "close", and closing always returns the keyboard.
-    if (!swap.open && swap.isSheetVisible()) {
-      setActiveSheet(null);
-      swap.closePanel(true);
-      return;
-    }
-    setActiveSheet("emoji");
-    hapticTick(6);
-    if (!swap.open) swap.toggle();
   }, [activeSheet, swap]);
 
+  // Paperclip / attach sheet (touch): opens in the keyboard slot; switching
+  // from the emoji panel transfers the frozen slot without a bounce.
   const handleAttachTrigger = useCallback(() => {
     setAttachClosing(false);
     if (swap.open && activeSheet === "attach") {
@@ -418,15 +414,16 @@ export const MessageComposer = memo(function MessageComposer({
       swap.closePanel(true);
       return;
     }
-    if (swap.open && activeSheet === "emoji") {
-      setActiveSheet("attach");
-      return;
-    }
-    // Same exit-slide rule as the emoji trigger.
-    if (!swap.open && swap.isSheetVisible()) {
+    // Already closing (the exit slide keeps it visible for ~240ms): a press in
+    // that window means "close", and closing always returns the keyboard.
+    if (!swap.open && activeSheet !== "attach" && swap.isSheetVisible()) {
       setActiveSheet(null);
       swap.closePanel(true);
       return;
+    }
+    if (emojiPanelRef.current?.isOpen()) {
+      switchingToAttachRef.current = true;
+      emojiPanelRef.current.close(false);
     }
     setActiveSheet("attach");
     hapticTick(6);
@@ -485,18 +482,171 @@ export const MessageComposer = memo(function MessageComposer({
     }
   }, [swap.open]);
 
-  // ── Emoji (wall-post behaviour: keyboard swap on touch, popover on desktop) ─
+  // ── Emoji ────────────────────────────────────────────────────────────────
+  // The shared EmojiPanel owns the keyboard slot and keeps the editor blurred:
+  // insert at the saved caret without refocusing so several emojis can be
+  // added in a row without the keyboard flashing back between them.
   const handleEmojiSelect = useCallback((data: { emojiId: string; packId: string; url: string; name: string }) => {
-    if (swap.open) {
-      // Panel replaced the keyboard: insert at the saved caret WITHOUT
-      // refocusing, so the keyboard stays hidden and the user can keep
-      // adding emojis.
-      editorRef.current?.insertEmoji(data, { focus: false });
-    } else {
-      editorRef.current?.focus();
-      editorRef.current?.insertEmoji(data);
+    editorRef.current?.insertEmoji(data, { focus: false });
+  }, []);
+
+  const handleUnicodeEmojiSelect = useCallback((emoji: string) => {
+    editorRef.current?.insertText(emoji, { focus: false });
+  }, []);
+
+  const restoreComposerFocus = useCallback((target: HTMLElement | null) => {
+    const handle = editorRef.current;
+    const dom = handle?.getEditor?.()?.view?.dom;
+    if (target && dom && (target === dom || dom.contains(target))) {
+      handle?.focus();
+      return true;
     }
-  }, [swap.open]);
+    return false;
+  }, []);
+
+  // ── Emoji panel ↔ keyboard: freeze the chat panel above the panel's slot ──
+  // The shared EmojiPanel occupies the exact keyboard height and waits until
+  // the OS keyboard has fully retracted. During that handover we pin the chat
+  // panel to its current geometry, so the composer never rides the keyboard
+  // animation. On close the chat panel stays pinned until the keyboard has
+  // climbed back (settled), then the CSS rules take over with identical
+  // geometry.
+  const clearEmojiFreezeWatch = useCallback(() => {
+    const cleanup = emojiFreezeWatchCleanupRef.current;
+    emojiFreezeWatchCleanupRef.current = null;
+    cleanup?.();
+  }, []);
+
+  const clearEmojiUnfreezeTimer = useCallback(() => {
+    if (emojiUnfreezeTimerRef.current !== null) {
+      window.clearTimeout(emojiUnfreezeTimerRef.current);
+      emojiUnfreezeTimerRef.current = null;
+    }
+  }, []);
+
+  const unfreezeEmojiChatPanel = useCallback((animate = false) => {
+    clearEmojiFreezeWatch();
+    clearEmojiUnfreezeTimer();
+    if (!emojiChatFrozenRef.current) return;
+    emojiChatFrozenRef.current = false;
+    const chatPanel = rootRef.current?.closest<HTMLElement>(".chat-panel");
+    if (!chatPanel) return;
+    if (animate) {
+      // Outside tap / Escape: the keyboard is not coming back, so expand the
+      // chat panel back to full height with the same soft cadence as the
+      // panel's exit instead of snapping the list.
+      const kb = getMobileKeyboardState();
+      const target = Math.max(0, Math.round(window.innerHeight - kb.keyboardInset));
+      chatPanel.style.transition = "height 220ms cubic-bezier(0.22, 1, 0.36, 1)";
+      void chatPanel.offsetHeight;
+      chatPanel.style.height = `${target}px`;
+      emojiUnfreezeTimerRef.current = window.setTimeout(() => {
+        emojiUnfreezeTimerRef.current = null;
+        chatPanel.style.removeProperty("transition");
+        chatPanel.style.removeProperty("height");
+        chatPanel.style.removeProperty("bottom");
+      }, 240);
+      return;
+    }
+    chatPanel.style.removeProperty("transition");
+    chatPanel.style.removeProperty("height");
+    chatPanel.style.removeProperty("bottom");
+  }, [clearEmojiFreezeWatch, clearEmojiUnfreezeTimer]);
+
+  const handleEmojiKeyboardTransitionStart = useCallback(
+    ({ keyboardOpen, slotHeight }: EmojiKeyboardTransitionInfo) => {
+      clearEmojiFreezeWatch();
+      clearEmojiUnfreezeTimer();
+      const chatPanel = rootRef.current?.closest<HTMLElement>(".chat-panel");
+      if (!chatPanel) return;
+      emojiChatFrozenRef.current = true;
+      const rect = chatPanel.getBoundingClientRect();
+      const currentHeight = chatPanel.offsetHeight;
+      chatPanel.style.removeProperty("transition");
+      chatPanel.style.bottom = "auto";
+      chatPanel.style.height = `${currentHeight}px`;
+      if (!keyboardOpen) {
+        // No keyboard to retract: glide the chat panel up to sit directly
+        // above the panel's keyboard-height slot (same cadence as the panel).
+        const targetHeight = Math.max(
+          0,
+          Math.round(window.innerHeight - rect.top - slotHeight),
+        );
+        if (Math.abs(targetHeight - currentHeight) > 0.5) {
+          chatPanel.style.transition = "height 220ms cubic-bezier(0.22, 1, 0.36, 1)";
+          void chatPanel.offsetHeight;
+          chatPanel.style.height = `${targetHeight}px`;
+        }
+      }
+    },
+    [clearEmojiFreezeWatch, clearEmojiUnfreezeTimer],
+  );
+
+  const waitForEmojiKeyboardReturn = useCallback(() => {
+    let settleTimer = 0;
+    let fallbackTimer = 0;
+    let unsubscribe: (() => void) | null = null;
+    const stop = () => {
+      if (settleTimer) window.clearTimeout(settleTimer);
+      if (fallbackTimer) window.clearTimeout(fallbackTimer);
+      settleTimer = 0;
+      fallbackTimer = 0;
+      unsubscribe?.();
+      unsubscribe = null;
+      if (emojiFreezeWatchCleanupRef.current === stop) {
+        emojiFreezeWatchCleanupRef.current = null;
+      }
+    };
+    const done = () => {
+      stop();
+      unfreezeEmojiChatPanel();
+    };
+    const schedule = () => {
+      if (settleTimer) window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(done, 90);
+    };
+    unsubscribe = subscribeMobileKeyboard(() => {
+      if (getMobileKeyboardState().isOpen) schedule();
+    });
+    emojiFreezeWatchCleanupRef.current = stop;
+    if (getMobileKeyboardState().isOpen) schedule();
+    fallbackTimer = window.setTimeout(done, 900);
+  }, [unfreezeEmojiChatPanel]);
+
+  const handleEmojiPanelClose = useCallback(
+    (keyboardReturning: boolean) => {
+      if (!emojiChatFrozenRef.current) return;
+      if (switchingToAttachRef.current) {
+        // The attach sheet takes over the same slot: keep the pinned panel
+        // for the swap effect to animate from, just drop our ownership.
+        switchingToAttachRef.current = false;
+        clearEmojiFreezeWatch();
+        clearEmojiUnfreezeTimer();
+        emojiChatFrozenRef.current = false;
+        return;
+      }
+      if (!keyboardReturning) {
+        unfreezeEmojiChatPanel(true);
+        return;
+      }
+      waitForEmojiKeyboardReturn();
+    },
+    [clearEmojiFreezeWatch, clearEmojiUnfreezeTimer, unfreezeEmojiChatPanel, waitForEmojiKeyboardReturn],
+  );
+
+  const handleEmojiKeyboardTransitionCancel = useCallback(() => {
+    // The pending open was aborted because the user refocused an editable:
+    // the keyboard is on its way back, so keep the pinned geometry until it
+    // has settled.
+    if (isEditableElement(document.activeElement)) {
+      if (!emojiChatFrozenRef.current) return;
+      waitForEmojiKeyboardReturn();
+    } else {
+      unfreezeEmojiChatPanel(true);
+    }
+  }, [unfreezeEmojiChatPanel, waitForEmojiKeyboardReturn]);
+
+  useEffect(() => () => clearEmojiFreezeWatch(), [clearEmojiFreezeWatch]);
 
   // ── Keyboard-slot sheet (emoji / touch attach) ↔ keyboard ─────────────────
   // Minimal handover: while a sheet owns the bottom slot we FREEZE the chat
@@ -509,6 +659,18 @@ export const MessageComposer = memo(function MessageComposer({
   useLayoutEffect(() => {
     const chatPanel = rootRef.current?.closest<HTMLElement>(".chat-panel");
     if (!chatPanel) return;
+
+    if (emojiOpenRef.current) {
+      // The new EmojiPanel owns the keyboard slot — leave its frozen chat
+      // panel alone and drop the attach sheet's bookkeeping.
+      sheetSlotRef.current = 0;
+      sheetAnchorRef.current = 0;
+      if (swapTransitionTimerRef.current !== null) {
+        window.clearTimeout(swapTransitionTimerRef.current);
+        swapTransitionTimerRef.current = null;
+      }
+      return;
+    }
 
     if (swap.open) {
       const anchor = swap.anchorTop ?? swap.height;
@@ -656,7 +818,7 @@ export const MessageComposer = memo(function MessageComposer({
           ? document.activeElement.tagName
           : "—";
       const lines = [
-        `open:${String(swap.open)} sheet:${String(activeSheet)} h:${swap.height} lift:${document.documentElement.style.getPropertyValue("--kb-lift") || "—"}`,
+        `open:${String(swap.open)} emoji:${String(emojiOpen)} sheet:${String(activeSheet)} h:${swap.height} lift:${document.documentElement.style.getPropertyValue("--kb-lift") || "—"}`,
         `kb:${kb.keyboardInset}/${kb.keyboardHeight} vv:${vv ? Math.round(vv.height) : "—"} / ${typeof window !== "undefined" ? window.innerHeight : "—"} offT:${vv ? Math.round(vv.offsetTop) : "—"}`,
         `sheet:${local}`,
         `focus:${active} scroll:${typeof window !== "undefined" ? window.scrollY : "—"}`,
@@ -669,7 +831,7 @@ export const MessageComposer = memo(function MessageComposer({
       cancelAnimationFrame(raf);
       strip.remove();
     };
-  }, [swap.open, activeSheet, swap.height]);
+  }, [swap.open, emojiOpen, activeSheet, swap.height]);
 
   // Clean up the sheet slot on unmount.
   useEffect(() => () => {
@@ -677,11 +839,15 @@ export const MessageComposer = memo(function MessageComposer({
       window.clearTimeout(swapTransitionTimerRef.current);
       swapTransitionTimerRef.current = null;
     }
+    clearEmojiFreezeWatch();
+    clearEmojiUnfreezeTimer();
     const panel = rootRef.current?.closest<HTMLElement>(".chat-panel");
     panel?.style.removeProperty("transition");
     panel?.style.removeProperty("bottom");
     panel?.style.removeProperty("height");
-  }, []);
+    emojiChatFrozenRef.current = false;
+    emojiOpenRef.current = false;
+  }, [clearEmojiFreezeWatch, clearEmojiUnfreezeTimer]);
 
   // The attach sheet exits with a slide whenever the swap closes from ANY
 // path — trigger re-tap, outside tap/Escape, or the hook's own focusin when
@@ -689,9 +855,13 @@ export const MessageComposer = memo(function MessageComposer({
 // RENDER-PHASE adjustment (React re-renders immediately, BEFORE committing):
 // an effect-driven version would unmount the sheet for a frame and re-mount
 // it to play the exit animation — the visible "panel flies up then slides
-// down" pop. Mirrors EmojiPicker's swapClosing.
+// down" pop.
 if (!swap.open && prevActiveSheetRef.current === "attach" && !attachClosing) {
-  setAttachClosing(true);
+  if (skipAttachCloseAnimationRef.current) {
+    skipAttachCloseAnimationRef.current = false;
+  } else {
+    setAttachClosing(true);
+  }
 }
 useEffect(() => {
   prevActiveSheetRef.current = activeSheet;
@@ -781,28 +951,32 @@ useEffect(() => {
   );
 
   const emojiPicker = (
-    <EmojiPicker
+    <EmojiPanel
+      ref={emojiPanelRef}
+      dockSheet
       onEmojiSelect={handleEmojiSelect}
-      triggerRef={emojiButtonRef}
-      keyboardSwap
-      swapOpen={emojiPanelOpen}
-      swapHeight={swap.height}
-      swapAnchorTop={swap.anchorTop}
-      swapHandover={swap.handover}
-      swapClosingToKeyboard={swap.closingToKeyboard}
-      onSwapToggle={handleEmojiTrigger}
-      onSwapClose={handleSheetClose}
+      onUnicodeEmojiSelect={handleUnicodeEmojiSelect}
+      onRestoreFocus={restoreComposerFocus}
+      onOpenChange={(nextOpen) => {
+        emojiOpenRef.current = nextOpen;
+        setEmojiOpen(nextOpen);
+        if (nextOpen) hapticTick(6);
+      }}
+      onKeyboardTransitionStart={handleEmojiKeyboardTransitionStart}
+      onKeyboardTransitionCancel={handleEmojiKeyboardTransitionCancel}
+      onPanelClose={handleEmojiPanelClose}
     >
       <button
         type="button"
-        className={`composer-emoji-btn${emojiPanelOpen ? " is-active" : ""}`}
-        title={emojiPanelOpen ? "Скрыть эмодзи" : "Добавить эмодзи"}
-        aria-label={emojiPanelOpen ? "Скрыть эмодзи" : "Добавить эмодзи"}
-        aria-pressed={emojiPanelOpen}
+        className={`composer-emoji-btn${emojiOpen ? " is-active" : ""}`}
+        title={emojiOpen ? "Скрыть эмодзи" : "Добавить эмодзи"}
+        aria-label={emojiOpen ? "Скрыть эмодзи" : "Добавить эмодзи"}
+        aria-pressed={emojiOpen}
+        onClick={handleEmojiTriggerClick}
       >
-        <Smile size={15} />
+        <Smile size={14} />
       </button>
-    </EmojiPicker>
+    </EmojiPanel>
   );
 
   const attachFileInput = (
@@ -981,7 +1155,7 @@ useEffect(() => {
     <div
       ref={rootRef}
       onMouseDown={handleComposerMouseDown}
-      className={`composer${isSending ? " is-sending" : ""}${swap.open ? " is-sheet-open" : ""}`}
+      className={`composer${isSending ? " is-sending" : ""}${swap.open || emojiOpen ? " is-sheet-open" : ""}`}
     >
       {composerBanners}
 
