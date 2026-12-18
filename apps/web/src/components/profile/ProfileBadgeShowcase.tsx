@@ -108,6 +108,7 @@ export function ProfileBadgeShowcase({
           >
             <BadgeFace
               trophy={badge}
+              flat
               className="h-full w-full transition-transform duration-200 ease-out group-hover:-translate-y-0.5 group-hover:scale-[1.07]"
             />
           </button>
