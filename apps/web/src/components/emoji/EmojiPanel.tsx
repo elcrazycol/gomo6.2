@@ -99,6 +99,12 @@ interface EmojiPanelProps {
    * its imperative handle); otherwise the panel focuses the saved element.
    */
   onRestoreFocus?: (target: HTMLElement | null) => boolean | void;
+  /** The keyboard was open and is about to be dismissed for the panel. */
+  onKeyboardTransitionStart?: () => void;
+  /** The pending open was aborted before the panel appeared. */
+  onKeyboardTransitionCancel?: () => void;
+  /** The panel closed; `restoredFocus` is true when focus was returned. */
+  onPanelClose?: (restoredFocus: boolean) => void;
 }
 
 const TILE_CLASS =
@@ -177,6 +183,9 @@ export const EmojiPanel = ({
   triggerAriaLabel,
   title = "Эмодзи",
   onRestoreFocus,
+  onKeyboardTransitionStart,
+  onKeyboardTransitionCancel,
+  onPanelClose,
 }: EmojiPanelProps) => {
   const { subscribedPacks, ownedPacks, isLoading = false } = useEmojiData();
   const unicodeEnabled = Boolean(onUnicodeEmojiSelect);
@@ -198,11 +207,28 @@ export const EmojiPanel = ({
   // fact that the keyboard belonged to it and break "keyboard comes back".
   const pendingFocusRef = useRef<HTMLElement | null>(null);
   const pendingOpenCleanupRef = useRef<(() => void) | null>(null);
+  const keyboardTransitionActiveRef = useRef(false);
 
   // Keep the latest callbacks in refs so the pick handler and tile props stay
   // referentially stable for the whole lifetime of the panel.
-  const callbacksRef = useRef({ onEmojiSelect, onUnicodeEmojiSelect, onRestoreFocus, closeOnSelect });
-  callbacksRef.current = { onEmojiSelect, onUnicodeEmojiSelect, onRestoreFocus, closeOnSelect };
+  const callbacksRef = useRef({
+    onEmojiSelect,
+    onUnicodeEmojiSelect,
+    onRestoreFocus,
+    onKeyboardTransitionStart,
+    onKeyboardTransitionCancel,
+    onPanelClose,
+    closeOnSelect,
+  });
+  callbacksRef.current = {
+    onEmojiSelect,
+    onUnicodeEmojiSelect,
+    onRestoreFocus,
+    onKeyboardTransitionStart,
+    onKeyboardTransitionCancel,
+    onPanelClose,
+    closeOnSelect,
+  };
 
   // Only listen to the shared history while the panel is mounted (open);
   // closed triggers stay completely idle.
@@ -343,14 +369,17 @@ export const EmojiPanel = ({
     const hadFocus = hadFocusRef.current;
     restoreTargetRef.current = null;
     hadFocusRef.current = false;
-    if (!restoreFocus || !hadFocus || !target) return;
+    const willRestore = restoreFocus && hadFocus && !!target && target.isConnected;
+    if (keyboardTransitionActiveRef.current) {
+      keyboardTransitionActiveRef.current = false;
+      callbacksRef.current.onPanelClose?.(willRestore);
+    }
+    if (!willRestore) return;
     // Calling focus synchronously brings the keyboard back in the same spot
     // before the overlay disappears.
-    if (target.isConnected) {
-      const handled = callbacksRef.current.onRestoreFocus?.(target);
-      if (!handled && typeof target.focus === "function") {
-        target.focus({ preventScroll: true });
-      }
+    const handled = callbacksRef.current.onRestoreFocus?.(target);
+    if (!handled && typeof target.focus === "function") {
+      target.focus({ preventScroll: true });
     }
   }, []);
 
@@ -384,16 +413,21 @@ export const EmojiPanel = ({
     }
     restoreTargetRef.current = restoreTarget;
     hadFocusRef.current = Boolean(restoreTarget);
+    const kbOpen = getMobileKeyboardState().isOpen;
     // The full screen height before dismissing the keyboard — after it is
     // fully hidden the viewport must have grown back to (at least) this.
     const fullHeightBeforeClose =
       typeof window !== "undefined" && window.visualViewport ? fullViewportSize().height : 0;
+    if (kbOpen) {
+      keyboardTransitionActiveRef.current = true;
+      callbacksRef.current.onKeyboardTransitionStart?.();
+    }
 
     // Dismiss the software keyboard first. The panel must stay hidden until
     // the OS keyboard has fully retracted (not mid-animation).
     if (restoreTarget) restoreTarget.blur();
 
-    if (!getMobileKeyboardState().isOpen) {
+    if (!kbOpen) {
       revealPanel();
       return;
     }
@@ -424,6 +458,10 @@ export const EmojiPanel = ({
       finish();
       restoreTargetRef.current = null;
       hadFocusRef.current = false;
+      if (keyboardTransitionActiveRef.current) {
+        keyboardTransitionActiveRef.current = false;
+        callbacksRef.current.onKeyboardTransitionCancel?.();
+      }
     };
 
     focusInHandler = (event: FocusEvent) => {
@@ -532,6 +570,10 @@ export const EmojiPanel = ({
     () => () => {
       pendingOpenCleanupRef.current?.();
       pendingOpenCleanupRef.current = null;
+      if (keyboardTransitionActiveRef.current) {
+        keyboardTransitionActiveRef.current = false;
+        callbacksRef.current.onKeyboardTransitionCancel?.();
+      }
       restoreTargetRef.current = null;
       pendingFocusRef.current = null;
       hadFocusRef.current = false;

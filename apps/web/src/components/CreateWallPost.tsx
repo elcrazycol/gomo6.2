@@ -18,6 +18,7 @@ import {
 } from "@/utils/mediaUpload";
 import { storageUrl } from "@/utils/storage";
 import { useFileDrop } from "@/hooks/useFileDrop";
+import { getMobileKeyboardState, subscribeMobileKeyboard } from "@/lib/mobileKeyboard";
 import { EMPTY_EDITOR_STATE } from "@/utils/contentConverter";
 import type { WallPost } from "@/utils/wallNormalizers";
 import { Eye, FileText, FileVideo2, Loader2, Music, Paperclip, PenLine, Smile, X } from "lucide-react";
@@ -126,6 +127,8 @@ export const CreateWallPost = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const composerRootRef = useRef<HTMLDivElement | null>(null);
   const draftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const emojiFrozenRef = useRef(false);
+  const emojiFreezeWatchCleanupRef = useRef<(() => void) | null>(null);
 
   const [content, setContent] = useState(editingPost?.content || "");
   const [contentJson, setContentJson] = useState<unknown>(editingPost?.content_json || null);
@@ -278,6 +281,69 @@ export const CreateWallPost = ({
     }
     return false;
   }, []);
+
+  const clearEmojiFreezeWatch = useCallback(() => {
+    const cleanup = emojiFreezeWatchCleanupRef.current;
+    emojiFreezeWatchCleanupRef.current = null;
+    cleanup?.();
+  }, []);
+  const unfreezeEmojiSheet = useCallback(() => {
+    clearEmojiFreezeWatch();
+    if (!emojiFrozenRef.current) return;
+    emojiFrozenRef.current = false;
+    const root = composerRootRef.current;
+    if (!root) return;
+    root.style.removeProperty("height");
+    root.style.removeProperty("bottom");
+  }, [clearEmojiFreezeWatch]);
+  const handleEmojiKeyboardHideStart = useCallback(() => {
+    clearEmojiFreezeWatch();
+    const root = composerRootRef.current;
+    if (!root) return;
+    emojiFrozenRef.current = true;
+    root.style.height = `${root.offsetHeight}px`;
+    root.style.bottom = "auto";
+  }, [clearEmojiFreezeWatch]);
+  const handleEmojiKeyboardHideCancel = useCallback(() => {
+    unfreezeEmojiSheet();
+  }, [unfreezeEmojiSheet]);
+  const handleEmojiPanelClose = useCallback(
+    (restoredFocus: boolean) => {
+      if (!emojiFrozenRef.current) return;
+      if (!restoredFocus) {
+        unfreezeEmojiSheet();
+        return;
+      }
+      let settleTimer = 0;
+      let fallbackTimer = 0;
+      let unsubscribe: (() => void) | null = null;
+      const stop = () => {
+        if (settleTimer) window.clearTimeout(settleTimer);
+        if (fallbackTimer) window.clearTimeout(fallbackTimer);
+        settleTimer = 0;
+        fallbackTimer = 0;
+        unsubscribe?.();
+        unsubscribe = null;
+        if (emojiFreezeWatchCleanupRef.current === stop) emojiFreezeWatchCleanupRef.current = null;
+      };
+      const done = () => {
+        stop();
+        unfreezeEmojiSheet();
+      };
+      const schedule = () => {
+        if (settleTimer) window.clearTimeout(settleTimer);
+        settleTimer = window.setTimeout(done, 90);
+      };
+      unsubscribe = subscribeMobileKeyboard(() => {
+        if (getMobileKeyboardState().isOpen) schedule();
+      });
+      emojiFreezeWatchCleanupRef.current = stop;
+      if (getMobileKeyboardState().isOpen) schedule();
+      fallbackTimer = window.setTimeout(done, 900);
+    },
+    [unfreezeEmojiSheet],
+  );
+  useEffect(() => () => clearEmojiFreezeWatch(), [clearEmojiFreezeWatch]);
 
   // Shared upload path for the paperclip button and drag & drop — goes to the
   // private, authorization-gated "wall" bucket. Picked files show up in the
@@ -700,6 +766,9 @@ export const CreateWallPost = ({
               editorRef.current?.insertText(emoji, { focus: false });
             }}
             onRestoreFocus={restoreComposerFocus}
+            onKeyboardTransitionStart={handleEmojiKeyboardHideStart}
+            onKeyboardTransitionCancel={handleEmojiKeyboardHideCancel}
+            onPanelClose={handleEmojiPanelClose}
           >
             <Button
               type="button"

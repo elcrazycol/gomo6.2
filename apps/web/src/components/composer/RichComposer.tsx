@@ -15,7 +15,14 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from "react-dom";
 import { animate, motion, useDragControls, useMotionValue, useReducedMotion, useTransform } from "motion/react";
 import { EASE_OUT_EXPO, springFor } from "@/lib/motion";
-import { computeKeyboardMetrics, isEditableElement, isStaleUpwardJump, resolveSheetBottomAction } from "@/lib/mobileKeyboard";
+import {
+  computeKeyboardMetrics,
+  getMobileKeyboardState,
+  isEditableElement,
+  isStaleUpwardJump,
+  resolveSheetBottomAction,
+  subscribeMobileKeyboard,
+} from "@/lib/mobileKeyboard";
 import { apiClient } from "@/integrations/api/client";
 import { Popover, PopoverPanel } from "@/components/ui/popover";
 import { InkBar, InkButton, glassGhostButtonClass } from "@/components/ui/ink-bar";
@@ -127,6 +134,10 @@ const DISMISS_VELOCITY = 1000;
  * through it), so even sparse commits read as one continuous glide.
  */
 function useSheetKeyboardInset(panelRef: React.RefObject<HTMLDivElement | null>) {
+  const controlRef = useRef<{ freeze: () => void; unfreeze: () => void }>({
+    freeze: () => {},
+    unfreeze: () => {},
+  });
   useEffect(() => {
     const panel = panelRef.current;
     if (typeof window === "undefined" || !panel) return;
@@ -164,6 +175,10 @@ function useSheetKeyboardInset(panelRef: React.RefObject<HTMLDivElement | null>)
     // unfreeze the moment the keyboard is gone. A fast poll while an editable
     // owns focus bounds the stuck window to one tick + the glide.
     let focusPollInterval: ReturnType<typeof setInterval> | null = null;
+    // While the emoji panel is swapping in, the sheet stays pinned at its
+    // current geometry so the page does not reflow behind the retracting
+    // keyboard (the solid pad under the sheet fills the freed area).
+    let frozen = false;
 
     // Stale-transient wiring (see isStaleUpwardJump): pure timestamps, no
     // timers. lastEventAt detects the freeze gap, lastDownAt the fresh fall,
@@ -201,6 +216,7 @@ function useSheetKeyboardInset(panelRef: React.RefObject<HTMLDivElement | null>)
     // The ONLY writer of the sheet offset. Decisions set the target; the loop
     // eases the display (see ensureLoop).
     const writeBottom = (px: number) => {
+      if (frozen) return;
       const next = `${Math.max(0, Math.round(px))}px`;
       if (panel.style.bottom !== next) panel.style.bottom = next;
       // The keyboard covers the home indicator: keep the safe-area pad only
@@ -237,11 +253,13 @@ function useSheetKeyboardInset(panelRef: React.RefObject<HTMLDivElement | null>)
     // dropping through it. Converges and stops by itself; `ms` keeps it
     // alive across sparse event streams.
     const ensureLoop = (ms = 700) => {
+      if (frozen) return;
       followUntil = Math.max(followUntil, Date.now() + ms);
       if (lastFrameAt === 0) lastFrameAt = Date.now();
       if (followRaf !== null) return;
       const step = () => {
         followRaf = null;
+        if (frozen) return;
         const now = Date.now();
         const dt = Math.min(64, Math.max(1, now - lastFrameAt));
         lastFrameAt = now;
@@ -286,6 +304,7 @@ function useSheetKeyboardInset(panelRef: React.RefObject<HTMLDivElement | null>)
     // is exactly the visible jump (the keyboard is long gone, but the bar
     // teleporting reads as a glitch; gliding reads as settling).
     const applyLive = () => {
+      if (frozen) return;
       const now = Date.now();
       // Resizing engine (Android): the layout viewport shrank with the
       // keyboard, so the fixed sheet already clears it natively — any
@@ -366,7 +385,81 @@ function useSheetKeyboardInset(panelRef: React.RefObject<HTMLDivElement | null>)
       }
       // "ignore": the eased descent owns `bottom`.
     };
+    const startFocusPoll = () => {
+      if (focusPollInterval !== null) return;
+      focusPollInterval = setInterval(() => {
+        if (!focusedInSheet()) return;
+        const before = targetBottom;
+        applyLive();
+        // A silent hide (keyboard button, focus retained) moves the target —
+        // keep easing toward it instead of teleporting on the next event.
+        if (targetBottom !== before) ensureLoop();
+      }, 150);
+    };
+
+    const freeze = () => {
+      if (frozen) return;
+      frozen = true;
+      if (followRaf !== null) {
+        cancelAnimationFrame(followRaf);
+        followRaf = null;
+      }
+      if (focusPollInterval !== null) {
+        clearInterval(focusPollInterval);
+        focusPollInterval = null;
+      }
+      cancelClosing();
+      lastFrameAt = 0;
+      followUntil = 0;
+      // Pin the exact current box; the parent's solid backdrop pad fills the
+      // area the keyboard uncovers while it retracts.
+      const height = panel.offsetHeight;
+      panel.style.height = `${height}px`;
+      panel.style.bottom = "auto";
+    };
+
+    const unfreeze = () => {
+      if (!frozen) return;
+      frozen = false;
+      const layoutShrink = baseHeight - window.innerHeight;
+      if (layoutShrink >= LAYOUT_SHRINK_PX) resizingEngine = true;
+      else if (resizingEngine) {
+        resizingEngine = false;
+        baseHeight = window.innerHeight;
+      }
+      if (blurTimer) {
+        clearTimeout(blurTimer);
+        blurTimer = null;
+      }
+      if (settleTimer) {
+        clearTimeout(settleTimer);
+        settleTimer = null;
+      }
+      closing = false;
+      lastDownAt = 0;
+      lastEventAt = Date.now();
+      const preserved = displayedBottom;
+      panel.style.removeProperty("height");
+      if (resizingEngine) {
+        displayedBottom = 0;
+        targetBottom = 0;
+        panel.style.bottom = "0px";
+        applyLive();
+        return;
+      }
+      // Restore the frozen position first (no flash), then let the normal
+      // follower take over from the live geometry.
+      displayedBottom = preserved;
+      writeBottom(preserved);
+      applyLive();
+      ensureLoop();
+      if (focusedInSheet()) startFocusPoll();
+    };
+
+    controlRef.current = { freeze, unfreeze };
+
     const onFocusIn = (event: FocusEvent) => {
+      if (frozen) return;
       const target = event.target;
       if (!(target instanceof HTMLElement) || !panel.contains(target)) return;
       if (!isEditableElement(target)) return;
@@ -380,18 +473,10 @@ function useSheetKeyboardInset(panelRef: React.RefObject<HTMLDivElement | null>)
       markIntent();
       cancelClosing();
       ensureLoop();
-      if (focusPollInterval === null) {
-        focusPollInterval = setInterval(() => {
-          if (!focusedInSheet()) return;
-          const before = targetBottom;
-          applyLive();
-          // A silent hide (keyboard button, focus retained) moves the target —
-          // keep easing toward it instead of teleporting on the next event.
-          if (targetBottom !== before) ensureLoop();
-        }, 150);
-      }
+      startFocusPoll();
     };
     const onFocusOut = () => {
+      if (frozen) return;
       if (blurTimer) clearTimeout(blurTimer);
       blurTimer = setTimeout(() => {
         blurTimer = null;
@@ -404,6 +489,7 @@ function useSheetKeyboardInset(panelRef: React.RefObject<HTMLDivElement | null>)
     // already-focused field to resummon the keyboard): a genuine re-open
     // must never be mistaken for the free-floating stale transient.
     const onTouchStart = (event: TouchEvent) => {
+      if (frozen) return;
       if (event.target instanceof HTMLElement && panel.contains(event.target)) {
         markIntent();
         ensureLoop();
@@ -452,8 +538,10 @@ function useSheetKeyboardInset(panelRef: React.RefObject<HTMLDivElement | null>)
       cancelClosing();
       panel.style.bottom = "";
       panel.style.removeProperty("--kb-safe");
+      controlRef.current = { freeze: () => {}, unfreeze: () => {} };
     };
   }, [panelRef]);
+  return controlRef;
 }
 
 export interface RichComposerPayload {
@@ -615,7 +703,7 @@ export const RichComposer = ({
   const releaseVelocityRef = useRef(0);
   // Keyboard ride: the sheet's `bottom` tracks the live visual-viewport
   // keyboard height (exact, no easing on open); see useSheetKeyboardInset.
-  useSheetKeyboardInset(composerRootRef);
+  const sheetKeyboard = useSheetKeyboardInset(composerRootRef);
   // The sheet's actual position: entrance, drag and exit all move this one
   // value, so a flick keeps its velocity into the closing spring.
   const sheetY = useMotionValue(
@@ -768,6 +856,68 @@ export const RichComposer = ({
     }
     return false;
   }, []);
+
+  // Emoji panel transition: freeze the sheet while the keyboard retracts so
+  // the layout does not reflow screen-by-screen behind the OS keyboard. Once
+  // the panel closes and the keyboard is back (settled), release the freeze.
+  const emojiSheetFrozenRef = useRef(false);
+  const freezeWatchCleanupRef = useRef<(() => void) | null>(null);
+  const clearFreezeWatch = useCallback(() => {
+    const cleanup = freezeWatchCleanupRef.current;
+    freezeWatchCleanupRef.current = null;
+    cleanup?.();
+  }, []);
+  const unfreezeComposerSheet = useCallback(() => {
+    clearFreezeWatch();
+    if (!emojiSheetFrozenRef.current) return;
+    emojiSheetFrozenRef.current = false;
+    sheetKeyboard.current.unfreeze();
+  }, [clearFreezeWatch, sheetKeyboard]);
+  const handleEmojiKeyboardHideStart = useCallback(() => {
+    clearFreezeWatch();
+    emojiSheetFrozenRef.current = true;
+    sheetKeyboard.current.freeze();
+  }, [clearFreezeWatch, sheetKeyboard]);
+  const handleEmojiKeyboardHideCancel = useCallback(() => {
+    unfreezeComposerSheet();
+  }, [unfreezeComposerSheet]);
+  const handleEmojiPanelClose = useCallback(
+    (restoredFocus: boolean) => {
+      if (!emojiSheetFrozenRef.current) return;
+      if (!restoredFocus) {
+        unfreezeComposerSheet();
+        return;
+      }
+      let settleTimer = 0;
+      let fallbackTimer = 0;
+      let unsubscribe: (() => void) | null = null;
+      const stop = () => {
+        if (settleTimer) window.clearTimeout(settleTimer);
+        if (fallbackTimer) window.clearTimeout(fallbackTimer);
+        settleTimer = 0;
+        fallbackTimer = 0;
+        unsubscribe?.();
+        unsubscribe = null;
+        if (freezeWatchCleanupRef.current === stop) freezeWatchCleanupRef.current = null;
+      };
+      const done = () => {
+        stop();
+        unfreezeComposerSheet();
+      };
+      const schedule = () => {
+        if (settleTimer) window.clearTimeout(settleTimer);
+        settleTimer = window.setTimeout(done, 90);
+      };
+      unsubscribe = subscribeMobileKeyboard(() => {
+        if (getMobileKeyboardState().isOpen) schedule();
+      });
+      freezeWatchCleanupRef.current = stop;
+      if (getMobileKeyboardState().isOpen) schedule();
+      fallbackTimer = window.setTimeout(done, 900);
+    },
+    [unfreezeComposerSheet],
+  );
+  useEffect(() => () => clearFreezeWatch(), [clearFreezeWatch]);
 
   const imageAttachments = useMemo(() => attachments.filter((att) => att.type === "image"), [attachments]);
   const imageGallery: LightboxItem[] = useMemo(
@@ -1366,6 +1516,9 @@ export const RichComposer = ({
               editorRef.current?.insertText(emoji, { focus: false });
             }}
             onRestoreFocus={restoreComposerFocus}
+            onKeyboardTransitionStart={handleEmojiKeyboardHideStart}
+            onKeyboardTransitionCancel={handleEmojiKeyboardHideCancel}
+            onPanelClose={handleEmojiPanelClose}
           >
             <InkButton title="Эмодзи">
               <Smile className="h-5 w-5" />

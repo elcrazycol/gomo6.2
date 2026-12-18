@@ -201,6 +201,44 @@ describe("EmojiPanel", () => {
     expect(parseInt(overlay.style.height, 10)).toBe(window.innerHeight);
   });
 
+  it("notifies the host about the keyboard transition lifecycle", async () => {
+    kb.setOpen(true, 320);
+    const onKeyboardTransitionStart = vi.fn();
+    const onKeyboardTransitionCancel = vi.fn();
+    const onPanelClose = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <textarea data-testid="editor" />
+        <EmojiPanel
+          onEmojiSelect={vi.fn()}
+          onKeyboardTransitionStart={onKeyboardTransitionStart}
+          onKeyboardTransitionCancel={onKeyboardTransitionCancel}
+          onPanelClose={onPanelClose}
+        >
+          <button type="button">😀</button>
+        </EmojiPanel>
+      </MemoryRouter>,
+    );
+    const editor = screen.getByTestId("editor") as HTMLTextAreaElement;
+    editor.focus();
+
+    await user.click(screen.getByTestId("emoji-panel-trigger"));
+    expect(onKeyboardTransitionStart).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("emoji-panel")).not.toBeInTheDocument();
+
+    act(() => {
+      kb.setOpen(false);
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("emoji-panel")).toBeInTheDocument();
+    });
+    expect(onKeyboardTransitionCancel).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Закрыть" }));
+    expect(onPanelClose).toHaveBeenCalledWith(true);
+  });
+
   it("cancels a queued panel open if the user returns focus to the editor", async () => {
     kb.setOpen(true, 320);
     const user = userEvent.setup();
