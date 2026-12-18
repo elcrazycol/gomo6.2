@@ -29,7 +29,7 @@ import { InkBar, InkButton, glassGhostButtonClass } from "@/components/ui/ink-ba
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { EmojiPanel } from "@/components/emoji/EmojiPanel";
+import { EmojiPanel, type EmojiKeyboardTransitionInfo } from "@/components/emoji/EmojiPanel";
 import { GomoRichEditor, Toolbar, type GomoRichEditorHandle } from "@/components/GomoRichEditor";
 import { PublishButton } from "@/components/PublishButton";
 import { getPublishButtonStyle } from "@/lib/publishButtonStyle";
@@ -134,7 +134,7 @@ const DISMISS_VELOCITY = 1000;
  * through it), so even sparse commits read as one continuous glide.
  */
 function useSheetKeyboardInset(panelRef: React.RefObject<HTMLDivElement | null>) {
-  const controlRef = useRef<{ freeze: () => void; unfreeze: () => void }>({
+  const controlRef = useRef<{ freeze: (dockBottom?: number) => void; unfreeze: () => void }>({
     freeze: () => {},
     unfreeze: () => {},
   });
@@ -397,7 +397,7 @@ function useSheetKeyboardInset(panelRef: React.RefObject<HTMLDivElement | null>)
       }, 150);
     };
 
-    const freeze = () => {
+    const freeze = (dockBottom?: number) => {
       if (frozen) return;
       frozen = true;
       if (followRaf !== null) {
@@ -412,10 +412,21 @@ function useSheetKeyboardInset(panelRef: React.RefObject<HTMLDivElement | null>)
       lastFrameAt = 0;
       followUntil = 0;
       // Pin the exact current box; the parent's solid backdrop pad fills the
-      // area the keyboard uncovers while it retracts.
-      const height = panel.offsetHeight;
-      panel.style.height = `${height}px`;
+      // area the keyboard uncovers while it retracts. When there was no
+      // keyboard up (dockBottom given), glide the sheet up to sit directly
+      // above the emoji panel's keyboard slot.
+      const rect = panel.getBoundingClientRect();
+      const currentHeight = panel.offsetHeight;
+      panel.style.height = `${currentHeight}px`;
       panel.style.bottom = "auto";
+      if (dockBottom !== undefined) {
+        const targetHeight = Math.max(0, Math.round(window.innerHeight - rect.top - dockBottom));
+        if (Math.abs(targetHeight - currentHeight) > 0.5) {
+          panel.style.transition = "height 220ms cubic-bezier(0.22, 1, 0.36, 1)";
+          void panel.offsetHeight;
+          panel.style.height = `${targetHeight}px`;
+        }
+      }
     };
 
     const unfreeze = () => {
@@ -438,7 +449,12 @@ function useSheetKeyboardInset(panelRef: React.RefObject<HTMLDivElement | null>)
       closing = false;
       lastDownAt = 0;
       lastEventAt = Date.now();
-      const preserved = displayedBottom;
+      // Preserve the exact visible bottom edge (works for both the frozen
+      // keyboard-open box and a docked-above-panel box) when switching back
+      // from an explicit height to a bottom offset.
+      const rect = panel.getBoundingClientRect();
+      const preserved = Math.max(0, Math.round(window.innerHeight - rect.bottom));
+      panel.style.removeProperty("transition");
       panel.style.removeProperty("height");
       if (resizingEngine) {
         displayedBottom = 0;
@@ -873,18 +889,22 @@ export const RichComposer = ({
     emojiSheetFrozenRef.current = false;
     sheetKeyboard.current.unfreeze();
   }, [clearFreezeWatch, sheetKeyboard]);
-  const handleEmojiKeyboardHideStart = useCallback(() => {
-    clearFreezeWatch();
-    emojiSheetFrozenRef.current = true;
-    sheetKeyboard.current.freeze();
-  }, [clearFreezeWatch, sheetKeyboard]);
+  const handleEmojiKeyboardHideStart = useCallback(
+    ({ keyboardOpen, slotHeight }: EmojiKeyboardTransitionInfo) => {
+      clearFreezeWatch();
+      emojiSheetFrozenRef.current = true;
+      if (keyboardOpen) sheetKeyboard.current.freeze();
+      else sheetKeyboard.current.freeze(slotHeight);
+    },
+    [clearFreezeWatch, sheetKeyboard],
+  );
   const handleEmojiKeyboardHideCancel = useCallback(() => {
     unfreezeComposerSheet();
   }, [unfreezeComposerSheet]);
   const handleEmojiPanelClose = useCallback(
-    (restoredFocus: boolean) => {
+    (keyboardReturning: boolean) => {
       if (!emojiSheetFrozenRef.current) return;
-      if (!restoredFocus) {
+      if (!keyboardReturning) {
         unfreezeComposerSheet();
         return;
       }
@@ -1507,6 +1527,7 @@ export const RichComposer = ({
             onChange={handleFiles}
           />
           <EmojiPanel
+            dockSheet
             onEmojiSelect={(data) => {
               // The panel owns the screen and the editor is intentionally
               // blurred: insert at the saved caret without refocusing.

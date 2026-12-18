@@ -461,9 +461,23 @@ html.kb-open body {
   will-change: transform, opacity;
 }
 
+/* Keyboard-slot panel (touch): replaces the soft keyboard in place — it
+   slides up from the bottom edge into the keyboard's exact slot while the
+   composer sheet stays docked directly above it. */
+@keyframes emoji-keyboard-panel-in {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+.emoji-keyboard-panel-in {
+  animation: emoji-keyboard-panel-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .emoji-panel-backdrop-in,
-  .emoji-panel-sheet-in {
+  .emoji-panel-sheet-in,
+  .emoji-keyboard-panel-in {
     animation: none;
   }
 }

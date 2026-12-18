@@ -59,7 +59,7 @@ const kb = vi.hoisted(() => {
     },
     setOpen(open: boolean, height = 0) {
       state.isOpen = open;
-      state.isTouch = open;
+      state.isTouch = true;
       state.keyboardInset = height;
       state.keyboardHeight = height;
       for (const listener of [...listeners]) listener();
@@ -197,8 +197,10 @@ describe("EmojiPanel", () => {
       expect(screen.getByTestId("emoji-panel")).toBeInTheDocument();
     });
     const overlay = screen.getByTestId("emoji-panel-overlay");
-    // Snapshot is the final full screen, without the old keyboard height.
-    expect(parseInt(overlay.style.height, 10)).toBe(window.innerHeight);
+    // Keyboard slot is exactly the captured keyboard height (not full screen).
+    expect(overlay).toHaveAttribute("data-keyboard-mode", "true");
+    expect(parseInt(overlay.style.height, 10)).toBe(320);
+    expect(screen.queryByTestId("emoji-panel-backdrop")).not.toBeInTheDocument();
   });
 
   it("notifies the host about the keyboard transition lifecycle", async () => {
@@ -224,7 +226,10 @@ describe("EmojiPanel", () => {
     editor.focus();
 
     await user.click(screen.getByTestId("emoji-panel-trigger"));
-    expect(onKeyboardTransitionStart).toHaveBeenCalledTimes(1);
+    expect(onKeyboardTransitionStart).toHaveBeenCalledWith({
+      slotHeight: 320,
+      keyboardOpen: true,
+    });
     expect(screen.queryByTestId("emoji-panel")).not.toBeInTheDocument();
 
     act(() => {
@@ -235,8 +240,39 @@ describe("EmojiPanel", () => {
     });
     expect(onKeyboardTransitionCancel).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "Закрыть" }));
+    // Keyboard-style panel has no header close button: the toolbar emoji
+    // trigger above it toggles back to the keyboard.
+    await user.click(screen.getByTestId("emoji-panel-trigger"));
     expect(onPanelClose).toHaveBeenCalledWith(true);
+  });
+
+  it("opens in the keyboard slot immediately when no keyboard is up (touch), remembering the last height", async () => {
+    kb.reset();
+    kb.state.isTouch = true;
+    window.localStorage.setItem("gomo6:emoji-panel-keyboard-height:v1", "345");
+    const onKeyboardTransitionStart = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <EmojiPanel
+          dockSheet
+          onEmojiSelect={vi.fn()}
+          onKeyboardTransitionStart={onKeyboardTransitionStart}
+        >
+          <button type="button">😀</button>
+        </EmojiPanel>
+      </MemoryRouter>,
+    );
+
+    await user.click(screen.getByTestId("emoji-panel-trigger"));
+    expect(onKeyboardTransitionStart).toHaveBeenCalledWith({
+      slotHeight: 345,
+      keyboardOpen: false,
+    });
+    const overlay = screen.getByTestId("emoji-panel-overlay");
+    expect(overlay).toHaveAttribute("data-keyboard-mode", "true");
+    expect(parseInt(overlay.style.height, 10)).toBe(345);
+    expect(screen.getByRole("tab", { name: "Недавние" })).toBeInTheDocument();
   });
 
   it("cancels a queued panel open if the user returns focus to the editor", async () => {

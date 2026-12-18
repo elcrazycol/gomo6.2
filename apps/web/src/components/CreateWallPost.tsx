@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { api } from "@/integrations/api/compat";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
-import { EmojiPanel } from "@/components/emoji/EmojiPanel";
+import { EmojiPanel, type EmojiKeyboardTransitionInfo } from "@/components/emoji/EmojiPanel";
 import { GomoRichEditor, type GomoRichEditorHandle } from "@/components/GomoRichEditor";
 import { RichContentRenderer } from "@/components/RichContentRenderer";
 import { PublishButton } from "@/components/PublishButton";
@@ -293,24 +293,38 @@ export const CreateWallPost = ({
     emojiFrozenRef.current = false;
     const root = composerRootRef.current;
     if (!root) return;
+    root.style.removeProperty("transition");
     root.style.removeProperty("height");
     root.style.removeProperty("bottom");
   }, [clearEmojiFreezeWatch]);
-  const handleEmojiKeyboardHideStart = useCallback(() => {
-    clearEmojiFreezeWatch();
-    const root = composerRootRef.current;
-    if (!root) return;
-    emojiFrozenRef.current = true;
-    root.style.height = `${root.offsetHeight}px`;
-    root.style.bottom = "auto";
-  }, [clearEmojiFreezeWatch]);
+  const handleEmojiKeyboardHideStart = useCallback(
+    ({ keyboardOpen, slotHeight }: EmojiKeyboardTransitionInfo) => {
+      clearEmojiFreezeWatch();
+      const root = composerRootRef.current;
+      if (!root) return;
+      emojiFrozenRef.current = true;
+      const rect = root.getBoundingClientRect();
+      const currentHeight = root.offsetHeight;
+      root.style.height = `${currentHeight}px`;
+      root.style.bottom = "auto";
+      if (!keyboardOpen) {
+        const targetHeight = Math.max(0, Math.round(window.innerHeight - rect.top - slotHeight));
+        if (Math.abs(targetHeight - currentHeight) > 0.5) {
+          root.style.transition = "height 220ms cubic-bezier(0.22, 1, 0.36, 1)";
+          void root.offsetHeight;
+          root.style.height = `${targetHeight}px`;
+        }
+      }
+    },
+    [clearEmojiFreezeWatch],
+  );
   const handleEmojiKeyboardHideCancel = useCallback(() => {
     unfreezeEmojiSheet();
   }, [unfreezeEmojiSheet]);
   const handleEmojiPanelClose = useCallback(
-    (restoredFocus: boolean) => {
+    (keyboardReturning: boolean) => {
       if (!emojiFrozenRef.current) return;
-      if (!restoredFocus) {
+      if (!keyboardReturning) {
         unfreezeEmojiSheet();
         return;
       }
@@ -761,6 +775,7 @@ export const CreateWallPost = ({
         {/* Toolbar */}
         <div className="px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom,0px))] md:pb-1.5 border-t border-border/60 flex items-center gap-0.5 shrink-0">
           <EmojiPanel
+            dockSheet
             onEmojiSelect={handleEmojiSelect}
             onUnicodeEmojiSelect={(emoji) => {
               editorRef.current?.insertText(emoji, { focus: false });
