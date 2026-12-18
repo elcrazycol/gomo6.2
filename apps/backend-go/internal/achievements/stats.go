@@ -87,7 +87,7 @@ var sourceCountQueries = map[string]string{
   + (SELECT COUNT(*)::int FROM posts p WHERE p.user_id = $1 AND COALESCE(p.attachments::text, '') NOT IN ('', 'null', '[]'))
   + (SELECT COUNT(*)::int FROM profile_wall_posts w WHERE w.author_id = $1 AND (COALESCE(w.image_url, '') <> '' OR COALESCE(w.attachments::text, '') NOT IN ('', 'null', '[]')))
 )`,
-	"friends_mutual": `SELECT COUNT(*)::int FROM subscriptions s1 WHERE s1.subscriber_id = $1 AND EXISTS (SELECT 1 FROM subscriptions s2 WHERE s2.subscriber_id = s1.target_id AND s2.target_id = $1)`,
+	"friends_mutual": `SELECT COUNT(*)::int FROM friendships f WHERE f.user1_id = $1 OR f.user2_id = $1`,
 	"visits_total":   `SELECT COUNT(*)::int FROM user_daily_visits WHERE user_id = $1`,
 	"visit_streak": `SELECT CASE WHEN (SELECT MAX(visit_date) FROM user_daily_visits WHERE user_id = $1) >= CURRENT_DATE - 1 THEN COALESCE((
   SELECT COUNT(*)::int FROM (
@@ -184,8 +184,7 @@ JOIN emoji_packs ep ON ep.id = ce.pack_id WHERE ep.author_id = $1`,
   + (SELECT COUNT(*)::int FROM profile_wall_posts w WHERE w.author_id = $1 AND (COALESCE(w.image_url, '') <> '' OR COALESCE(w.attachments::text, '') NOT IN ('', 'null', '[]')))
 )`,
 	"b_wall_posts_500": `SELECT COUNT(*)::int FROM profile_wall_posts w WHERE w.author_id = $1`,
-	"b_friends_10": `SELECT COUNT(*)::int FROM subscriptions s1 WHERE s1.subscriber_id = $1
-  AND EXISTS (SELECT 1 FROM subscriptions s2 WHERE s2.subscriber_id = s1.target_id AND s2.target_id = $1)`,
+	"b_friends_10":     `SELECT COUNT(*)::int FROM friendships f WHERE f.user1_id = $1 OR f.user2_id = $1`,
 	"b_followers_100":  `SELECT COUNT(*)::int FROM subscriptions s WHERE s.target_id = $1`,
 	"b_subs_joined_20": `SELECT COUNT(*)::int FROM gomosub_memberships gm WHERE gm.user_id = $1`,
 	"b_sub_created":    `SELECT COUNT(*)::int FROM boards b WHERE b.owner_id = $1::uuid AND COALESCE(b.is_gomosub, FALSE)`,

@@ -7,6 +7,8 @@ import { entityParam, profileUrl } from "@/utils/entityUrl";
 export interface NotificationParams {
   actor?: string;
   anonymous?: boolean;
+  /** Pending friend_requests row id for friend_request notifications. */
+  request_id?: string;
   gift_name?: string;
   count?: number;
   /** Achievements group key (milestones) / award key (hand-granted). */

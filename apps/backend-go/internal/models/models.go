@@ -290,6 +290,10 @@ type NotificationParams struct {
 	AwardTitle string `json:"award_title,omitempty"`
 	// Reason is the grant/revoke reason shown for award_granted/award_revoked.
 	Reason string `json:"reason,omitempty"`
+	// RequestID is the pending friend_requests row id carried by friend_request
+	// notifications so the notification row can offer Accept / Decline buttons
+	// without an extra lookup.
+	RequestID string `json:"request_id,omitempty"`
 	// Badge fields for badge_granted: the rich WPD-style notification card
 	// renders the badge face, title, description and permanent perks without
 	// an extra catalogue fetch.
@@ -601,6 +605,14 @@ type Friendship struct {
 	CreatedAt time.Time `json:"created_at" db:"created_at"`
 }
 
+// SocialCounts — per-profile social graph counters. A nil counter means the
+// owner's privacy audience hides that list from the viewer.
+type SocialCounts struct {
+	Subscribers   *int `json:"subscribers"`
+	Subscriptions *int `json:"subscriptions"`
+	Friends       *int `json:"friends"`
+}
+
 // FriendRequestResponse — friend request with sender info
 type FriendRequestResponse struct {
 	ID                    string  `json:"id"`
@@ -627,11 +639,26 @@ type FriendResponse struct {
 
 // SendFriendRequest — request body for sending a friend request
 type SendFriendRequest struct {
-	ReceiverID string `json:"receiver_id" binding:"required"`
+	UserID string `json:"user_id" binding:"required"`
+}
+
+// FriendRequestItem — one pending friend request as seen by its participant.
+// UserID is the other side (the sender for an incoming request, the receiver
+// for an outgoing one).
+type FriendRequestItem struct {
+	ID              string  `json:"id"`
+	UserID          string  `json:"user_id"`
+	PublicID        *int64  `json:"public_id,omitempty"`
+	Username        string  `json:"username"`
+	DisplayName     *string `json:"display_name"`
+	NicknameEmojiID *string `json:"nickname_emoji_id"`
+	AvatarURL       *string `json:"avatar_url"`
+	IsOnline        bool    `json:"is_online"`
+	CreatedAt       string  `json:"created_at"`
 }
 
 // Subscription — a one-directional follow relationship: subscriber_id follows
-// target_id. A mutual pair materializes a row in `friendships`.
+// target_id. It is independent of friendship.
 type Subscription struct {
 	ID           string    `json:"id" db:"id"`
 	SubscriberID string    `json:"subscriber_id" db:"subscriber_id"`
@@ -640,8 +667,7 @@ type Subscription struct {
 }
 
 // SubscriptionUser — a user in a subscriber/subscription list. IsFriend marks a
-// mutual pair (i.e. an actual friend) so the UI can badge shared rows without a
-// second request.
+// confirmed friend so the UI can badge shared rows without a second request.
 type SubscriptionUser struct {
 	UserID          string  `json:"user_id"`
 	PublicID        *int64  `json:"public_id,omitempty"`

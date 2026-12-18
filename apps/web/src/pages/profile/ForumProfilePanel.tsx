@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Edit2, MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FriendButton } from "@/components/FriendButton";
+import { FollowButton } from "@/components/FollowButton";
 import { PostActionsMenu } from "@/components/PostActionsMenu";
 import { UserAvatar } from "@/components/UserAvatar";
 import type { ProfileCustomization } from "@/utils/profileCustomization";
@@ -113,24 +114,32 @@ export function ForumProfilePanel({
             )}
 
             {showActions && (
-              <div className="flex items-stretch gap-1.5">
-                <FriendButton
+              <>
+                <FollowButton
                   userId={profile.id}
                   isOwnProfile={isOwnProfile}
                   withLabel
-                  className="h-9 flex-1 rounded-lg text-xs"
+                  className="h-9 w-full rounded-lg text-xs"
                 />
-                <PostActionsMenu
-                  targetType="user"
-                  targetId={profile.id}
-                  reportLabel="Пожаловаться на пользователя"
-                  reportTargetLabel="на пользователя"
-                  triggerTitle="Действия"
-                  triggerClassName="h-9 w-9 rounded-lg border border-border/60 bg-background/60"
-                  blockedByMe={blockedByMe}
-                  onToggleBlock={onToggleBlock}
-                />
-              </div>
+                <div className="flex items-stretch gap-1.5">
+                  <FriendButton
+                    userId={profile.id}
+                    isOwnProfile={isOwnProfile}
+                    withLabel
+                    className="h-9 rounded-lg text-xs"
+                  />
+                  <PostActionsMenu
+                    targetType="user"
+                    targetId={profile.id}
+                    reportLabel="Пожаловаться на пользователя"
+                    reportTargetLabel="на пользователя"
+                    triggerTitle="Действия"
+                    triggerClassName="h-9 w-9 rounded-lg border border-border/60 bg-background/60"
+                    blockedByMe={blockedByMe}
+                    onToggleBlock={onToggleBlock}
+                  />
+                </div>
+              </>
             )}
           </div>
         )}
@@ -142,7 +151,7 @@ export function ForumProfilePanel({
         <section className="surface-panel rounded-xl border border-border/60 p-2.5 shadow-sm">
           <div className="max-h-[22rem] overflow-y-auto">
             <Suspense fallback={null}>
-              <SubscriptionsPanel userId={profile.id} limit={5} />
+              <SubscriptionsPanel userId={profile.id} limit={5} isOwnProfile={isOwnProfile} />
             </Suspense>
           </div>
         </section>

@@ -510,7 +510,7 @@ func pushBodyFor(n *models.Notification) string {
 		return "Заявка в друзья принята"
 	case "new_subscriber":
 		if actor != "" {
-			return "@" + actor + " подписался(лась) на вас"
+			return "@" + actor + " подписался на вас"
 		}
 		return "Новый подписчик"
 	case "friend_mutual":

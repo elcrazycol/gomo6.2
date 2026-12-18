@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { useFriendsStore, type FriendStatus } from "@/stores/friendsStore";
+import { useTranslation } from "react-i18next";
+import { useFriendsStore, type FriendshipStatus } from "@/stores/friendsStore";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -9,25 +10,19 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { SPRING } from "@/lib/motion";
-import { Plus, Check, Users, UserMinus } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Clock, Check, Users, UserMinus, UserPlus, UserX, X } from "lucide-react";
 import { toast } from "sonner";
+import { COMPACT_ACTION_BTN } from "@/components/FollowButton";
 
 interface FriendButtonProps {
   userId: string;
   isOwnProfile: boolean;
-  /** Render a labelled, full-width button (forum panel) instead of the icon square. */
+  /** Render a labelled button (forum panel) instead of the compact icon. */
   withLabel?: boolean;
   className?: string;
 }
 
-// Rounded-square action button, shared with the message/dots buttons so the
-// profile action cluster aligns. Pressing it gives a small scale response, and
-// it carries no focus/selection ring.
-const ACTION_BTN =
-  "h-9 w-9 shrink-0 rounded-xl border border-border/60 bg-background/85 backdrop-blur-md transition-all duration-150 hover:bg-background active:scale-90 outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0";
-
-/** Icon transition: the outgoing glyph spins/fades out while the incoming one
- *  spins in. Runs only when the relationship actually changes (not on hover). */
 const ICON_ANIM = {
   initial: { scale: 0.3, rotate: -90, opacity: 0 },
   animate: { scale: 1, rotate: 0, opacity: 1 },
@@ -35,40 +30,47 @@ const ICON_ANIM = {
   transition: SPRING.pop,
 };
 
-type Pulse = "follow" | "friend" | "unfollow";
+type Pulse = "request" | "friend" | "remove";
 
-/** Ring colour + strength per transition. */
 const PULSE_RING: Record<Pulse, string> = {
-  follow: "ring-primary/60",
+  request: "ring-primary/60",
   friend: "ring-primary/70",
-  unfollow: "ring-destructive/40",
+  remove: "ring-destructive/40",
 };
 
 /**
- * Compact subscribe control: a «+» that spins into a check once following —
- * and into the friends glyph when the follow turns mutual. Every relationship
- * change (follow, becoming friends, unfollow) plays the same icon swap plus a
- * one-shot ring pulse, so the action always reads as confirmed. While following
- * the button opens a menu so unfollowing stays deliberate.
+ * Friendship control — completely independent from following.
+ *
+ * States:
+ * - none     → «Добавить в друзья» sends a request
+ * - outgoing → «Заявка отправлена» opens a menu with «Отменить заявку»
+ * - incoming → two actions: «Принять» / «Отклонить»
+ * - friends  → «Вы друзья» opens a menu with «Удалить из друзей»
+ *
+ * In the compact header variant incoming renders two icon buttons; in the
+ * labelled forum-panel variant every action carries its label.
  */
 export const FriendButton = ({ userId, isOwnProfile, withLabel = false, className }: FriendButtonProps) => {
-  const { friendStatusMap, subscribe, unsubscribe, checkStatus } = useFriendsStore();
+  const { t } = useTranslation();
+  const {
+    relationshipMap,
+    sendFriendRequest,
+    acceptFriendRequest,
+    rejectFriendRequest,
+    cancelFriendRequest,
+    removeFriend,
+    checkStatus,
+  } = useFriendsStore();
   const [loading, setLoading] = useState(false);
   const [pulse, setPulse] = useState<Pulse | null>(null);
-  // Menu is only actionable while following (subscribed or friends); kept
-  // mounted for everyone so the button never remounts across status changes
-  // (that would kill the icon transition — the friendship glyph used to snap in).
   const [menuOpen, setMenuOpen] = useState(false);
-  // Records whether the relationship was already a follow when the trigger was
-  // pressed, so a subscribe click that turns mutual never opens the menu.
   const menuAllowedRef = useRef(false);
 
-  const statusData = friendStatusMap[userId];
-  const status: FriendStatus = statusData?.status || "none";
-  const followsYou = statusData?.followsYou;
+  const relationship = relationshipMap[userId];
+  const friendship: FriendshipStatus = relationship?.friendship ?? "none";
+  const requestId = relationship?.requestId ?? null;
 
-  const prevStatusRef = useRef<FriendStatus | null>(null);
-  // The first checkStatus only syncs the server value; it must not fire a pulse.
+  const prevStatusRef = useRef<FriendshipStatus | null>(null);
   const syncedRef = useRef(false);
 
   useEffect(() => {
@@ -76,9 +78,9 @@ export const FriendButton = ({ userId, isOwnProfile, withLabel = false, classNam
     let cancelled = false;
     syncedRef.current = false;
     prevStatusRef.current = null;
-    checkStatus(userId).then((s) => {
+    checkStatus(userId).then((rel) => {
       if (cancelled) return;
-      prevStatusRef.current = s;
+      prevStatusRef.current = rel.friendship;
       syncedRef.current = true;
     });
     return () => {
@@ -86,118 +88,216 @@ export const FriendButton = ({ userId, isOwnProfile, withLabel = false, classNam
     };
   }, [userId, isOwnProfile, checkStatus]);
 
-  // Pulse on every real transition (follow, become friends, unfollow), no matter
-  // what triggered it — the subscribe button or a server-side mutual follow.
   useEffect(() => {
-    if (!syncedRef.current) return;
+    if (prevStatusRef.current === null) return;
+    if (prevStatusRef.current === friendship) return;
     const prev = prevStatusRef.current;
-    if (prev === status) return;
-    prevStatusRef.current = status;
-    if (status === "none") setPulse("unfollow");
-    else if (status === "friends") setPulse("friend");
-    else setPulse("follow");
-  }, [status]);
+    prevStatusRef.current = friendship;
+    if (!syncedRef.current) return;
+    if (friendship === "friends") setPulse("friend");
+    else if (friendship === "outgoing") setPulse("request");
+    else if (friendship === "none") setPulse(prev === "friends" ? "remove" : "request");
+  }, [friendship]);
 
-  // The ring is a one-shot: auto-clear once its animation has played.
   useEffect(() => {
     if (!pulse) return;
-    const t = setTimeout(() => setPulse(null), 650);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setPulse(null), 650);
+    return () => clearTimeout(timer);
   }, [pulse]);
 
-  if (isOwnProfile) return null;
+  if (isOwnProfile || friendship === "self") return null;
 
-  const handleSubscribe = async () => {
+  const handleSend = async () => {
     setLoading(true);
     try {
-      await subscribe(userId);
-      toast.success("Вы подписались");
+      await sendFriendRequest(userId);
+      const next = useFriendsStore.getState().relationshipMap[userId]?.friendship;
+      toast.success(next === "friends" ? t("profile.friendAcceptedToast") : t("profile.friendRequestSentToast"));
     } catch {
-      toast.error("Ошибка подписки");
+      toast.error(t("profile.friendRequestError"));
     } finally {
       setLoading(false);
     }
   };
 
-  const handleUnsubscribe = async () => {
+  const handleAccept = async () => {
+    if (!requestId) {
+      toast.error(t("profile.friendActionError"));
+      return;
+    }
     setLoading(true);
     try {
-      await unsubscribe(userId);
-      toast.success("Вы отписались");
+      await acceptFriendRequest(requestId, userId);
+      toast.success(t("profile.friendAcceptedToast"));
     } catch {
-      toast.error("Ошибка отписки");
+      toast.error(t("profile.friendActionError"));
     } finally {
       setLoading(false);
     }
   };
 
-  const isFriend = status === "friends";
-  const isFollowing = status === "subscribed" || isFriend;
+  const handleReject = async () => {
+    if (!requestId) {
+      toast.error(t("profile.friendActionError"));
+      return;
+    }
+    setLoading(true);
+    try {
+      await rejectFriendRequest(requestId, userId);
+      toast.success(t("profile.friendRejectedToast"));
+    } catch {
+      toast.error(t("profile.friendActionError"));
+    } finally {
+      setLoading(false);
+    }
+  };
 
-  const icon = isFriend ? (
+  const handleCancel = async () => {
+    if (!requestId) {
+      toast.error(t("profile.friendActionError"));
+      return;
+    }
+    setLoading(true);
+    try {
+      await cancelFriendRequest(requestId, userId);
+      toast.success(t("profile.friendRequestCanceled"));
+    } catch {
+      toast.error(t("profile.friendRequestCancelError"));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleRemove = async () => {
+    setLoading(true);
+    try {
+      await removeFriend(userId);
+      toast.success(t("profile.friendRemoved"));
+    } catch {
+      toast.error(t("profile.friendRemoveError"));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Incoming request: two explicit actions instead of a dropdown.
+  if (friendship === "incoming") {
+    if (withLabel) {
+      return (
+        <span className="relative inline-flex min-w-0 flex-1 items-stretch gap-1.5">
+          <Button
+            variant="default"
+            disabled={loading}
+            onClick={handleAccept}
+            className={cn("h-9 flex-1 gap-1 rounded-lg px-2 text-xs font-medium", className)}
+          >
+            <Check className="h-3.5 w-3.5" />
+            {t("profile.acceptFriendRequest")}
+          </Button>
+          <Button
+            variant="outline"
+            disabled={loading}
+            onClick={handleReject}
+            title={t("profile.declineFriendRequest")}
+            className="h-9 shrink-0 gap-1 rounded-lg border-border/60 px-2 text-xs font-medium"
+          >
+            <X className="h-3.5 w-3.5" />
+            {t("profile.declineFriendRequest")}
+          </Button>
+        </span>
+      );
+    }
+    return (
+      <span className="relative inline-flex items-center gap-1">
+        <Button
+          variant="outline"
+          size="icon"
+          disabled={loading}
+          onClick={handleAccept}
+          title={t("profile.acceptFriendRequest")}
+          aria-label={t("profile.acceptFriendRequest")}
+          className={cn(COMPACT_ACTION_BTN, "text-primary hover:border-primary/40")}
+        >
+          <Check className="h-4 w-4" />
+        </Button>
+        <Button
+          variant="outline"
+          size="icon"
+          disabled={loading}
+          onClick={handleReject}
+          title={t("profile.declineFriendRequest")}
+          aria-label={t("profile.declineFriendRequest")}
+          className={cn(COMPACT_ACTION_BTN, "hover:border-destructive/40 hover:text-destructive")}
+        >
+          <X className="h-4 w-4" />
+        </Button>
+      </span>
+    );
+  }
+
+  const isFriends = friendship === "friends";
+  const isOutgoing = friendship === "outgoing";
+  const hasMenu = isFriends || isOutgoing;
+
+  const icon = isFriends ? (
     <Users className="h-4 w-4" />
-  ) : status === "none" ? (
-    <Plus className="h-4 w-4" />
+  ) : isOutgoing ? (
+    <Clock className="h-4 w-4" />
   ) : (
-    <Check className="h-4 w-4" />
+    <UserPlus className="h-4 w-4" />
   );
 
-  // Hover only tints the control: accent to follow, destructive to unfollow.
-  const tone =
-    status === "none"
-      ? "hover:border-primary/40 hover:text-primary"
-      : isFriend
-        ? "text-primary"
-        : "hover:border-destructive/40 hover:text-destructive";
+  const labelText = isFriends
+    ? t("profile.youAreFriends")
+    : isOutgoing
+      ? t("profile.friendRequestSent")
+      : t("profile.addFriend");
 
-  const title =
-    status === "none"
-      ? followsYou
-        ? "Подписан(а) на вас · подписаться"
-        : "Подписаться"
-      : isFriend
-        ? "Вы друзья"
-        : "Вы подписаны";
-
-  const labelText =
-    status === "none"
-      ? followsYou
-        ? "Подписан(а) на вас"
-        : "Подписаться"
-      : isFriend
-        ? "Вы друзья"
-        : "Вы подписаны";
+  const title = labelText;
 
   const button = withLabel ? (
     <Button
       variant="outline"
       disabled={loading}
-      onClick={isFollowing ? undefined : handleSubscribe}
+      onClick={hasMenu ? undefined : handleSend}
       title={title}
-      className={`h-9 w-full gap-1.5 rounded-xl border-border/60 px-4 text-sm font-medium outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 ${
-        isFollowing
-          ? "text-muted-foreground hover:border-destructive/40 hover:text-destructive"
-          : "hover:border-primary/40 hover:text-primary"
-      } ${className ?? ""}`}
+      className={cn(
+        "h-9 w-full gap-1.5 rounded-lg border-border/60 px-3 text-xs font-medium outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0",
+        isFriends
+          ? "text-primary"
+          : isOutgoing
+            ? "text-muted-foreground hover:border-destructive/40 hover:text-destructive"
+            : "hover:border-primary/40 hover:text-primary",
+        className,
+      )}
     >
       <AnimatePresence mode="wait" initial={false}>
-        <motion.span key={status} {...ICON_ANIM} className="flex items-center justify-center">
+        <motion.span key={friendship} {...ICON_ANIM} className="flex items-center justify-center">
           {icon}
         </motion.span>
       </AnimatePresence>
-      <span>{labelText}</span>
+      <span className="truncate">{labelText}</span>
     </Button>
   ) : (
     <Button
       variant="outline"
       size="icon"
       disabled={loading}
-      onClick={isFollowing ? undefined : handleSubscribe}
+      onClick={hasMenu ? undefined : handleSend}
       title={title}
-      className={`${ACTION_BTN} ${tone} ${className ?? ""}`}
+      aria-label={title}
+      className={cn(
+        COMPACT_ACTION_BTN,
+        isFriends
+          ? "text-primary"
+          : isOutgoing
+            ? "text-muted-foreground hover:border-destructive/40 hover:text-destructive"
+            : "hover:border-primary/40 hover:text-primary",
+        className,
+      )}
     >
       <AnimatePresence mode="wait" initial={false}>
-        <motion.span key={status} {...ICON_ANIM} className="flex items-center justify-center">
+        <motion.span key={friendship} {...ICON_ANIM} className="flex items-center justify-center">
           {icon}
         </motion.span>
       </AnimatePresence>
@@ -205,19 +305,14 @@ export const FriendButton = ({ userId, isOwnProfile, withLabel = false, classNam
   );
 
   return (
-    <span className="relative inline-flex">
+    <span className={cn("relative", withLabel ? "flex min-w-0 flex-1" : "inline-flex")}>
       <DropdownMenu
         open={menuOpen}
         onOpenChange={(open) => {
           if (!open) {
-            // Always honour a close: if the state flips to non-friend while the
-            // menu is open (e.g. after «Отписаться»), a gated close would leave
-            // it stuck open and it would pop again on the next subscribe.
             setMenuOpen(false);
             return;
           }
-          // Only open if the relationship was already a follow when the press
-          // started — a subscribe click that turns mutual must not trigger it.
           if (menuAllowedRef.current) setMenuOpen(true);
           menuAllowedRef.current = false;
         }}
@@ -225,34 +320,48 @@ export const FriendButton = ({ userId, isOwnProfile, withLabel = false, classNam
         <DropdownMenuTrigger
           asChild
           onPointerDown={() => {
-            menuAllowedRef.current = isFollowing;
+            menuAllowedRef.current = hasMenu;
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") menuAllowedRef.current = isFollowing;
+            if (e.key === "Enter" || e.key === " ") menuAllowedRef.current = hasMenu;
           }}
         >
           {button}
         </DropdownMenuTrigger>
-        {isFollowing && (
+        {isOutgoing && (
           <DropdownMenuContent align="end">
             <DropdownMenuItem
-              onClick={handleUnsubscribe}
+              onClick={handleCancel}
+              className="text-destructive focus:bg-destructive/10 focus:text-destructive"
+            >
+              <UserX className="h-4 w-4" />
+              {t("profile.cancelFriendRequest")}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        )}
+        {isFriends && (
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              onClick={handleRemove}
               className="text-destructive focus:bg-destructive/10 focus:text-destructive"
             >
               <UserMinus className="h-4 w-4" />
-              Отписаться
+              {t("profile.removeFriend")}
             </DropdownMenuItem>
           </DropdownMenuContent>
         )}
       </DropdownMenu>
 
-      {/* One-shot confirmation ring — expands a little and fades from the edge. */}
       <AnimatePresence>
         {pulse && (
           <motion.span
             key={pulse}
             aria-hidden="true"
-            className={`pointer-events-none absolute inset-0 rounded-xl ring-1 ${PULSE_RING[pulse]}`}
+            className={cn(
+              "pointer-events-none absolute inset-0 ring-1",
+              withLabel ? "rounded-lg" : "rounded-full",
+              PULSE_RING[pulse],
+            )}
             initial={{ opacity: 0.35, scale: 1 }}
             animate={{ opacity: 0, scale: 1.28 }}
             exit={{ opacity: 0 }}

@@ -348,8 +348,8 @@ const Profile = () => {
         setIsMutualFriend(true);
       } else if (localSessionUser?.id) {
         setIsMutualFriend(null);
-        void useFriendsStore.getState().checkStatus(profileId).then((s) => {
-          setIsMutualFriend(s === "friends");
+        void useFriendsStore.getState().checkStatus(profileId).then((rel) => {
+          setIsMutualFriend(rel.friendship === "friends");
         });
       } else {
         setIsMutualFriend(false);
@@ -374,10 +374,10 @@ const Profile = () => {
   const resolvedUserId = profile?.id ?? "";
 
   // Live friendship status for the private-profile guards below. The store is
-  // the single source (loadProfile resolves through it too), so befriending
-  // via the FriendButton updates the guards without a page reload.
+  // the single source (loadProfile resolves through it too), so accepting a
+  // friend request via the FriendButton updates the guards without a reload.
   const liveFriendStatus = useFriendsStore((s) =>
-    resolvedUserId ? s.friendStatusMap[resolvedUserId]?.status : undefined,
+    resolvedUserId ? s.relationshipMap[resolvedUserId]?.friendship : undefined,
   );
 
   const realtimeStatus = useUserRealtimeStatus(

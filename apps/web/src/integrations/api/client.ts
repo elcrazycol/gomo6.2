@@ -32,6 +32,7 @@ export type Notification = components['schemas']['Notification'] & {
   related_wall_post_public_id?: number | null;
   related_wall_user_public_id?: number | null;
   params?: components['schemas']['Notification']['params'] & {
+    request_id?: string;
     badge_key?: string;
     badge_title?: string;
     badge_description?: string;

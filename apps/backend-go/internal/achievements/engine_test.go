@@ -192,6 +192,8 @@ func TestCounterKeys_ProfileBadgeTriggers(t *testing.T) {
 		ev   Event
 		want []string
 	}{
+		{Event{Type: EventFollowAdded}, []string{"qs_follow", "follows"}},
+		{Event{Type: EventFriendAdded}, []string{"friends_mutual", "b_friends_10"}},
 		{Event{Type: EventSocialGraphChanged}, []string{"b_friends_10", "b_followers_100"}},
 		{Event{Type: EventBadgeGranted}, []string{"b_badge_count"}},
 		{Event{Type: EventEmojiCreated}, []string{"b_emoji_creator"}},

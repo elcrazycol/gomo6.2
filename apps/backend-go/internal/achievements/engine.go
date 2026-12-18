@@ -39,6 +39,7 @@ const (
 	EventProfileStyled        EventType = "profile_styled"        // customization saved
 	EventIntegrationConnected EventType = "integration_connected" // retired
 	EventFollowAdded          EventType = "follow_added"          // subscription to a user
+	EventFriendAdded          EventType = "friend_added"          // confirmed friendship (request accepted)
 	EventDailyVisit           EventType = "daily_visit"           // distinct visit day (visits + tenure)
 	EventChestOpened          EventType = "chest_opened"          // quest or daily chest opened
 	EventGiftUpgraded         EventType = "gift_upgraded"         // gift upgraded to unique layers
@@ -75,7 +76,8 @@ var eventCounters = map[EventType][]string{
 	EventGiftSent:           {"gifts_sent", "b_gifts_sent", "b_spend_gems", "b_anon_gift"},
 	EventGiftReceived:       {"gifts_received", "b_gifts_received"},
 	EventDailyVisit:         {"visits_total", "visit_streak", "tenure_days", "b_tenure", "b_streak_30", "b_grass"},
-	EventFollowAdded:        {"qs_follow", "follows", "friends_mutual", "b_friends_10"},
+	EventFollowAdded:        {"qs_follow", "follows"},
+	EventFriendAdded:        {"friends_mutual", "b_friends_10"},
 	EventAvatarUpdated:      {"qs_avatar", "b_avatar_history", "b_profile_styled"},
 	EventBioUpdated:         {"qs_bio", "b_profile_styled"},
 	EventProfileStyled:      {"qs_style", "b_profile_styled", "b_featured"},

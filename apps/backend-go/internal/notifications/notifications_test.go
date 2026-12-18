@@ -172,7 +172,7 @@ func TestPushBodyFor_RemainingTypes(t *testing.T) {
 		{"friend_request_no_actor", "friend_request", `{}`, "Новая заявка в друзья"},
 		{"friend_accepted", "friend_accepted", `{"actor":"alice"}`, "@alice принял(а) вашу заявку"},
 		{"friend_accepted_no_actor", "friend_accepted", `{}`, "Заявка в друзья принята"},
-		{"new_subscriber", "new_subscriber", `{"actor":"alice"}`, "@alice подписался(лась) на вас"},
+		{"new_subscriber", "new_subscriber", `{"actor":"alice"}`, "@alice подписался на вас"},
 		{"new_subscriber_no_actor", "new_subscriber", `{}`, "Новый подписчик"},
 		{"friend_mutual", "friend_mutual", `{"actor":"alice"}`, "@alice и вы теперь друзья"},
 		{"friend_mutual_no_actor", "friend_mutual", `{}`, "Вы теперь друзья"},

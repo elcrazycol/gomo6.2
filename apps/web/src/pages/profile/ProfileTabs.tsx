@@ -1042,7 +1042,7 @@ export function ProfileTabs({
       {activeTab === 'subscribers' && canViewSubscriptions && (
         <div>
           <Suspense fallback={null}>
-            <SubscriptionsPanel userId={userId} />
+            <SubscriptionsPanel userId={userId} isOwnProfile={isOwnProfile} />
           </Suspense>
         </div>
       )}

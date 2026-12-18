@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
 import { formatDistanceToNow } from "date-fns";
 import { useDateLocale } from "@/i18n/dateLocale";
 import {
   Award,
   Bell,
+  Check,
   CornerDownRight,
   Gift,
   Heart,
@@ -17,6 +19,7 @@ import {
   Undo2,
   UserCheck,
   UserPlus,
+  X,
   type LucideIcon,
 } from "lucide-react";
 
@@ -27,6 +30,7 @@ import { BadgeNotificationCard } from "@/components/BadgeNotificationCard";
 import { useProfileCache } from "@/contexts/ProfileCacheContext";
 import { notificationLink, notificationTitle } from "@/utils/notifications";
 import { profileUrl } from "@/utils/entityUrl";
+import { useFriendsStore } from "@/stores/friendsStore";
 import { storageUrl } from "@/utils/storage";
 import { safeDate } from "@/utils/safeDate";
 import { Gomo6Mark } from "@/components/Gomo6Mark";
@@ -73,7 +77,33 @@ export const NotificationItem = ({ notification, threadSlug, onOpen, hideUnreadD
   const { t } = useTranslation();
   const dateLocale = useDateLocale();
   const { loadProfile } = useProfileCache();
+  const acceptFriendRequest = useFriendsStore((s) => s.acceptFriendRequest);
+  const rejectFriendRequest = useFriendsStore((s) => s.rejectFriendRequest);
   const [actor, setActor] = useState<{ avatarUrl?: string; username?: string } | null>(null);
+  const [friendRequestState, setFriendRequestState] = useState<"idle" | "accepted" | "rejected">("idle");
+  const friendRequestId =
+    notification.type === "friend_request" && typeof notification.params?.request_id === "string"
+      ? notification.params.request_id
+      : "";
+  const friendRequesterId = notification.related_user_id || "";
+  const canActOnFriendRequest = Boolean(friendRequestId && friendRequesterId);
+
+  const handleFriendRequest = async (accept: boolean) => {
+    if (!canActOnFriendRequest) return;
+    try {
+      if (accept) {
+        await acceptFriendRequest(friendRequestId, friendRequesterId);
+        setFriendRequestState("accepted");
+        toast.success(t("profile.friendAcceptedToast"));
+      } else {
+        await rejectFriendRequest(friendRequestId, friendRequesterId);
+        setFriendRequestState("rejected");
+        toast.success(t("profile.friendRejectedToast"));
+      }
+    } catch {
+      toast.error(t("profile.friendActionError"));
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -181,6 +211,50 @@ export const NotificationItem = ({ notification, threadSlug, onOpen, hideUnreadD
         <p className="mt-0.5 text-xs text-muted-foreground">
           {formatDistanceToNow(safeDate(notification.created_at), { locale: dateLocale, addSuffix: true })}
         </p>
+        {notification.type === "friend_request" && canActOnFriendRequest && (
+          <div
+            className="pointer-events-auto relative z-20 mt-2 flex items-center gap-1.5"
+            onClick={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+            }}
+          >
+            {friendRequestState === "idle" ? (
+              <>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    void handleFriendRequest(true);
+                  }}
+                  className="inline-flex h-7 items-center gap-1 rounded-lg bg-primary px-2.5 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  {t("profile.acceptFriendRequest")}
+                </button>
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    void handleFriendRequest(false);
+                  }}
+                  className="inline-flex h-7 items-center gap-1 rounded-lg border border-border px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:border-destructive/40 hover:text-destructive"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  {t("profile.declineFriendRequest")}
+                </button>
+              </>
+            ) : (
+              <span className="text-xs text-muted-foreground">
+                {friendRequestState === "accepted"
+                  ? t("profile.friendAcceptedToast")
+                  : t("profile.friendRejectedToast")}
+              </span>
+            )}
+          </div>
+        )}
         {(notification.type === "badge_granted" ||
           (notification.type === "award_granted" && (notification.params?.badge_key || notification.params?.award_key))) && (
           <BadgeNotificationCard notification={notification} />

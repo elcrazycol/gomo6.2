@@ -5,15 +5,26 @@ import { ProfileHeader } from "./ProfileHeader";
 import type { Profile } from "./types";
 
 vi.mock("@/components/AdminBadge", () => ({ AdminBadge: () => null }));
-vi.mock("@/stores/friendsStore", () => ({
-  useFriendsStore: (selector: (state: Record<string, unknown>) => unknown) =>
-    selector({
-      friendStatusMap: {},
-      subscribe: () => Promise.resolve(),
-      unsubscribe: () => Promise.resolve(),
-      checkStatus: () => Promise.resolve("none"),
-    }),
-}));
+vi.mock("@/stores/friendsStore", () => {
+  const relationship = { following: false, followsYou: false, friendship: "none", requestId: null };
+  const state = {
+    relationshipMap: {},
+    socialCounts: {},
+    fetchSocialCounts: () => Promise.resolve(),
+    follow: () => Promise.resolve(),
+    unfollow: () => Promise.resolve(),
+    sendFriendRequest: () => Promise.resolve(),
+    acceptFriendRequest: () => Promise.resolve(),
+    rejectFriendRequest: () => Promise.resolve(),
+    cancelFriendRequest: () => Promise.resolve(),
+    removeFriend: () => Promise.resolve(),
+    checkStatus: () => Promise.resolve(relationship),
+  };
+  return {
+    useFriendsStore: (selector?: (s: Record<string, unknown>) => unknown) =>
+      selector ? selector(state) : state,
+  };
+});
 vi.mock("@/components/NicknameEmoji", () => ({ NicknameEmoji: () => null }));
 vi.mock("@/components/OnlineStatus", () => ({ OnlineStatus: () => null }));
 vi.mock("@/components/UserAvatar", () => ({ UserAvatar: () => null }));

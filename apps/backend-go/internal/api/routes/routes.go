@@ -585,12 +585,17 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		rest.GET("/gift_catalog", giftsHandler.GetGiftCatalog)
 		// User gifts (public)
 		rest.GET("/user_gifts", giftsHandler.GetUserGifts)
-		// Subscriber / subscription lists of a public profile. Optional auth:
-		// a guest sees them when the owner's privacy allows everyone — the
-		// handler applies the same private-profile / hide-friends gate as the
-		// profile page (and blocks always hide the lists).
-		rest.GET("/friends/subscribers", friendsHandler.GetSubscribers)
-		rest.GET("/friends/subscriptions", friendsHandler.GetSubscriptions)
+		// Follower / following / friends lists and social counters of a public
+		// profile. Optional auth: a guest sees them when the owner's privacy
+		// allows everyone — the handler applies the same per-list audience and
+		// block gates as the profile page.
+		rest.GET("/follows/followers", friendsHandler.GetFollowers)
+		rest.GET("/follows/following", friendsHandler.GetFollowing)
+		rest.GET("/friends", friendsHandler.GetFriends)
+		rest.GET("/friends/counts", friendsHandler.GetSocialCounts)
+		// Deprecated aliases (kept for older cached web clients).
+		rest.GET("/friends/subscribers", friendsHandler.GetFollowers)
+		rest.GET("/friends/subscriptions", friendsHandler.GetFollowing)
 		// Client-side JavaScript error reporting (public, rate-limited)
 		rest.POST("/client-errors", clientErrorsHandler.ReportClientError)
 
@@ -976,12 +981,24 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 					storyWrite.DELETE("/stories/:id/reaction", storiesHandler.DeleteReaction)
 				}
 
-				// Friends / subscriptions. A follow is one-directional and needs
-				// no approval; a mutual pair is a friendship.
-				protected.POST("/friends/subscribe", friendsHandler.Subscribe)
-				protected.DELETE("/friends/subscribe/:userId", friendsHandler.Unsubscribe)
-				protected.GET("/friends", friendsHandler.GetFriends)
+				// Follows: one-directional, no approval, no privacy access.
+				protected.POST("/follows", friendsHandler.Follow)
+				protected.DELETE("/follows/:userId", friendsHandler.Unfollow)
+				protected.GET("/follows/status/:userId", friendsHandler.GetFollowStatus)
+
+				// Friendships: explicit request → accept/reject/cancel.
+				protected.GET("/friends/requests", friendsHandler.GetFriendRequests)
+				protected.POST("/friends/requests", friendsHandler.SendFriendRequest)
+				protected.POST("/friends/requests/:id/accept", friendsHandler.AcceptFriendRequest)
+				protected.POST("/friends/requests/:id/reject", friendsHandler.RejectFriendRequest)
+				protected.DELETE("/friends/requests/:id", friendsHandler.CancelFriendRequest)
+				protected.DELETE("/friends/:userId", friendsHandler.RemoveFriend)
 				protected.GET("/friends/status/:userId", friendsHandler.GetFriendStatus)
+
+				// Deprecated aliases (kept for 1–2 releases for cached clients):
+				// follow endpoints under the old /friends/subscribe paths.
+				protected.POST("/friends/subscribe", friendsHandler.Follow)
+				protected.DELETE("/friends/subscribe/:userId", friendsHandler.Unfollow)
 
 				// Emoji packs (protected)
 				protected.GET("/my-emoji-packs", emojiPacksHandler.GetMyPacks)

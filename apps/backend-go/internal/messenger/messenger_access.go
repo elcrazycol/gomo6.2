@@ -229,7 +229,8 @@ func (h *MessengerHandler) BlockUser(c *gin.Context) {
 		return
 	}
 
-	res, err := h.dbFor(c).Exec(`
+	db := h.dbFor(c)
+	res, err := db.Exec(`
 		INSERT INTO user_blocks (blocker_id, blocked_id)
 		VALUES ($1, $2)
 		ON CONFLICT (blocker_id, blocked_id) DO NOTHING
@@ -238,7 +239,33 @@ func (h *MessengerHandler) BlockUser(c *gin.Context) {
 		httpx.ServerError(c, "block user", err)
 		return
 	}
+
+	// A block breaks every social tie between the pair: follows in both
+	// directions, the friendship itself and any pending friend requests.
+	socialCleanup := []string{
+		`DELETE FROM subscriptions
+		 WHERE (subscriber_id = $1 AND target_id = $2) OR (subscriber_id = $2 AND target_id = $1)`,
+		`DELETE FROM friendships
+		 WHERE (user1_id = $1 AND user2_id = $2) OR (user1_id = $2 AND user2_id = $1)`,
+		`DELETE FROM friend_requests
+		 WHERE (sender_id = $1 AND receiver_id = $2) OR (sender_id = $2 AND receiver_id = $1)`,
+		`DELETE FROM story_close_friends
+		 WHERE (owner_id = $1 AND friend_id = $2) OR (owner_id = $2 AND friend_id = $1)`,
+	}
+	for _, stmt := range socialCleanup {
+		if _, err := db.Exec(stmt, claims.UserID, targetID); err != nil {
+			httpx.ServerError(c, "block user social cleanup", err)
+			return
+		}
+	}
+
 	if affected, _ := res.RowsAffected(); affected > 0 {
+		if h.hub != nil {
+			h.hub.ForceUnsubscribeFromWallRooms(claims.UserID, targetID)
+			h.hub.ForceUnsubscribeFromWallRooms(targetID, claims.UserID)
+			h.hub.ForceUnsubscribeFromNowPlayingRooms(claims.UserID, targetID)
+			h.hub.ForceUnsubscribeFromNowPlayingRooms(targetID, claims.UserID)
+		}
 		h.invalidateBlockCaches(claims.UserID, targetID)
 		h.publishBlockState(claims.UserID, targetID, true)
 	}

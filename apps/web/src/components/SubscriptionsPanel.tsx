@@ -2,21 +2,31 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Search } from "lucide-react";
 import { SubscriptionList } from "@/components/SubscriptionList";
+import { FriendRequestsList } from "@/components/FriendRequestsList";
 import { useFriendsStore } from "@/stores/friendsStore";
 import { ContentEnter } from "@/components/motion/ContentEnter";
 import { cn } from "@/lib/utils";
 
-type Mode = "subscribers" | "subscriptions";
+type Mode = "subscribers" | "subscriptions" | "friends" | "requests";
 
 /**
- * The profile's social graph: who follows this user and who they follow.
+ * The profile's social graph: who follows this user, who they follow, their
+ * confirmed friends, and (on the owner's own profile) pending friend requests.
  *
- * The segment control is a real two-column tablist (not a tiny pill floating
- * in a full-width bar), the counts come from the loaded lists, and the body has
- * explicit loading / error / empty states — the panel no longer disappears
- * while it loads or shows the previous profile's rows after a failed request.
+ * The segment control is a real tablist, the counts come from the loaded lists,
+ * and the body has explicit loading / error / empty states — the panel no longer
+ * disappears while it loads or shows the previous profile's rows after a failed
+ * request.
  */
-export const SubscriptionsPanel = ({ userId, limit }: { userId: string; limit?: number }) => {
+export const SubscriptionsPanel = ({
+  userId,
+  limit,
+  isOwnProfile = false,
+}: {
+  userId: string;
+  limit?: number;
+  isOwnProfile?: boolean;
+}) => {
   const { t } = useTranslation();
   const [mode, setMode] = useState<Mode>("subscribers");
   const [query, setQuery] = useState("");
@@ -24,33 +34,56 @@ export const SubscriptionsPanel = ({ userId, limit }: { userId: string; limit?: 
 
   const profileSubscribers = useFriendsStore((s) => s.profileSubscribers);
   const profileSubscriptions = useFriendsStore((s) => s.profileSubscriptions);
+  const profileFriends = useFriendsStore((s) => s.profileFriends);
   const profileSubscribersFor = useFriendsStore((s) => s.profileSubscribersFor);
   const profileSubscriptionsFor = useFriendsStore((s) => s.profileSubscriptionsFor);
+  const profileFriendsFor = useFriendsStore((s) => s.profileFriendsFor);
   const subscribersLoading = useFriendsStore((s) => s.profileSubscribersLoading);
   const subscriptionsLoading = useFriendsStore((s) => s.profileSubscriptionsLoading);
+  const friendsLoading = useFriendsStore((s) => s.profileFriendsLoading);
   const subscribersError = useFriendsStore((s) => s.profileSubscribersError);
   const subscriptionsError = useFriendsStore((s) => s.profileSubscriptionsError);
+  const friendsError = useFriendsStore((s) => s.profileFriendsError);
   const fetchProfileSubscribers = useFriendsStore((s) => s.fetchProfileSubscribers);
   const fetchProfileSubscriptions = useFriendsStore((s) => s.fetchProfileSubscriptions);
+  const fetchProfileFriends = useFriendsStore((s) => s.fetchProfileFriends);
+  const friendRequests = useFriendsStore((s) => s.friendRequests);
+  const friendRequestsLoaded = useFriendsStore((s) => s.friendRequestsLoaded);
+  const fetchFriendRequests = useFriendsStore((s) => s.fetchFriendRequests);
 
-  // Preload both directions so switching the toggle never fetches on the spot.
+  // Preload every list so switching the toggle never fetches on the spot.
   useEffect(() => {
     if (!userId) return;
     if (profileSubscribersFor !== userId) void fetchProfileSubscribers(userId);
     if (profileSubscriptionsFor !== userId) void fetchProfileSubscriptions(userId);
+    if (profileFriendsFor !== userId) void fetchProfileFriends(userId);
+    if (isOwnProfile && !friendRequestsLoaded) void fetchFriendRequests();
   }, [
     userId,
+    isOwnProfile,
+    friendRequestsLoaded,
     profileSubscribersFor,
     profileSubscriptionsFor,
+    profileFriendsFor,
     fetchProfileSubscribers,
     fetchProfileSubscriptions,
+    fetchProfileFriends,
+    fetchFriendRequests,
   ]);
 
-  const isSubscribers = mode === "subscribers";
-  const ready = isSubscribers ? profileSubscribersFor === userId : profileSubscriptionsFor === userId;
-  const list = isSubscribers ? profileSubscribers : profileSubscriptions;
-  const loading = !ready || (isSubscribers ? subscribersLoading : subscriptionsLoading);
-  const error = ready && !loading && (isSubscribers ? subscribersError : subscriptionsError);
+  const effectiveMode: Mode = mode === "requests" && !isOwnProfile ? "subscribers" : mode;
+  const isRequests = effectiveMode === "requests";
+  const isSubscribers = effectiveMode === "subscribers";
+  const isSubscriptions = effectiveMode === "subscriptions";
+  const ready = isSubscribers
+    ? profileSubscribersFor === userId
+    : isSubscriptions
+      ? profileSubscriptionsFor === userId
+      : profileFriendsFor === userId;
+  const list = isSubscribers ? profileSubscribers : isSubscriptions ? profileSubscriptions : profileFriends;
+  const loading = !ready || (isSubscribers ? subscribersLoading : isSubscriptions ? subscriptionsLoading : friendsLoading);
+  const error =
+    ready && !loading && (isSubscribers ? subscribersError : isSubscriptions ? subscriptionsError : friendsError);
 
   const segments = useMemo(
     () => [
@@ -64,16 +97,47 @@ export const SubscriptionsPanel = ({ userId, limit }: { userId: string; limit?: 
         label: t("profile.subscriptions"),
         count: profileSubscriptionsFor === userId ? profileSubscriptions.length : null,
       },
+      {
+        key: "friends" as const,
+        label: t("profile.friends"),
+        count: profileFriendsFor === userId ? profileFriends.length : null,
+      },
+      ...(isOwnProfile
+        ? [
+            {
+              key: "requests" as const,
+              label: t("profile.requests"),
+              count: friendRequestsLoaded
+                ? friendRequests.incoming.length + friendRequests.outgoing.length
+                : null,
+            },
+          ]
+        : []),
     ],
-    [t, userId, profileSubscribersFor, profileSubscriptionsFor, profileSubscribers.length, profileSubscriptions.length],
+    [
+      t,
+      isOwnProfile,
+      userId,
+      friendRequestsLoaded,
+      friendRequests.incoming.length,
+      friendRequests.outgoing.length,
+      profileSubscribersFor,
+      profileSubscriptionsFor,
+      profileFriendsFor,
+      profileSubscribers.length,
+      profileSubscriptions.length,
+      profileFriends.length,
+    ],
   );
 
   const retry = () => {
     if (!userId) return;
-    void (isSubscribers ? fetchProfileSubscribers(userId) : fetchProfileSubscriptions(userId));
+    if (isSubscribers) void fetchProfileSubscribers(userId);
+    else if (isSubscriptions) void fetchProfileSubscriptions(userId);
+    else void fetchProfileFriends(userId);
   };
 
-  const showSearch = !compact && (list.length > 6 || query.length > 0);
+  const showSearch = !isRequests && !compact && (list.length > 6 || query.length > 0);
 
   return (
     <ContentEnter>
@@ -82,10 +146,10 @@ export const SubscriptionsPanel = ({ userId, limit }: { userId: string; limit?: 
       <div
         role="tablist"
         aria-label={t("profile.people")}
-        className="mb-1 flex items-stretch gap-6 border-b border-border/60"
+        className="mb-1 flex items-stretch gap-4 overflow-x-auto border-b border-border/60 sm:gap-5"
       >
         {segments.map((segment) => {
-          const active = mode === segment.key;
+          const active = effectiveMode === segment.key;
           return (
             <button
               key={segment.key}
@@ -94,7 +158,7 @@ export const SubscriptionsPanel = ({ userId, limit }: { userId: string; limit?: 
               aria-selected={active}
               onClick={() => setMode(segment.key)}
               className={cn(
-                "relative -mb-px inline-flex items-center gap-1.5 border-b-2 px-0.5 py-2.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+                "relative -mb-px inline-flex shrink-0 items-center gap-1.5 border-b-2 px-0.5 py-2.5 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
                 active ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
               )}
             >
@@ -121,14 +185,18 @@ export const SubscriptionsPanel = ({ userId, limit }: { userId: string; limit?: 
         </div>
       )}
 
-      <SubscriptionList
-        kind={mode}
-        limit={limit}
-        query={query}
-        loading={loading}
-        error={error}
-        onRetry={retry}
-      />
+      {effectiveMode === "requests" ? (
+        <FriendRequestsList />
+      ) : (
+        <SubscriptionList
+          kind={effectiveMode}
+          limit={limit}
+          query={query}
+          loading={loading}
+          error={error}
+          onRetry={retry}
+        />
+      )}
     </ContentEnter>
   );
 };

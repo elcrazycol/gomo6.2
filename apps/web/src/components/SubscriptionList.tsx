@@ -9,8 +9,8 @@ import { profileUrl } from "@/utils/entityUrl";
 import { cn } from "@/lib/utils";
 
 interface SubscriptionListProps {
-  /** `subscribers` = people following this user; `subscriptions` = who they follow. */
-  kind: "subscribers" | "subscriptions";
+  /** `subscribers` = people following this user; `subscriptions` = who they follow; `friends` = confirmed friends. */
+  kind: "subscribers" | "subscriptions" | "friends";
   /** Cap the rendered rows (the forum side panel previews the first 5). */
   limit?: number;
   /** Case-insensitive name/username filter (the profile tab's search field). */
@@ -31,7 +31,7 @@ const matches = (user: SubscriptionUser, query: string): boolean => {
   );
 };
 
-const SubscriptionItem = ({ user, liveStatus }: { user: SubscriptionUser; liveStatus?: UserStatus }) => {
+const SubscriptionItem = ({ user, liveStatus, showFriendBadge = true }: { user: SubscriptionUser; liveStatus?: UserStatus; showFriendBadge?: boolean }) => {
   const { t } = useTranslation();
   // Live status from the presence room when available, otherwise the
   // REST-loaded value from the store.
@@ -64,8 +64,8 @@ const SubscriptionItem = ({ user, liveStatus }: { user: SubscriptionUser; liveSt
         <span className="block truncate text-xs text-muted-foreground">@{user.username}</span>
       </span>
 
-      {/* Mutual pair badge — friends are marked inside both lists. */}
-      {user.is_friend && (
+      {/* Friend badge — confirmed friends are marked inside both follow lists. */}
+      {showFriendBadge && user.is_friend && (
         <span className="flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
           <Users className="h-3 w-3" />
           <span>{t("profile.friends")}</span>
@@ -130,8 +130,9 @@ export const SubscriptionList = ({
   const { t } = useTranslation();
   const profileSubscribers = useFriendsStore((s) => s.profileSubscribers);
   const profileSubscriptions = useFriendsStore((s) => s.profileSubscriptions);
+  const profileFriends = useFriendsStore((s) => s.profileFriends);
 
-  const list = kind === "subscribers" ? profileSubscribers : profileSubscriptions;
+  const list = kind === "subscribers" ? profileSubscribers : kind === "subscriptions" ? profileSubscriptions : profileFriends;
   const filtered = query.trim() ? list.filter((user) => matches(user, query)) : list;
   const shown = limit ? filtered.slice(0, limit) : filtered;
   const hiddenCount = filtered.length - shown.length;
@@ -165,13 +166,19 @@ export const SubscriptionList = ({
   }
 
   if (list.length === 0) {
-    return (
-      <StateBlock
-        icon={<UserX className="h-5 w-5" />}
-        title={kind === "subscribers" ? t("profile.subscribersEmpty") : t("profile.subscriptionsEmpty")}
-        hint={kind === "subscribers" ? t("profile.subscribersEmptyHint") : t("profile.subscriptionsEmptyHint")}
-      />
-    );
+    const emptyTitle =
+      kind === "subscribers"
+        ? t("profile.subscribersEmpty")
+        : kind === "subscriptions"
+          ? t("profile.subscriptionsEmpty")
+          : t("profile.friendsEmpty");
+    const emptyHint =
+      kind === "subscribers"
+        ? t("profile.subscribersEmptyHint")
+        : kind === "subscriptions"
+          ? t("profile.subscriptionsEmptyHint")
+          : t("profile.friendsEmptyHint");
+    return <StateBlock icon={<UserX className="h-5 w-5" />} title={emptyTitle} hint={emptyHint} />;
   }
 
   if (filtered.length === 0) {
@@ -183,7 +190,11 @@ export const SubscriptionList = ({
       <div>
         {shown.map((user, index) => (
           <div key={user.user_id} className={cn(index > 0 && "border-t border-border/50")}>
-            <SubscriptionItem user={user} liveStatus={liveStatuses.get(user.user_id)} />
+            <SubscriptionItem
+              user={user}
+              liveStatus={liveStatuses.get(user.user_id)}
+              showFriendBadge={kind !== "friends"}
+            />
           </div>
         ))}
       </div>

@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { motion, useReducedMotion } from "motion/react";
-import { MessageSquare, Plus, QrCode, Smile, UserMinus } from "lucide-react";
+import { MessageSquare, Plus, QrCode, Smile } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PostActionsMenu } from "@/components/PostActionsMenu";
 import { AvatarUploadProgress } from "@/components/AvatarUploadProgress";
@@ -16,8 +16,9 @@ import { StoryRing } from "@/components/stories/StoryRing";
 import { useQrDesign } from "@/components/profile/qr/ProfileQrButton";
 import { ProfileQrDialog } from "@/components/profile/qr/ProfileQrDialog";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { FollowButton } from "@/components/FollowButton";
+import { FriendButton } from "@/components/FriendButton";
 import { useFriendsStore } from "@/stores/friendsStore";
-import { toast } from "sonner";
 import { hapticSelect } from "@/lib/haptics";
 import { parseCssToStyle, type ProfileCustomization } from "@/utils/profileCustomization";
 import {
@@ -154,32 +155,16 @@ export function ProfileHeader({
   const suppressClickUntil = useRef(0);
   const hasStory = storyCount > 0 && !!onOpenStories;
 
-  // Foreign profile: the follow toggle and the QR page live inside the «⋯»
-  // menu (no separate labelled buttons in the header).
+  // Follow/friendship controls are their own components (independent actions);
+  // the QR page lives inside the «⋯» menu.
   const [qrOpen, setQrOpen] = useState(false);
   const { design: qrDesign, handleDesignChange: handleQrDesignChange } = useQrDesign(profile, customization, false);
-  const friendStatus = useFriendsStore((state) => state.friendStatusMap[profile.id]);
-  const subscribe = useFriendsStore((state) => state.subscribe);
-  const unsubscribe = useFriendsStore((state) => state.unsubscribe);
-  const checkStatus = useFriendsStore((state) => state.checkStatus);
+  const socialCounts = useFriendsStore((state) => state.socialCounts[profile.id]);
+  const fetchSocialCounts = useFriendsStore((state) => state.fetchSocialCounts);
   useEffect(() => {
-    if (isOwnProfile || !profile.id) return;
-    void checkStatus(profile.id);
-  }, [profile.id, isOwnProfile, checkStatus]);
-  const isFollowing = (friendStatus?.status ?? "none") !== "none";
-  const toggleFollow = async () => {
-    try {
-      if (isFollowing) {
-        await unsubscribe(profile.id);
-        toast.success("Вы отписались");
-      } else {
-        await subscribe(profile.id);
-        toast.success("Вы подписались");
-      }
-    } catch {
-      toast.error(isFollowing ? "Ошибка отписки" : "Ошибка подписки");
-    }
-  };
+    if (!profile.id) return;
+    void fetchSocialCounts?.(profile.id);
+  }, [profile.id, fetchSocialCounts]);
   // Last seen: the relative time only («2 месяца назад»), never the verbose
   // «был(а) в сети …» sentence. Hidden while privacy withholds it.
   const lastSeenAgo = (() => {
@@ -434,8 +419,9 @@ export function ProfileHeader({
     </div>
   );
 
-  // Foreign profile: write + follow + the «⋯» menu live under the @username
-  // row (centered, with the dots on the right). The QR page stays in the menu.
+  // Foreign profile: write + follow + friend + the «⋯» menu live under the
+  // @username row (centered, with the dots on the right). The QR page stays in
+  // the menu. Follow and friendship are two independent actions.
   const profileActionsElement =
     !isOwnProfile && currentUser && !forumMode && !profile.is_service ? (
       <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
@@ -449,17 +435,8 @@ export function ProfileHeader({
           <MessageSquare className="h-4 w-4" />
           {t("profile.write")}
         </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={() => void toggleFollow()}
-          title={isFollowing ? "Отписаться" : "Подписаться"}
-          className="h-9 gap-1.5 rounded-full px-4"
-        >
-          {isFollowing ? <UserMinus className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-          {isFollowing ? "Отписаться" : "Подписаться"}
-        </Button>
+        <FollowButton userId={profile.id} isOwnProfile={isOwnProfile} />
+        <FriendButton userId={profile.id} isOwnProfile={isOwnProfile} />
         <PostActionsMenu
           targetType="user"
           targetId={profile.id}
@@ -527,6 +504,42 @@ export function ProfileHeader({
     </div>
   ) : null;
 
+  // Social counters: each value is null when the owner's privacy hides that
+  // list from this viewer, so hidden lists simply do not render.
+  const hasSocialCounts = Boolean(
+    socialCounts &&
+      (socialCounts.subscribers !== null ||
+        socialCounts.subscriptions !== null ||
+        socialCounts.friends !== null),
+  );
+  const socialCountsElement = hasSocialCounts && socialCounts ? (
+    <div
+      data-testid="profile-social-counts"
+      className={`mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground sm:text-xs ${
+        forumMode ? "justify-start" : "justify-center"
+      }`}
+    >
+      {socialCounts.subscribers !== null && (
+        <span>
+          {t("profile.subscribers")}{" "}
+          <span className="font-semibold tabular-nums text-foreground">{socialCounts.subscribers}</span>
+        </span>
+      )}
+      {socialCounts.subscriptions !== null && (
+        <span>
+          {t("profile.subscriptions")}{" "}
+          <span className="font-semibold tabular-nums text-foreground">{socialCounts.subscriptions}</span>
+        </span>
+      )}
+      {socialCounts.friends !== null && (
+        <span>
+          {t("profile.friends")}{" "}
+          <span className="font-semibold tabular-nums text-foreground">{socialCounts.friends}</span>
+        </span>
+      )}
+    </div>
+  ) : null;
+
   return (
     <div className="flex flex-col gap-2">
       {forumMode ? (
@@ -541,6 +554,7 @@ export function ProfileHeader({
               </div>
               {usernameRow}
               {flairElement}
+              {socialCountsElement}
             </motion.div>
           </div>
         </div>
@@ -560,6 +574,7 @@ export function ProfileHeader({
               {usernameRow}
             </div>
             {flairElement}
+            {socialCountsElement}
             {profileActionsElement}
           </motion.div>
         </div>

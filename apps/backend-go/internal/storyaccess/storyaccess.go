@@ -83,7 +83,7 @@ func VisibleCondition(alias, viewerArg string) string {
 		OR (` + alias + `.owner_type = 'user' AND ` + alias + `.privacy <> 'only_me' AND (
 			(` + alias + `.privacy = 'everyone' AND ` + viewerCanSeeProfile(owner, viewerArg) + `)
 			OR (` + alias + `.privacy = 'friends' AND ` + isMutualFriend(owner, viewerArg) + `)
-			OR (` + alias + `.privacy = 'close_friends' AND EXISTS (
+			OR (` + alias + `.privacy = 'close_friends' AND ` + isMutualFriend(owner, viewerArg) + ` AND EXISTS (
 				SELECT 1 FROM story_close_friends scf
 				WHERE scf.owner_id = ` + owner + ` AND scf.friend_id = ` + viewerArg + `::uuid
 			))

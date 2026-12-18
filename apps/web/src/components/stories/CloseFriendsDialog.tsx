@@ -16,7 +16,7 @@ export type CloseFriendsDialogProps = {
 
 /**
  * «Избранные» — the audience behind privacy=close_friends. Built from the
- * friends endpoint (the server only accepts mutual friends), with a live filter
+ * friends endpoint (the server only accepts confirmed friends), with a live filter
  * so a long list stays usable on a phone.
  */
 export function CloseFriendsDialog({ open, onOpenChange }: CloseFriendsDialogProps) {
