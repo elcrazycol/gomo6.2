@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,6 +37,48 @@ vi.mock("@/utils/storage", () => ({
   storageUrl: (_bucket: string, key: string) => `https://cdn/${key}`,
 }));
 
+const kb = vi.hoisted(() => {
+  const listeners = new Set<() => void>();
+  const state = {
+    isOpen: false,
+    isTouch: false,
+    keyboardInset: 0,
+    keyboardHeight: 0,
+    viewportHeight: 768,
+  };
+  return {
+    state,
+    listeners,
+    reset() {
+      state.isOpen = false;
+      state.isTouch = false;
+      state.keyboardInset = 0;
+      state.keyboardHeight = 0;
+      state.viewportHeight = window.innerHeight;
+      listeners.clear();
+    },
+    setOpen(open: boolean, height = 0) {
+      state.isOpen = open;
+      state.isTouch = open;
+      state.keyboardInset = height;
+      state.keyboardHeight = height;
+      for (const listener of [...listeners]) listener();
+    },
+  };
+});
+
+vi.mock("@/lib/mobileKeyboard", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/mobileKeyboard")>();
+  return {
+    ...actual,
+    getMobileKeyboardState: () => kb.state,
+    subscribeMobileKeyboard: (listener: () => void) => {
+      kb.listeners.add(listener);
+      return () => kb.listeners.delete(listener);
+    },
+  };
+});
+
 const renderPanel = (props: Partial<React.ComponentProps<typeof EmojiPanel>> = {}) => {
   const onEmojiSelect = vi.fn();
   const onUnicodeEmojiSelect = vi.fn();
@@ -57,6 +99,7 @@ const renderPanel = (props: Partial<React.ComponentProps<typeof EmojiPanel>> = {
 describe("EmojiPanel", () => {
   beforeEach(() => {
     window.localStorage.clear();
+    kb.reset();
   });
 
   it("opens an overlay dialog, blurs the focused editor and restores focus on close", async () => {
@@ -125,6 +168,60 @@ describe("EmojiPanel", () => {
     fireEvent.keyDown(window, { key: "Escape" });
 
     expect(onRestoreFocus).toHaveBeenCalledWith(editor);
+    expect(screen.queryByTestId("emoji-panel")).not.toBeInTheDocument();
+  });
+
+  it("waits until the soft keyboard is fully hidden before showing the panel", async () => {
+    kb.setOpen(true, 320);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <textarea data-testid="editor" />
+        <EmojiPanel onEmojiSelect={vi.fn()}>
+          <button type="button">😀</button>
+        </EmojiPanel>
+      </MemoryRouter>,
+    );
+    const editor = screen.getByTestId("editor") as HTMLTextAreaElement;
+    editor.focus();
+
+    await user.click(screen.getByTestId("emoji-panel-trigger"));
+    // Keyboard is still retracting: panel must not be mounted yet.
+    expect(screen.queryByTestId("emoji-panel")).not.toBeInTheDocument();
+    expect(editor).not.toHaveFocus();
+
+    act(() => {
+      kb.setOpen(false);
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("emoji-panel")).toBeInTheDocument();
+    });
+    const overlay = screen.getByTestId("emoji-panel-overlay");
+    // Snapshot is the final full screen, without the old keyboard height.
+    expect(parseInt(overlay.style.height, 10)).toBe(window.innerHeight);
+  });
+
+  it("cancels a queued panel open if the user returns focus to the editor", async () => {
+    kb.setOpen(true, 320);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <textarea data-testid="editor" />
+        <EmojiPanel onEmojiSelect={vi.fn()}>
+          <button type="button">😀</button>
+        </EmojiPanel>
+      </MemoryRouter>,
+    );
+    const editor = screen.getByTestId("editor") as HTMLTextAreaElement;
+    editor.focus();
+    await user.click(screen.getByTestId("emoji-panel-trigger"));
+    expect(screen.queryByTestId("emoji-panel")).not.toBeInTheDocument();
+
+    editor.focus();
+    act(() => {
+      kb.setOpen(false);
+    });
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     expect(screen.queryByTestId("emoji-panel")).not.toBeInTheDocument();
   });
 

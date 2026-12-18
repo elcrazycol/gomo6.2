@@ -24,8 +24,6 @@ import { CharacterCount } from "@tiptap/extension-character-count";
 import { isMentionPopupActive, mentionSuggestion } from "@/components/editor/mentionSuggestions";
 import { CustomTabExtension } from "@/components/CustomTabExtension";
 import { CustomEmojiNode } from "@/components/emoji/CustomEmojiNode";
-import { useEmojiData } from "@/contexts/EmojiDataContext";
-import { createCustomEmojiSuggestionExtension } from "@/components/editor/customEmojiSuggestions";
 import { createTagSuggestionsExtension, isTagPopupActive } from "@/components/editor/tagSuggestions";
 import { useTagsCatalog } from "@/hooks/useTagsCatalog";
 import { isSlashPopupActive } from "@/components/editor/slash/slashCommands";
@@ -414,9 +412,6 @@ export const GomoRichEditor = forwardRef<GomoRichEditorHandle, GomoRichEditorPro
   onSubmit,
 }, ref) => {
   const editorContainerRef = useRef<HTMLDivElement>(null);
-  const { customEmojiList } = useEmojiData();
-  const customEmojiListRef = useRef(customEmojiList);
-  customEmojiListRef.current = customEmojiList;
   // Keep the latest file handlers reachable from editorProps, which is only
   // read when the editor is created — a stale closure would break drop/paste.
   const onFilesDroppedRef = useRef(onFilesDropped);
@@ -474,7 +469,9 @@ export const GomoRichEditor = forwardRef<GomoRichEditorHandle, GomoRichEditorPro
       }),
       CustomTabExtension,
       CustomEmojiNode,
-      createCustomEmojiSuggestionExtension(() => customEmojiListRef.current),
+      // The custom-emoji replacement popup ("Кастомные эмодзи для …") is
+      // intentionally disabled for now — it appeared under every typed or
+      // picked Unicode emoji.
       ...(enableTagSuggestions
         ? [createTagSuggestionsExtension(() => tagsCatalogRef.current)]
         : []),

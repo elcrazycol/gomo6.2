@@ -30,7 +30,11 @@ import { Link } from "react-router-dom";
 import { Clock, PackagePlus, Plus, Smile, X } from "lucide-react";
 
 import { useEmojiData, type EmojiData, type EmojiPackData } from "@/contexts/EmojiDataContext";
-import { getMobileKeyboardState, isEditableElement } from "@/lib/mobileKeyboard";
+import {
+  getMobileKeyboardState,
+  isEditableElement,
+  subscribeMobileKeyboard,
+} from "@/lib/mobileKeyboard";
 import {
   addRecentEmoji,
   addRecentUnicodeEmoji,
@@ -98,7 +102,7 @@ interface EmojiPanelProps {
 }
 
 const TILE_CLASS =
-  "grid aspect-square w-full place-items-center rounded-xl p-1 transition-colors duration-100 hover:bg-muted/60 active:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50";
+  "grid aspect-square w-full place-items-center rounded-lg p-0.5 transition-colors duration-100 hover:bg-muted/60 active:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50";
 
 const EmojiTile = memo(function EmojiTile({
   item,
@@ -116,7 +120,7 @@ const EmojiTile = memo(function EmojiTile({
       className={TILE_CLASS}
     >
       {item.kind === "unicode" ? (
-        <span aria-hidden="true" className="select-none text-[26px] leading-none">
+        <span aria-hidden="true" className="select-none text-[20px] leading-none">
           {item.unicode}
         </span>
       ) : (
@@ -141,7 +145,7 @@ const EmojiGrid = memo(function EmojiGrid({
   onPick: (item: EmojiGridItem) => void;
 }) {
   return (
-    <div className="grid grid-cols-8 gap-0.5">
+    <div className="grid grid-cols-9 gap-0.5">
       {items.map((item) => (
         <EmojiTile key={item.key} item={item} onPick={onPick} />
       ))}
@@ -193,6 +197,7 @@ export const EmojiPanel = ({
   // touch browsers blur the editor on tap, which would otherwise hide the
   // fact that the keyboard belonged to it and break "keyboard comes back".
   const pendingFocusRef = useRef<HTMLElement | null>(null);
+  const pendingOpenCleanupRef = useRef<(() => void) | null>(null);
 
   // Keep the latest callbacks in refs so the pick handler and tile props stay
   // referentially stable for the whole lifetime of the panel.
@@ -349,7 +354,24 @@ export const EmojiPanel = ({
     }
   }, []);
 
+  const revealPanel = useCallback(() => {
+    // The keyboard is fully gone here, so the snapshot is the final
+    // full-screen box: the overlay never resizes or chases the keyboard.
+    setGeometry(fullViewportSize());
+    const freshRecent = getRecentEmojis();
+    setRecent(freshRecent);
+    const hasRecent = freshRecent.some((entry) => unicodeEnabled || entry.kind !== "unicode");
+    const initialTab = hasRecent
+      ? "recent"
+      : unicodeEnabled
+        ? "unicode"
+        : availablePacks[0]?.id ?? "recent";
+    setActiveTabId(initialTab);
+    setOpen(true);
+  }, [availablePacks, unicodeEnabled]);
+
   const openPanel = useCallback(() => {
+    if (pendingOpenCleanupRef.current) return;
     const active = typeof document !== "undefined" ? document.activeElement : null;
     let restoreTarget =
       active instanceof HTMLElement && active !== document.body && isEditableElement(active)
@@ -362,28 +384,107 @@ export const EmojiPanel = ({
     }
     restoreTargetRef.current = restoreTarget;
     hadFocusRef.current = Boolean(restoreTarget);
+    // The full screen height before dismissing the keyboard — after it is
+    // fully hidden the viewport must have grown back to (at least) this.
+    const fullHeightBeforeClose =
+      typeof window !== "undefined" && window.visualViewport ? fullViewportSize().height : 0;
 
-    // Snapshot the full screen BEFORE the keyboard starts closing: the panel
-    // keeps this fixed box while the OS keyboard animates away, so the
-    // overlay and its sheet never resize or jump.
-    setGeometry(fullViewportSize());
-
-    const freshRecent = getRecentEmojis();
-    setRecent(freshRecent);
-    const hasRecent = freshRecent.some((entry) => unicodeEnabled || entry.kind !== "unicode");
-    const initialTab = hasRecent
-      ? "recent"
-      : unicodeEnabled
-        ? "unicode"
-        : availablePacks[0]?.id ?? "recent";
-    setActiveTabId(initialTab);
-    setOpen(true);
-
-    // Dismiss the software keyboard AFTER taking the geometry snapshot.
+    // Dismiss the software keyboard first. The panel must stay hidden until
+    // the OS keyboard has fully retracted (not mid-animation).
     if (restoreTarget) restoreTarget.blur();
-  }, [availablePacks, unicodeEnabled]);
+
+    if (!getMobileKeyboardState().isOpen) {
+      revealPanel();
+      return;
+    }
+
+    let finished = false;
+    let unsubscribeKeyboard: (() => void) | null = null;
+    let rafA = 0;
+    let rafB = 0;
+    let fallbackTimer = 0;
+    let settleTimer = 0;
+    let focusInHandler: ((event: FocusEvent) => void) | null = null;
+
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      unsubscribeKeyboard?.();
+      unsubscribeKeyboard = null;
+      if (rafA) cancelAnimationFrame(rafA);
+      if (rafB) cancelAnimationFrame(rafB);
+      if (fallbackTimer) window.clearTimeout(fallbackTimer);
+      if (settleTimer) window.clearTimeout(settleTimer);
+      if (focusInHandler) document.removeEventListener("focusin", focusInHandler);
+      pendingOpenCleanupRef.current = null;
+    };
+
+    const cancel = () => {
+      if (finished) return;
+      finish();
+      restoreTargetRef.current = null;
+      hadFocusRef.current = false;
+    };
+
+    focusInHandler = (event: FocusEvent) => {
+      const target = event.target;
+      if (target instanceof HTMLElement && isEditableElement(target)) cancel();
+    };
+
+    const scheduleReveal = () => {
+      if (finished || rafA || rafB) return;
+      unsubscribeKeyboard?.();
+      unsubscribeKeyboard = null;
+      if (fallbackTimer) {
+        window.clearTimeout(fallbackTimer);
+        fallbackTimer = 0;
+      }
+      if (settleTimer) {
+        window.clearTimeout(settleTimer);
+        settleTimer = 0;
+      }
+      // Wait two animation frames after the keyboard reports closed so the
+      // final viewport layout is committed before we snapshot and paint.
+      rafA = requestAnimationFrame(() => {
+        rafA = 0;
+        rafB = requestAnimationFrame(() => {
+          rafB = 0;
+          if (finished) return;
+          finish();
+          revealPanel();
+        });
+      });
+    };
+
+    pendingOpenCleanupRef.current = cancel;
+    unsubscribeKeyboard = subscribeMobileKeyboard(() => {
+      if (finished || rafA || rafB) return;
+      if (getMobileKeyboardState().isOpen) return;
+      const viewportNow = Math.max(
+        window.innerHeight || 0,
+        window.visualViewport?.height ?? 0,
+      );
+      if (fullHeightBeforeClose <= 0 || viewportNow >= fullHeightBeforeClose - 2) {
+        scheduleReveal();
+      } else if (!settleTimer) {
+        // The keyboard state already reports closed but the viewport is still
+        // catching up on this engine — give it one short settle window.
+        settleTimer = window.setTimeout(() => {
+          settleTimer = 0;
+          if (!finished) scheduleReveal();
+        }, 250);
+      }
+    });
+    fallbackTimer = window.setTimeout(() => {
+      if (finished) return;
+      finish();
+      revealPanel();
+    }, 1200);
+    document.addEventListener("focusin", focusInHandler);
+  }, [revealPanel]);
 
   const handleTriggerClick = useCallback(() => {
+    if (pendingOpenCleanupRef.current) return;
     if (open) closePanel();
     else openPanel();
   }, [open, closePanel, openPanel]);
@@ -429,6 +530,8 @@ export const EmojiPanel = ({
   // Unmounting (e.g. route change) must release the saved focus target.
   useEffect(
     () => () => {
+      pendingOpenCleanupRef.current?.();
+      pendingOpenCleanupRef.current = null;
       restoreTargetRef.current = null;
       pendingFocusRef.current = null;
       hadFocusRef.current = false;
@@ -493,7 +596,7 @@ export const EmojiPanel = ({
         );
       }
       return (
-        <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
+        <div className="flex flex-col items-center justify-center px-5 py-8 text-center">
           {availablePacks.length === 0 && !unicodeEnabled ? (
             <>
               <PackagePlus className="mb-2 h-8 w-8 text-muted-foreground/50" />
@@ -560,28 +663,28 @@ export const EmojiPanel = ({
               aria-label={title}
               tabIndex={-1}
               data-testid="emoji-panel"
-              className="emoji-panel-sheet-in pointer-events-auto flex h-[75%] max-h-[620px] min-h-[240px] w-full flex-col overflow-hidden rounded-t-2xl border-t border-border/60 bg-background shadow-2xl outline-none sm:h-[600px] sm:max-h-full sm:w-[420px] sm:rounded-2xl sm:border"
+              className="emoji-panel-sheet-in pointer-events-auto flex h-[50%] max-h-[410px] min-h-[180px] w-full flex-col overflow-hidden rounded-t-2xl border-t border-border/60 bg-background shadow-2xl outline-none sm:h-[400px] sm:max-h-full sm:w-[380px] sm:rounded-2xl sm:border"
             >
-              <div className="flex shrink-0 items-center gap-2 border-b border-border/50 px-3 py-2">
-                <h2 className="truncate text-sm font-semibold">{title}</h2>
+              <div className="flex shrink-0 items-center gap-2 border-b border-border/50 px-2.5 py-1">
+                <h2 className="truncate text-xs font-semibold">{title}</h2>
                 <div className="flex-1" />
                 <button
                   type="button"
                   title="Закрыть"
                   aria-label="Закрыть"
                   onClick={() => closePanel()}
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-muted-foreground transition-colors duration-100 hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                  className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors duration-100 hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                 >
-                  <X className="h-[18px] w-[18px]" strokeWidth={1.8} />
+                  <X className="h-4 w-4" strokeWidth={1.8} />
                 </button>
               </div>
 
-              <div className="flex shrink-0 items-center gap-1 border-b border-border/50 pr-1.5">
+              <div className="flex shrink-0 items-center gap-0.5 border-b border-border/50 pr-1">
                 <div
                   role="tablist"
                   aria-label="Эмодзи"
                   data-emoji-panel-scroll
-                  className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto px-1.5 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                 >
                   {tabs.map((tab) => {
                     const active = tab.id === activeTab?.id;
@@ -595,16 +698,16 @@ export const EmojiPanel = ({
                         aria-label={tab.title}
                         onClick={() => selectTab(tab.id)}
                         className={cn(
-                          "grid h-10 w-10 shrink-0 place-items-center rounded-xl transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                          "grid h-8 w-8 shrink-0 place-items-center rounded-lg transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
                           active
                             ? "bg-primary/15 text-primary ring-1 ring-inset ring-primary/25"
                             : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
                         )}
                       >
                         {tab.kind === "recent" ? (
-                          <Clock className="h-[18px] w-[18px]" strokeWidth={1.8} />
+                          <Clock className="h-4 w-4" strokeWidth={1.8} />
                         ) : tab.kind === "unicode" ? (
-                          <Smile className="h-[18px] w-[18px]" strokeWidth={1.8} />
+                          <Smile className="h-4 w-4" strokeWidth={1.8} />
                         ) : tab.pack.icon_url ? (
                           <img
                             src={storageUrl("emojis", tab.pack.icon_url) || ""}
@@ -612,10 +715,10 @@ export const EmojiPanel = ({
                             loading="lazy"
                             decoding="async"
                             draggable={false}
-                            className="h-6 w-6 select-none object-contain"
+                            className="h-5 w-5 select-none object-contain"
                           />
                         ) : (
-                          <span className="text-sm font-semibold">{tab.pack.name.charAt(0)}</span>
+                          <span className="text-xs font-semibold">{tab.pack.name.charAt(0)}</span>
                         )}
                       </button>
                     );
@@ -626,9 +729,9 @@ export const EmojiPanel = ({
                   onClick={closeWithoutRestore}
                   title="Все паки эмодзи"
                   aria-label="Все паки эмодзи"
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-muted-foreground transition-colors duration-100 hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                  className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors duration-100 hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                 >
-                  <Plus className="h-[18px] w-[18px]" strokeWidth={1.8} />
+                  <Plus className="h-4 w-4" strokeWidth={1.8} />
                 </Link>
               </div>
 
@@ -637,7 +740,7 @@ export const EmojiPanel = ({
                   role="tablist"
                   aria-label="Категории эмодзи"
                   data-emoji-panel-scroll
-                  className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border/40 px-2 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border/40 px-1.5 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                 >
                   {UNICODE_EMOJIS.map((category) => {
                     const active = category.id === activeUnicodeCategoryData?.id;
@@ -649,7 +752,7 @@ export const EmojiPanel = ({
                         aria-selected={active}
                         onClick={() => selectUnicodeCategory(category.id)}
                         className={cn(
-                          "shrink-0 rounded-full px-2.5 py-1 text-xs font-medium transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                          "shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-medium transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
                           active
                             ? "bg-primary/15 text-primary ring-1 ring-inset ring-primary/25"
                             : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
@@ -663,11 +766,11 @@ export const EmojiPanel = ({
               )}
 
               {activeTab && (
-                <div className="flex shrink-0 items-baseline justify-between gap-2 px-3 pb-1 pt-2.5">
-                  <h3 className="truncate text-base font-medium leading-tight text-muted-foreground">
+                <div className="flex shrink-0 items-baseline justify-between gap-2 px-2.5 pb-0.5 pt-1.5">
+                  <h3 className="truncate text-xs font-medium leading-tight text-muted-foreground">
                     {captionTitle}
                   </h3>
-                  <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground/70">
+                  <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground/70">
                     {activeItems.length}
                   </span>
                 </div>
@@ -677,7 +780,7 @@ export const EmojiPanel = ({
                 ref={scrollRef}
                 data-emoji-panel-scroll
                 data-testid="emoji-panel-scroll"
-                className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3 [scrollbar-width:thin]"
+                className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-2 [scrollbar-width:thin]"
               >
                 {emptyState ?? (
                   <EmojiGrid items={activeItems} onPick={handlePick} />

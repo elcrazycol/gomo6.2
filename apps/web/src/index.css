@@ -387,9 +387,11 @@ html {
 
   /* tiptap placeholders: the Placeholder extension marks the empty block
      with .is-empty + data-placeholder (a bare [contenteditable]:empty can
-     never match — ProseMirror always renders at least one <p>). Scoped to
-     the editor so stored-content renderers are untouched. */
-  .tiptap p.is-empty::before {
+     never match — ProseMirror always renders at least one <p>). Only the
+     whole-empty-document state (`is-editor-empty`) shows the hint — pressing
+     Enter into a fresh empty line must not repeat it. Scoped to the editor so
+     stored-content renderers are untouched. */
+  .tiptap p.is-editor-empty::before {
     content: attr(data-placeholder);
     float: left;
     height: 0;
