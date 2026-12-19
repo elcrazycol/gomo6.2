@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { AlertCircle, Check, RotateCw, UserX, X } from "lucide-react";
+import { Check, UserX, X } from "lucide-react";
 import { useFriendsStore, type FriendRequestItem } from "@/stores/friendsStore";
 import { UserAvatar } from "@/components/UserAvatar";
 import { UserInlineBadges } from "@/components/UserInlineBadges";
@@ -168,17 +168,13 @@ export const FriendRequestsList = () => {
 
   if (error) {
     return (
-      <div className="flex flex-col items-center gap-2 border border-dashed border-border/70 bg-muted/10 px-4 py-10 text-center">
-        <span className="grid h-10 w-10 place-items-center rounded-full bg-muted text-muted-foreground">
-          <AlertCircle className="h-5 w-5" />
-        </span>
-        <p className="text-sm font-medium">{t("profile.peopleError")}</p>
+      <div className="flex items-center gap-2 px-2 py-4 text-sm text-muted-foreground">
+        <span>{t("profile.peopleError")}</span>
         <button
           type="button"
           onClick={() => void fetchFriendRequests()}
-          className="mt-1 inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium transition-colors hover:bg-foreground/[0.04]"
+          className="font-medium text-foreground underline underline-offset-2 hover:text-primary"
         >
-          <RotateCw className="h-3.5 w-3.5" />
           {t("profile.retry")}
         </button>
       </div>
@@ -187,15 +183,7 @@ export const FriendRequestsList = () => {
 
   const hasAny = requests.incoming.length > 0 || requests.outgoing.length > 0;
   if (!hasAny) {
-    return (
-      <div className="flex flex-col items-center gap-2 border border-dashed border-border/70 bg-muted/10 px-4 py-10 text-center">
-        <span className="grid h-10 w-10 place-items-center rounded-full bg-muted text-muted-foreground">
-          <UserX className="h-5 w-5" />
-        </span>
-        <p className="text-sm font-medium">{t("profile.requestsEmpty")}</p>
-        <p className="max-w-xs text-xs leading-snug text-muted-foreground">{t("profile.requestsEmptyHint")}</p>
-      </div>
-    );
+    return <p className="px-2 py-4 text-sm text-muted-foreground">{t("profile.requestsEmpty")}</p>;
   }
 
   return (

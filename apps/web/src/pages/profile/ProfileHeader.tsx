@@ -2,13 +2,16 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { motion, useReducedMotion } from "motion/react";
-import { MessageSquare, Plus, QrCode, Smile } from "lucide-react";
+import { MessageSquare, QrCode, Smile } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PostActionsMenu } from "@/components/PostActionsMenu";
 import { AvatarUploadProgress } from "@/components/AvatarUploadProgress";
 import { NicknameEmoji } from "@/components/NicknameEmoji";
 import { BadgeDetailDialog } from "@/components/profile/BadgeDetailDialog";
 import { ProfileFlair, normalizeFlairText } from "@/components/profile/ProfileFlair";
+import { formatPronounsDisplay } from "@/components/profile/ProfilePronouns";
+import { PresenceDot } from "@/components/profile/PresenceDot";
+import { ProfileSocialLinks } from "@/components/profile/ProfileSocialLinks";
 import { badgeRef, type Trophy } from "@/utils/trophies";
 import { UserInlineBadges } from "@/components/UserInlineBadges";
 import { UserAvatar } from "@/components/UserAvatar";
@@ -18,7 +21,6 @@ import { ProfileQrDialog } from "@/components/profile/qr/ProfileQrDialog";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { FollowButton } from "@/components/FollowButton";
 import { FriendButton } from "@/components/FriendButton";
-import { useFriendsStore } from "@/stores/friendsStore";
 import { hapticSelect } from "@/lib/haptics";
 import { parseCssToStyle, type ProfileCustomization } from "@/utils/profileCustomization";
 import {
@@ -27,9 +29,6 @@ import {
   pressFeedback,
   springFor,
 } from "@/lib/motion";
-import { formatDistanceToNow } from "date-fns";
-import { useDateLocale } from "@/i18n/dateLocale";
-import { safeDate } from "@/utils/safeDate";
 import type { AvatarDragHandlers, Profile } from "./types";
 
 // Heavy interaction-only component — split into a separate chunk so the
@@ -54,9 +53,14 @@ export interface ProfileHeaderProps {
   onNewDisplayNameChange: (value: string) => void;
   /** Live flair draft while editing own profile (previews underneath @username). */
   flairDraft?: string;
+  /** Live pronouns draft while editing own profile (previews next to @username). */
+  pronounsDraft?: string;
   customization: ProfileCustomization | null;
   nicknameEmojiId: string | null;
   showOnlineStatus: boolean;
+  /** Live presence values — fall back to the profile row when omitted. */
+  isOnline?: boolean;
+  lastSeen?: string | null;
   currentUser: { id: string } | null;
   onAvatarClick: () => void;
   onAvatarUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
@@ -79,8 +83,6 @@ export interface ProfileHeaderProps {
   storyCloseFriends?: boolean;
   /** Opens the story viewer at the first unread slide. */
   onOpenStories?: () => void;
-  /** Opens the composer (own profile, no live story). */
-  onAddStory?: () => void;
   /** The avatar circle — the page uses it as the origin of the
       avatar → gallery morph (see components/profile/AvatarMorph). */
   avatarRef?: (el: HTMLElement | null) => void;
@@ -104,9 +106,12 @@ export function ProfileHeader({
   newDisplayName,
   onNewDisplayNameChange,
   flairDraft,
+  pronounsDraft,
   customization,
   nicknameEmojiId,
   showOnlineStatus,
+  isOnline: isOnlineProp,
+  lastSeen: lastSeenProp,
   currentUser,
   onAvatarClick,
   onAvatarUpload,
@@ -123,14 +128,14 @@ export function ProfileHeader({
   storyReadCount = 0,
   storyCloseFriends = false,
   onOpenStories,
-  onAddStory,
   avatarRef,
   avatarMorphing = false,
 }: ProfileHeaderProps) {
   const { t } = useTranslation();
-  const dateLocale = useDateLocale();
   const reduceMotion = useReducedMotion();
   const nicknameEmojiButtonRef = useRef<HTMLDivElement>(null);
+  const profileOnline = isOnlineProp ?? profile.is_online ?? false;
+  const profileLastSeen = lastSeenProp ?? profile.last_seen ?? profile.last_seen_at ?? null;
 
   // ── Avatar long-press menu ───────────────────────────────────────────────
   // The avatar already does one thing on tap: it opens the live story when
@@ -159,20 +164,6 @@ export function ProfileHeader({
   // the QR page lives inside the «⋯» menu.
   const [qrOpen, setQrOpen] = useState(false);
   const { design: qrDesign, handleDesignChange: handleQrDesignChange } = useQrDesign(profile, customization, false);
-  const socialCounts = useFriendsStore((state) => state.socialCounts[profile.id]);
-  const fetchSocialCounts = useFriendsStore((state) => state.fetchSocialCounts);
-  useEffect(() => {
-    if (!profile.id) return;
-    void fetchSocialCounts?.(profile.id);
-  }, [profile.id, fetchSocialCounts]);
-  // Last seen: the relative time only («2 месяца назад»), never the verbose
-  // «был(а) в сети …» sentence. Hidden while privacy withholds it.
-  const lastSeenAgo = (() => {
-    if (profile.is_online || !profile.last_seen) return "";
-    const date = safeDate(profile.last_seen);
-    if (!date || Number.isNaN(date.getTime())) return "";
-    return formatDistanceToNow(date, { addSuffix: true, locale: dateLocale });
-  })();
 
   const cancelLongPress = () => {
     if (longPressTimer.current !== null) {
@@ -294,6 +285,12 @@ export function ProfileHeader({
           >
             <UserAvatar src={avatarUrl} userId={profile.id} alt="Avatar" className="w-full h-full" />
           </motion.div>
+          <PresenceDot
+            isOnline={profileOnline}
+            lastSeen={profileLastSeen}
+            visible={showOnlineStatus !== false && !profile.presence_hidden}
+            className="absolute -bottom-0.5 -right-0.5 z-20"
+          />
           {avatarUploading && <AvatarUploadProgress percent={avatarUploadPercent} />}
           {/* The avatar itself is the upload control in edit mode (see
               handleAvatarClick) — no camera badge on top of it. */}
@@ -305,27 +302,6 @@ export function ProfileHeader({
               onChange={onAvatarUpload}
               className="hidden"
             />
-          )}
-          {isOwnProfile && !isEditing && onAddStory && (
-            <motion.button
-              type="button"
-              onClick={onAddStory}
-              aria-label={t("stories.addYourStory")}
-              title={t("stories.addYourStory")}
-              {...hoverLift(reduceMotion, 1.08)}
-              {...pressFeedback(reduceMotion, 0.9)}
-              // Leaves on a spring before the photo lifts (it belongs to the
-              // avatar, not to the photo) and springs back when it lands.
-              animate={{
-                scale: avatarMorphing ? 0.2 : 1,
-                opacity: avatarMorphing ? 0 : 1,
-              }}
-              transition={springFor("pop", reduceMotion)}
-              className="absolute -bottom-1 -right-1 grid h-7 w-7 place-items-center rounded-full border-2 border-background bg-primary text-primary-foreground"
-              style={{ pointerEvents: avatarMorphing ? "none" : undefined }}
-            >
-              <Plus className="h-3.5 w-3.5" strokeWidth={3} />
-            </motion.button>
           )}
         </div>
       </StoryRing>
@@ -461,6 +437,12 @@ export function ProfileHeader({
       </div>
     ) : null;
 
+  const activePronouns = formatPronounsDisplay(
+    isEditing && isOwnProfile && pronounsDraft !== undefined
+      ? pronounsDraft
+      : profile.pronouns ?? "",
+  );
+
   const usernameRow = (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
       <button
@@ -471,16 +453,12 @@ export function ProfileHeader({
       >
         @{profile.username}
       </button>
-      {showOnlineStatus && (profile.is_online || lastSeenAgo) && (
-        <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[13px] text-muted-foreground">
-          {profile.is_online ? (
-            <>
-              <span className="h-2 w-2 rounded-full bg-emerald-500" />
-              <span>{t("time.online")}</span>
-            </>
-          ) : (
-            <span>{lastSeenAgo}</span>
-          )}
+      {activePronouns && (
+        <span
+          data-testid="profile-pronouns"
+          className="ml-1.5 text-[13px] leading-snug text-muted-foreground"
+        >
+          {activePronouns}
         </span>
       )}
     </div>
@@ -504,42 +482,6 @@ export function ProfileHeader({
     </div>
   ) : null;
 
-  // Social counters: each value is null when the owner's privacy hides that
-  // list from this viewer, so hidden lists simply do not render.
-  const hasSocialCounts = Boolean(
-    socialCounts &&
-      (socialCounts.subscribers !== null ||
-        socialCounts.subscriptions !== null ||
-        socialCounts.friends !== null),
-  );
-  const socialCountsElement = hasSocialCounts && socialCounts ? (
-    <div
-      data-testid="profile-social-counts"
-      className={`mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground sm:text-xs ${
-        forumMode ? "justify-start" : "justify-center"
-      }`}
-    >
-      {socialCounts.subscribers !== null && (
-        <span>
-          {t("profile.subscribers")}{" "}
-          <span className="font-semibold tabular-nums text-foreground">{socialCounts.subscribers}</span>
-        </span>
-      )}
-      {socialCounts.subscriptions !== null && (
-        <span>
-          {t("profile.subscriptions")}{" "}
-          <span className="font-semibold tabular-nums text-foreground">{socialCounts.subscriptions}</span>
-        </span>
-      )}
-      {socialCounts.friends !== null && (
-        <span>
-          {t("profile.friends")}{" "}
-          <span className="font-semibold tabular-nums text-foreground">{socialCounts.friends}</span>
-        </span>
-      )}
-    </div>
-  ) : null;
-
   return (
     <div className="flex flex-col gap-2">
       {forumMode ? (
@@ -554,7 +496,7 @@ export function ProfileHeader({
               </div>
               {usernameRow}
               {flairElement}
-              {socialCountsElement}
+              <ProfileSocialLinks profile={profile} className="mt-2" />
             </motion.div>
           </div>
         </div>
@@ -574,7 +516,7 @@ export function ProfileHeader({
               {usernameRow}
             </div>
             {flairElement}
-            {socialCountsElement}
+            <ProfileSocialLinks profile={profile} centered className="mt-2" />
             {profileActionsElement}
           </motion.div>
         </div>

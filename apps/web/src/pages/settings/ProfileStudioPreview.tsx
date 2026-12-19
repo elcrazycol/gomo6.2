@@ -1,4 +1,5 @@
 import { parseCssToStyle } from "@/utils/profileCustomization";
+import { renderFlairContent } from "@/components/profile/ProfileFlair";
 import { storageUrl } from "@/utils/storage";
 import { UserInlineBadges } from "@/components/UserInlineBadges";
 import { SeededPattern } from "@/components/SeededPattern";
@@ -96,7 +97,7 @@ export function ProfileStudioPreview({
                 className="mt-1.5 max-w-full text-[15px] font-bold leading-snug tracking-tight text-foreground [overflow-wrap:anywhere]"
                 style={flairStyle}
               >
-                {flair}
+                {renderFlairContent(flair)}
               </div>
             )}
           </div>

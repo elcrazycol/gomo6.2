@@ -113,6 +113,11 @@ describe("ProfileHeader nickname", () => {
     expect(name().getAttribute("style") ?? "").not.toContain("text-shadow");
   });
 
+  it("renders profile pronouns next to the username when set", () => {
+    renderHeader({ profile: { ...baseProfile, pronouns: "он/его" } });
+    expect(screen.getByTestId("profile-pronouns")).toHaveTextContent("он/его");
+  });
+
   it("never paints a halo over the @username either", () => {
     renderHeader();
 

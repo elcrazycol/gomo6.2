@@ -48,6 +48,7 @@ type User struct {
 	BioJSON            json.RawMessage `json:"bio_json,omitempty" db:"bio_json"`
 	BioAttachments     json.RawMessage `json:"bio_attachments,omitempty" db:"bio_attachments"`
 	Flair              *string         `json:"flair" db:"flair"`
+	Pronouns           *string         `json:"pronouns" db:"pronouns"`
 	Garma              *int            `json:"garma" db:"garma"`
 	Drops              *int            `json:"drops" db:"drops"`
 	WalletAddress      string          `json:"wallet_address" db:"wallet_address"`
@@ -74,6 +75,11 @@ type User struct {
 	// BlockedByMe is the viewer's own block of this profile. It only drives the
 	// «Разблокировать» affordance; it never hides anything from the viewer.
 	BlockedByMe bool `json:"blocked_by_me,omitempty" db:"-"`
+	// PresenceHidden is true when the owner's online-status audience hides
+	// presence from this viewer (or the profile itself is hidden/blocked).
+	// The dot on the avatar must then not render at all — even gray — so the
+	// viewer cannot infer activity or read last_seen.
+	PresenceHidden bool `json:"presence_hidden,omitempty" db:"-"`
 }
 
 // Board (local boards)

@@ -39,6 +39,7 @@ func hideBlockedProfile(p *models.User) {
 	p.BioJSON = nil
 	p.BioAttachments = nil
 	p.Flair = nil
+	p.Pronouns = nil
 	p.Email = nil
 	p.NicknameEmojiID = nil
 	p.Garma = nil
@@ -51,6 +52,7 @@ func hideBlockedProfile(p *models.User) {
 	p.LikesGivenCount = nil
 	p.ViewsReceivedCount = nil
 	p.IsOnline = false
+	p.PresenceHidden = true
 	fakeLastSeen := time.Now().UTC().Add(-blockedLastSeenAge)
 	p.LastSeen = &fakeLastSeen
 	p.ContentHidden = true

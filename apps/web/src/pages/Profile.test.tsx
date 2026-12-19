@@ -504,8 +504,8 @@ describe("Profile", () => {
     expect(screen.getByText("Лучшее")).toBeInTheDocument();
   });
 
-  it("shows the subscription tab when the owner keeps it visible on a private profile", async () => {
-    // Override privacy: lists NOT hidden → the tab must appear.
+  it("no longer renders the old People tab when the owner keeps social lists visible", async () => {
+    // Social lists now live on dedicated pages reached from the counters block.
     setupForeignPrivateProfile({ private_hide_friends: false, private_hide_wall: true });
 
     renderWithProviders(<ProfileComponent />);
@@ -514,12 +514,8 @@ describe("Profile", () => {
       expect(screen.getByText("Стена")).toBeInTheDocument();
     });
 
-    // Lists not hidden → the «Люди» tab shows (it hosts both lists).
     expect(screen.getByText("Стена")).toBeInTheDocument();
-    expect(screen.getByText(/^Люди/)).toBeInTheDocument();
-    // The subscriptions list is reachable only through the in-panel toggle, so
-    // its label is not rendered while the tab is closed.
-    expect(screen.queryByText(/^Подписки/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Люди/)).not.toBeInTheDocument();
     // Hidden sections stay hidden.
     expect(screen.queryByText(/Достижения/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Подарки/)).not.toBeInTheDocument();

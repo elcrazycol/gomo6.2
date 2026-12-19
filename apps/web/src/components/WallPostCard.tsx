@@ -422,16 +422,25 @@ export const WallPostCard = ({
           <ActionButton minimal icon={<Share2 className="h-4 w-4" />} label={t("share.title")} onClick={handleSharePost} />
           {currentUserId && <FavoriteButton itemType="wall_post" itemId={post.id} />}
           <div className="ml-auto">
-            <VoteButtons
-              kind="wall"
-              targetId={post.id}
-              currentUserId={currentUserId}
-              initialVoteScore={Number(post.vote_score ?? 0)}
-              initialMyVote={Number(post.my_vote ?? 0)}
-              initialUpvotesCount={typeof post.upvotes_count === "number" ? post.upvotes_count : undefined}
-              initialDownvotesCount={typeof post.downvotes_count === "number" ? post.downvotes_count : undefined}
-              size={standalone ? "detail" : "compact"}
-            />
+            {(() => {
+              // Newly created / WebSocket wall rows may not carry vote fields
+              // yet — let VoteButtons fetch the authoritative snapshot from
+              // the server (which includes the author's auto-upvote).
+              const hasVoteSnapshot =
+                typeof post.vote_score === "number" || typeof post.my_vote === "number";
+              return (
+                <VoteButtons
+                  kind="wall"
+                  targetId={post.id}
+                  currentUserId={currentUserId}
+                  initialVoteScore={hasVoteSnapshot ? Number(post.vote_score ?? 0) : undefined}
+                  initialMyVote={hasVoteSnapshot ? Number(post.my_vote ?? 0) : undefined}
+                  initialUpvotesCount={typeof post.upvotes_count === "number" ? post.upvotes_count : undefined}
+                  initialDownvotesCount={typeof post.downvotes_count === "number" ? post.downvotes_count : undefined}
+                  size={standalone ? "detail" : "compact"}
+                />
+              );
+            })()}
           </div>
         </PostCardActions>
 

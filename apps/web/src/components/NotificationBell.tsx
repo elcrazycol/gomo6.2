@@ -1,13 +1,63 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Bell } from "lucide-react";
 import { useNotificationStore } from "@/stores/notificationStore";
 import { HeaderIconButton } from "@/components/HeaderIconButton";
-import { INK_ATTR } from "@/components/ui/ink-bar";
 import { NotificationItem } from "@/components/NotificationItem";
 import { UnreadBadge } from "@/components/UnreadBadge";
 import { PentagramLoader } from "@/components/PentagramLoader";
+import type { Notification } from "@/integrations/api/client";
+
+/** Marks a notification read once its row has been visible inside the panel
+ * (or viewport) for a moment — opening the preview is enough, no click needed. */
+const SeenNotification = ({
+  notification,
+  scrollRootRef,
+  onSeen,
+  onOpen,
+}: {
+  notification: Notification;
+  scrollRootRef: React.RefObject<HTMLDivElement | null>;
+  onSeen: (id: string) => void;
+  onOpen: (id: string) => void;
+}) => {
+  const rowRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (notification.is_read) return;
+    const el = rowRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          if (!timer) timer = setTimeout(() => onSeen(notification.id), 700);
+        } else if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+      },
+      { root: scrollRootRef.current, threshold: 0.5 },
+    );
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      if (timer) clearTimeout(timer);
+    };
+  }, [notification.id, notification.is_read, onSeen, scrollRootRef]);
+
+  return (
+    <div ref={rowRef}>
+      <NotificationItem
+        notification={notification}
+        onOpen={() => {
+          onOpen(notification.id);
+        }}
+      />
+    </div>
+  );
+};
 
 /**
  * The bell and its preview panel.
@@ -20,14 +70,14 @@ import { PentagramLoader } from "@/components/PentagramLoader";
  */
 export const NotificationBell = ({ userId }: { userId: string }) => {
   const { t } = useTranslation();
-  const navigate = useNavigate();
   const { pathname } = useLocation();
   // On the notifications page itself the preview is pointless — hovering the
   // bell there used to pop the mini panel over the very list it duplicates.
   const onNotificationsPage = pathname.startsWith("/notify");
   const [showCard, setShowCard] = useState(false);
   // Hover preview only makes sense with a fine pointer (mouse). On touch
-  // devices a tap must go straight to the /notify page.
+  // devices the bell opens the same preview on tap (never a surprise full-page
+  // jump); «Все →» inside the panel is the explicit route to the inbox.
   const [canHover, setCanHover] = useState(true);
   const rootRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -75,16 +125,16 @@ export const NotificationBell = ({ userId }: { userId: string }) => {
 
   useEffect(() => {
     if (!showCard) return;
-    const onPointerDown = (event: MouseEvent) => {
+    const onPointerDown = (event: PointerEvent) => {
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) setShowCard(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setShowCard(false);
     };
-    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
     return () => {
-      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
     };
   }, [showCard]);
@@ -103,7 +153,6 @@ export const NotificationBell = ({ userId }: { userId: string }) => {
     <div
       className="relative z-10"
       ref={rootRef}
-      {...{ [INK_ATTR]: true }}
       onMouseEnter={
         canHover && !onNotificationsPage
           ? () => { cancelScheduledClose(); setShowCard(true); }
@@ -113,18 +162,22 @@ export const NotificationBell = ({ userId }: { userId: string }) => {
     >
       <HeaderIconButton
         label={t("nav.notifications")}
-        active={onNotificationsPage}
-        ink={false}
+        active={onNotificationsPage || showCard}
         badge={<UnreadBadge count={unreadCount} />}
         onClick={() => {
-          if (!onNotificationsPage) navigate("/notify");
+          if (onNotificationsPage) return;
+          if (canHover) setShowCard(true);
+          else setShowCard((open) => !open);
         }}
       >
         <Bell className="h-4 w-4" />
       </HeaderIconButton>
 
-      {canHover && !onNotificationsPage && showCard && (
-        <div className="absolute top-full right-0 mt-2 z-50 w-[22rem] max-w-[calc(100vw-2rem)] bg-background text-foreground border border-border rounded-2xl shadow-lg overflow-hidden">
+      {!onNotificationsPage && showCard && (
+        <div
+          data-testid="notification-panel"
+          className="fixed left-1/2 top-[calc(var(--app-header-height,60px)+8px)] z-50 w-[min(22rem,calc(100vw-1.5rem))] -translate-x-1/2 overflow-hidden rounded-2xl border border-border bg-background text-foreground shadow-lg"
+        >
           <div className="flex items-center justify-between px-4 py-3 border-b border-border/60">
             <h3 className="font-bold">{t("nav.notifications")}</h3>
             <Link
@@ -144,12 +197,14 @@ export const NotificationBell = ({ userId }: { userId: string }) => {
             <div
               ref={listRef}
               onScroll={onListScroll}
-              className="max-h-[min(35vh,17rem)] divide-y divide-border/60 overflow-y-auto overscroll-contain"
+              className="notif-scroll max-h-[min(45vh,17rem)] divide-y divide-border/60 overflow-y-auto overscroll-contain"
             >
               {notifications.map((notif) => (
-                <NotificationItem
+                <SeenNotification
                   key={notif.id}
                   notification={notif}
+                  scrollRootRef={listRef}
+                  onSeen={markAsRead}
                   onOpen={(id) => {
                     if (!notif.is_read) markAsRead(id);
                     setShowCard(false);

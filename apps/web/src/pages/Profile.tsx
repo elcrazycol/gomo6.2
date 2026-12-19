@@ -101,7 +101,10 @@ const Profile = () => {
   const peekWarmRow = () => peekWarmedProfilePageRow(userId ?? "");
   const [profile, setProfile] = useState<Profile | null>(() => peekWarmRow());
   const [avatarUrl, setAvatarUrl] = useState<string | null>(() => peekWarmRow()?.avatar_url ?? null);
-  const [lastSeen, setLastSeen] = useState<string | null>(() => peekWarmRow()?.last_seen_at ?? null);
+  const [lastSeen, setLastSeen] = useState<string | null>(() => {
+    const row = peekWarmRow();
+    return row?.last_seen ?? row?.last_seen_at ?? null;
+  });
   const [isOnline, setIsOnline] = useState<boolean>(() => peekWarmRow()?.is_online || false);
   // A route parameter can resolve to nothing (deleted account, or an old public
   // number that was reissued). Without this flag the page rendered an empty
@@ -273,7 +276,7 @@ const Profile = () => {
         views_received_count: data.views_received_count ?? 0,
       });
       setAvatarUrl(data.avatar_url);
-      setLastSeen(data.last_seen_at);
+      setLastSeen(data.last_seen ?? data.last_seen_at ?? null);
       setIsOnline(data.is_online || false);
       setBlockedByMe(Boolean(data.blocked_by_me));
     }
@@ -480,7 +483,6 @@ const Profile = () => {
   // immediately.
   const { stories: profileStories } = useOwnerStories("user", resolvedUserId || null);
   const openStoryViewer = useStoriesStore((state) => state.openViewer);
-  const openStoryComposer = useStoriesStore((state) => state.openComposer);
   const storyCount = profileStories.length;
   const storyReadCount = profileStories.filter((story) => story.is_viewed).length;
   const storyCloseFriends = hasUnreadCloseFriends(profileStories);
@@ -492,14 +494,6 @@ const Profile = () => {
       ownerId: resolvedUserId,
       storyId: firstUnread.id,
       origin: "profile",
-    });
-  };
-  const addProfileStory = () => {
-    if (!currentUser?.id) return;
-    openStoryComposer({
-      ownerType: "user",
-      ownerId: currentUser.id,
-      ownerName: profile?.display_name || currentUserUsername || "",
     });
   };
 
@@ -941,11 +935,14 @@ const Profile = () => {
       newDisplayName={editing.newDisplayName}
       onNewDisplayNameChange={editing.setNewDisplayName}
       flairDraft={editing.flair}
+      pronounsDraft={editing.pronouns}
       customization={customization}
       nicknameEmojiId={nicknameEmojiId}
       featuredBadge={featuredTrophy}
       onFeaturedSaved={handleFeaturedBadgeSaved}
       showOnlineStatus={showOnlineStatus}
+      isOnline={isOnline}
+      lastSeen={lastSeen}
       currentUser={currentUser}
       onAvatarClick={openAvatarGallery}
       avatarRef={setAvatarOrigin}
@@ -962,7 +959,6 @@ const Profile = () => {
       storyReadCount={storyReadCount}
       storyCloseFriends={storyCloseFriends}
       onOpenStories={openProfileStories}
-      onAddStory={addProfileStory}
     />
   ) : null;
 
@@ -999,7 +995,6 @@ const Profile = () => {
       isOwnProfile={isOwnProfile}
       isEditing={editing.isEditing}
       panel={forumMode}
-      contentPanel={forumMode && activeTab === "subscribers"}
       currentUser={currentUser}
       currentUsername={currentUserUsername}
       currentUserColor={currentUserColor}
@@ -1009,7 +1004,6 @@ const Profile = () => {
       canViewAchievements={canViewSection(privateHideAchievements)}
       canViewThreads={canViewThreads}
       canViewGifts={canViewSection(privateHideGifts)}
-      canViewSubscriptions={canViewSection(privateHideFriends)}
       showProfileWall={showProfileWall}
       allowWallPostsFromOthers={allowWallPostsFromOthers}
       wallHiddenFromViewer={wallHiddenFromViewer}
@@ -1144,6 +1138,9 @@ const Profile = () => {
                         avatarUrl={avatarUrl}
                         currentUser={currentUser}
                         canViewSubscriptions={canViewSection(privateHideFriends)}
+                        isOnline={isOnline}
+                        lastSeen={lastSeen}
+                        presenceVisible={showOnlineStatus !== false && !profile.presence_hidden}
                         customization={customization}
                         onAvatarClick={openAvatarGallery}
                         avatarRef={setAvatarOrigin}
@@ -1330,6 +1327,8 @@ const Profile = () => {
                 isOwnProfile={isOwnProfile}
                 onOpenStudio={() => navigate("/settings/prof-studio")}
                 profile={profile}
+                pronouns={editing.pronouns}
+                onPronounsChange={editing.setPronouns}
                 flair={editing.flair}
                 onFlairChange={editing.setFlair}
                 bioAttachments={editing.bioAttachments}

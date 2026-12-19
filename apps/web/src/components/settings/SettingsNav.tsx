@@ -60,6 +60,7 @@ const APPEARANCE_ENTRIES: SearchEntry[] = [
   { section: "appearance", anchor: "set-transitions", view: "interface", labelKey: "settings2.transitions", keywords: "анимация переходы transition" },
   { section: "appearance", anchor: "set-mrrandom", view: "interface", labelKey: "settings2.mrRandom", keywords: "рандом сайдбар записи random" },
   { section: "appearance", anchor: "set-publish", view: "interface", labelKey: "settings2.publishButton", keywords: "кнопка публикации publish" },
+  { section: "appearance", anchor: "set-nickname-click", view: "interface", labelKey: "settings2.nicknameClickBehavior", keywords: "никнейм ник профиль мини-профиль клик тап nickname mini profile click tap" },
 ];
 
 // Privacy is a standalone page: the section entry alone navigates there, so

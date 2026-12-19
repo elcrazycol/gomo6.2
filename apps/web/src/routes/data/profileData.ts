@@ -3,6 +3,7 @@ import { getCached, peekCached } from "@/integrations/api/queryCache";
 import { registerRouteData } from "@/lib/routeData";
 import { profileLookupUrl } from "@/utils/entityUrl";
 import { requestProfileSummary } from "@/utils/profileSummaryLoader";
+import { useFriendsStore } from "@/stores/friendsStore";
 import type { Profile } from "@/pages/profile/types";
 
 /**
@@ -85,6 +86,27 @@ export function registerProfileRouteData(): void {
       const { data: { session } } = await api.auth.getSession();
       const viewerId = session?.user?.id;
       await warmProfilePageRow(viewerId, param);
+    },
+  });
+
+  // Dedicated social-list pages: resolve the profile param and warm exactly
+  // the one list that route renders (no prefetch of the other two).
+  registerRouteData({
+    id: "profile-social",
+    match: [
+      "/profile/:userId/subscribers",
+      "/profile/:userId/subscriptions",
+      "/profile/:userId/friends",
+    ],
+    warm: async ({ location }) => {
+      const [, , param, kind] = location.pathname.split("/");
+      if (!param || !kind) return;
+      const summary = await requestProfileSummary(param);
+      if (!summary?.id) return;
+      const store = useFriendsStore.getState();
+      if (kind === "subscribers") await store.fetchProfileSubscribers(summary.id);
+      else if (kind === "subscriptions") await store.fetchProfileSubscriptions(summary.id);
+      else if (kind === "friends") await store.fetchProfileFriends(summary.id);
     },
   });
 }

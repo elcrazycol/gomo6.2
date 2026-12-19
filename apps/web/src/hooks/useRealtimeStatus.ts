@@ -84,8 +84,14 @@ export function useUserRealtimeStatus(userId: string | undefined, enabled = true
     const onOffline = (message: WebSocketMessage) => {
       const data = presenceDataFromMessage(message);
       if (!data || data.user_id !== userId) return;
-      // Preserve the real last activity instead of the delta's arrival time.
-      apply({ user_id: userId, is_online: false, last_seen: data.last_seen ?? current?.last_seen });
+      // The server stamps the real offline moment; fall back to "now" so a
+      // missing field still starts the dot's offline fade instead of keeping a
+      // stale timestamp from when the user came online.
+      apply({
+        user_id: userId,
+        is_online: false,
+        last_seen: data.last_seen ?? new Date().toISOString(),
+      });
     };
 
     const unsubs = [

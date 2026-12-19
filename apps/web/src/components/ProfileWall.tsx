@@ -593,8 +593,15 @@ export const ProfileWall = ({
   };
 
   const handlePostCreated = (newPost: WallPost) => {
+    // Brand-new own wall post starts with the author's auto-upvote already
+    // applied server-side (migration 182); paint that snapshot immediately
+    // instead of waiting for the vote batch. Removing it still works.
+    const hasVoteSnapshot = typeof newPost.my_vote === "number";
     const markedPost = {
       ...normalizeWallPostRecord(newPost as unknown as Record<string, unknown>, currentUsername),
+      ...(hasVoteSnapshot
+        ? {}
+        : { vote_score: 1, my_vote: 1, upvotes_count: 1, downvotes_count: 0 }),
       _localAdd: true
     };
     setPosts((prev) => sortWallPosts([markedPost, ...prev]));

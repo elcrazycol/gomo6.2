@@ -17,6 +17,30 @@
   display: none;
 }
 
+/* Notification preview list — slim themed scrollbar instead of the default
+   chunky browser bar. */
+.notif-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.notif-scroll::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 4px 0;
+}
+.notif-scroll::-webkit-scrollbar-thumb {
+  background: oklch(var(--muted-foreground) / 0.32);
+  border-radius: 9999px;
+}
+.notif-scroll::-webkit-scrollbar-thumb:hover {
+  background: oklch(var(--muted-foreground) / 0.55);
+}
+@supports not selector(::-webkit-scrollbar) {
+  .notif-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: oklch(var(--muted-foreground) / 0.35) transparent;
+  }
+}
+
 /* Minimal scrollbar that stays invisible at rest and only appears while
    actively scrolling (`data-scrolling="true"`). */
 .scrollbar-on-scroll::-webkit-scrollbar {

@@ -92,10 +92,20 @@ export const InkBar = ({
   const moveTo = useCallback(
     (element: HTMLElement | null) => {
       if (!element || lastTargetRef.current === element) return;
+      const container = containerRef.current;
+      if (!container) return;
       cancelHide();
       lastTargetRef.current = element;
-      // offsetLeft/Top are relative to the positioned container and scroll-safe.
-      setInk({ x: element.offsetLeft, y: element.offsetTop, visible: true });
+      // Rect-based coordinates keep the blob correct even when the target has
+      // its own positioned ancestor (e.g. the notification bell's wrapper with
+      // the fixed preview panel); offsetLeft would be relative to that parent.
+      const elRect = element.getBoundingClientRect();
+      const containerRect = container.getBoundingClientRect();
+      setInk({
+        x: elRect.left - containerRect.left + container.scrollLeft,
+        y: elRect.top - containerRect.top + container.scrollTop,
+        visible: true,
+      });
     },
     [cancelHide],
   );

@@ -92,6 +92,10 @@ const Auth = lazyWithRetry(() => import("./pages/Auth"));
 const Board = lazyWithRetry(() => import("./pages/Board"));
 const Thread = lazyWithRetry(() => import("./pages/Thread"));
 const Profile = lazyWithRetry(() => import("./pages/Profile"));
+const ProfileSocial = lazyWithRetry(() => import("./pages/ProfileSocial"));
+const ProfileSocialSubscribers = () => <ProfileSocial kind="subscribers" />;
+const ProfileSocialSubscriptions = () => <ProfileSocial kind="subscriptions" />;
+const ProfileSocialFriends = () => <ProfileSocial kind="friends" />;
 const WallPost = lazyWithRetry(() => import("./pages/WallPost"));
 const ModerationDashboard = lazyWithRetry(() => import("./pages/ModerationDashboard"));
 const ModerationPosts = lazyWithRetry(() => import("./pages/ModerationPosts"));
@@ -400,6 +404,9 @@ function AppRoutes() {
           <Route path="achievements/daily" element={<LazyPage component={DailyQuests} />} />
           <Route path="achievements/:userId" element={<LazyPage component={Achievements} />} />
           <Route path="profile/:userId/wall/:postId" element={<LazyPage component={WallPost} />} />
+          <Route path="profile/:userId/subscribers" element={<LazyPage component={ProfileSocialSubscribers} />} />
+          <Route path="profile/:userId/subscriptions" element={<LazyPage component={ProfileSocialSubscriptions} />} />
+          <Route path="profile/:userId/friends" element={<LazyPage component={ProfileSocialFriends} />} />
           <Route path="profile/:userId" element={<LazyPage component={Profile} fallback={<ProfileFallback />} />} />
           <Route path="moderation" element={<AuthGuard><LazyPage component={ModerationDashboard} /></AuthGuard>} />
           <Route path="moderation/reports" element={<AuthGuard><LazyPage component={ModerationPosts} /></AuthGuard>} />

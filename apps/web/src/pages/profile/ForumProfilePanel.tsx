@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { Edit2, MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PresenceDot } from "@/components/profile/PresenceDot";
 import { FriendButton } from "@/components/FriendButton";
 import { FollowButton } from "@/components/FollowButton";
 import { PostActionsMenu } from "@/components/PostActionsMenu";
@@ -24,6 +25,10 @@ export interface ForumProfilePanelProps {
   currentUser: { id: string } | null;
   /** canViewSection(privateHideFriends) — computed by the page. */
   canViewSubscriptions: boolean;
+  /** Live presence values (fallback to profile row when omitted). */
+  isOnline?: boolean;
+  lastSeen?: string | null;
+  presenceVisible?: boolean;
   /** The owner's display customization (carries the saved QR skin). */
   customization?: ProfileCustomization | null;
   onAvatarClick: () => void;
@@ -50,6 +55,9 @@ export function ForumProfilePanel({
   avatarUrl,
   currentUser,
   canViewSubscriptions,
+  isOnline,
+  lastSeen,
+  presenceVisible = true,
   customization,
   onAvatarClick,
   onOpenMessages,
@@ -61,27 +69,38 @@ export function ForumProfilePanel({
   const { t } = useTranslation();
   const displayName = profile.display_name?.trim() || profile.username;
   const showActions = !isOwnProfile && !!currentUser;
+  const profileOnline = isOnline ?? profile.is_online ?? false;
+  const profileLastSeen = lastSeen ?? profile.last_seen ?? profile.last_seen_at ?? null;
 
   return (
     <div className="space-y-2.5" data-testid="forum-profile-panel">
       {/* Identity card — square cover with the actions pinned underneath. */}
       <section className="surface-panel overflow-hidden rounded-xl border border-border/60 shadow-sm">
         {avatarVisible && (
-          <button
-            type="button"
-            onClick={onAvatarClick}
-            aria-label={displayName}
-            className="group/avatar relative block w-full overflow-hidden bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-            ref={avatarRef}
-          >
-            <UserAvatar
-              src={avatarUrl}
-              userId={profile.id}
-              alt={displayName}
-              square
-              className="aspect-square w-full text-3xl transition-transform duration-300 group-hover/avatar:scale-[1.03]"
+          <div className="relative">
+            <button
+              type="button"
+              onClick={onAvatarClick}
+              aria-label={displayName}
+              className="group/avatar relative block w-full overflow-hidden bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+              ref={avatarRef}
+            >
+              <UserAvatar
+                src={avatarUrl}
+                userId={profile.id}
+                alt={displayName}
+                square
+                className="aspect-square w-full text-3xl transition-transform duration-300 group-hover/avatar:scale-[1.03]"
+              />
+            </button>
+            <PresenceDot
+              isOnline={profileOnline}
+              lastSeen={profileLastSeen}
+              visible={presenceVisible && !profile.presence_hidden}
+              tooltipPlacement="end"
+              className="absolute bottom-1.5 right-1.5 z-20"
             />
-          </button>
+          </div>
         )}
 
         {(showActions || isOwnProfile) && (

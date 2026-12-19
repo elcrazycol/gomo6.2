@@ -9,6 +9,7 @@ import { useFileDrop } from "@/hooks/useFileDrop";
 import { openVideoEditor } from "@/stores/videoEditorStore";
 import { isLocalAvatarUrl, useAvatarOverrideStore } from "@/stores/avatarOverrideStore";
 import { normalizeFlairText } from "@/components/profile/ProfileFlair";
+import { validatePronouns } from "@/components/profile/ProfilePronouns";
 import { ensureAttachmentIds, type MediaAttachment } from "@/components/editor/media/mediaSchema";
 import { collectMediaAttachmentIds, hasUploadPlaceholders, stripUploadPlaceholders } from "@/components/editor/media/mediaSchema";
 import { stripEdgeEmptyParagraphs, prosemirrorToPlainText } from "@/utils/contentConverter";
@@ -41,6 +42,8 @@ export interface UseProfileEditingResult {
   bio: string;
   bioJson: unknown;
   bioEditorResetKey: number;
+  pronouns: string;
+  setPronouns: (value: string) => void;
   flair: string;
   setFlair: (value: string) => void;
   bioAttachments: MediaAttachment[];
@@ -98,6 +101,7 @@ export function useProfileEditing({
   const [bio, setBio] = useState("");
   const [bioJson, setBioJson] = useState<unknown>(null);
   const [bioEditorResetKey, setBioEditorResetKey] = useState(0);
+  const [pronouns, setPronouns] = useState("");
   const [flair, setFlair] = useState("");
   const [bioAttachments, setBioAttachments] = useState<MediaAttachment[]>([]);
   const [isAnonymous, setIsAnonymous] = useState(false);
@@ -153,6 +157,7 @@ export function useProfileEditing({
           : [],
       ),
     );
+    setPronouns(profile.pronouns || "");
     setFlair(profile.flair || "");
     setIsAnonymous(profile.is_anonymous);
     setIsEditing(true);
@@ -479,6 +484,20 @@ export function useProfileEditing({
           updates.flair = normalizedFlair;
         }
 
+        const pronounsCheck = validatePronouns(pronouns);
+        if (!pronounsCheck.valid) {
+          toast.error(
+            pronounsCheck.error === "too_long"
+              ? t("profile.pronounsTooLong")
+              : t("profile.pronounsFormat"),
+          );
+          return;
+        }
+        const normalizedPronouns = pronounsCheck.normalized;
+        if (normalizedPronouns !== (profile.pronouns || "")) {
+          updates.pronouns = normalizedPronouns;
+        }
+
         const trimmedDisplayName = newDisplayName.trim();
         if (trimmedDisplayName && trimmedDisplayName !== (profile.display_name || profile.username)) {
           updates.display_name = trimmedDisplayName;
@@ -517,6 +536,7 @@ export function useProfileEditing({
                   ...prev,
                   ...(updates.display_name !== undefined ? { display_name: trimmedDisplayName } : {}),
                   ...(updates.flair !== undefined ? { flair: normalizedFlair || null } : {}),
+                  ...(updates.pronouns !== undefined ? { pronouns: normalizedPronouns || null } : {}),
                 }
               : null,
           );
@@ -538,7 +558,7 @@ export function useProfileEditing({
       toast.error(t("profile.changesSaveError"));
       console.error(error);
     }
-  }, [userId, profile, bio, bioJson, bioAttachments, flair, newDisplayName, isAnonymous, t, onProfileUpdate, onReload]);
+  }, [userId, profile, bio, bioJson, bioAttachments, flair, pronouns, newDisplayName, isAnonymous, t, onProfileUpdate, onReload]);
 
   const handleUsernameChange = useCallback(async () => {
     if (!newUsername.trim()) {
@@ -607,6 +627,8 @@ export function useProfileEditing({
     bio,
     bioJson,
     bioEditorResetKey,
+    pronouns,
+    setPronouns,
     flair,
     setFlair,
     bioAttachments,

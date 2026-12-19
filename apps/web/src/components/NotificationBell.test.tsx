@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { ReactNode } from "react";
@@ -97,9 +97,72 @@ describe("NotificationBell", () => {
     expect(screen.getByTestId("notif-row")).toBeInTheDocument();
 
     act(() => {
-      fireEvent.mouseDown(document.body);
+      fireEvent.pointerDown(document.body);
     });
     expect(screen.queryByTestId("notif-row")).not.toBeInTheDocument();
+  });
+
+  it("opens the preview panel on a touch tap instead of navigating away", async () => {
+    mockStore.notifications = [{ id: "n1" }];
+    // Coarse/no-hover pointer (phones): tapping the bell must open the same
+    // preview the desktop hover shows; the «Все →» link is the way out.
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    }));
+    renderBell();
+    const bell = screen.getByRole("button");
+    await act(async () => {});
+
+    fireEvent.click(bell);
+    expect(screen.getByTestId("notif-row")).toBeInTheDocument();
+    expect(screen.getByTestId("notification-panel")).toHaveClass(
+      "left-1/2",
+      "-translate-x-1/2",
+    );
+
+    fireEvent.click(bell);
+    expect(screen.queryByTestId("notif-row")).not.toBeInTheDocument();
+  });
+
+  it("marks a notification read once its row stays visible in the open preview", async () => {
+    mockStore.notifications = [{ id: "n1", is_read: false }];
+    const observed: Array<{ el: Element; cb: IntersectionObserverCallback }> = [];
+    class MockIntersectionObserver {
+      root = null;
+      rootMargin = "";
+      thresholds: number[] = [];
+      constructor(private cb: IntersectionObserverCallback) {}
+      observe(el: Element) {
+        observed.push({ el, cb: this.cb });
+      }
+      unobserve() {}
+      disconnect() {}
+      takeRecords() {
+        return [];
+      }
+    }
+    vi.stubGlobal("IntersectionObserver", MockIntersectionObserver);
+
+    renderBell();
+    fireEvent.mouseOver(screen.getByRole("button"));
+    expect(screen.getByTestId("notif-row")).toBeInTheDocument();
+    expect(observed.length).toBeGreaterThan(0);
+    act(() => {
+      observed[observed.length - 1].cb(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+    });
+    await waitFor(() => expect(mockStore.markAsRead).toHaveBeenCalledWith("n1"), {
+      timeout: 2000,
+    });
   });
 
   it("initialises the store for the user", () => {

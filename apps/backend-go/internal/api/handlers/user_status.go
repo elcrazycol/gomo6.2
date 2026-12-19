@@ -115,12 +115,12 @@ func (h *UserStatusHandler) GetUserStatus(c *gin.Context) {
 		c.JSON(http.StatusOK, blockedUserStatus(userID))
 		return
 	}
-	// Presence is governed by its own independent v2 audiences: online and
-	// last_seen never hide each other, and a private profile does not hide a
-	// presence explicitly opened to everyone.
+	// Presence audiences: online and last_seen are separate audiences, but
+	// hiding online status also withholds last_seen so the offline timestamp
+	// cannot be fetched as a side channel.
 	onlineAllowed := !vis.AnonymousFor(viewerID, userID) &&
 		vis.AllowsFor(vis.Config.OnlineVisibility, viewerID, userID)
-	lastSeenAllowed := !vis.AnonymousFor(viewerID, userID) &&
+	lastSeenAllowed := onlineAllowed && !vis.AnonymousFor(viewerID, userID) &&
 		vis.AllowsFor(vis.Config.LastSeenVisibility, viewerID, userID)
 	if !onlineAllowed && !lastSeenAllowed {
 		c.JSON(http.StatusOK, UserStatusResponse{UserID: userID, IsOnline: false})
@@ -276,14 +276,14 @@ func (h *UserStatusHandler) GetBulkUserStatus(c *gin.Context) {
 			statuses = append(statuses, blockedUserStatus(status.UserID))
 			continue
 		}
-		// Online and last_seen are independent audiences; anonymous mode
-		// hides both.
+		// Hiding online status also withholds last_seen (same rule as Redis).
 		_ = showStatus // v2 config is authoritative
 		anon := vis.AnonymousFor(viewerID, status.UserID)
-		if anon || !vis.AllowsFor(vis.Config.OnlineVisibility, viewerID, status.UserID) {
+		onlineAllowed := !anon && vis.AllowsFor(vis.Config.OnlineVisibility, viewerID, status.UserID)
+		if !onlineAllowed {
 			status.IsOnline = false
 		}
-		if anon || !vis.AllowsFor(vis.Config.LastSeenVisibility, viewerID, status.UserID) || !lastSeen.Valid {
+		if !onlineAllowed || !vis.AllowsFor(vis.Config.LastSeenVisibility, viewerID, status.UserID) || !lastSeen.Valid {
 			status.LastSeen = nil
 		} else {
 			status.LastSeen = &lastSeen.Time

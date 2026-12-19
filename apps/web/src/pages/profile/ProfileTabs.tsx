@@ -1,7 +1,7 @@
 import { lazy, Suspense, useLayoutEffect, useRef, useEffect, useState, type PointerEvent as ReactPointerEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { AnimatePresence, motion, useReducedMotion, useSpring } from "motion/react";
-import { ChevronDown, Gift, Layers, LayoutGrid, MessageSquareText, Plus, Trophy, Users, type LucideIcon } from "lucide-react";
+import { ChevronDown, Gift, Layers, LayoutGrid, MessageSquareText, Plus, Trophy, type LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -27,14 +27,13 @@ import type { Profile } from "./types";
 // profile page's initial JS is small on mobile. Loaded on first use (dialogs,
 // non-default tabs) instead of on every visit.
 const GiftsTab = lazy(() => import("@/components/GiftsTab").then((m) => ({ default: m.GiftsTab })));
-const SubscriptionsPanel = lazy(() => import("@/components/SubscriptionsPanel").then((m) => ({ default: m.SubscriptionsPanel })));
 const ProfileThreadsTab = lazy(() => import("./ProfileThreadsTab").then((m) => ({ default: m.ProfileThreadsTab })));
 const ProfileAllTab = lazy(() => import("./ProfileAllTab").then((m) => ({ default: m.ProfileAllTab })));
 
-export type ProfileTab = "all" | "wall" | "achievements" | "threads" | "gifts" | "subscribers";
+export type ProfileTab = "all" | "wall" | "achievements" | "threads" | "gifts";
 
 /** Rendered left-to-right order of the tabs — the axis content travels along. */
-const TAB_ORDER: ProfileTab[] = ["all", "wall", "achievements", "threads", "gifts", "subscribers"];
+const TAB_ORDER: ProfileTab[] = ["all", "wall", "achievements", "threads", "gifts"];
 
 export interface ProfileTabsProps {
   activeTab: ProfileTab;
@@ -59,7 +58,6 @@ export interface ProfileTabsProps {
   canViewAchievements: boolean;
   canViewThreads: boolean;
   canViewGifts: boolean;
-  canViewSubscriptions: boolean;
   // Wall props
   showProfileWall: boolean;
   allowWallPostsFromOthers: boolean;
@@ -194,22 +192,6 @@ const GroupTabButton = ({
   );
 };
 
-// People tab: subscribers AND subscriptions live behind it (the panel has its
-// own segment control). The bar deliberately carries no counter — it would pop
-// in only after the tab has been opened once and then stay stale until reload.
-const SubscribersTabButton = ({ activeTab, onClick, hideIndicator = false, indicatorId }: { activeTab: string; onClick: () => void; hideIndicator?: boolean; indicatorId: string }) => {
-  const { t } = useTranslation();
-  return (
-    <TabButton
-      indicatorId={indicatorId}
-      tab={{ key: "subscribers", icon: Users, label: t("profile.people") }}
-      active={activeTab === 'subscribers'}
-      onClick={onClick}
-      hideIndicator={hideIndicator}
-    />
-  );
-};
-
 /**
  * The scrubbing underline. It mounts on pointer-down at the grabbed tab's
  * underline rect, then every frame retargets to the active tab's centre. The
@@ -275,7 +257,6 @@ export function ProfileTabs({
   canViewAchievements,
   canViewThreads,
   canViewGifts,
-  canViewSubscriptions,
   showProfileWall,
   allowWallPostsFromOthers,
   wallHiddenFromViewer,
@@ -412,7 +393,6 @@ export function ProfileTabs({
     void import("./ProfileThreadsTab");
     void import("./ProfileAllTab");
     void import("@/components/GiftsTab");
-    void import("@/components/SubscriptionsPanel");
   }, []);
 
   // Content switches (tabs, album pick) swap the body, so the destination is
@@ -759,14 +739,6 @@ export function ProfileTabs({
               hideIndicator={!!scrubKey}
             />
           )}
-          {canViewSubscriptions && (
-            <SubscribersTabButton
-              indicatorId={indicatorId}
-              activeTab={activeTab}
-              onClick={() => switchTab('subscribers')}
-              hideIndicator={!!scrubKey}
-            />
-          )}
           {scrubKey && scrubInitialRef.current && (
             <ScrubIndicator
               rowRef={scrubRowRef}
@@ -1039,13 +1011,6 @@ export function ProfileTabs({
         </div>
       )}
 
-      {activeTab === 'subscribers' && canViewSubscriptions && (
-        <div>
-          <Suspense fallback={null}>
-            <SubscriptionsPanel userId={userId} isOwnProfile={isOwnProfile} />
-          </Suspense>
-        </div>
-      )}
         </motion.div>
       </div>
     </>

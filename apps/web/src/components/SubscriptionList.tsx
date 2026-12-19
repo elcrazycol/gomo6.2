@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { AlertCircle, ChevronRight, RotateCw, Users, UserX } from "lucide-react";
+import { AlertCircle, ChevronRight, Users } from "lucide-react";
 import { useFriendsStore, type SubscriptionUser } from "@/stores/friendsStore";
 import { UserAvatar } from "@/components/UserAvatar";
 import { UserInlineBadges } from "@/components/UserInlineBadges";
@@ -94,25 +94,6 @@ const SkeletonRows = () => (
   </div>
 );
 
-const StateBlock = ({
-  icon,
-  title,
-  hint,
-  action,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  hint?: string;
-  action?: React.ReactNode;
-}) => (
-  <div className="flex flex-col items-center gap-2 border border-dashed border-border/70 bg-muted/10 px-4 py-10 text-center">
-    <span className="grid h-10 w-10 place-items-center rounded-full bg-muted text-muted-foreground">{icon}</span>
-    <p className="text-sm font-medium">{title}</p>
-    {hint && <p className="max-w-xs text-xs leading-snug text-muted-foreground">{hint}</p>}
-    {action}
-  </div>
-);
-
 /**
  * Presentational list of subscribers/subscriptions. The parent
  * (SubscriptionsPanel) owns the mode, search and request state, so this file
@@ -146,22 +127,19 @@ export const SubscriptionList = ({
 
   if (error) {
     return (
-      <StateBlock
-        icon={<AlertCircle className="h-5 w-5" />}
-        title={t("profile.peopleError")}
-        action={
-          onRetry ? (
-            <button
-              type="button"
-              onClick={onRetry}
-              className="mt-1 inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium transition-colors hover:bg-foreground/[0.04]"
-            >
-              <RotateCw className="h-3.5 w-3.5" />
-              {t("profile.retry")}
-            </button>
-          ) : undefined
-        }
-      />
+      <div className="flex items-center gap-2 px-2 py-4 text-sm text-muted-foreground">
+        <AlertCircle className="h-4 w-4 shrink-0" />
+        <span>{t("profile.peopleError")}</span>
+        {onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="font-medium text-foreground underline underline-offset-2 hover:text-primary"
+          >
+            {t("profile.retry")}
+          </button>
+        )}
+      </div>
     );
   }
 
@@ -172,17 +150,11 @@ export const SubscriptionList = ({
         : kind === "subscriptions"
           ? t("profile.subscriptionsEmpty")
           : t("profile.friendsEmpty");
-    const emptyHint =
-      kind === "subscribers"
-        ? t("profile.subscribersEmptyHint")
-        : kind === "subscriptions"
-          ? t("profile.subscriptionsEmptyHint")
-          : t("profile.friendsEmptyHint");
-    return <StateBlock icon={<UserX className="h-5 w-5" />} title={emptyTitle} hint={emptyHint} />;
+    return <p className="px-2 py-4 text-sm text-muted-foreground">{emptyTitle}</p>;
   }
 
   if (filtered.length === 0) {
-    return <StateBlock icon={<Users className="h-5 w-5" />} title={t("profile.peopleNoMatches")} />;
+    return <p className="px-2 py-4 text-sm text-muted-foreground">{t("profile.peopleNoMatches")}</p>;
   }
 
   return (

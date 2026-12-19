@@ -11,6 +11,7 @@ import {
   LayoutGrid,
   Monitor,
   Moon,
+  MousePointerClick,
   Palette,
   PanelBottom,
   PanelRight,
@@ -22,9 +23,11 @@ import {
   Send,
   Shuffle,
   Sparkles,
+  SquareUser,
   Star,
   Sun,
   Type,
+  UserRound,
   Users,
   Wifi,
   X,
@@ -135,6 +138,11 @@ const AUTOPLAY_OPTIONS = [
 const PROFILE_VIEW_OPTIONS = [
   { value: "social" as const, icon: Users, labelKey: "settings2.profileViewSocial" },
   { value: "forum" as const, icon: Rows3, labelKey: "settings2.profileViewForum" },
+];
+
+const NICKNAME_CLICK_OPTIONS = [
+  { value: "profile" as const, icon: UserRound, labelKey: "settings2.nicknameClickProfile" },
+  { value: "mini" as const, icon: SquareUser, labelKey: "settings2.nicknameClickMini" },
 ];
 
 /** Favourites, kept in sync across tabs and with the picker. */
@@ -566,9 +574,9 @@ function TextView({ appearance }: { appearance: AppearanceSettings }) {
 function InterfaceView({ appearance }: { appearance: AppearanceSettings }) {
   const { t } = useTranslation();
   const {
-    autoplayMode, headerBehavior, mrRandomCount, profileViewMode, publishStyle, transitionStyle,
+    autoplayMode, headerBehavior, mrRandomCount, nicknameClickBehavior, profileViewMode, publishStyle, transitionStyle,
     storiesRailHidden, setStoriesRailHidden,
-    setAutoplayMode, setHeaderBehavior, setMrRandomCount, setProfileViewMode, setPublishStyle, setTransitionStyle,
+    setAutoplayMode, setHeaderBehavior, setMrRandomCount, setNicknameClickBehavior, setProfileViewMode, setPublishStyle, setTransitionStyle,
   } = appearance;
   const rowClass = SETTING_BLOCK_CHROME;
 
@@ -699,7 +707,7 @@ function InterfaceView({ appearance }: { appearance: AppearanceSettings }) {
         </SettingRow>
       </SettingGroup>
 
-      {/* Least-used control — parked at the very bottom of the tab. */}
+      {/* Least-used controls — parked at the very bottom of the tab. */}
       <SettingGroup divided={false}>
         <SettingRow
           className={rowClass}
@@ -714,6 +722,24 @@ function InterfaceView({ appearance }: { appearance: AppearanceSettings }) {
             onChange={setProfileViewMode}
             compactMobile
             options={PROFILE_VIEW_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey), icon: option.icon }))}
+          />
+        </SettingRow>
+      </SettingGroup>
+
+      <SettingGroup divided={false}>
+        <SettingRow
+          className={rowClass}
+          id="set-nickname-click"
+          icon={MousePointerClick}
+          title={t("settings2.nicknameClickBehavior")}
+          description={t("settings2.nicknameClickBehaviorDesc")}
+        >
+          <Segmented
+            aria-label={t("settings2.nicknameClickBehavior")}
+            value={nicknameClickBehavior}
+            onChange={setNicknameClickBehavior}
+            compactMobile
+            options={NICKNAME_CLICK_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey), icon: option.icon }))}
           />
         </SettingRow>
       </SettingGroup>

@@ -13,6 +13,7 @@ export interface LocaleResources {
   reactions: Record<string, string>;
   vote: Record<string, string>;
   time: Record<string, string>;
+  presence: Record<string, string>;
   notif: Record<string, string>;
   notifTypes: Record<string, string>;
   error: Record<string, string>;
