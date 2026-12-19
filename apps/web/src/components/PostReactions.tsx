@@ -3,12 +3,11 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { motion, useReducedMotion } from "motion/react";
 import { Link } from "react-router-dom";
-import { Plus, Search } from "lucide-react";
+import { SmilePlus } from "lucide-react";
 import { toast } from "sonner";
 import { EmojiInline } from "@/components/EmojiInline";
 import { UserAvatar } from "@/components/UserAvatar";
-import { useEmojiData } from "@/contexts/EmojiDataContext";
-import { useReactionSettings } from "@/hooks/useReactionSettings";
+import { CustomEmojiPicker } from "@/components/emoji/CustomEmojiPicker";
 import {
   reactionsApi,
   type ReactionChoice,
@@ -17,9 +16,8 @@ import {
   type ReactionSummary,
   type ReactionUser,
 } from "@/services/reactionsApi";
-import { UNICODE_EMOJIS } from "@/data/unicodeEmojis";
 import { springFor } from "@/lib/motion";
-import { hapticTick, hapticSelect } from "@/lib/haptics";
+import { hapticSelect } from "@/lib/haptics";
 import { cn } from "@/lib/utils";
 import { profileUrl } from "@/utils/entityUrl";
 
@@ -120,31 +118,6 @@ const computePopover = (anchor: HTMLElement, desiredWidth: number): PopoverStyle
   return { left, top: rect.bottom + 6, width, maxHeight };
 };
 
-const usePopoverPosition = (
-  open: boolean,
-  anchorRef: React.RefObject<HTMLElement>,
-  desiredWidth: number,
-): PopoverStyle | null => {
-  const [pos, setPos] = useState<PopoverStyle | null>(null);
-  useEffect(() => {
-    if (!open || !anchorRef.current) {
-      setPos(null);
-      return;
-    }
-    const update = () => {
-      if (anchorRef.current) setPos(computePopover(anchorRef.current, desiredWidth));
-    };
-    update();
-    window.addEventListener("resize", update);
-    window.addEventListener("scroll", update, true);
-    return () => {
-      window.removeEventListener("resize", update);
-      window.removeEventListener("scroll", update, true);
-    };
-  }, [open, anchorRef, desiredWidth]);
-  return pos;
-};
-
 const usePopoverPositionForElement = (
   open: boolean,
   anchor: HTMLElement | null,
@@ -166,233 +139,6 @@ const usePopoverPositionForElement = (
     };
   }, [open, anchor, desiredWidth]);
   return pos;
-};
-
-// ─── Picker ─────────────────────────────────────────────────────────────────
-
-interface ReactionPickerProps {
-  kind: PostReactionKind;
-  targetId: string;
-  currentUserId: string;
-  onPick: (choice: ReactionChoice) => void;
-  onClose: () => void;
-  position: PopoverStyle;
-  panelRef: React.RefObject<HTMLDivElement>;
-}
-
-const ReactionPicker = ({
-  currentUserId,
-  onPick,
-  onClose,
-  position,
-  panelRef,
-}: ReactionPickerProps) => {
-  const { t } = useTranslation();
-  const { settings } = useReactionSettings(currentUserId);
-  const { subscribedPacks, ownedPacks } = useEmojiData();
-  const [query, setQuery] = useState("");
-  const [tab, setTab] = useState<"unicode" | "custom">("unicode");
-  const [category, setCategory] = useState(UNICODE_EMOJIS[0]?.id ?? "smileys");
-
-  const customEmojis = useMemo(() => {
-    const seen = new Set<string>();
-    return [...subscribedPacks, ...ownedPacks]
-      .flatMap((pack) => pack.emojis ?? [])
-      .filter((emoji) => {
-        if (seen.has(emoji.id)) return false;
-        seen.add(emoji.id);
-        return true;
-      });
-  }, [subscribedPacks, ownedPacks]);
-
-  const quickChoices = useMemo<ReactionChoice[]>(() => {
-    const base: ReactionChoice = settings.base_custom_emoji_id
-      ? { custom_emoji_id: settings.base_custom_emoji_id }
-      : { emoji: settings.base_emoji || "❤️" };
-    const baseKey = choiceKey(base);
-    const quick = settings.quick_custom_emoji_ids
-      .filter((id) => typeof id === "string" && id.length > 0 && `custom:${id}` !== baseKey)
-      .slice(0, 3)
-      .map<ReactionChoice>((id) => ({ custom_emoji_id: id }));
-    return [base, ...quick];
-  }, [settings]);
-
-  const normalizedQuery = query.trim().toLowerCase();
-
-  const unicodeMatches = useMemo(() => {
-    if (!normalizedQuery) {
-      return UNICODE_EMOJIS.find((cat) => cat.id === category) ?? UNICODE_EMOJIS[0];
-    }
-    return {
-      id: "search",
-      name: "",
-      emojis: UNICODE_EMOJIS.flatMap((cat) => cat.emojis).filter((emoji) =>
-        emoji.name.toLowerCase().includes(normalizedQuery) ||
-        emoji.emoji.includes(normalizedQuery),
-      ),
-    };
-  }, [category, normalizedQuery]);
-
-  const customMatches = useMemo(() => {
-    if (!normalizedQuery) return customEmojis;
-    return customEmojis.filter((emoji) =>
-      emoji.name.toLowerCase().includes(normalizedQuery) ||
-      (emoji.unicode_triggers ?? []).some((trigger) => trigger.toLowerCase().includes(normalizedQuery)),
-    );
-  }, [customEmojis, normalizedQuery]);
-
-  const pick = (choice: ReactionChoice) => {
-    hapticSelect();
-    onPick(choice);
-  };
-
-  return createPortal(
-    <motion.div
-      ref={panelRef}
-      role="dialog"
-      aria-label={t("reactionSettings.chooseReaction")}
-      initial={{ opacity: 0, y: 6, scale: 0.97 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={springFor("snappy", false)}
-      onPointerDown={(event) => event.stopPropagation()}
-      onClick={(event) => event.stopPropagation()}
-      onContextMenu={(event) => event.preventDefault()}
-      style={{
-        position: "fixed",
-        left: position.left,
-        top: position.top,
-        bottom: position.bottom,
-        width: position.width,
-        maxHeight: position.maxHeight,
-        zIndex: 80,
-      }}
-      className="reaction-panel flex flex-col overflow-hidden rounded-xl border border-border/70 bg-popover text-popover-foreground shadow-[0_18px_44px_-16px_oklch(0_0_0/0.6)]"
-    >
-      {/* Quick reactions */}
-      <div className="flex items-center gap-1 border-b border-border/60 px-2 py-1.5">
-        {quickChoices.map((choice) => (
-          <button
-            key={choiceKey(choice)}
-            type="button"
-            onClick={() => pick(choice)}
-            aria-label={t("reactions.quickReaction")}
-            className="grid h-8 w-8 place-items-center rounded-full transition-colors hover:bg-foreground/[0.07]"
-          >
-            <ReactionGlyph
-              group={"custom_emoji_id" in choice ? { emoji: "❤️", custom_emoji_id: choice.custom_emoji_id } : { emoji: choice.emoji }}
-              size={20}
-            />
-          </button>
-        ))}
-        <Link
-          to="/settings/reactions"
-          onClick={onClose}
-          className="ml-auto inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.06] hover:text-foreground"
-        >
-          <Plus className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
-          {t("reactionSettings.customizeQuick")}
-        </Link>
-      </div>
-
-      {/* Search + tabs */}
-      <div className="space-y-1.5 border-b border-border/60 p-2 pb-1.5">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={t("reactions.searchPlaceholder")}
-            aria-label={t("reactions.searchPlaceholder")}
-            className="h-8 w-full rounded-lg border border-border/60 bg-background/60 pl-8 pr-2 text-xs outline-none placeholder:text-muted-foreground focus:border-primary/50"
-          />
-        </div>
-        <div className="flex items-center gap-1" role="tablist" aria-label={t("reactions.tabsLabel")}>
-          {(["unicode", "custom"] as const).map((item) => (
-            <button
-              key={item}
-              type="button"
-              role="tab"
-              aria-selected={tab === item}
-              onClick={() => setTab(item)}
-              className={cn(
-                "rounded-md px-2 py-1 text-xs font-medium transition-colors",
-                tab === item
-                  ? "bg-foreground/[0.08] text-foreground"
-                  : "text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground",
-              )}
-            >
-              {item === "unicode" ? t("reactions.unicodeTab") : t("reactions.customTab")}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Body */}
-      <div className="min-h-0 flex-1 overflow-y-auto p-2">
-        {tab === "unicode" ? (
-          <>
-            {!normalizedQuery && (
-              <div className="mb-1.5 flex gap-1 overflow-x-auto pb-1">
-                {UNICODE_EMOJIS.map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => setCategory(cat.id)}
-                    className={cn(
-                      "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors",
-                      category === cat.id
-                        ? "bg-primary/15 text-primary"
-                        : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground",
-                    )}
-                  >
-                    {cat.name}
-                  </button>
-                ))}
-              </div>
-            )}
-            {unicodeMatches.emojis.length === 0 ? (
-              <p className="px-1 py-6 text-center text-xs text-muted-foreground">{t("reactions.noResults")}</p>
-            ) : (
-              <div className="grid grid-cols-8 gap-0.5">
-                {unicodeMatches.emojis.map((emoji) => (
-                  <button
-                    key={`${emoji.emoji}-${emoji.name}`}
-                    type="button"
-                    onClick={() => pick({ emoji: emoji.emoji })}
-                    title={emoji.name}
-                    aria-label={emoji.name}
-                    className="grid h-9 w-full place-items-center rounded-lg text-[21px] leading-none transition-colors hover:bg-foreground/[0.07] active:scale-95"
-                  >
-                    {emoji.emoji}
-                  </button>
-                ))}
-              </div>
-            )}
-          </>
-        ) : customMatches.length === 0 ? (
-          <p className="px-1 py-6 text-center text-xs text-muted-foreground">
-            {customEmojis.length === 0 ? t("reactionSettings.noCustomEmoji") : t("reactions.noResults")}
-          </p>
-        ) : (
-          <div className="grid grid-cols-7 gap-0.5">
-            {customMatches.map((emoji) => (
-              <button
-                key={emoji.id}
-                type="button"
-                onClick={() => pick({ custom_emoji_id: emoji.id })}
-                title={emoji.name}
-                aria-label={emoji.name}
-                className="grid aspect-square w-full place-items-center rounded-lg p-1 transition-colors hover:bg-foreground/[0.07] active:scale-95"
-              >
-                <EmojiInline emojiId={emoji.id} size={28} />
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-    </motion.div>,
-    document.body,
-  );
 };
 
 // ─── Author audience panel ──────────────────────────────────────────────────
@@ -703,7 +449,6 @@ export const PostReactions = memo(function PostReactions({
   const { t } = useTranslation();
   const reduceMotion = useReducedMotion();
   const [summary, setSummary] = useState<ReactionSummary | null>(null);
-  const [pickerOpen, setPickerOpen] = useState(false);
   const [audienceOpen, setAudienceOpen] = useState(false);
   const summaryRef = useRef<ReactionSummary | null>(null);
   summaryRef.current = summary;
@@ -711,13 +456,10 @@ export const PostReactions = memo(function PostReactions({
   const desiredRef = useRef<DesiredReaction>(null);
   const syncingRef = useRef(false);
   const mutationInFlight = useRef(false);
-  const plusRef = useRef<HTMLButtonElement>(null);
-  const pickerRef = useRef<HTMLDivElement>(null);
   const audiencePanelRef = useRef<HTMLDivElement>(null);
   const [audienceAnchor, setAudienceAnchor] = useState<HTMLElement | null>(null);
   const [audienceChoice, setAudienceChoice] = useState<ReactionChoice | null>(null);
 
-  const pickerPosition = usePopoverPosition(pickerOpen, plusRef, 348);
   const audiencePosition = usePopoverPositionForElement(audienceOpen, audienceAnchor, 300);
 
   // Initial load (and reload on identity change). The endpoint is public, so
@@ -746,26 +488,15 @@ export const PostReactions = memo(function PostReactions({
     };
   }, [kind, targetId, currentUserId]);
 
-  // Close popovers on outside pointer / Escape.
+  // Close the audience panel on outside pointer / Escape.
   useEffect(() => {
-    if (!pickerOpen && !audienceOpen) return;
+    if (!audienceOpen) return;
     const closeOutside = (event: PointerEvent) => {
       const target = event.target as Node;
-      if (
-        (pickerOpen &&
-          !pickerRef.current?.contains(target) &&
-          !plusRef.current?.contains(target)) ||
-        (audienceOpen && !audiencePanelRef.current?.contains(target))
-      ) {
-        setPickerOpen(false);
-        setAudienceOpen(false);
-      }
+      if (!audiencePanelRef.current?.contains(target)) setAudienceOpen(false);
     };
     const closeEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setPickerOpen(false);
-        setAudienceOpen(false);
-      }
+      if (event.key === "Escape") setAudienceOpen(false);
     };
     document.addEventListener("pointerdown", closeOutside);
     document.addEventListener("keydown", closeEscape);
@@ -773,7 +504,7 @@ export const PostReactions = memo(function PostReactions({
       document.removeEventListener("pointerdown", closeOutside);
       document.removeEventListener("keydown", closeEscape);
     };
-  }, [pickerOpen, audienceOpen]);
+  }, [audienceOpen]);
 
   const publish = useCallback((next: ReactionSummary) => {
     summaryRef.current = next;
@@ -875,7 +606,6 @@ export const PostReactions = memo(function PostReactions({
             title={mine ? t("reactions.removeReaction") : t("reactions.reactWith", { emoji: group.emoji })}
             onToggle={() => toggleChip(group)}
             onLongPress={(anchor) => {
-              setPickerOpen(false);
               setAudienceChoice(groupChoice(group));
               setAudienceAnchor(anchor);
               setAudienceOpen(true);
@@ -885,45 +615,23 @@ export const PostReactions = memo(function PostReactions({
       })}
 
       {currentUserId && (
-        <button
-          ref={plusRef}
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation();
+        <CustomEmojiPicker
+          label={t("reactions.addReaction")}
+          title={t("reactionSettings.chooseReaction")}
+          onSelect={(emoji) => {
             setAudienceOpen(false);
-            setPickerOpen((prev) => {
-              if (!prev) hapticTick();
-              return !prev;
-            });
+            applyReaction({ custom_emoji_id: emoji.id });
           }}
-          aria-label={t("reactions.addReaction")}
-          aria-haspopup="dialog"
-          aria-expanded={pickerOpen}
           className={cn(
-            "inline-flex h-7 items-center gap-1 rounded-full border border-border/50 px-2 text-xs font-medium text-muted-foreground transition-colors",
+            "inline-flex h-7 w-7 items-center justify-center rounded-full border border-border/50 text-muted-foreground transition-colors",
             "hover:border-primary/40 hover:bg-primary/5 hover:text-primary",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
           )}
         >
-          <Plus className="h-3.5 w-3.5" strokeWidth={1.9} aria-hidden="true" />
-          <span>react</span>
-        </button>
+          <SmilePlus className="h-4 w-4" strokeWidth={1.9} aria-hidden="true" />
+        </CustomEmojiPicker>
       )}
 
-      {pickerOpen && currentUserId && pickerPosition && (
-        <ReactionPicker
-          kind={kind}
-          targetId={targetId}
-          currentUserId={currentUserId}
-          onPick={(choice) => {
-            applyReaction(choice);
-            setPickerOpen(false);
-          }}
-          onClose={() => setPickerOpen(false)}
-          position={pickerPosition}
-          panelRef={pickerRef}
-        />
-      )}
       {audienceOpen && audiencePosition && audienceChoice && (
         <ReactionDetailsPanel
           kind={kind}

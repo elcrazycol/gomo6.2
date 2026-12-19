@@ -389,7 +389,7 @@ func TestCreateWallNotification_Success(t *testing.T) {
 
 	// Grouping lookup: no existing wall_post_like from actor1 yet → fresh insert.
 	mock.ExpectQuery(`SELECT id, group_count, related_wall_post_id, related_wall_post_ids.*FROM notifications.*LIMIT 1`).
-		WithArgs("u1", "wall_post_like", "actor1", 1).
+		WithArgs("u1", "wall_post_like", "actor1", 1, "false").
 		WillReturnError(sql.ErrNoRows)
 
 	mock.ExpectQuery(`INSERT INTO notifications.*VALUES.*RETURNING.*`).
@@ -434,7 +434,7 @@ func TestCreateWallNotification_MergesIntoGroup(t *testing.T) {
 
 	// Grouping lookup finds an existing burst of 1 like from actor1.
 	mock.ExpectQuery(`SELECT id, group_count, related_wall_post_id, related_wall_post_ids.*FROM notifications.*LIMIT 1`).
-		WithArgs("u1", "wall_post_like", "actor1", 1).
+		WithArgs("u1", "wall_post_like", "actor1", 1, "false").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "group_count", "related_wall_post_id", "related_wall_post_ids",
 		}).AddRow("nw-existing", 1, "wp-old", `["wp-old"]`))
@@ -691,5 +691,53 @@ func TestGetNotifications_BadgeEnrichedFromCatalogAndAutoGuy(t *testing.T) {
 	}
 	if params["badge_image_url"] != "/storage/v1/object/awards/b_grass/new.png" {
 		t.Fatalf("badge_image_url = %v, want refreshed art", params["badge_image_url"])
+	}
+}
+
+// Legacy quest-milestone notifications had no actor/related user. At read time
+// they are attributed to the real AutoGuy service account, so the bell shows
+// its avatar and clickable profile instead of a bare trophy placeholder.
+func TestGetNotifications_MilestoneEnrichedWithAutoGuy(t *testing.T) {
+	handler, mock := setupNotificationsHandler(t)
+
+	claims := &auth.Claims{UserID: "u1", Username: "testuser"}
+	c, w := newGETContext("/api/v1/notifications", nil)
+	c.Set("claims", claims)
+
+	rows := sqlmock.NewRows(notificationColumns).
+		AddRow("n2", "u1", "achievement_unlock", "", "", nil, nil, nil, nil, nil, nil, "[]", false, time.Now(), 1,
+			[]byte(`{"group_key":"visit_streak","level":1}`))
+
+	mock.ExpectQuery(`SELECT id, user_id, type, title, message.*FROM notifications.*WHERE user_id = \$1.*`).
+		WithArgs("u1", 51, 0).
+		WillReturnRows(rows)
+	mock.ExpectQuery(`SELECT lower\(username\), id::text FROM users`).
+		WillReturnRows(sqlmock.NewRows([]string{"username", "id"}).
+			AddRow("autoguy", "00000000-0000-0000-0000-000000000000"))
+	mock.ExpectQuery(`SELECT 'user'::text AS kind`).
+		WillReturnRows(sqlmock.NewRows([]string{"kind", "id", "public_id"}).
+			AddRow("user", "00000000-0000-0000-0000-000000000000", 0))
+
+	handler.GetNotifications(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Data []models.Notification `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	n := resp.Data[0]
+	if n.RelatedUserID == nil || *n.RelatedUserID != "00000000-0000-0000-0000-000000000000" {
+		t.Fatalf("expected related_user_id=AutoGuy, got %v", n.RelatedUserID)
+	}
+	var params map[string]interface{}
+	if err := json.Unmarshal(n.Params, &params); err != nil {
+		t.Fatalf("params: %v", err)
+	}
+	if params["actor"] != "AutoGuy" {
+		t.Fatalf("actor = %v, want AutoGuy", params["actor"])
 	}
 }

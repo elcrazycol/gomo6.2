@@ -1,19 +1,28 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { toast } from "sonner";
+import { VotesCacheProvider } from "@/contexts/VotesCacheContext";
 import { ThreadCommentTree } from "./ThreadCommentTree";
 
-const { mockFrom, mockRpc, mockAuth, mockFetch } = vi.hoisted(() => ({
+const { mockFrom, mockRpc, mockAuth, mockFetch, mockVotesBatch, mockVotesSet } = vi.hoisted(() => ({
   mockFrom: vi.fn(),
   mockRpc: vi.fn(),
   mockAuth: { getSession: vi.fn() },
   mockFetch: vi.fn(),
+  mockVotesBatch: vi.fn(),
+  mockVotesSet: vi.fn(),
 }));
 vi.stubGlobal("fetch", mockFetch);
 
 vi.mock("@/integrations/api/compat", () => ({
   api: { from: (...args: any[]) => mockFrom(...args), rpc: (...args: any[]) => mockRpc(...args), auth: mockAuth },
+}));
+vi.mock("@/services/votesApi", () => ({
+  votesApi: {
+    batch: (...args: any[]) => mockVotesBatch(...args),
+    set: (...args: any[]) => mockVotesSet(...args),
+  },
 }));
 vi.mock("@/integrations/api/queryCache", () => ({ invalidateByPrefix: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
@@ -25,13 +34,18 @@ vi.mock("react-router-dom", () => ({
     <a href={to} className={className} onClick={onClick}>{children}</a>
   ),
 }));
+vi.mock("@/components/ProfileHoverCard", () => ({
+  ProfileHoverCard: ({ children }: any) => <>{children}</>,
+}));
+vi.mock("@/hooks/useProfileCustomization", () => ({
+  useProfileCustomization: () => null,
+}));
 vi.mock("@/components/ProcessedContent", () => ({
   ProcessedContent: ({ content }: any) => <span>{content}</span>,
 }));
 vi.mock("@/components/NicknameEmoji", () => ({ NicknameEmoji: () => null }));
 vi.mock("@/components/WallAttachments", () => ({ WallAttachments: () => null }));
 vi.mock("@/components/Lightbox", () => ({ Lightbox: () => null }));
-vi.mock("@/components/moderation/ReportTrigger", () => ({ ReportTrigger: () => null }));
 
 const post = (overrides: Record<string, unknown> = {}) => ({
   id: "p1",
@@ -46,7 +60,7 @@ const post = (overrides: Record<string, unknown> = {}) => ({
   is_private: false,
   created_at: "2026-08-01T10:00:00Z",
   updated_at: "2026-08-01T10:00:00Z",
-  profiles: { id: "u1", username: "lesha", avatar_url: null, is_anonymous: false },
+  profiles: { id: "u1", username: "lesha", display_name: "Lesha", avatar_url: null, is_anonymous: false },
   ...overrides,
 });
 
@@ -63,7 +77,16 @@ describe("ThreadCommentTree", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAuth.getSession.mockResolvedValue({ data: { session: { user: { id: "me" }, access_token: "tok" } }, error: null });
-    mockRpc.mockResolvedValue({ data: [{ post_id: "p1", count: 2, is_liked: true }], error: null });
+    mockVotesBatch.mockImplementation(async (_kind: string, ids: string[]) =>
+      ids.map((id) => ({
+        id,
+        vote_score: id === "p1" ? 2 : 0,
+        my_vote: id === "p1" ? 1 : 0,
+        upvotes_count: id === "p1" ? 3 : 0,
+        downvotes_count: id === "p1" ? 1 : 0,
+      })),
+    );
+    mockVotesSet.mockResolvedValue({ vote_score: 1, my_vote: 0, upvotes_count: 2, downvotes_count: 1 });
     mockFetch.mockImplementation((url: string) => {
       if (String(url).startsWith("/api/v1/profiles?id=in.")) {
         return Promise.resolve({
@@ -77,17 +100,16 @@ describe("ThreadCommentTree", () => {
     });
     mockFrom.mockImplementation((table: string) => {
       if (table === "posts") return postsChain([post()]);
-      if (table === "post_likes") {
-        return {
-          insert: vi.fn(() => Promise.resolve({ error: null })),
-          delete: vi.fn(() => ({ eq: () => ({ eq: () => Promise.resolve({ error: null }) }) })),
-        };
-      }
       return postsChain([]);
     });
   });
 
-  const renderTree = () => render(<ThreadCommentTree threadId="thread-1" currentUserId="me" />);
+  const renderTree = () =>
+    render(
+      <VotesCacheProvider>
+        <ThreadCommentTree threadId="thread-1" currentUserId="me" />
+      </VotesCacheProvider>,
+    );
 
   it("loads and renders posts with a nested reply", async () => {
     mockFrom.mockImplementation((table: string) => {
@@ -110,7 +132,7 @@ describe("ThreadCommentTree", () => {
       expect(screen.getByText("Первый пост")).toBeInTheDocument();
       expect(screen.getByText("Ответ на первый")).toBeInTheDocument();
     });
-    expect(mockRpc).toHaveBeenCalledWith("get_post_likes_batch", expect.anything());
+    expect(mockVotesBatch).toHaveBeenCalledWith("comment", ["p1", "p2"], "me");
   });
 
   it("loads author names via the profiles batch fetch", async () => {
@@ -155,16 +177,17 @@ describe("ThreadCommentTree", () => {
     });
   });
 
-  it("toggles a post like via post_likes", async () => {
+  it("renders comment votes from the batch and posts a vote via the comment kind", async () => {
     const user = userEvent.setup();
     renderTree();
     await waitFor(() => expect(screen.getByText("Первый пост")).toBeInTheDocument());
-    const likeButton = screen.getByRole("button", { name: /2/ });
-    await user.click(likeButton);
-    await waitFor(() => expect(mockFrom).toHaveBeenCalledWith("post_likes"));
+    const score = await screen.findByRole("button", { name: "Голоса: за 3, против 1" });
+    expect(score).toHaveTextContent("2");
+    await user.click(screen.getByRole("button", { name: "Убрать голос за" }));
+    await waitFor(() => expect(mockVotesSet).toHaveBeenCalledWith("comment", "p1", 0));
   });
 
-  it("deletes an own post via DELETE", async () => {
+  it("deletes an own post from the three-dots menu", async () => {
     const user = userEvent.setup();
     mockFrom.mockImplementation((table: string) => {
       if (table === "posts") return postsChain([post({ user_id: "me" })]);
@@ -172,7 +195,8 @@ describe("ThreadCommentTree", () => {
     });
     renderTree();
     await waitFor(() => expect(screen.getByText("Первый пост")).toBeInTheDocument());
-    await user.click(screen.getByTitle("Удалить"));
+    await user.click(screen.getByTitle("Действия с комментарием"));
+    await user.click(await screen.findByRole("menuitem", { name: /Удалить/ }));
     await waitFor(() => {
       expect(mockFetch).toHaveBeenCalledWith(
         "/api/v1/posts?id=eq.p1",
@@ -180,5 +204,38 @@ describe("ThreadCommentTree", () => {
       );
     });
     expect(toast.success).toHaveBeenCalledWith("Пост удалён");
+  });
+
+  it("collapses and expands replies with the circle control", async () => {
+    const user = userEvent.setup();
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "posts") {
+        return postsChain([
+          post(),
+          post({ id: "p2", user_id: "u2", content: "Ответ на первый", reply_to: "p1" }),
+        ]);
+      }
+      return postsChain([]);
+    });
+    renderTree();
+    await waitFor(() => expect(screen.getByText("Ответ на первый")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Свернуть ответы" }));
+    await waitFor(() => expect(screen.queryByText("Ответ на первый")).not.toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Показать ответы (1)" }));
+    await waitFor(() => expect(screen.getByText("Ответ на первый")).toBeInTheDocument());
+  });
+
+  it("opens the edit composer from the comment menu", async () => {
+    const user = userEvent.setup();
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "posts") return postsChain([post({ user_id: "me" })]);
+      return postsChain([]);
+    });
+    renderTree();
+    await waitFor(() => expect(screen.getByText("Первый пост")).toBeInTheDocument());
+    await user.click(screen.getByTitle("Действия с комментарием"));
+    await user.click(await screen.findByRole("menuitem", { name: /Редактировать/ }));
+    expect(await screen.findByPlaceholderText("Измените пост")).toBeInTheDocument();
+    expect(within(screen.getByPlaceholderText("Измените пост").closest("div")!)).toBeTruthy();
   });
 });

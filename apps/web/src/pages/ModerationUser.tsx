@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { format, formatDistanceToNow } from "date-fns";
+import { format } from "date-fns";
+import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
 import { useDateLocale } from "@/i18n/dateLocale";
 import {
   AlertTriangle, Ban, Check, ExternalLink, Flag, Gavel, Loader2, StickyNote, Trash2, Undo2,
@@ -155,7 +156,7 @@ function ReportRow({ report, dateLocale }: { report: CardReport; dateLocale: Ret
           {categoryLabel(report.category)}
         </span>
         <span className="text-xs text-muted-foreground">
-          {report.created_at ? formatDistanceToNow(safeDate(report.created_at), { locale: dateLocale, addSuffix: true }) : ""}
+          {report.created_at ? formatShortRelativeTime(safeDate(report.created_at)) : ""}
         </span>
         {report.status === "resolved" && <span className="text-[11px] text-green-600">оставлена</span>}
         {report.status === "rejected" && <span className="text-[11px] text-muted-foreground">отклонена</span>}
@@ -401,9 +402,9 @@ const ModerationUser = () => {
         {/* Counters */}
         <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
           <Counter label="Гарма" value={u.garma} />
-          <Counter label="Записи" value={u.threads + u.wall_posts} />
-          <Counter label="Комменты" value={u.comments} />
-          <Counter label="Лайки" value={u.likes_received} />
+          <Counter label="Посты" value={u.posts} />
+          <Counter label="Комментарии" value={u.comments} />
+          <Counter label="Апвоуты" value={u.likes_received} />
           <Counter label="Жалоб на него" value={card.reports_against.total} />
           <Counter label="Жалоб от него" value={card.reports_by.total} />
         </div>
@@ -476,7 +477,7 @@ const ModerationUser = () => {
                       </span>
                       <span className="text-xs text-muted-foreground">
                         {s.issued_by ? `@${s.issued_by}` : "система"}
-                        {s.created_at ? ` · ${formatDistanceToNow(safeDate(s.created_at), { locale: dateLocale, addSuffix: true })}` : ""}
+                        {s.created_at ? ` · ${formatShortRelativeTime(safeDate(s.created_at))}` : ""}
                       </span>
                       {s.expires_at && <span className="text-[11px] text-muted-foreground">до {format(safeDate(s.expires_at), "dd.MM.yyyy HH:mm")}</span>}
                       {s.revoked_at ? (
@@ -534,7 +535,7 @@ const ModerationUser = () => {
                   <div key={n.id} className="rounded-lg border border-border/50 bg-background/60 p-2.5">
                     <div className="flex items-center gap-2 text-xs text-muted-foreground">
                       <span>{n.author ? `@${n.author}` : "—"}</span>
-                      {n.created_at && <span>· {formatDistanceToNow(safeDate(n.created_at), { locale: dateLocale, addSuffix: true })}</span>}
+                      {n.created_at && <span>· {formatShortRelativeTime(safeDate(n.created_at))}</span>}
                       {isModerator && (
                         <Button
                           variant="ghost"

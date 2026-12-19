@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { formatDistanceToNow } from "date-fns";
+import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
 import { Eye, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -123,10 +123,7 @@ export function StoryViewersSheet({ open, onOpenChange, story }: StoryViewersShe
                     </p>
                   </div>
                   <span className="shrink-0 text-xs text-muted-foreground">
-                    {formatDistanceToNow(safeDate(viewer.viewed_at), {
-                      addSuffix: true,
-                      locale: dateLocale,
-                    })}
+                    {formatShortRelativeTime(safeDate(viewer.viewed_at))}
                   </span>
                 </li>
               ))}

@@ -155,10 +155,8 @@ const Profile = () => {
   const [statsVisibility, setStatsVisibility] = useState<Record<string, boolean>>({
     garma: false,
     posts: false,
-    threads: false,
-    postLikes: false,
-    threadLikes: false,
-    replies: false,
+    comments: false,
+    likes: false,
     time: false,
   });
   const [privateProfile, setPrivateProfile] = useState(false);
@@ -321,16 +319,16 @@ const Profile = () => {
         setShowThreadsTab(privacyData.show_threads_tab ?? true);
         setShowProfileStats(privacyData.show_profile_stats ?? true);
         setShowDetailedStats(privacyData.show_detailed_stats ?? false);
-        setStatsVisibility({
-          garma: false,
-          posts: false,
-          threads: false,
-          postLikes: false,
-          threadLikes: false,
-          replies: false,
-          time: false,
-          ...(privacyData.stats_visibility || {}),
-        });
+        {
+          const raw = privacyData.stats_visibility || {};
+          setStatsVisibility({
+            garma: Boolean(raw.garma),
+            posts: Boolean(raw.posts),
+            comments: Boolean(raw.comments ?? raw.replies),
+            likes: Boolean(raw.likes ?? raw.postLikes ?? raw.threadLikes),
+            time: Boolean(raw.time),
+          });
+        }
         setPrivateProfile(privacyData.private_profile ?? false);
         setPrivateHideWall(privacyData.private_hide_wall ?? false);
         setPrivateHideThreads(privacyData.private_hide_threads ?? true);

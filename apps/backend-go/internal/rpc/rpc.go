@@ -29,6 +29,7 @@ import (
 	"github.com/gomo6/backend/internal/profiles"
 	"github.com/gomo6/backend/internal/search"
 	tagging "github.com/gomo6/backend/internal/tags"
+	"github.com/gomo6/backend/internal/textutil"
 	"github.com/gomo6/backend/internal/websocket"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
@@ -440,25 +441,33 @@ func (h *RPCHandler) insertPostAndNotify(userID, username string, req *models.Cr
 	if threadAuthor != "" && threadAuthor != userID {
 		h.recomputeStatsFn(h.db, threadAuthor)
 	}
-	// Private posts (is_private = true) are DMs between the author and
-	// private_recipient_id. The thread author is not necessarily a participant in
-	// that DM, so no reply notification carrying a content snippet may reach them
-	// (it would leak the DM content via notifications REST + WS).
-	if threadAuthor != "" && threadAuthor != userID && !req.IsPrivate && h.notif != nil {
-		params := &models.NotificationParams{Actor: username}
-		shortContent := post.Content
-		if len(shortContent) > 100 {
-			shortContent = shortContent[:100] + "..."
+	// Reply notifications: a reply to a comment notifies that comment's author;
+	// a top-level comment notifies the thread author. Private posts (is_private
+	// = true) are DMs between the author and private_recipient_id, so no reply
+	// notification carrying a content snippet may reach the thread author (it
+	// would leak the DM content via notifications REST + WS).
+	if !req.IsPrivate && h.notif != nil {
+		recipientID := threadAuthor
+		if req.ReplyTo != nil && *req.ReplyTo != "" {
+			var parentAuthorID string
+			_ = h.db.QueryRow("SELECT COALESCE(user_id::text, '') FROM posts WHERE id = $1", *req.ReplyTo).Scan(&parentAuthorID)
+			if parentAuthorID != "" {
+				recipientID = parentAuthorID
+			}
 		}
-		_, _ = h.notif.CreateNotification(notifications.CreateParams{
-			RecipientID:     threadAuthor,
-			Type:            "reply",
-			Message:         shortContent,
-			Params:          params,
-			RelatedThreadID: &req.ThreadID,
-			RelatedPostID:   &post.ID,
-			ActorID:         &userID,
-		})
+		if recipientID != "" && recipientID != userID {
+			params := &models.NotificationParams{Actor: username}
+			shortContent := textutil.TruncateRunes(post.Content, 100)
+			_, _ = h.notif.CreateNotification(notifications.CreateParams{
+				RecipientID:     recipientID,
+				Type:            "reply",
+				Message:         shortContent,
+				Params:          params,
+				RelatedThreadID: &req.ThreadID,
+				RelatedPostID:   &post.ID,
+				ActorID:         &userID,
+			})
+		}
 	}
 
 	if h.redis != nil {

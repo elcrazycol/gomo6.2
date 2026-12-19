@@ -13,6 +13,7 @@ import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 
 import { Button } from "@/components/ui/button";
 import { PostActionsMenu } from "@/components/PostActionsMenu";
+import { VotePairIcon } from "@/components/votes/VotePairIcon";
 import {
   Dialog, DialogContent, DialogDescription,
   DialogFooter, DialogHeader, DialogTitle,
@@ -323,10 +324,18 @@ export const WallPostCard = ({
                 targetId={standalone ? post.id : undefined}
                 reportLabel="Пожаловаться на запись"
                 reportTargetLabel="на запись"
-                subtle
+                subtle={!standalone}
                 triggerTitle="Меню поста"
                 onNotInterested={currentUserId ? () => void handleNotInterested() : undefined}
               >
+                <DropdownMenuItem
+                  onClick={() => navigate(`/votes/wall/${post.id}`)}
+                  className="cursor-pointer hover:bg-primary/15 hover:text-primary focus:bg-primary/15 focus:text-primary transition-colors px-3 py-2"
+                  title="Голоса"
+                >
+                  <VotePairIcon className="h-4 w-4 mr-3" />
+                  Голоса
+                </DropdownMenuItem>
                 {currentUserId === post.user_id && (
                   <DropdownMenuItem
                     onClick={() => onTogglePin(post.id)}

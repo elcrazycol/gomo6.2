@@ -347,6 +347,41 @@ describe("ProfileHoverCard", () => {
     });
   });
 
+  it("follows the nickname link on the second tap while the mini profile is open", async () => {
+    window.matchMedia = createMatchMedia(false);
+    mockUseQuery.mockReturnValue({
+      data: {
+        profile: { username: "testuser", id: "user-1", public_id: 42 },
+        avatarUrl: null,
+        customization: null,
+        placeholders: null,
+      },
+    });
+    const childClick = vi.fn();
+    render(
+      <ProfileHoverCard userId="user-1">
+        <a href="/profile/user-1" onClick={childClick}>Hover me</a>
+      </ProfileHoverCard>,
+    );
+    const trigger = screen.getByText("Hover me");
+
+    fireEvent.pointerDown(trigger, { pointerType: "touch" });
+    const first = new MouseEvent("click", { bubbles: true, cancelable: true });
+    trigger.dispatchEvent(first);
+    expect(first.defaultPrevented).toBe(true);
+    expect(childClick).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByText("testuser")).toBeInTheDocument());
+
+    fireEvent.pointerDown(trigger, { pointerType: "touch" });
+    const second = new MouseEvent("click", { bubbles: true, cancelable: true });
+    trigger.dispatchEvent(second);
+    expect(second.defaultPrevented).toBe(false);
+    expect(childClick).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(screen.queryByTestId("profile-hover-card")).not.toBeInTheDocument(),
+    );
+  });
+
   it("opens the profile when the mini card itself is clicked", async () => {
     mockUseQuery.mockReturnValue({
       data: {

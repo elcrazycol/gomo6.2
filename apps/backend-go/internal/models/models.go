@@ -285,6 +285,9 @@ type NotificationParams struct {
 	GiftName string `json:"gift_name,omitempty"`
 	// Count is the number of liked wall posts in a wall_post_like burst group.
 	Count int `json:"count,omitempty"`
+	// Downvote marks a like/wall_post_like notification produced by a
+	// negative vote, so the client renders «даунвоутнул(а)» and its own icon.
+	Downvote bool `json:"downvote,omitempty"`
 	// GroupKey is the achievements group key for achievement_unlock/award_granted.
 	GroupKey string `json:"group_key,omitempty"`
 	// Level is the unlocked level for achievement_unlock (1 for awards).

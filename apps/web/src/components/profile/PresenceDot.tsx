@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { formatDistanceToNow } from "date-fns";
+import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
 import { useDateLocale } from "@/i18n/dateLocale";
 import { safeDate } from "@/utils/safeDate";
 import { cn } from "@/lib/utils";
@@ -127,7 +127,7 @@ export function PresenceDot({
 
   const lastSeenDate = lastSeen ? safeDate(lastSeen) : null;
   const lastSeenLabel = lastSeenDate
-    ? formatDistanceToNow(lastSeenDate, { addSuffix: true, locale: dateLocale })
+    ? formatShortRelativeTime(lastSeenDate)
     : null;
   const statusText = isOnline
     ? t("presence.online")

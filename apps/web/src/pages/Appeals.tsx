@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { format, formatDistanceToNow } from "date-fns";
+import { format } from "date-fns";
+import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
 import { Ban, Gavel, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -150,7 +151,7 @@ const Appeals = () => {
                         )}
                         {s.created_at && (
                           <span className="text-xs text-muted-foreground">
-                            {formatDistanceToNow(safeDate(s.created_at), { locale: dateLocale, addSuffix: true })}
+                            {formatShortRelativeTime(safeDate(s.created_at))}
                           </span>
                         )}
                         {s.expires_at && (
@@ -195,7 +196,7 @@ const Appeals = () => {
                         </span>
                         <span className="text-xs text-muted-foreground">
                           {KIND_LABELS[a.sanction_kind] ?? a.sanction_kind}
-                          {a.created_at ? ` · ${formatDistanceToNow(safeDate(a.created_at), { locale: dateLocale, addSuffix: true })}` : ""}
+                          {a.created_at ? ` · ${formatShortRelativeTime(safeDate(a.created_at))}` : ""}
                         </span>
                       </div>
                       <p className="mt-1 whitespace-pre-wrap break-words text-sm">{a.body}</p>

@@ -7,7 +7,6 @@ import { invalidateByPrefix } from "@/integrations/api/queryCache";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { useThread, useThreadSubscription } from "@/hooks/queries";
-import { formatDistanceToNow } from "date-fns";
 import { useDateLocale } from "@/i18n/dateLocale";
 import { useTranslation } from "react-i18next";
 import { safeDate } from "@/utils/safeDate";
@@ -15,6 +14,7 @@ import { Lightbox, type LightboxItem } from "@/components/Lightbox";
 import { ArrowLeft, Bell, BellOff, Edit3, MessageCircle, Pin, PinOff, Share2, Trash2 } from "lucide-react";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { PostActionsMenu } from "@/components/PostActionsMenu";
+import { VotePairIcon } from "@/components/votes/VotePairIcon";
 import { Poll } from "@/components/Poll";
 import type { Poll as PollData } from "@/components/Poll";
 import { storageUrl } from "@/utils/storage";
@@ -270,22 +270,29 @@ const Thread = () => {
       toast.error(t("auth.needLogin"));
       return;
     }
-    const token = (await api.auth.getSession()).data.session?.access_token;
-    const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
-
-    if (isSubscribed) {
-      const res = await fetch(`/api/v1/thread_subscriptions?user_id=eq.${user.id}&thread_id=eq.${resolvedThreadId}`, {
-        method: "DELETE",
-        headers,
-      });
-      if (res.ok) toast.success(t("thread.unsubscribed"));
-    } else {
-      const res = await fetch("/api/v1/thread_subscriptions", {
-        method: "POST",
-        headers,
-        body: JSON.stringify({ user_id: user.id, thread_id: resolvedThreadId }),
-      });
-      if (res.ok) toast.success(t("thread.subscribed"));
+    if (!resolvedThreadId) return;
+    const queryKey = ["thread-subscription", resolvedThreadId, user.id] as const;
+    try {
+      if (isSubscribed) {
+        const { error } = await api
+          .from("thread_subscriptions")
+          .delete()
+          .eq("user_id", user.id)
+          .eq("thread_id", resolvedThreadId);
+        if (error) throw error;
+        queryClient.setQueryData(queryKey, false);
+        toast.success(t("thread.unsubscribed"));
+      } else {
+        const { error } = await api
+          .from("thread_subscriptions")
+          .insert({ user_id: user.id, thread_id: resolvedThreadId });
+        if (error) throw error;
+        queryClient.setQueryData(queryKey, true);
+        toast.success(t("thread.subscribed"));
+      }
+    } catch (error) {
+      console.error("Error toggling thread subscription:", error);
+      toast.error("Не удалось изменить подписку");
     }
   };
 
@@ -403,19 +410,15 @@ const Thread = () => {
               variant="ghost"
               size="sm"
               onClick={toggleSubscription}
-              className="ml-auto h-8 gap-1.5 text-xs text-muted-foreground hover:text-primary"
+              aria-pressed={isSubscribed}
+              title={isSubscribed ? "Не следить" : "Следить"}
+              className={`ml-auto h-8 rounded-none border px-2.5 text-xs transition-colors ${
+                isSubscribed
+                  ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary"
+                  : "border-border/70 bg-muted/45 text-foreground/80 hover:border-border hover:bg-muted/65 hover:text-foreground"
+              }`}
             >
-              {isSubscribed ? (
-                <>
-                  <BellOff className="h-3.5 w-3.5" />
-                  Отключить уведомления
-                </>
-              ) : (
-                <>
-                  <Bell className="h-3.5 w-3.5" />
-                  Уведомлять о новых постах
-                </>
-              )}
+              {isSubscribed ? "Не следить" : "Следить"}
             </Button>
           )}
         </div>
@@ -438,10 +441,17 @@ const Thread = () => {
                   targetId={thread.id}
                   reportLabel="Пожаловаться на запись"
                   reportTargetLabel="на запись"
-                  subtle
                   triggerTitle="Меню записи"
                   onNotInterested={user ? () => void handleNotInterested() : undefined}
                 >
+                  <DropdownMenuItem
+                    onClick={() => navigate(`/votes/thread/${thread.id}`)}
+                    className="cursor-pointer px-3 py-2 hover:bg-primary/15 hover:text-primary focus:bg-primary/15 focus:text-primary"
+                    title="Голоса"
+                  >
+                    <VotePairIcon className="mr-3 h-4 w-4" />
+                    Голоса
+                  </DropdownMenuItem>
                   {isOwner && (
                     <>
                       <DropdownMenuItem

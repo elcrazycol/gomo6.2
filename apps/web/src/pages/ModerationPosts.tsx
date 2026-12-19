@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { formatDistanceToNow } from "date-fns";
+import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
 import { useDateLocale } from "@/i18n/dateLocale";
 import {
   CheckCheck, ChevronDown, ChevronRight, ExternalLink, Flag, Loader2, Trash2,
@@ -307,7 +307,7 @@ const ModerationPosts = () => {
                     )}
                     {group.last_at && (
                       <span className="text-xs text-muted-foreground">
-                        {formatDistanceToNow(safeDate(group.last_at), { locale: dateLocale, addSuffix: true })}
+                        {formatShortRelativeTime(safeDate(group.last_at))}
                       </span>
                     )}
                     <span
@@ -438,7 +438,7 @@ const ModerationPosts = () => {
                               {categoryLabel(report.category)}
                             </span>
                             <span className="text-xs text-muted-foreground">
-                              {formatDistanceToNow(safeDate(report.created_at), { locale: dateLocale, addSuffix: true })}
+                              {formatShortRelativeTime(safeDate(report.created_at))}
                             </span>
                             {report.status === "resolved" && (
                               <span className="text-[11px] text-green-600">оставлена</span>

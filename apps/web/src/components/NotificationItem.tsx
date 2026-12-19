@@ -1,16 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ComponentType } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { formatDistanceToNow } from "date-fns";
-import { useDateLocale } from "@/i18n/dateLocale";
 import {
   Award,
   Bell,
   Check,
   CornerDownRight,
   Gift,
-  Heart,
   MessageCircle,
   Pencil,
   Repeat2,
@@ -20,7 +17,6 @@ import {
   UserCheck,
   UserPlus,
   X,
-  type LucideIcon,
 } from "lucide-react";
 
 import type { Notification } from "@/integrations/api/client";
@@ -33,17 +29,22 @@ import { profileUrl } from "@/utils/entityUrl";
 import { useFriendsStore } from "@/stores/friendsStore";
 import { storageUrl } from "@/utils/storage";
 import { safeDate } from "@/utils/safeDate";
+import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
+import { ReplySnippet } from "@/components/notifications/ReplySnippet";
 import { Gomo6Mark } from "@/components/Gomo6Mark";
+import { VotePairIcon } from "@/components/votes/VotePairIcon";
+
+const AUTOGUY_USER_ID = "00000000-0000-0000-0000-000000000000";
 
 interface TypeStyle {
-  Icon: LucideIcon;
+  Icon: ComponentType<{ className?: string }>;
   text: string;
   bg: string;
 }
 
 const TYPE_STYLES: Record<string, TypeStyle> = {
-  like: { Icon: Heart, text: "text-rose-500", bg: "bg-rose-500/15" },
-  wall_post_like: { Icon: Heart, text: "text-rose-500", bg: "bg-rose-500/15" },
+  like: { Icon: VotePairIcon, text: "text-primary", bg: "bg-primary/15" },
+  wall_post_like: { Icon: VotePairIcon, text: "text-primary", bg: "bg-primary/15" },
   reply: { Icon: CornerDownRight, text: "text-sky-500", bg: "bg-sky-500/15" },
   wall_comment: { Icon: MessageCircle, text: "text-sky-500", bg: "bg-sky-500/15" },
   wall_comment_reply: { Icon: CornerDownRight, text: "text-sky-500", bg: "bg-sky-500/15" },
@@ -74,8 +75,7 @@ interface NotificationItemProps {
 }
 
 export const NotificationItem = ({ notification, threadSlug, onOpen, hideUnreadDot }: NotificationItemProps) => {
-  const { t } = useTranslation();
-  const dateLocale = useDateLocale();
+  const { t, i18n } = useTranslation();
   const { loadProfile } = useProfileCache();
   const acceptFriendRequest = useFriendsStore((s) => s.acceptFriendRequest);
   const rejectFriendRequest = useFriendsStore((s) => s.rejectFriendRequest);
@@ -105,32 +105,50 @@ export const NotificationItem = ({ notification, threadSlug, onOpen, hideUnreadD
     }
   };
 
+  // System milestone/badge notifications belong to the real AutoGuy service
+  // account. New/backfilled rows already carry related_user_id; the constant
+  // fallback keeps legacy rows (or optimistic WS payloads) on its avatar too.
+  const systemAutoGuy =
+    notification.type === "achievement_unlock" || notification.type === "badge_granted";
+  const actorId = notification.related_user_id || (systemAutoGuy ? AUTOGUY_USER_ID : "");
+
   useEffect(() => {
     let cancelled = false;
-    const userId = notification.related_user_id;
-    if (!userId) {
+    if (!actorId) {
       setActor(null);
       return;
     }
-    loadProfile(userId).then((p) => {
+    loadProfile(actorId).then((p) => {
       if (!cancelled) setActor({ avatarUrl: p.avatarUrl, username: p.username });
     });
     return () => {
       cancelled = true;
     };
-  }, [notification.related_user_id, loadProfile]);
+  }, [actorId, loadProfile]);
 
-  const style = TYPE_STYLES[notification.type] ?? DEFAULT_STYLE;
+  const baseStyle = TYPE_STYLES[notification.type] ?? DEFAULT_STYLE;
+  const isDownvote =
+    (notification.type === "like" || notification.type === "wall_post_like") &&
+    notification.params?.downvote === true;
+  const style = isDownvote
+    ? { ...baseStyle, text: "text-destructive", bg: "bg-destructive/15" }
+    : baseStyle;
   const { Icon } = style;
+  const hideTypeBadge =
+    notification.type === "achievement_unlock" || notification.type === "badge_granted";
   const link = notificationLink(notification, threadSlug);
   const avatarSrc = storageUrl("post-images", actor?.avatarUrl);
   const title = notificationTitle(notification, t, actor?.username);
   const fallback = (actor?.username || title.replace(/^@/, "")).trim().charAt(0).toUpperCase() || "?";
-  const actorProfileUrl = notification.related_user_id
-    ? profileUrl({ id: notification.related_user_id, public_id: notification.related_user_public_id })
+  const actorProfileUrl = actorId
+    ? profileUrl({
+        id: actorId,
+        public_id: notification.related_user_public_id ?? (actorId === AUTOGUY_USER_ID ? 0 : undefined),
+      })
     : "";
   const rawActor = typeof notification.params?.actor === "string" ? notification.params.actor : "";
   const isAutoGuy =
+    actorId === AUTOGUY_USER_ID ||
     actor?.username?.toLowerCase() === "autoguy" ||
     rawActor.toLowerCase() === "autoguy" ||
     rawActor === "AutoGuy";
@@ -144,17 +162,62 @@ export const NotificationItem = ({ notification, threadSlug, onOpen, hideUnreadD
   const leadIsHandle = lead.startsWith("@");
   const hasActorHandleLink = leadIsHandle && Boolean(actorProfileUrl);
 
+  const showReplySnippet =
+    notification.type === "reply" ||
+    notification.type === "wall_comment" ||
+    notification.type === "wall_comment_reply";
+  const useOverlayLink = hasActorHandleLink && !showReplySnippet;
+
+  // Replies drop the whole actor header (avatar + «@anon ответил(а) вам»):
+  // the row is just the explicit «К посту» link above the quoted branch. No
+  // invisible full-row overlay link either.
+  if (showReplySnippet) {
+    const replyRow = (
+      <div
+        className={`group flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/50 sm:px-4 ${
+          !notification.is_read ? "bg-primary/[0.04]" : ""
+        }`}
+      >
+        <div className="min-w-0 flex-1">
+          {link !== "#" && (
+            <Link
+              to={link}
+              onClick={() => onOpen?.(notification.id)}
+              className="inline-flex text-xs font-medium text-primary hover:underline"
+            >
+              {t("notif.openPost")}
+            </Link>
+          )}
+          <ReplySnippet notification={notification} fallbackMessage={notification.message || ""} />
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {formatShortRelativeTime(safeDate(notification.created_at), i18n.language)}
+          </p>
+        </div>
+        {!hideUnreadDot && !notification.is_read && (
+          <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary" />
+        )}
+      </div>
+    );
+    return link === "#" ? (
+      <button type="button" className="block w-full" onClick={() => onOpen?.(notification.id)}>
+        {replyRow}
+      </button>
+    ) : (
+      <div className="block w-full">{replyRow}</div>
+    );
+  }
+
   const renderBody = (overlayRow: boolean) => (
     <div
       className={`group flex w-full items-start gap-3 px-4 py-3 text-left transition-colors sm:px-4 ${
         !notification.is_read ? "bg-primary/[0.04]" : overlayRow ? "group-hover:bg-muted/50" : "hover:bg-muted/50"
-      } ${hasActorHandleLink ? "pointer-events-none" : ""}`}
+      } ${useOverlayLink ? "pointer-events-none" : ""}`}
     >
       <div className="relative shrink-0">
-        {notification.related_user_id ? (
+        {actorId ? (
           <UserAvatar
             src={avatarSrc}
-            userId={notification.related_user_id}
+            userId={actorId}
             alt={actor?.username || "Avatar"}
             className="h-9 w-9 border border-border/60"
             fallback={
@@ -174,11 +237,13 @@ export const NotificationItem = ({ notification, threadSlug, onOpen, hideUnreadD
             <Icon className="h-4 w-4 text-muted-foreground" />
           </div>
         )}
-        <span className={`absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-background ring-1 ring-border/40`}>
-          <span className={`flex h-4 w-4 items-center justify-center rounded-full ${style.bg}`}>
-            <Icon className={`h-2.5 w-2.5 ${style.text}`} />
+        {!hideTypeBadge && (
+          <span className={`absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full bg-background ring-1 ring-border/40`}>
+            <span className={`flex h-4 w-4 items-center justify-center rounded-full ${style.bg}`}>
+              <Icon className={`h-2.5 w-2.5 ${style.text}`} />
+            </span>
           </span>
-        </span>
+        )}
       </div>
 
       <div className="min-w-0 flex-1">
@@ -209,7 +274,7 @@ export const NotificationItem = ({ notification, threadSlug, onOpen, hideUnreadD
           ) : null}
         </p>
         <p className="mt-0.5 text-xs text-muted-foreground">
-          {formatDistanceToNow(safeDate(notification.created_at), { locale: dateLocale, addSuffix: true })}
+          {formatShortRelativeTime(safeDate(notification.created_at), i18n.language)}
         </p>
         {notification.type === "friend_request" && canActOnFriendRequest && (
           <div
@@ -261,7 +326,7 @@ export const NotificationItem = ({ notification, threadSlug, onOpen, hideUnreadD
         )}
       </div>
 
-      {notification.related_wall_post_id || notification.related_post_id || notification.related_thread_id ? (
+      {(notification.related_wall_post_id || notification.related_post_id || notification.related_thread_id) ? (
         <NotificationThumb notification={notification} />
       ) : null}
 
@@ -271,7 +336,7 @@ export const NotificationItem = ({ notification, threadSlug, onOpen, hideUnreadD
     </div>
   );
 
-  const body = renderBody(hasActorHandleLink);
+  const body = renderBody(useOverlayLink);
 
   // A wall_post_like burst (>1 liked post) gets a footer that opens a
   // dedicated page listing exactly those posts — the X "show N posts" pattern.
@@ -282,7 +347,7 @@ export const NotificationItem = ({ notification, threadSlug, onOpen, hideUnreadD
     <button type="button" className="block w-full" onClick={() => onOpen?.(notification.id)}>
       {body}
     </button>
-  ) : hasActorHandleLink ? (
+  ) : useOverlayLink ? (
     // The row link is an overlay sibling so the @handle inside the title can be
     // its own real link to the actor profile (no nested anchors).
     <div className="group relative block w-full">

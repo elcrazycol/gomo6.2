@@ -67,6 +67,10 @@ export interface WallComment {
   /** Comment like counts embedded by the server — no per-comment requests. */
   likes_count?: number;
   liked_by_viewer?: boolean;
+  vote_score?: number;
+  my_vote?: number;
+  upvotes_count?: number;
+  downvotes_count?: number;
   /** Soft-deleted: the row survives as a "Комментарий удалён" placeholder so
    * the reply subtree underneath stays intact. The author must render as
    * unknown. */
@@ -143,6 +147,10 @@ export const normalizeWallComment = (comment: Record<string, unknown>): WallComm
     updated_at: (comment.updated_at as string | null | undefined) || new Date().toISOString(),
     likes_count: (comment?.likes_count as number | undefined) ?? 0,
     liked_by_viewer: Boolean(comment?.liked_by_viewer),
+    vote_score: Number(comment?.vote_score ?? 0),
+    my_vote: Number(comment?.my_vote ?? 0),
+    upvotes_count: Number(comment?.upvotes_count ?? 0),
+    downvotes_count: Number(comment?.downvotes_count ?? 0),
     is_deleted: Boolean(comment?.is_deleted),
     author: normalizeWallPostAuthor(comment?.author as Record<string, unknown> | null | undefined),
   };
@@ -161,7 +169,7 @@ export const isInteractiveTarget = (target: EventTarget | null, currentTarget?: 
   // skipped as the post opened instead.
   if (!(target instanceof Element)) return false;
   const interactiveElement = target.closest(
-    "a, button, input, textarea, select, summary, [role='button'], [contenteditable='true'], [data-wall-no-open='true'], img, video, audio, picture, [data-media-block], [data-media-content], [data-media-group], [data-compare-handle]"
+    "a, button, input, textarea, select, summary, [role='button'], [role='menuitem'], [role='menu'], [role='dialog'], [role='listbox'], [role='option'], [data-radix-popper-content-wrapper], [contenteditable='true'], [data-wall-no-open='true'], img, video, audio, picture, [data-media-block], [data-media-content], [data-media-group], [data-compare-handle]"
   );
 
   if (!interactiveElement) return false;

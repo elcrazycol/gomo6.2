@@ -7,6 +7,9 @@ import { useVotesCache } from "@/contexts/VotesCacheContext";
 import { votesApi, type VoteKind, type VoteValue } from "@/services/votesApi";
 import { hapticSelect } from "@/lib/haptics";
 import { cn } from "@/lib/utils";
+import { VoteVotersPopover } from "@/components/votes/VoteVotersPopover";
+
+const LONG_PRESS_MS = 420;
 
 interface VoteButtonsProps {
   targetId: string;
@@ -98,6 +101,51 @@ export const VoteButtons = memo(function VoteButtons({
   const syncingRef = useRef(false);
   const mountedRef = useRef(true);
   const mutationInFlight = useRef(false);
+  const [votersOpen, setVotersOpen] = useState(false);
+  const [votersAnchor, setVotersAnchor] = useState<HTMLElement | null>(null);
+  const [votersSide, setVotersSide] = useState<"up" | "down">("up");
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressFiredRef = useRef(false);
+
+  const clearLongPress = useCallback(() => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearLongPress, [clearLongPress]);
+
+  useEffect(() => {
+    setVotersOpen(false);
+    setVotersAnchor(null);
+  }, [targetId, kind]);
+
+  const closeVoters = useCallback(() => {
+    setVotersOpen(false);
+    setVotersAnchor(null);
+  }, []);
+
+  const startLongPress = useCallback(
+    (side: "up" | "down", event: React.PointerEvent<HTMLButtonElement>) => {
+      if (event.button !== 0 && event.pointerType !== "touch") return;
+      clearLongPress();
+      longPressFiredRef.current = false;
+      const anchor = event.currentTarget;
+      longPressTimerRef.current = setTimeout(() => {
+        longPressTimerRef.current = null;
+        longPressFiredRef.current = true;
+        setPinned(false);
+        setVotersSide(side);
+        setVotersAnchor(anchor);
+        setVotersOpen(true);
+        if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+          try { navigator.vibrate?.(10); } catch { /* ignore */ }
+        }
+      }, LONG_PRESS_MS);
+    },
+    [clearLongPress],
+  );
 
   useEffect(() => {
     mountedRef.current = true;
@@ -359,8 +407,18 @@ export const VoteButtons = memo(function VoteButtons({
     >
       <button
         type="button"
+        onPointerDown={(event) => startLongPress("up", event)}
+        onPointerUp={clearLongPress}
+        onPointerCancel={clearLongPress}
+        onPointerLeave={clearLongPress}
+        onContextMenu={(event) => event.preventDefault()}
         onClick={(event) => {
           event.stopPropagation();
+          clearLongPress();
+          if (longPressFiredRef.current) {
+            longPressFiredRef.current = false;
+            return;
+          }
           castVote(1);
         }}
         aria-label={upActive ? t("vote.removeUpvote") : t("vote.upvote")}
@@ -382,8 +440,18 @@ export const VoteButtons = memo(function VoteButtons({
       {scoreButton}
       <button
         type="button"
+        onPointerDown={(event) => startLongPress("down", event)}
+        onPointerUp={clearLongPress}
+        onPointerCancel={clearLongPress}
+        onPointerLeave={clearLongPress}
+        onContextMenu={(event) => event.preventDefault()}
         onClick={(event) => {
           event.stopPropagation();
+          clearLongPress();
+          if (longPressFiredRef.current) {
+            longPressFiredRef.current = false;
+            return;
+          }
           castVote(-1);
         }}
         aria-label={downActive ? t("vote.removeDownvote") : t("vote.downvote")}
@@ -403,6 +471,15 @@ export const VoteButtons = memo(function VoteButtons({
         />
       </button>
       {breakdown}
+      {votersOpen && votersAnchor && (
+        <VoteVotersPopover
+          kind={kind}
+          targetId={targetId}
+          side={votersSide}
+          anchor={votersAnchor}
+          onClose={closeVoters}
+        />
+      )}
     </div>
   );
 });

@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Forward } from "lucide-react";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 
 import { ProcessedContent } from "@/components/ProcessedContent";
@@ -25,6 +26,7 @@ import { PostTeaser } from "@/components/wall/PostTeaser";
 import { PostCover } from "@/components/wall/PostCover";
 import { usePostViewTracking } from "@/hooks/usePostViewTracking";
 import { PostActionsMenu } from "@/components/PostActionsMenu";
+import { VotePairIcon } from "@/components/votes/VotePairIcon";
 import { submitNotInterested } from "@/services/feedFeedback";
 import { queueFeedClick } from "@/services/feedEvents";
 import {
@@ -122,7 +124,16 @@ export const FeedWallPostCard = ({
               subtle
               triggerTitle="Меню поста"
               onNotInterested={() => void handleNotInterested()}
-            />
+            >
+              <DropdownMenuItem
+                onClick={() => navigate(`/votes/wall/${post.id}`)}
+                className="cursor-pointer hover:bg-primary/15 hover:text-primary focus:bg-primary/15 focus:text-primary transition-colors px-3 py-2"
+                title="Голоса"
+              >
+                <VotePairIcon className="h-4 w-4 mr-3" />
+                Голоса
+              </DropdownMenuItem>
+            </PostActionsMenu>
           ) : undefined
         }
       />

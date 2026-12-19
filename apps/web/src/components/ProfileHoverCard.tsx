@@ -222,18 +222,22 @@ export const ProfileHoverCard = ({ userId, children, disabled = false, showDrops
     closeTimeoutRef.current = setTimeout(() => setShowCard(false), 100);
   }, [canHover]);
 
-  // "profile" preference: the nickname link follows normally. "mini": clicking
-  // a nickname opens/keeps the mini profile and never navigates; clicking the
-  // card itself opens the full profile.
+  // "profile" preference: the nickname link follows normally. "mini": the
+  // first tap opens the mini profile; tapping the same nickname again while
+  // it is already open (double-tap on touch) follows the link to the profile.
   const handleTriggerClick = useCallback((event: React.MouseEvent) => {
     if (disabled || clickBehavior === "profile") return false;
-    event.preventDefault();
-    event.stopPropagation();
     clearTimeout(openTimeoutRef.current);
     clearTimeout(closeTimeoutRef.current);
+    if (showCard) {
+      setShowCard(false);
+      return false;
+    }
+    event.preventDefault();
+    event.stopPropagation();
     setShowCard(true);
     return true;
-  }, [disabled, clickBehavior]);
+  }, [disabled, clickBehavior, showCard]);
 
   // Tap/click anywhere outside the trigger or the portaled card closes it
   // (especially important on touch where there is no mouseleave).

@@ -8,6 +8,7 @@
  * needs its own abbreviations.
  */
 import { normalizeLanguage } from "@/i18n/languages";
+import { getActiveLanguage } from "@/i18n";
 
 type Units = {
   now: string;
@@ -32,13 +33,13 @@ const MONTH = 30 * DAY;
 const YEAR = 365 * DAY;
 
 /** Under this the post just says "сейчас" — exact seconds are noise. */
-const JUST_NOW_MS = 45_000;
+const JUST_NOW_MS = 60_000;
 
 export const formatShortRelativeTime = (
   input: Date | string | number,
   languageCode?: string,
 ): string => {
-  const lang = normalizeLanguage(languageCode ?? "") === "en" ? "en" : "ru";
+  const lang = normalizeLanguage(languageCode ?? getActiveLanguage()) === "en" ? "en" : "ru";
   const units = UNITS[lang];
 
   const date = input instanceof Date ? input : new Date(input);

@@ -537,10 +537,14 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		rest.GET("/threads", threadsHandler.GetThreads)
 		rest.GET("/threads/:id", threadsHandler.GetThread)
 		rest.GET("/threads/:id/reactions", rpcHandler.GetThreadReactionDetails)
+		rest.GET("/threads/:id/votes", rpcHandler.GetThreadVoteDetails)
 		rest.GET("/posts", postsHandler.GetPosts)
 		rest.GET("/posts/:id", postsHandler.GetPost)
 		rest.GET("/posts/:id/reactions", rpcHandler.GetPostReactionDetails)
+		rest.GET("/posts/:id/votes", rpcHandler.GetPostVoteDetails)
 		rest.GET("/wall-posts/:id/reactions", rpcHandler.GetWallPostReactionDetails)
+		rest.GET("/wall-posts/:id/votes", rpcHandler.GetWallPostVoteDetails)
+		rest.GET("/wall-comments/:id/votes", rpcHandler.GetWallCommentVoteDetails)
 
 		// Invite info (public — shows board name + status before joining)
 		rest.GET("/invites/:code", boardsHandler.GetInviteInfo)
@@ -689,9 +693,11 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			protected.POST("/posts/:id/like", likesHandler.LikePost)
 			protected.DELETE("/posts/:id/like", likesHandler.UnlikePost)
 			protected.DELETE("/posts/:id", postsHandler.DeletePost)
-			// Votes (up/down, Reddit-style) for threads and wall posts
+			// Votes (up/down, Reddit-style) for threads, wall posts and comments
 			protected.PUT("/threads/:id/vote", rpcHandler.SetThreadVote)
 			protected.PUT("/wall-posts/:id/vote", rpcHandler.SetWallPostVote)
+			protected.PUT("/posts/:id/vote", rpcHandler.SetPostVote)
+			protected.PUT("/wall-comments/:id/vote", rpcHandler.SetWallCommentVote)
 			// Reactions (detail pages)
 			protected.PUT("/threads/:id/reaction", rpcHandler.SetThreadReaction)
 			protected.DELETE("/threads/:id/reaction", rpcHandler.DeleteThreadReaction)
@@ -1040,6 +1046,8 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		rpc.GET("/get_post_likes_batch", rpcHandler.GetPostLikesBatch)
 		rpc.GET("/get_thread_votes_batch", rpcHandler.GetThreadVotesBatch)
 		rpc.GET("/get_wall_post_votes_batch", rpcHandler.GetWallPostVotesBatch)
+		rpc.GET("/get_post_votes_batch", rpcHandler.GetPostVotesBatch)
+		rpc.GET("/get_wall_comment_votes_batch", rpcHandler.GetWallCommentVotesBatch)
 
 		// Emoji resolve (public — guests need to render custom emojis in posts)
 		rpc.POST("/resolve_emojis", emojiPacksHandler.ResolveEmojis)

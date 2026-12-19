@@ -5,11 +5,18 @@ import { VoteButtons } from "./VoteButtons";
 
 const mockSet = vi.fn();
 const mockBatch = vi.fn();
+const mockDetails = vi.fn();
 vi.mock("@/services/votesApi", () => ({
   votesApi: {
     set: (...args: unknown[]) => mockSet(...args),
     batch: (...args: unknown[]) => mockBatch(...args),
+    details: (...args: unknown[]) => mockDetails(...args),
   },
+}));
+vi.mock("react-router-dom", () => ({
+  Link: ({ children, to, className, onClick }: any) => (
+    <a href={to} className={className} onClick={onClick}>{children}</a>
+  ),
 }));
 
 const toastError = vi.fn();
@@ -140,6 +147,62 @@ describe("VoteButtons", () => {
 
     await waitFor(() => expect(screen.getByText("9")).toBeInTheDocument());
     expect(screen.getByRole("button", { name: "Убрать голос против" })).toBeInTheDocument();
+  });
+
+  it("opens the voters popover on long-press without casting a vote", async () => {
+    mockDetails.mockResolvedValue({
+      content_id: "target-1",
+      kind: "thread",
+      vote_score: 5,
+      my_vote: 0,
+      upvotes_count: 5,
+      downvotes_count: 0,
+      upvoters: {
+        users: [{ id: "u1", username: "alice", display_name: "Alice" }],
+        count: 5,
+        has_more: false,
+      },
+    });
+    renderVotes({ initialVoteScore: 5, initialMyVote: 0 });
+    const up = screen.getByRole("button", { name: "Поднять рейтинг" });
+
+    fireEvent.pointerDown(up, { button: 0, pointerType: "mouse" });
+    await waitFor(
+      () => expect(mockDetails).toHaveBeenCalledWith("thread", "target-1", { value: 1, limit: 20 }),
+      { timeout: 1500 },
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Апвоуты" });
+    expect(dialog).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("Alice")).toBeInTheDocument());
+
+    fireEvent.pointerUp(up);
+    fireEvent.click(up);
+    expect(mockSet).not.toHaveBeenCalled();
+  });
+
+  it("opens downvoters on long-press of the down arrow", async () => {
+    mockDetails.mockResolvedValue({
+      content_id: "target-1",
+      kind: "wall",
+      vote_score: 5,
+      my_vote: 0,
+      upvotes_count: 5,
+      downvotes_count: 2,
+      downvoters: {
+        users: [{ id: "u2", username: "bob" }],
+        count: 2,
+        has_more: false,
+      },
+    });
+    renderVotes({ kind: "wall", initialVoteScore: 5, initialMyVote: 0 });
+    const down = screen.getByRole("button", { name: "Опустить рейтинг" });
+    fireEvent.pointerDown(down, { button: 0, pointerType: "mouse" });
+    await waitFor(
+      () => expect(mockDetails).toHaveBeenCalledWith("wall", "target-1", { value: -1, limit: 20 }),
+      { timeout: 1500 },
+    );
+    expect(await screen.findByRole("dialog", { name: "Даунвоуты" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("bob")).toBeInTheDocument());
   });
 
   it("reverts and toasts when the server refuses the vote", async () => {

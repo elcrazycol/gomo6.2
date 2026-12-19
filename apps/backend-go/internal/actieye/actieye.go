@@ -38,15 +38,15 @@ func SeedFor(userID string) int {
 	return int(h.Sum32() % 360)
 }
 
-// Fetch builds the activity summary for one user. Counters mirror the profile
-// stats definitions (Записи = threads + wall posts, Комментарии, Лайков).
+// Fetch builds the activity summary for one user. Counters mirror the unified
+// profile stats definitions (Посты, Комментарии, Апвоуты).
 func Fetch(ctx context.Context, db *sql.DB, userID string) (Summary, error) {
 	now := time.Now().UTC()
 	s := Summary{Seed: SeedFor(userID)}
 
 	var registered time.Time
 	if err := db.QueryRowContext(ctx, `
-		SELECT COALESCE(thread_count, 0) + COALESCE(wall_post_count, 0),
+		SELECT COALESCE(post_count, 0),
 		       COALESCE(comment_count, 0),
 		       COALESCE(likes_received_count, 0),
 		       created_at

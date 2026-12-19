@@ -101,7 +101,7 @@ describe("notificationTitle", () => {
       related_post_id: "p1",
       params: { actor: "alice" },
     };
-    expect(notificationTitle(n, t)).toBe("@alice оценил(а) ваш пост");
+    expect(notificationTitle(n, t)).toBe("@alice апвоутнул(а) ваш пост");
   });
 
   it("renders a thread-like when there is no related post", () => {
@@ -111,7 +111,7 @@ describe("notificationTitle", () => {
       related_thread_id: "t1",
       params: { actor: "alice" },
     };
-    expect(notificationTitle(n, t)).toBe("@alice оценил(а) вашу запись");
+    expect(notificationTitle(n, t)).toBe("@alice апвоутнул(а) вашу запись");
   });
 
   it("renders a wall-like burst with a count", () => {
@@ -120,7 +120,39 @@ describe("notificationTitle", () => {
       type: "wall_post_like",
       params: { actor: "alice", count: 2 },
     };
-    expect(notificationTitle(n, t)).toBe("@alice оценил(а) 2 из ваших записей");
+    expect(notificationTitle(n, t)).toBe("@alice апвоутнул(а) 2 из ваших записей");
+  });
+
+  it("renders downvote notifications for posts, threads and wall bursts", () => {
+    const post = {
+      ...base,
+      type: "like" as const,
+      related_post_id: "p1",
+      params: { actor: "alice", downvote: true },
+    };
+    expect(notificationTitle(post, t)).toBe("@alice даунвоутнул(а) ваш пост");
+
+    const thread = {
+      ...base,
+      type: "like" as const,
+      related_thread_id: "t1",
+      params: { actor: "alice", downvote: true },
+    };
+    expect(notificationTitle(thread, t)).toBe("@alice даунвоутнул(а) вашу запись");
+
+    const wall = {
+      ...base,
+      type: "wall_post_like" as const,
+      params: { actor: "alice", count: 2, downvote: true },
+    };
+    expect(notificationTitle(wall, t)).toBe("@alice даунвоутнул(а) 2 из ваших записей");
+
+    const wallSingle = {
+      ...base,
+      type: "wall_post_like" as const,
+      params: { actor: "alice", downvote: true },
+    };
+    expect(notificationTitle(wallSingle, t)).toBe("@alice даунвоутнул(а) вашу запись");
   });
 
   it("renders an anonymous gift without an actor handle", () => {

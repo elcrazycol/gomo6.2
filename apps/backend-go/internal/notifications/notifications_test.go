@@ -125,11 +125,11 @@ func TestFirstNonNilString(t *testing.T) {
 
 func TestPushTitleFor(t *testing.T) {
 	cases := map[string]string{
-		"like":               "Новая оценка",
+		"like":               "Новый апвоут",
 		"reply":              "Новый ответ",
 		"thread_reply":       "Новый ответ в теме",
 		"wall_post":          "Новая запись на стене",
-		"wall_post_like":     "Новые оценки",
+		"wall_post_like":     "Новые апвоуты",
 		"wall_comment":       "Новый комментарий на стене",
 		"wall_comment_reply": "Новый ответ на комментарий",
 		"wall_repost":        "Новый репост",
@@ -145,6 +145,12 @@ func TestPushTitleFor(t *testing.T) {
 			t.Errorf("pushTitleFor(%q) = %q, want %q", typ, got, want)
 		}
 	}
+	if got := pushTitleFor(&models.Notification{Type: "like", Params: json.RawMessage(`{"downvote":true}`)}); got != "Новый даунвоут" {
+		t.Errorf("pushTitleFor(downvote like) = %q, want Новый даунвоут", got)
+	}
+	if got := pushTitleFor(&models.Notification{Type: "wall_post_like", Params: json.RawMessage(`{"downvote":true}`)}); got != "Новые даунвоуты" {
+		t.Errorf("pushTitleFor(downvote wall_post_like) = %q, want Новые даунвоуты", got)
+	}
 }
 
 func TestPushBodyFor_RemainingTypes(t *testing.T) {
@@ -154,8 +160,10 @@ func TestPushBodyFor_RemainingTypes(t *testing.T) {
 		params string
 		want   string
 	}{
-		{"like", "like", `{"actor":"alice"}`, "@alice оценил(а) ваш контент"},
-		{"like_no_actor", "like", `{}`, "Ваш контент оценили"},
+		{"like", "like", `{"actor":"alice"}`, "@alice апвоутнул(а) ваш контент"},
+		{"like_downvote", "like", `{"actor":"alice","downvote":true}`, "@alice даунвоутнул(а) ваш контент"},
+		{"like_no_actor", "like", `{}`, "Ваш контент апвоутнули"},
+		{"like_downvote_no_actor", "like", `{"downvote":true}`, "Ваш контент даунвоутнули"},
 		{"reply", "reply", `{"actor":"alice"}`, "@alice ответил(а) вам"},
 		{"reply_no_actor", "reply", `{}`, "Кто-то ответил вам"},
 		{"thread_reply", "thread_reply", `{"actor":"alice"}`, "@alice ответил(а) в теме"},
@@ -177,9 +185,11 @@ func TestPushBodyFor_RemainingTypes(t *testing.T) {
 		{"friend_mutual", "friend_mutual", `{"actor":"alice"}`, "@alice и вы теперь друзья"},
 		{"friend_mutual_no_actor", "friend_mutual", `{}`, "Вы теперь друзья"},
 		{"gift_received_no_name", "gift_received", `{}`, "Вам отправили подарок"},
-		{"wall_post_like_count_one", "wall_post_like", `{"actor":"alice","count":1}`, "@alice оценил(а) вашу запись"},
-		{"wall_post_like_no_actor_burst", "wall_post_like", `{"count":3}`, "Ваши записи оценили"},
-		{"wall_post_like_no_actor_single", "wall_post_like", `{"count":1}`, "Вашу запись оценили"},
+		{"wall_post_like_count_one", "wall_post_like", `{"actor":"alice","count":1}`, "@alice апвоутнул(а) вашу запись"},
+		{"wall_post_like_downvote", "wall_post_like", `{"actor":"alice","downvote":true}`, "@alice даунвоутнул(а) вашу запись"},
+		{"wall_post_like_downvote_burst", "wall_post_like", `{"actor":"alice","count":3,"downvote":true}`, "@alice и другие даунвоутнули ваши записи"},
+		{"wall_post_like_no_actor_burst", "wall_post_like", `{"count":3}`, "Ваши записи апвоутнули"},
+		{"wall_post_like_no_actor_single", "wall_post_like", `{"count":1}`, "Вашу запись апвоутнули"},
 	}
 	for _, tc := range cases {
 		n := &models.Notification{Type: tc.typ, Params: json.RawMessage(tc.params)}
@@ -296,7 +306,7 @@ func TestCreateWallNotification_MergesIntoGroup(t *testing.T) {
 
 	// Grouping lookup finds an existing burst of 1 like from actor1.
 	mock.ExpectQuery(`SELECT id, group_count, related_wall_post_id, related_wall_post_ids.*FROM notifications.*LIMIT 1`).
-		WithArgs("u1", "wall_post_like", "actor1", 1).
+		WithArgs("u1", "wall_post_like", "actor1", 1, "false").
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "group_count", "related_wall_post_id", "related_wall_post_ids",
 		}).AddRow("nw-existing", 1, "wp-old", `["wp-old"]`))
@@ -349,7 +359,7 @@ func TestCreateWallNotification_GroupingErrorFallsBackToInsert(t *testing.T) {
 
 	// A grouping lookup error is non-fatal: the caller falls back to a fresh insert.
 	mock.ExpectQuery(`SELECT id, group_count, related_wall_post_id, related_wall_post_ids.*FROM notifications.*LIMIT 1`).
-		WithArgs("u1", "wall_post_like", "actor1", 1).
+		WithArgs("u1", "wall_post_like", "actor1", 1, "false").
 		WillReturnError(sqlmock.ErrCancelled)
 
 	now := time.Now()

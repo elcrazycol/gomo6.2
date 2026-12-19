@@ -169,16 +169,70 @@ html, body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Always reserve the classic scrollbar's track. Without this, a page that
-   crosses the viewport height — or a route whose content is shorter than the
-   screen — flips the scrollbar on/off, which changes the layout width and
-   shifts everything (including the fixed header, whose inner content is
-   centred) sideways by half the scrollbar. `stable` keeps the gutter reserved
-   whether or not the bar is showing, so nothing moves.
-   Overlay-scrollbar platforms (macOS default, mobile) have a zero gutter, so
-   this is a no-op there. */
-html {
-  scrollbar-gutter: stable;
+/* Page scrollbar is drawn by <GlobalScrollbar /> (a slim pastel strip that
+   appears while scrolling and fades out at rest). Hide the native root
+   scrollbar only — nested scroll containers keep their own scrollbars. */
+html,
+body {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+.global-scrollbar {
+  position: fixed;
+  top: 8px;
+  bottom: 8px;
+  right: 3px;
+  z-index: 60;
+  width: 4px;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 480ms ease;
+}
+.global-scrollbar--active {
+  opacity: 1;
+  transition: opacity 120ms ease-out;
+}
+.global-scrollbar__thumb {
+  width: 100%;
+  min-height: 28px;
+  border-radius: 9999px;
+  background-image: linear-gradient(
+    180deg,
+    oklch(82% 0.06 342) 0%,
+    oklch(84% 0.06 40) 22%,
+    oklch(85% 0.07 120) 45%,
+    oklch(84% 0.06 210) 68%,
+    oklch(82% 0.06 295) 100%
+  );
+  background-size: 100% 260%;
+  background-position: 0% var(--scroll-progress, 0%);
+  box-shadow: 0 0 6px oklch(85% 0.05 220 / 0.25);
+  will-change: transform, background-position;
+  transition: background-position 160ms linear;
+}
+.global-scrollbar--active .global-scrollbar__thumb {
+  animation: global-scrollbar-shimmer 5s ease-in-out infinite alternate;
+}
+@keyframes global-scrollbar-shimmer {
+  0% { filter: hue-rotate(-10deg) saturate(0.95); }
+  100% { filter: hue-rotate(14deg) saturate(1.05); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .global-scrollbar,
+  .global-scrollbar__thumb {
+    transition: none;
+  }
+  .global-scrollbar--active .global-scrollbar__thumb {
+    animation: none;
+  }
 }
 
 @media (max-width: 640px) {

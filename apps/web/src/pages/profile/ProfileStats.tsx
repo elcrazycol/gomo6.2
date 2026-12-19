@@ -59,7 +59,7 @@ export function ProfileStats({ profile, show, onOpenWall }: ProfileStatsProps) {
 
   if (!show) return null;
 
-  const posts = (profile.thread_count ?? 0) + (profile.wall_post_count ?? 0);
+  const posts = profile.post_count ?? ((profile.thread_count ?? 0) + (profile.wall_post_count ?? 0));
 
   return (
     <div className="flex items-center justify-between gap-2">

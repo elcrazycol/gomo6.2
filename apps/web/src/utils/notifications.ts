@@ -11,6 +11,8 @@ export interface NotificationParams {
   request_id?: string;
   gift_name?: string;
   count?: number;
+  /** Marks a like/wall_post_like notification caused by a downvote. */
+  downvote?: boolean;
   /** Achievements group key (milestones) / award key (hand-granted). */
   group_key?: string;
   award_key?: string;
@@ -174,10 +176,14 @@ export function notificationTitle(notif: Notification, t: TFunction, actorName?:
     let key: string | null = null;
     let values: Record<string, unknown> = {};
     switch (notif.type) {
-      case "like":
-        key = notif.related_post_id ? "notif.likePost" : "notif.likeThread";
+      case "like": {
+        const down = params.downvote === true;
+        key = notif.related_post_id
+          ? (down ? "notif.downvotePost" : "notif.likePost")
+          : (down ? "notif.downvoteThread" : "notif.likeThread");
         values = { actor: params.actor };
         break;
+      }
       case "reply":
         key = "notif.reply";
         values = { actor: params.actor };
@@ -186,10 +192,14 @@ export function notificationTitle(notif: Notification, t: TFunction, actorName?:
         key = "notif.wallPost";
         values = { actor: params.actor };
         break;
-      case "wall_post_like":
-        key = (params.count ?? 0) > 1 ? "notif.wallPostLikeGroup" : "notif.wallPostLike";
+      case "wall_post_like": {
+        const down = params.downvote === true;
+        key = (params.count ?? 0) > 1
+          ? (down ? "notif.wallPostDownvoteGroup" : "notif.wallPostLikeGroup")
+          : (down ? "notif.wallPostDownvote" : "notif.wallPostLike");
         values = { actor: params.actor, count: params.count };
         break;
+      }
       case "wall_comment":
         key = "notif.wallComment";
         values = { actor: params.actor };

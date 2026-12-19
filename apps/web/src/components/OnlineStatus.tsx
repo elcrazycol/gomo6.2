@@ -1,4 +1,4 @@
-import { formatDistanceToNow } from "date-fns";
+import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
 import { useDateLocale } from "@/i18n/dateLocale";
 import { useTranslation } from "react-i18next";
 import { safeDate } from "@/utils/safeDate";
@@ -63,10 +63,7 @@ export function OnlineStatus({
       if (justNow) {
         label = showText ? (withoutPrefix ? t("time.justNow") : t("time.wasOnlineJustNow")) : t("time.justNow");
       } else {
-        const timeAgo = formatDistanceToNow(lastSeenDate, {
-          addSuffix: true,
-          locale: dateLocale,
-        });
+        const timeAgo = formatShortRelativeTime(lastSeenDate);
         label = showText
           ? (withoutPrefix ? t("time.inNetwork", { time: timeAgo }) : t("time.wasOnline", { time: timeAgo }))
           : timeAgo;

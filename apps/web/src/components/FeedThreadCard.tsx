@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Forward, Hash } from "lucide-react";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 
 import { VoteButtons } from "@/components/VoteButtons";
@@ -23,6 +24,7 @@ import {
 } from "@/components/post/PostCardChrome";
 import { renderTags } from "@/components/ThreadCard";
 import { PostActionsMenu } from "@/components/PostActionsMenu";
+import { VotePairIcon } from "@/components/votes/VotePairIcon";
 import { useContentViewTracking } from "@/hooks/usePostViewTracking";
 import { submitNotInterested } from "@/services/feedFeedback";
 import { queueFeedClick } from "@/services/feedEvents";
@@ -184,7 +186,16 @@ export const FeedThreadCard = ({
                 subtle
                 triggerTitle="Меню записи"
                 onNotInterested={() => void handleNotInterested()}
-              />
+              >
+                <DropdownMenuItem
+                  onClick={() => navigate(`/votes/thread/${thread.id}`)}
+                  className="cursor-pointer px-3 py-2 hover:bg-primary/15 hover:text-primary focus:bg-primary/15 focus:text-primary"
+                  title="Голоса"
+                >
+                  <VotePairIcon className="mr-3 h-4 w-4" />
+                  Голоса
+                </DropdownMenuItem>
+              </PostActionsMenu>
             ) : undefined
           }
         />

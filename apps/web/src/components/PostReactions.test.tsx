@@ -22,19 +22,16 @@ vi.mock("sonner", () => ({
   toast: { error: (...args: unknown[]) => toastError(...args), success: vi.fn() },
 }));
 
-vi.mock("@/hooks/useReactionSettings", () => ({
-  useReactionSettings: () => ({
-    settings: { base_emoji: "❤️", quick_custom_emoji_ids: [] },
-    save: vi.fn(),
-  }),
-}));
-
 vi.mock("@/contexts/EmojiDataContext", () => ({
   useEmojiData: () => ({
     allEmojis: new Map(),
     failedEmojiIds: new Set(),
     subscribedPackIds: new Set(),
-    subscribedPacks: [],
+    subscribedPacks: [{
+      id: "pack-1",
+      name: "Pack",
+      emojis: [{ id: "emoji-fox", pack_id: "pack-1", name: "fox", image_url: "fox.webp" }],
+    }],
     ownedPacks: [],
     isLoading: false,
     resolveEmojis: vi.fn(),
@@ -74,9 +71,9 @@ describe("PostReactions", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
-  it("opens the emoji picker and applies a picked unicode reaction", async () => {
-    mockSet.mockImplementation(async (_kind: string, _id: string, choice: { emoji?: string }) => ({
-      reactions: [{ emoji: choice.emoji ?? "❤️", count: 1 }],
+  it("opens the shared custom-only emoji picker and applies a picked custom reaction", async () => {
+    mockSet.mockImplementation(async (_kind: string, _id: string, choice: { custom_emoji_id?: string }) => ({
+      reactions: [{ emoji: "❤️", custom_emoji_id: choice.custom_emoji_id, count: 1 }],
       my_reaction: choice,
     }));
 
@@ -84,12 +81,16 @@ describe("PostReactions", () => {
     await screen.findByRole("button", { name: "Добавить реакцию" });
     fireEvent.click(screen.getByRole("button", { name: "Добавить реакцию" }));
 
-    const picker = await screen.findByRole("dialog", { name: "Выбрать реакцию" });
+    const picker = await screen.findByRole("dialog", { name: "Выбрать эмодзи" });
     expect(picker).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "ухмылка" }));
+    // Unicode/standard emojis are forbidden in reaction pickers — only custom packs.
+    expect(screen.queryByRole("tab", { name: /Обычные/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "fox" }));
 
-    await waitFor(() => expect(mockSet).toHaveBeenCalledWith("thread", "thread-1", { emoji: "😁" }));
-    expect(await screen.findByRole("button", { name: "Реакция 😁" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(mockSet).toHaveBeenCalledWith("thread", "thread-1", { custom_emoji_id: "emoji-fox" }),
+    );
+    expect(await screen.findByRole("button", { name: "Реакция ❤️" })).toBeInTheDocument();
   });
 
   it("removes the viewer's own reaction when clicking an active chip", async () => {
@@ -120,11 +121,11 @@ describe("PostReactions", () => {
     renderReactions();
     await screen.findByRole("button", { name: "Добавить реакцию" });
     fireEvent.click(screen.getByRole("button", { name: "Добавить реакцию" }));
-    await screen.findByRole("dialog", { name: "Выбрать реакцию" });
-    fireEvent.click(screen.getByRole("button", { name: "ухмылка" }));
+    await screen.findByRole("dialog", { name: "Выбрать эмодзи" });
+    fireEvent.click(screen.getByRole("button", { name: "fox" }));
 
     await waitFor(() => expect(toastError).toHaveBeenCalled());
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Реакция 😁" })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Реакция ❤️" })).not.toBeInTheDocument());
   });
 
   it("shows the author audience button only to the author", async () => {

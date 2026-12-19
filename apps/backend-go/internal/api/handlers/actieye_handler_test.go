@@ -38,7 +38,7 @@ func TestActiEyeSummary_Success(t *testing.T) {
 	}
 	defer db.Close()
 
-	mock.ExpectQuery(`SELECT COALESCE\(thread_count, 0\).*FROM users WHERE id = \$1`).
+	mock.ExpectQuery(`SELECT COALESCE\(post_count, 0\).*FROM users WHERE id = \$1`).
 		WithArgs("user-1").
 		WillReturnRows(sqlmock.NewRows([]string{"posts", "comments", "likes", "created_at"}).
 			AddRow(10, 20, 30, time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)))

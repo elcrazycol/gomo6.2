@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { formatDistanceToNow } from "date-fns";
+import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
 import { Check, GitMerge, Loader2, Tags, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -200,7 +200,7 @@ const ModerationTags = () => {
                       {thread.author_username || "Аноним"}
                     </span>
                     <span>·</span>
-                    <span>{formatDistanceToNow(safeDate(thread.created_at), { locale: dateLocale, addSuffix: true })}</span>
+                    <span>{formatShortRelativeTime(safeDate(thread.created_at))}</span>
                     <Link
                       to={href}
                       className="ml-auto inline-flex items-center gap-1 text-primary hover:underline"

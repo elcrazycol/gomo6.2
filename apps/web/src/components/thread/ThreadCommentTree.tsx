@@ -1,28 +1,24 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
-import { formatDistanceToNow } from "date-fns";
-import { Edit3, Ghost, Heart, Loader2, Reply, Trash2 } from "lucide-react";
+import { Loader2, Minus, Pencil, Plus, Reply, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { api } from "@/integrations/api/compat";
 import { invalidateByPrefix } from "@/integrations/api/queryCache";
-import { useDateLocale } from "@/i18n/dateLocale";
-import { safeDate } from "@/utils/safeDate";
-import { storageUrl } from "@/utils/storage";
-import { profileUrl } from "@/utils/entityUrl";
 import { getCurrentUserMeta } from "@/utils/currentUserMeta";
 import { parseAttachments } from "@/components/ThreadAttachments";
 import { Lightbox, type LightboxItem } from "@/components/Lightbox";
-import { UserAvatar } from "@/components/UserAvatar";
-import { ProcessedContent } from "@/components/ProcessedContent";
-import { UserInlineBadges } from "@/components/UserInlineBadges";
-import { ReportTrigger } from "@/components/moderation/ReportTrigger";
 import { WallAttachments } from "@/components/WallAttachments";
 import { CommentComposer } from "@/components/comments/CommentComposer";
+import { CommentCore } from "@/components/comments/CommentCore";
 import { CommentSortControl, type CommentSort } from "@/components/comments/CommentSortControl";
+import { VoteButtons } from "@/components/VoteButtons";
+import { PostActionsMenu } from "@/components/PostActionsMenu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { votesApi, type VoteStateWithId } from "@/services/votesApi";
 import type { AttachmentMeta } from "@/types/forum";
 
 const MAX_DEPTH = 6;
+const VOTE_BATCH_SIZE = 50;
 
 interface ThreadPost {
   id: string;
@@ -51,11 +47,6 @@ interface ThreadPost {
   } | null;
 }
 
-interface LikeData {
-  count: number;
-  isLiked: boolean;
-}
-
 const legacyImageUrls = (post: ThreadPost): string[] =>
   Array.isArray(post.image_urls) && post.image_urls.length > 0
     ? post.image_urls
@@ -81,7 +72,7 @@ interface NodeContext {
   currentUserId: string | null;
   currentUsername: string;
   currentUserColor: string;
-  likes: Record<string, LikeData>;
+  votes: Record<string, VoteStateWithId>;
   replyingTo: string | null;
   editingId: string | null;
   setReplyingTo: (id: string | null) => void;
@@ -89,7 +80,7 @@ interface NodeContext {
   addReply: (parentId: string | null, text: string) => Promise<boolean>;
   editPost: (id: string, text: string) => Promise<boolean>;
   deletePost: (id: string) => Promise<boolean>;
-  toggleLike: (post: ThreadPost) => Promise<void>;
+  updateVote: (id: string, score: number, myVote: -1 | 0 | 1) => void;
   onImageClick: (items: LightboxItem[], index: number) => void;
 }
 
@@ -106,7 +97,6 @@ const ThreadPostNode = ({
   depth: number;
   ctx: NodeContext;
 }) => {
-  const dateLocale = useDateLocale();
   const isDeleted = Boolean(post.is_deleted);
   const isEditing = ctx.editingId === post.id;
   const isReplying = ctx.replyingTo === post.id;
@@ -115,111 +105,96 @@ const ThreadPostNode = ({
   const canEdit = Boolean(ctx.currentUserId) && ctx.currentUserId === post.user_id && !isDeleted;
   const canDelete = Boolean(ctx.currentUserId) && ctx.currentUserId === post.user_id && !isDeleted;
   const canReport = Boolean(ctx.currentUserId) && ctx.currentUserId !== post.user_id && !isDeleted;
+  const hasChildren = children.length > 0;
+  const vote = ctx.votes[post.id];
 
-  const authorLabel = post.profiles?.display_name || post.profiles?.username || "Аноним";
-  const avatarUrl = storageUrl("post-images", post.profiles?.avatar_url);
-  const like = ctx.likes[post.id] || { count: 0, isLiked: false };
   const isHiddenPrivate =
     Boolean(post.is_private) &&
     ctx.currentUserId !== post.user_id &&
     ctx.currentUserId !== post.private_recipient_id;
   const attachments = buildAttachments(post);
 
+  const collapseControl = hasChildren ? (
+    <button
+      type="button"
+      onClick={() => setCollapsed((value) => !value)}
+      aria-expanded={!collapsed}
+      aria-label={collapsed ? `Показать ответы (${children.length})` : "Свернуть ответы"}
+      title={collapsed ? `Показать ответы (${children.length})` : "Свернуть ответы"}
+      className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-border/80 bg-background text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground"
+    >
+      {collapsed ? <Plus className="h-2.5 w-2.5" strokeWidth={2.5} /> : <Minus className="h-2.5 w-2.5" strokeWidth={2.5} />}
+    </button>
+  ) : undefined;
+
+  const menu =
+    !isDeleted && (canEdit || canDelete || canReport) ? (
+      <PostActionsMenu
+        targetType={canReport ? "post" : undefined}
+        targetId={canReport ? post.id : undefined}
+        reportTargetLabel="комментарий"
+        triggerTitle="Действия с комментарием"
+        triggerClassName="h-6 w-6 rounded-none bg-transparent p-0 text-muted-foreground hover:bg-transparent hover:text-foreground active:bg-transparent data-[state=open]:bg-transparent"
+      >
+        {canEdit && (
+          <DropdownMenuItem onClick={() => ctx.setEditingId(post.id)}>
+            <Pencil className="h-4 w-4" />
+            Редактировать
+          </DropdownMenuItem>
+        )}
+        {canDelete && (
+          <DropdownMenuItem
+            onClick={() => void ctx.deletePost(post.id)}
+            className="text-destructive focus:bg-destructive/15 focus:text-destructive"
+          >
+            <Trash2 className="h-4 w-4" />
+            Удалить
+          </DropdownMenuItem>
+        )}
+      </PostActionsMenu>
+    ) : undefined;
+
   return (
     <div data-comment-id={post.id} data-thread-post-node="true" className="py-2">
-      <div className="flex items-start gap-2.5">
-        {isDeleted ? (
-          <UserAvatar
-            className="mt-0.5 h-8 w-8 shrink-0 border border-border/70"
-            fallback={
-              <span className="flex h-full w-full items-center justify-center bg-muted text-muted-foreground/70">
-                <Ghost className="h-4 w-4" aria-hidden="true" />
-              </span>
+      <CommentCore
+            authorId={post.user_id}
+            authorPublicId={post.user_public_id ?? post.profiles?.public_id}
+            authorUsername={post.profiles?.username}
+            authorDisplayName={post.profiles?.display_name}
+            authorNicknameEmojiId={post.profiles?.nickname_emoji_id}
+            authorAvatarUrl={post.profiles?.avatar_url}
+            authorIsAnonymous={Boolean(post.profiles?.is_anonymous)}
+            isDeleted={isDeleted}
+            createdAt={post.created_at}
+            updatedAt={post.updated_at}
+            content={isHiddenPrivate ? "Приватный ответ" : post.content || ""}
+            contentJson={isHiddenPrivate ? undefined : post.content_json}
+            currentUserId={ctx.currentUserId}
+            currentUsername={ctx.currentUsername}
+            currentUserColor={ctx.currentUserColor}
+            postAuthorId={post.user_id}
+            postAuthorPublicId={post.user_public_id ?? post.profiles?.public_id}
+            collapseControl={collapseControl}
+            menu={menu}
+            editing={
+              isEditing ? (
+                <CommentComposer
+                  placeholder="Измените пост"
+                  submitLabel="Сохранить"
+                  initialText={post.content || ""}
+                  compact
+                  autoFocus
+                  onCancel={() => ctx.setEditingId(null)}
+                  onSubmit={async (text) => {
+                    const ok = await ctx.editPost(post.id, text);
+                    if (ok) ctx.setEditingId(null);
+                    return ok;
+                  }}
+                />
+              ) : undefined
             }
-          />
-        ) : (
-          <Link
-            to={profileUrl({ id: post.user_id, public_id: post.user_public_id ?? post.profiles?.public_id })}
-            className="mt-0.5 shrink-0"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <UserAvatar
-              src={avatarUrl}
-              userId={post.user_id}
-              alt={authorLabel}
-              className="h-8 w-8 border border-border/70"
-              fallback={
-                <span className="flex h-full w-full items-center justify-center bg-primary/10 text-xs font-semibold text-primary">
-                  {authorLabel.charAt(0).toUpperCase()}
-                </span>
-              }
-            />
-          </Link>
-        )}
-
-        <div className="min-w-0 flex-1">
-          {isDeleted ? (
-            <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-              <span className="text-sm italic">Автор неизвестен</span>
-              <span>{formatDistanceToNow(safeDate(post.created_at), { locale: dateLocale, addSuffix: true })}</span>
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-              <Link
-                to={profileUrl({ id: post.user_id, public_id: post.user_public_id ?? post.profiles?.public_id })}
-                className="text-sm font-semibold text-foreground hover:underline"
-                onClick={(event) => event.stopPropagation()}
-              >
-                {authorLabel}
-              </Link>
-              <UserInlineBadges
-                userId={post.user_id}
-                emojiId={post.profiles?.nickname_emoji_id}
-                className="contents"
-              />
-              <span>{formatDistanceToNow(safeDate(post.created_at), { locale: dateLocale, addSuffix: true })}</span>
-              {post.updated_at && post.updated_at !== post.created_at && <span>(ред.)</span>}
-            </div>
-          )}
-
-          {isEditing ? (
-            <div className="mt-2">
-              <CommentComposer
-                placeholder="Измените пост"
-                submitLabel="Сохранить"
-                initialText={post.content || ""}
-                compact
-                autoFocus
-                onCancel={() => ctx.setEditingId(null)}
-                onSubmit={async (text) => {
-                  const ok = await ctx.editPost(post.id, text);
-                  if (ok) ctx.setEditingId(null);
-                  return ok;
-                }}
-              />
-            </div>
-          ) : isDeleted ? (
-            <div className="mt-1 text-sm italic text-muted-foreground/70">Пост удалён</div>
-          ) : (
-            <>
-              <div className="mt-1 max-w-[68ch] break-words text-sm leading-6 text-foreground/95">
-                {isHiddenPrivate ? (
-                  <span className="italic text-muted-foreground">Приватный ответ</span>
-                ) : (
-                  <ProcessedContent
-                    content={post.content || ""}
-                    contentJson={post.content_json}
-                    currentUserId={ctx.currentUserId}
-                    isAdmin={false}
-                    currentUsername={ctx.currentUsername}
-                    currentUserColor={ctx.currentUserColor}
-                    postAuthorId={post.user_id}
-                    postAuthorPublicId={post.user_public_id ?? post.profiles?.public_id}
-                    authorUsername={post.profiles?.username}
-                  />
-                )}
-              </div>
-              {attachments.length > 0 && !isHiddenPrivate && (
+            bodyExtra={
+              attachments.length > 0 && !isHiddenPrivate ? (
                 <div className="mt-2">
                   <WallAttachments
                     attachments={attachments}
@@ -227,100 +202,69 @@ const ThreadPostNode = ({
                     onImageClick={ctx.onImageClick}
                   />
                 </div>
-              )}
-            </>
-          )}
-
-          {!isEditing && (
-            <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-              {!isDeleted && ctx.currentUserId && (
-                <button
-                  type="button"
-                  onClick={() => void ctx.toggleLike(post)}
-                  className={`inline-flex items-center gap-1 hover:text-foreground ${like.isLiked ? "text-red-500 hover:text-red-600" : ""}`}
-                  title={like.isLiked ? "Убрать лайк" : "Нравится"}
-                >
-                  <Heart className={`h-3.5 w-3.5 ${like.isLiked ? "fill-current" : ""}`} />
-                  {like.count > 0 && <span>{like.count}</span>}
-                </button>
-              )}
-              {canReply && (
-                <button
-                  type="button"
-                  onClick={() => ctx.setReplyingTo(isReplying ? null : post.id)}
-                  className="inline-flex items-center gap-1 hover:text-foreground"
-                  title="Ответить"
-                >
-                  <Reply className="h-3.5 w-3.5" />
-                  <span>Ответить</span>
-                </button>
-              )}
-              {canEdit && (
-                <button
-                  type="button"
-                  onClick={() => ctx.setEditingId(post.id)}
-                  className="inline-flex items-center gap-1 hover:text-foreground"
-                  title="Редактировать"
-                >
-                  <Edit3 className="h-3.5 w-3.5" />
-                </button>
-              )}
-              {canDelete && (
-                <button
-                  type="button"
-                  onClick={() => void ctx.deletePost(post.id)}
-                  className="inline-flex items-center gap-1 hover:text-destructive"
-                  title="Удалить"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              )}
-              {canReport && <ReportTrigger targetType="post" targetId={post.id} />}
-            </div>
-          )}
-
-          {isReplying && (
-            <div className="mt-2">
-              <CommentComposer
-                placeholder="Напишите ответ"
-                submitLabel="Ответить"
-                compact
-                autoFocus
-                onCancel={() => ctx.setReplyingTo(null)}
-                onSubmit={async (text) => {
-                  const ok = await ctx.addReply(post.id, text);
-                  if (ok) ctx.setReplyingTo(null);
-                  return ok;
-                }}
-              />
-            </div>
-          )}
-        </div>
-      </div>
-
-      {children.length > 0 && (
-        <div className="ml-4 mt-2 border-l border-border/50 pl-3">
-          <button
-            type="button"
-            onClick={() => setCollapsed((value) => !value)}
-            className="mb-1 text-xs text-muted-foreground hover:text-foreground"
-          >
-            {collapsed ? `Показать ${children.length} ${children.length === 1 ? "ответ" : "ответов"}` : "Свернуть"}
-          </button>
-          {!collapsed && (
-            <div>
-              {children.map((child) => (
-                <ThreadPostNode
-                  key={child.id}
-                  post={child}
-                  children={tree.get(child.id) || []}
-                  tree={tree}
-                  depth={depth + 1}
-                  ctx={ctx}
+              ) : undefined
+            }
+            actions={
+              !isEditing ? (
+                <>
+                  <div>
+                    {canReply && (
+                      <button
+                        type="button"
+                        onClick={() => ctx.setReplyingTo(isReplying ? null : post.id)}
+                        className="inline-flex h-6 w-6 items-center justify-center text-muted-foreground transition-colors hover:text-foreground"
+                        title="Ответить"
+                        aria-label="Ответить"
+                      >
+                        <Reply className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  {!isDeleted && ctx.currentUserId && (
+                    <VoteButtons
+                      kind="comment"
+                      targetId={post.id}
+                      currentUserId={ctx.currentUserId}
+                      initialVoteScore={vote?.vote_score ?? 0}
+                      initialMyVote={vote?.my_vote ?? 0}
+                      initialUpvotesCount={vote?.upvotes_count}
+                      initialDownvotesCount={vote?.downvotes_count}
+                      onVoteChange={(score, myVote) => ctx.updateVote(post.id, score, myVote)}
+                    />
+                  )}
+                </>
+              ) : undefined
+            }
+            replying={
+              isReplying ? (
+                <CommentComposer
+                  placeholder="Напишите ответ"
+                  submitLabel="Ответить"
+                  compact
+                  autoFocus
+                  onCancel={() => ctx.setReplyingTo(null)}
+                  onSubmit={async (text) => {
+                    const ok = await ctx.addReply(post.id, text);
+                    if (ok) ctx.setReplyingTo(null);
+                    return ok;
+                  }}
                 />
-              ))}
-            </div>
-          )}
+              ) : undefined
+            }
+      />
+
+      {hasChildren && !collapsed && (
+        <div className="ml-[42px] mt-1 border-l-2 border-border pl-3">
+          {children.map((child) => (
+            <ThreadPostNode
+              key={child.id}
+              post={child}
+              children={tree.get(child.id) || []}
+              tree={tree}
+              depth={depth + 1}
+              ctx={ctx}
+            />
+          ))}
         </div>
       )}
     </div>
@@ -333,7 +277,8 @@ interface ThreadCommentTreeProps {
   onPostCountChange?: (delta: number) => void;
 }
 
-/** Simple thread comment tree — same plain recursive UI as wall comments. */
+/** Thread comment tree — shared comment visuals with reply menu, votes and
+ * compact reply folding. */
 export const ThreadCommentTree = ({
   threadId,
   currentUserId,
@@ -344,7 +289,7 @@ export const ThreadCommentTree = ({
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [sort, setSort] = useState<CommentSort>("hot");
-  const [likes, setLikes] = useState<Record<string, LikeData>>({});
+  const [votes, setVotes] = useState<Record<string, VoteStateWithId>>({});
   const [currentUsername, setCurrentUsername] = useState("");
   const [currentUserColor, setCurrentUserColor] = useState("");
   const [galleryItems, setGalleryItems] = useState<LightboxItem[] | null>(null);
@@ -398,22 +343,27 @@ export const ThreadCommentTree = ({
     }
   }, [threadId, loadProfiles]);
 
-  const loadLikes = useCallback(
+  const loadVotes = useCallback(
     async (postIds: string[]) => {
-      if (postIds.length === 0) return;
+      if (postIds.length === 0) {
+        setVotes({});
+        return;
+      }
       try {
-        const result = (await api.rpc("get_post_likes_batch", {
-          post_ids: postIds.join(","),
-          user_uuid: currentUserId || "",
-        })) as { data?: Array<{ post_id?: string; count?: number; is_liked?: boolean }> };
-        const next: Record<string, LikeData> = {};
-        for (const item of result.data || []) {
-          if (!item.post_id) continue;
-          next[item.post_id] = { count: item.count ?? 0, isLiked: Boolean(item.is_liked) };
+        const chunks: string[][] = [];
+        for (let i = 0; i < postIds.length; i += VOTE_BATCH_SIZE) {
+          chunks.push(postIds.slice(i, i + VOTE_BATCH_SIZE));
         }
-        setLikes((prev) => ({ ...prev, ...next }));
+        const batches = await Promise.all(
+          chunks.map((chunk) => votesApi.batch("comment", chunk, currentUserId)),
+        );
+        const next: Record<string, VoteStateWithId> = {};
+        for (const item of batches.flat()) {
+          if (item.id) next[item.id] = item;
+        }
+        setVotes(next);
       } catch (error) {
-        console.warn("Failed to load like data batch:", (error as Error).message);
+        console.warn("Failed to load comment votes batch:", (error as Error).message);
       }
     },
     [currentUserId],
@@ -424,12 +374,12 @@ export const ThreadCommentTree = ({
     setLoading(true);
     (async () => {
       const list = await loadPosts();
-      if (!cancelled) await loadLikes(list.map((post) => post.id));
+      if (!cancelled) await loadVotes(list.map((post) => post.id));
     })();
     return () => {
       cancelled = true;
     };
-  }, [loadPosts, loadLikes]);
+  }, [loadPosts, loadVotes]);
 
   const authHeaders = useCallback(async (): Promise<Record<string, string>> => {
     const { data: { session } } = await api.auth.getSession();
@@ -466,7 +416,7 @@ export const ThreadCommentTree = ({
           throw new Error(err.error || "Не удалось отправить ответ");
         }
         const list = await loadPosts();
-        await loadLikes(list.map((post) => post.id));
+        await loadVotes(list.map((post) => post.id));
         onPostCountChange?.(1);
         invalidateByPrefix("/api/v1/posts");
         invalidateByPrefix("/api/v1/threads");
@@ -478,7 +428,7 @@ export const ThreadCommentTree = ({
         return false;
       }
     },
-    [currentUserId, threadId, authHeaders, loadPosts, loadLikes, onPostCountChange],
+    [currentUserId, threadId, authHeaders, loadPosts, loadVotes, onPostCountChange],
   );
 
   const editPost = useCallback(
@@ -535,32 +485,16 @@ export const ThreadCommentTree = ({
     [authHeaders, editingId, replyingTo, onPostCountChange],
   );
 
-  const toggleLike = useCallback(
-    async (post: ThreadPost) => {
-      if (!currentUserId) return;
-      const prev = likes[post.id] || { count: 0, isLiked: false };
-      try {
-        if (prev.isLiked) {
-          setLikes((current) => ({
-            ...current,
-            [post.id]: { count: Math.max(0, prev.count - 1), isLiked: false },
-          }));
-          const { error } = await api.from("post_likes").delete().eq("post_id", post.id).eq("user_id", currentUserId);
-          if (error) throw error;
-        } else {
-          setLikes((current) => ({
-            ...current,
-            [post.id]: { count: prev.count + 1, isLiked: true },
-          }));
-          const { error } = await api.from("post_likes").insert({ post_id: post.id, user_id: currentUserId });
-          if (error) throw error;
-        }
-      } catch {
-        setLikes((current) => ({ ...current, [post.id]: prev }));
-      }
-    },
-    [currentUserId, likes],
-  );
+  const updateVote = useCallback((id: string, score: number, myVote: -1 | 0 | 1) => {
+    setVotes((prev) => ({
+      ...prev,
+      [id]: {
+        ...(prev[id] ?? { id, vote_score: score, my_vote: myVote }),
+        vote_score: score,
+        my_vote: myVote,
+      },
+    }));
+  }, []);
 
   const tree = useMemo(() => {
     const byParent = new Map<string | null, ThreadPost[]>();
@@ -576,7 +510,7 @@ export const ThreadCommentTree = ({
     const list = [...(tree.get(null) || [])];
     list.sort((a, b) => {
       if (sort === "hot") {
-        const diff = (likes[b.id]?.count ?? 0) - (likes[a.id]?.count ?? 0);
+        const diff = (votes[b.id]?.vote_score ?? 0) - (votes[a.id]?.vote_score ?? 0);
         if (diff !== 0) return diff;
         return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
       }
@@ -585,12 +519,12 @@ export const ThreadCommentTree = ({
       return sort === "newest" ? tb - ta : ta - tb;
     });
     return list;
-  }, [tree, sort, likes]);
+  }, [tree, sort, votes]);
   const ctx: NodeContext = {
     currentUserId,
     currentUsername,
     currentUserColor,
-    likes,
+    votes,
     replyingTo,
     editingId,
     setReplyingTo,
@@ -598,7 +532,7 @@ export const ThreadCommentTree = ({
     addReply,
     editPost,
     deletePost,
-    toggleLike,
+    updateVote,
     onImageClick: (items, index) => {
       setGalleryItems(items);
       setGalleryIndex(index);

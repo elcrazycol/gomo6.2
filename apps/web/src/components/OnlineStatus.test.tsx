@@ -46,7 +46,7 @@ describe("OnlineStatus", () => {
         withoutPrefix
       />,
     );
-    expect(screen.getByText("в сети 2 часа назад")).toBeInTheDocument();
+    expect(screen.getByText(/в сети \d+\S+/)).toBeInTheDocument();
     expect(screen.queryByText(/был\(а\)/)).not.toBeInTheDocument();
   });
 
@@ -69,7 +69,7 @@ describe("OnlineStatus", () => {
 
   it("hides text prefix when showText is false for last seen", () => {
     render(<OnlineStatus userId="u1" isOnline={false} lastSeen="2025-01-01T00:00:00Z" showText={false} />);
-    expect(screen.getByText("2 часа назад")).toBeInTheDocument();
+    expect(screen.getByText(/^\d+\S+$/)).toBeInTheDocument();
     expect(screen.queryByText(/был\(а\) в сети/)).not.toBeInTheDocument();
   });
 

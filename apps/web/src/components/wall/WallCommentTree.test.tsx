@@ -2,12 +2,22 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { toast } from "sonner";
+import { VotesCacheProvider } from "@/contexts/VotesCacheContext";
 import { WallCommentTree } from "./WallCommentTree";
 
-const mockFrom = vi.fn();
+const { mockFrom, mockVotesSet } = vi.hoisted(() => ({
+  mockFrom: vi.fn(),
+  mockVotesSet: vi.fn(),
+}));
 
 vi.mock("@/integrations/api/compat", () => ({
   api: { from: (...args: any[]) => mockFrom(...args) },
+}));
+vi.mock("@/services/votesApi", () => ({
+  votesApi: {
+    set: (...args: any[]) => mockVotesSet(...args),
+    batch: vi.fn(async () => []),
+  },
 }));
 vi.mock("sonner", () => ({
   toast: { error: vi.fn(), success: vi.fn() },
@@ -17,11 +27,14 @@ vi.mock("react-router-dom", () => ({
     <a href={to} className={className} onClick={onClick}>{children}</a>
   ),
 }));
+vi.mock("@/components/ProfileHoverCard", () => ({
+  ProfileHoverCard: ({ children }: any) => <>{children}</>,
+}));
+vi.mock("@/hooks/useProfileCustomization", () => ({
+  useProfileCustomization: () => null,
+}));
 vi.mock("@/components/ProcessedContent", () => ({
   ProcessedContent: ({ content }: any) => <span>{content}</span>,
-}));
-vi.mock("@/components/moderation/ReportTrigger", () => ({
-  ReportTrigger: () => null,
 }));
 
 function chain(value: any, opts: { onInsert?: (row: any) => void; onUpdate?: (row: any) => void; onDelete?: () => void } = {}): any {
@@ -62,6 +75,10 @@ function makeComment(overrides: Record<string, unknown> = {}) {
     is_deleted: false,
     created_at: "2025-01-01T10:00:00Z",
     updated_at: "2025-01-01T10:00:00Z",
+    vote_score: 2,
+    my_vote: 1,
+    upvotes_count: 2,
+    downvotes_count: 0,
     author: { username: "alice", display_name: null, public_id: null, nickname_emoji_id: null, is_anonymous: false, avatar_url: null },
     ...overrides,
   };
@@ -73,6 +90,10 @@ const childComment = makeComment({
   user_id: "user-2",
   parent_id: "c1",
   content: "Ответный комментарий",
+  vote_score: 0,
+  my_vote: 0,
+  upvotes_count: 0,
+  downvotes_count: 0,
   author: { username: "bob", display_name: null, public_id: null, nickname_emoji_id: null, is_anonymous: false, avatar_url: null },
 });
 
@@ -97,12 +118,6 @@ function setup(comments: any[] = [], failLoad = false) {
         onDelete: () => { deleted += 1; },
       });
     }
-    if (table === "profile_wall_comment_likes") {
-      return {
-        insert: vi.fn(() => Promise.resolve({ error: null })),
-        delete: vi.fn(() => ({ eq: () => ({ eq: () => Promise.resolve({ error: null }) }) })),
-      };
-    }
     return chain({ data: [], error: null });
   });
   return { inserted, updated, deleted: () => deleted };
@@ -112,13 +127,15 @@ function renderTree(comments: any[] = [], opts: { currentUserId?: string | null;
   const onCommentCountChange = vi.fn();
   const spies = setup(comments, opts.failLoad);
   render(
-    <WallCommentTree
-      postId="post-1"
-      postUserId={opts.postUserId ?? "wall-owner"}
-      currentUserId={opts.currentUserId === undefined ? "user-1" : opts.currentUserId}
-      currentUsername="alice"
-      onCommentCountChange={onCommentCountChange}
-    />,
+    <VotesCacheProvider>
+      <WallCommentTree
+        postId="post-1"
+        postUserId={opts.postUserId ?? "wall-owner"}
+        currentUserId={opts.currentUserId === undefined ? "user-1" : opts.currentUserId}
+        currentUsername="alice"
+        onCommentCountChange={onCommentCountChange}
+      />
+    </VotesCacheProvider>,
   );
   return { onCommentCountChange, ...spies };
 }
@@ -127,6 +144,7 @@ describe("WallCommentTree", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.spyOn(console, "error").mockImplementation(() => {});
+    mockVotesSet.mockResolvedValue({ vote_score: 1, my_vote: 0, upvotes_count: 1, downvotes_count: 0 });
   });
 
   it("shows the empty state and top-level composer for authenticated users", async () => {
@@ -153,6 +171,16 @@ describe("WallCommentTree", () => {
       expect(screen.getByText("alice")).toBeInTheDocument();
       expect(screen.getByText("bob")).toBeInTheDocument();
     });
+  });
+
+  it("shows embedded upvotes and sends a vote with the wall_comment kind", async () => {
+    const user = userEvent.setup();
+    renderTree([rootComment]);
+    await waitFor(() => expect(screen.getByText("Первый комментарий")).toBeInTheDocument());
+    const score = screen.getByRole("button", { name: "Голоса: за 2, против 0" });
+    expect(score).toHaveTextContent("2");
+    await user.click(screen.getByRole("button", { name: "Убрать голос за" }));
+    await waitFor(() => expect(mockVotesSet).toHaveBeenCalledWith("wall_comment", "c1", 0));
   });
 
   it("submits a top-level comment", async () => {
@@ -183,12 +211,13 @@ describe("WallCommentTree", () => {
     expect(inserted[0]).toMatchObject({ parent_id: "c1", content: "Мой ответ" });
   });
 
-  it("edits an owned comment", async () => {
+  it("edits an owned comment from the three-dots menu", async () => {
     const user = userEvent.setup();
     const { updated } = renderTree([rootComment]);
     await waitFor(() => expect(screen.getByText("Первый комментарий")).toBeInTheDocument());
 
-    await user.click(screen.getByTitle("Редактировать"));
+    await user.click(screen.getByTitle("Действия с комментарием"));
+    await user.click(await screen.findByRole("menuitem", { name: /Редактировать/ }));
     const box = await screen.findByPlaceholderText("Измените комментарий");
     await user.clear(box);
     await user.type(box, "Отредактировано");
@@ -198,7 +227,8 @@ describe("WallCommentTree", () => {
     expect(updated[0]).toMatchObject({ content: "Отредактировано", content_json: null });
   });
 
-  it("does not offer edit/delete for other users' comments", async () => {
+  it("offers only report (not edit/delete) for other users' comments", async () => {
+    const user = userEvent.setup();
     renderTree([
       makeComment({
         id: "other-root",
@@ -208,8 +238,10 @@ describe("WallCommentTree", () => {
       }),
     ]);
     await waitFor(() => expect(screen.getByText("Чужой комментарий")).toBeInTheDocument());
-    expect(screen.queryByTitle("Редактировать")).toBeNull();
-    expect(screen.queryByTitle("Удалить")).toBeNull();
+    await user.click(screen.getByTitle("Действия с комментарием"));
+    expect(await screen.findByRole("menuitem", { name: /Пожаловаться/ })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Редактировать/ })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /Удалить/ })).toBeNull();
   });
 
   it("lets the wall owner delete any comment and keeps the counter", async () => {
@@ -220,7 +252,8 @@ describe("WallCommentTree", () => {
     );
     await waitFor(() => expect(screen.getByText("Первый комментарий")).toBeInTheDocument());
 
-    await user.click(screen.getByTitle("Удалить"));
+    await user.click(screen.getByTitle("Действия с комментарием"));
+    await user.click(await screen.findByRole("menuitem", { name: /Удалить/ }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Комментарий удалён"));
     expect(deleted()).toBe(1);
     expect(onCommentCountChange).not.toHaveBeenCalled();
@@ -242,13 +275,13 @@ describe("WallCommentTree", () => {
     });
   });
 
-  it("collapses and expands replies", async () => {
+  it("collapses and expands replies with the circle control", async () => {
     const user = userEvent.setup();
     renderTree([rootComment, childComment]);
     await waitFor(() => expect(screen.getByText("Ответный комментарий")).toBeInTheDocument());
-    await user.click(screen.getByText("Свернуть"));
-    await waitFor(() => expect(screen.getByText("Показать 1 ответ")).toBeInTheDocument());
-    await user.click(screen.getByText("Показать 1 ответ"));
+    await user.click(screen.getByRole("button", { name: "Свернуть ответы" }));
+    await waitFor(() => expect(screen.queryByText("Ответный комментарий")).not.toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: "Показать ответы (1)" }));
     await waitFor(() => expect(screen.getByText("Ответный комментарий")).toBeInTheDocument());
   });
 

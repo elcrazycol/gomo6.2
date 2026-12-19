@@ -65,6 +65,26 @@ var wallPostVoteTarget = voteTarget{
 	entityType:   "wall_post",
 }
 
+// postCommentVoteTarget votes on thread comments (rows of `posts`).
+var postCommentVoteTarget = voteTarget{
+	kind:         "post",
+	table:        "posts",
+	voteTable:    "post_votes",
+	voteIDColumn: "post_id",
+	ownerQuery:   "SELECT COALESCE(user_id::text, ''), '' FROM posts WHERE id = $1",
+	entityType:   "post",
+}
+
+// wallCommentVoteTarget votes on profile wall comments.
+var wallCommentVoteTarget = voteTarget{
+	kind:         "wall_comment",
+	table:        "profile_wall_post_comments",
+	voteTable:    "profile_wall_comment_votes",
+	voteIDColumn: "comment_id",
+	ownerQuery:   "SELECT COALESCE(c.user_id::text, ''), COALESCE(wp.user_id::text, '') FROM profile_wall_post_comments c JOIN profile_wall_posts wp ON wp.id = c.post_id WHERE c.id = $1",
+	entityType:   "wall_comment",
+}
+
 // SetThreadVote handles PUT /api/v1/threads/:id/vote.
 func (h *RPCHandler) SetThreadVote(c *gin.Context) {
 	h.setContentVote(c, threadVoteTarget)
@@ -73,6 +93,16 @@ func (h *RPCHandler) SetThreadVote(c *gin.Context) {
 // SetWallPostVote handles PUT /api/v1/wall-posts/:id/vote.
 func (h *RPCHandler) SetWallPostVote(c *gin.Context) {
 	h.setContentVote(c, wallPostVoteTarget)
+}
+
+// SetPostVote handles PUT /api/v1/posts/:id/vote (thread comments).
+func (h *RPCHandler) SetPostVote(c *gin.Context) {
+	h.setContentVote(c, postCommentVoteTarget)
+}
+
+// SetWallCommentVote handles PUT /api/v1/wall-comments/:id/vote.
+func (h *RPCHandler) SetWallCommentVote(c *gin.Context) {
+	h.setContentVote(c, wallCommentVoteTarget)
 }
 
 func (h *RPCHandler) setContentVote(c *gin.Context, target voteTarget) {
@@ -184,7 +214,10 @@ func (h *RPCHandler) setContentVote(c *gin.Context, target voteTarget) {
 		h.recomputeStatsFn(h.db, userID)
 	}
 	if !wasUpvote && isUpvote {
-		h.emitUpvoteEffects(target, contentID, authorID, wallOwnerID, userID)
+		h.emitVoteEffects(target, contentID, authorID, wallOwnerID, userID, voteUp)
+	}
+	if prev != voteDown && value == voteDown {
+		h.emitVoteEffects(target, contentID, authorID, wallOwnerID, userID, voteDown)
 	}
 	h.invalidateVoteCache(target, contentID, wallOwnerID)
 
@@ -208,7 +241,7 @@ func (h *RPCHandler) lookupVoteTarget(target voteTarget, contentID string) (auth
 }
 
 func (h *RPCHandler) canViewVoteTarget(target voteTarget, contentID, viewerID, wallOwnerID string) (bool, error) {
-	if target.kind == "wall_post" {
+	if target.kind == "wall_post" || target.kind == "wall_comment" {
 		return privacy.CanViewWall(h.db, viewerID, wallOwnerID)
 	}
 	pred, predArgs := rpcLikesVisibilityPredicate(viewerID, 2)
@@ -216,6 +249,18 @@ func (h *RPCHandler) canViewVoteTarget(target voteTarget, contentID, viewerID, w
 	args = append(args, contentID)
 	args = append(args, predArgs...)
 	var visible bool
+	if target.kind == "post" {
+		err := h.db.QueryRow(`
+			SELECT EXISTS (
+				SELECT 1 FROM posts p
+				LEFT JOIN threads t ON p.thread_id = t.id
+				LEFT JOIN boards b ON t.board_id = b.id
+				LEFT JOIN channels ch ON t.channel_id = ch.id
+				WHERE p.id = $1 AND `+pred+`
+			)
+		`, args...).Scan(&visible)
+		return visible, err
+	}
 	err := h.db.QueryRow(`
 		SELECT EXISTS (
 			SELECT 1 FROM threads t
@@ -227,14 +272,18 @@ func (h *RPCHandler) canViewVoteTarget(target voteTarget, contentID, viewerID, w
 	return visible, err
 }
 
-func (h *RPCHandler) emitUpvoteEffects(target voteTarget, contentID, authorID, wallOwnerID, actorID string) {
+// emitVoteEffects delivers the author-facing side effects of a fresh vote:
+// an up/down notification (the vote direction rides in params.Downvote on the
+// legacy like/wall_post_like types) and, for upvotes only, the like-related
+// achievement events. Downvotes never feed the upvote-based garma ladders.
+func (h *RPCHandler) emitVoteEffects(target voteTarget, contentID, authorID, wallOwnerID, actorID string, value int) {
 	if authorID == "" || authorID == actorID {
 		return
 	}
-	if h.notif != nil {
+	if h.notif != nil && (target.kind == "wall_post" || target.kind == "thread") {
 		actor := ""
 		_ = h.db.QueryRow(`SELECT username FROM users WHERE id = $1`, actorID).Scan(&actor)
-		params := &models.NotificationParams{Actor: actor}
+		params := &models.NotificationParams{Actor: actor, Downvote: value < 0}
 		if target.kind == "wall_post" {
 			_, _ = h.notif.CreateWallNotification(notifications.CreateParams{
 				RecipientID:       authorID,
@@ -254,6 +303,9 @@ func (h *RPCHandler) emitUpvoteEffects(target voteTarget, contentID, authorID, w
 			})
 		}
 	}
+	if value != voteUp {
+		return
+	}
 	achievements.EmitAchievementTarget(h.achEngine, actorID, achievements.EventLikeGiven, target.entityType, contentID)
 	if authorID != "" && authorID != actorID {
 		achievements.EmitAchievementTarget(h.achEngine, authorID, achievements.EventLikeReceived, target.entityType, contentID)
@@ -264,9 +316,15 @@ func (h *RPCHandler) invalidateVoteCache(target voteTarget, contentID, wallOwner
 	if h.redis == nil {
 		return
 	}
-	if target.kind == "wall_post" {
+	switch target.kind {
+	case "wall_post":
 		cache.InvalidateCacheForWallPostOfUser(h.redis, contentID, wallOwnerID)
-	} else {
+	case "wall_comment":
+		cache.InvalidateByPattern(h.redis, "data:/api/v1/profile_wall_post_comments*")
+		cache.InvalidateByPattern(h.redis, "data:/api/v1/profile_wall_posts*")
+	case "post":
+		cache.InvalidateByPattern(h.redis, "data:/api/v1/posts*")
+	default:
 		cache.InvalidateCacheForThreadLike(h.redis, contentID)
 	}
 	cache.InvalidateCacheForFeed(h.redis)
@@ -416,6 +474,154 @@ func (h *RPCHandler) GetWallPostVotesBatch(c *gin.Context) {
 			result = append(result, item)
 		} else {
 			result = append(result, wallPostVoteBatchItem{PostID: id})
+		}
+	}
+	c.JSON(http.StatusOK, models.SuccessResponse(result))
+}
+
+type postVoteBatchItem struct {
+	PostID         string `json:"post_id"`
+	VoteScore      int    `json:"vote_score"`
+	MyVote         int    `json:"my_vote"`
+	UpvotesCount   int    `json:"upvotes_count"`
+	DownvotesCount int    `json:"downvotes_count"`
+}
+
+type wallCommentVoteBatchItem struct {
+	CommentID      string `json:"comment_id"`
+	VoteScore      int    `json:"vote_score"`
+	MyVote         int    `json:"my_vote"`
+	UpvotesCount   int    `json:"upvotes_count"`
+	DownvotesCount int    `json:"downvotes_count"`
+}
+
+// GetPostVotesBatch returns score + viewer vote for up to 50 thread comments.
+// GET /api/rpc/get_post_votes_batch?post_ids=uuid1,uuid2,...
+func (h *RPCHandler) GetPostVotesBatch(c *gin.Context) {
+	postIDs := parseVoteBatchIDs(c.Query("post_ids"))
+	if len(postIDs) == 0 {
+		c.JSON(http.StatusOK, models.SuccessResponse([]postVoteBatchItem{}))
+		return
+	}
+
+	viewerID := rpcLikesViewerID(c)
+	placeholders := make([]string, len(postIDs))
+	args := make([]interface{}, 0, len(postIDs)+3)
+	for i, id := range postIDs {
+		placeholders[i] = "$" + strconv.Itoa(i+1)
+		args = append(args, id)
+	}
+	ph := strings.Join(placeholders, ",")
+	pred, predArgs := rpcLikesVisibilityPredicate(viewerID, len(postIDs)+1)
+	args = append(args, predArgs...)
+	viewerParam := "$" + strconv.Itoa(len(args)+1)
+	args = append(args, viewerID)
+
+	rows, err := h.db.Query(`
+		SELECT p.id::text,
+		       (COALESCE(p.upvotes_count, 0) - COALESCE(p.downvotes_count, 0))::int,
+		       COALESCE(p.upvotes_count, 0),
+		       COALESCE(p.downvotes_count, 0),
+		       COALESCE(pv.value, 0)::int
+		FROM posts p
+		LEFT JOIN threads t ON p.thread_id = t.id
+		LEFT JOIN boards b ON t.board_id = b.id
+		LEFT JOIN channels ch ON t.channel_id = ch.id
+		LEFT JOIN post_votes pv
+		       ON pv.post_id = p.id AND pv.user_id = NULLIF(`+viewerParam+`, '')::uuid
+		WHERE p.id IN (`+ph+`) AND `+pred+`
+	`, args...)
+	if err != nil {
+		httpx.ServerError(c, "post votes batch failed", err)
+		return
+	}
+	defer rows.Close()
+
+	found := make(map[string]postVoteBatchItem, len(postIDs))
+	for rows.Next() {
+		var item postVoteBatchItem
+		if err := rows.Scan(&item.PostID, &item.VoteScore, &item.UpvotesCount, &item.DownvotesCount, &item.MyVote); err != nil {
+			continue
+		}
+		found[item.PostID] = item
+	}
+	if err := rows.Err(); err != nil {
+		httpx.ServerError(c, "post votes batch read failed", err)
+		return
+	}
+
+	result := make([]postVoteBatchItem, 0, len(postIDs))
+	for _, id := range postIDs {
+		if item, ok := found[id]; ok {
+			result = append(result, item)
+		} else {
+			result = append(result, postVoteBatchItem{PostID: id})
+		}
+	}
+	c.JSON(http.StatusOK, models.SuccessResponse(result))
+}
+
+// GetWallCommentVotesBatch returns score + viewer vote for up to 50 wall
+// comments. GET /api/rpc/get_wall_comment_votes_batch?comment_ids=uuid1,...
+func (h *RPCHandler) GetWallCommentVotesBatch(c *gin.Context) {
+	commentIDs := parseVoteBatchIDs(c.Query("comment_ids"))
+	if len(commentIDs) == 0 {
+		c.JSON(http.StatusOK, models.SuccessResponse([]wallCommentVoteBatchItem{}))
+		return
+	}
+
+	viewerID := rpcLikesViewerID(c)
+	placeholders := make([]string, len(commentIDs))
+	args := make([]interface{}, 0, len(commentIDs)+1)
+	for i, id := range commentIDs {
+		placeholders[i] = "$" + strconv.Itoa(i+1)
+		args = append(args, id)
+	}
+	ph := strings.Join(placeholders, ",")
+	viewerParam := "$" + strconv.Itoa(len(commentIDs)+1)
+	args = append(args, viewerID)
+	viewerSQL := "NULLIF(" + viewerParam + ", '')::uuid"
+
+	rows, err := h.db.Query(`
+		SELECT c.id::text,
+		       (COALESCE(c.upvotes_count, 0) - COALESCE(c.downvotes_count, 0))::int,
+		       COALESCE(c.upvotes_count, 0),
+		       COALESCE(c.downvotes_count, 0),
+		       COALESCE(cv.value, 0)::int
+		FROM profile_wall_post_comments c
+		JOIN profile_wall_posts wp ON wp.id = c.post_id
+		LEFT JOIN privacy_settings ps ON ps.user_id = wp.user_id
+		LEFT JOIN profile_wall_comment_votes cv
+		       ON cv.comment_id = c.id AND cv.user_id = `+viewerSQL+`
+		WHERE c.id IN (`+ph+`)
+		  AND NOT COALESCE(c.is_deleted, false)
+		  AND `+privacy.WallVisibilityClause("wp.user_id", "ps", viewerSQL)+`
+	`, args...)
+	if err != nil {
+		httpx.ServerError(c, "wall comment votes batch failed", err)
+		return
+	}
+	defer rows.Close()
+
+	found := make(map[string]wallCommentVoteBatchItem, len(commentIDs))
+	for rows.Next() {
+		var item wallCommentVoteBatchItem
+		if err := rows.Scan(&item.CommentID, &item.VoteScore, &item.UpvotesCount, &item.DownvotesCount, &item.MyVote); err != nil {
+			continue
+		}
+		found[item.CommentID] = item
+	}
+	if err := rows.Err(); err != nil {
+		httpx.ServerError(c, "wall comment votes batch read failed", err)
+		return
+	}
+
+	result := make([]wallCommentVoteBatchItem, 0, len(commentIDs))
+	for _, id := range commentIDs {
+		if item, ok := found[id]; ok {
+			result = append(result, item)
+		} else {
+			result = append(result, wallCommentVoteBatchItem{CommentID: id})
 		}
 	}
 	c.JSON(http.StatusOK, models.SuccessResponse(result))

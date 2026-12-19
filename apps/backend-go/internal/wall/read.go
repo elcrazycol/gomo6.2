@@ -70,7 +70,11 @@ const wallPostCountsSQL = `
 // embedded, so the comment tree needs no per-comment requests.
 const wallCommentCountsSQL = `
        (SELECT COUNT(*) FROM profile_wall_comment_likes cl WHERE cl.comment_id = c.id) AS likes_count,
-       EXISTS(SELECT 1 FROM profile_wall_comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = {viewer}) AS liked_by_viewer,`
+       EXISTS(SELECT 1 FROM profile_wall_comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = {viewer}) AS liked_by_viewer,
+       (COALESCE(c.upvotes_count, 0) - COALESCE(c.downvotes_count, 0))::bigint AS vote_score,
+       COALESCE(c.upvotes_count, 0)::bigint AS upvotes_count,
+       COALESCE(c.downvotes_count, 0)::bigint AS downvotes_count,
+       COALESCE((SELECT v.value FROM profile_wall_comment_votes v WHERE v.comment_id = c.id AND v.user_id = {viewer}), 0)::smallint AS my_vote,`
 
 // wallPostListBaseQuery — SELECT skeleton shared by the legacy single-query
 // path and the keyset pages. The {viewer} placeholder is substituted by

@@ -1,3 +1,4 @@
+import { GlobalScrollbar } from "@/components/GlobalScrollbar";
 import { useEffect, useRef, lazy, type ComponentType } from "react";
 import { Toaster as Sonner, toast } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -125,6 +126,7 @@ const GomoSubSettings = lazyWithRetry(() => import("./pages/GomoSubSettings"));
 const GomoSubJoin = lazyWithRetry(() => import("./pages/GomoSubJoin"));
 const SearchResults = lazyWithRetry(() => import("./pages/SearchResults"));
 const Stats = lazyWithRetry(() => import("./pages/Stats"));
+const Votes = lazyWithRetry(() => import("./pages/Votes"));
 const Wallet = lazyWithRetry(() => import("./pages/Wallet"));
 const Notify = lazyWithRetry(() => import("./pages/Notify"));
 const NotificationLikes = lazyWithRetry(() => import("./pages/NotificationLikes"));
@@ -243,6 +245,7 @@ const App = () => {
             <EmojiDataProvider>
               <TooltipProvider>
                 <Sonner />
+                <GlobalScrollbar />
                 <BrowserRouter>
                   <ThemeSync />
                   <QuestUnlockOverlay />
@@ -443,6 +446,7 @@ function AppRoutes() {
           <Route path="settings/:section" element={<AuthGuard><LazyPage component={Settings} /></AuthGuard>} />
           <Route path="settings" element={<AuthGuard><LazyPage component={Settings} /></AuthGuard>} />
           <Route path="stats" element={<AuthGuard><LazyPage component={Stats} /></AuthGuard>} />
+          <Route path="votes/:kind/:id" element={<LazyPage component={Votes} />} />
           <Route path="wallet" element={<AuthGuard><LazyPage component={Wallet} /></AuthGuard>} />
           <Route path="notify" element={<AuthGuard><LazyPage component={Notify} /></AuthGuard>} />
           <Route path="notify/wall-likes/:notificationId" element={<AuthGuard><LazyPage component={NotificationLikes} /></AuthGuard>} />

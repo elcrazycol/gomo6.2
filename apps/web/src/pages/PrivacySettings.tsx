@@ -120,7 +120,7 @@ const FIELDS: FieldDef[] = [
 
 const GROUPS: Group[] = ["profile", "content", "presence", "interactions", "search"];
 
-const STAT_KEYS = ["garma", "posts", "threads", "postLikes", "threadLikes", "replies", "time"] as const;
+const STAT_KEYS = ["garma", "posts", "comments", "likes", "time"] as const;
 
 type Copy = Record<string, string>;
 
@@ -163,12 +163,10 @@ const COPY = {
     detailed_stats: "Подробная статистика",
     detailed_stats_hint: "Графики и разбивка по метрикам.",
     stats_metrics: "Метрики",
-    stat_garma: "Гамма",
-    stat_posts: "Записи",
-    stat_threads: "Треды",
-    stat_postLikes: "Лайки постов",
-    stat_threadLikes: "Лайки тредов",
-    stat_replies: "Ответы",
+    stat_garma: "Гарма",
+    stat_posts: "Посты",
+    stat_comments: "Комментарии",
+    stat_likes: "Апвоуты",
     stat_time: "Время на сайте",
 
     profile_visibility: "Страница профиля",
@@ -191,7 +189,7 @@ const COPY = {
     bio_visibility_hint: "Био и оформленное описание.",
     counters_visibility: "Счётчики",
     counters_visibility_question: "Кто видит счётчики",
-    counters_visibility_hint: "Посты, треды, лайки, просмотры, гамма.",
+    counters_visibility_hint: "Посты, треды, лайки, просмотры, гамма, подписчики, подписки, друзья.",
     join_date_visibility: "Дата регистрации",
     join_date_visibility_question: "Кто видит дату регистрации",
     join_date_visibility_hint: "Когда создан аккаунт.",
@@ -293,10 +291,8 @@ const COPY = {
     stats_metrics: "Metrics",
     stat_garma: "Garma",
     stat_posts: "Posts",
-    stat_threads: "Threads",
-    stat_postLikes: "Post likes",
-    stat_threadLikes: "Thread likes",
-    stat_replies: "Replies",
+    stat_comments: "Comments",
+    stat_likes: "Upvotes",
     stat_time: "Time on site",
 
     profile_visibility: "Profile page",
@@ -319,7 +315,7 @@ const COPY = {
     bio_visibility_hint: "Bio and rich description.",
     counters_visibility: "Counters",
     counters_visibility_question: "Who can see my counters",
-    counters_visibility_hint: "Posts, threads, likes, views, garma.",
+    counters_visibility_hint: "Posts, threads, likes, views, garma, subscribers, subscriptions, friends.",
     join_date_visibility: "Join date",
     join_date_visibility_question: "Who can see my join date",
     join_date_visibility_hint: "When the account was created.",
@@ -564,7 +560,15 @@ export default function PrivacySettings() {
       const resp = await apiClient.request<PrivacyResponse>("/api/v1/privacy/settings");
       const payload = unwrapPrivacy(resp.data as PrivacyResponse | PrivacyResponse[] | null);
       if (!payload) throw new Error("empty response");
-      setDraft(payload.settings);
+      const rawMetrics = payload.settings.stats_metrics || {};
+      const normalizedMetrics: Record<string, boolean> = {
+        garma: Boolean(rawMetrics.garma),
+        posts: Boolean(rawMetrics.posts),
+        comments: Boolean(rawMetrics.comments ?? rawMetrics.replies),
+        likes: Boolean(rawMetrics.likes ?? rawMetrics.postLikes ?? rawMetrics.threadLikes),
+        time: Boolean(rawMetrics.time),
+      };
+      setDraft({ ...payload.settings, stats_metrics: normalizedMetrics });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not load privacy settings");
     } finally {
@@ -668,7 +672,15 @@ export default function PrivacySettings() {
       });
       const payload = unwrapPrivacy(resp.data as PrivacyResponse | PrivacyResponse[] | null);
       if (!payload) throw new Error("empty response");
-      setDraft(payload.settings);
+      const rawMetrics = payload.settings.stats_metrics || {};
+      const normalizedMetrics: Record<string, boolean> = {
+        garma: Boolean(rawMetrics.garma),
+        posts: Boolean(rawMetrics.posts),
+        comments: Boolean(rawMetrics.comments ?? rawMetrics.replies),
+        likes: Boolean(rawMetrics.likes ?? rawMetrics.postLikes ?? rawMetrics.threadLikes),
+        time: Boolean(rawMetrics.time),
+      };
+      setDraft({ ...payload.settings, stats_metrics: normalizedMetrics });
       // Privacy is baked into every profile row, feed author and hover card the
       // client already holds. Clear them before leaving the screen, otherwise
       // the next page paints the old avatars/flags for up to a cache TTL.

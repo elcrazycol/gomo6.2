@@ -221,29 +221,29 @@ func autoGrantQuery(r AutoRule) (string, []interface{}) {
 	}
 	if r.MinLikesGiven > 0 {
 		p := next(r.MinLikesGiven)
-		conds = append(conds, `((SELECT COUNT(*) FROM post_likes pl
-   WHERE pl.user_id = u.id AND pl.created_at >= $2 AND pl.created_at <= $3)
-  + (SELECT COUNT(*) FROM thread_votes tl
+		conds = append(conds, `((SELECT COUNT(*) FROM thread_votes tl
    WHERE tl.user_id = u.id AND tl.value = 1 AND tl.created_at >= $2 AND tl.created_at <= $3)
   + (SELECT COUNT(*) FROM profile_wall_post_votes wl
    WHERE wl.user_id = u.id AND wl.value = 1 AND wl.created_at >= $2 AND wl.created_at <= $3)
-  + (SELECT COUNT(*) FROM profile_wall_comment_likes cl
-   WHERE cl.user_id = u.id AND cl.created_at >= $2 AND cl.created_at <= $3)) >= `+p)
+  + (SELECT COUNT(*) FROM post_votes pv
+   WHERE pv.user_id = u.id AND pv.value = 1 AND pv.created_at >= $2 AND pv.created_at <= $3)
+  + (SELECT COUNT(*) FROM profile_wall_comment_votes cv
+   WHERE cv.user_id = u.id AND cv.value = 1 AND cv.created_at >= $2 AND cv.created_at <= $3)) >= `+p)
 	}
 	if r.MinLikesReceived > 0 {
 		p := next(r.MinLikesReceived)
-		conds = append(conds, `((SELECT COUNT(*) FROM post_likes pl
-   JOIN posts po ON po.id = pl.post_id
-   WHERE po.user_id = u.id AND pl.created_at >= $2 AND pl.created_at <= $3)
-  + (SELECT COUNT(*) FROM thread_votes tl
+		conds = append(conds, `((SELECT COUNT(*) FROM thread_votes tl
    JOIN threads th ON th.id = tl.thread_id
    WHERE th.user_id = u.id AND tl.value = 1 AND tl.created_at >= $2 AND tl.created_at <= $3)
   + (SELECT COUNT(*) FROM profile_wall_post_votes wl
    JOIN profile_wall_posts wp ON wp.id = wl.post_id
    WHERE wp.author_id = u.id AND wl.value = 1 AND wl.created_at >= $2 AND wl.created_at <= $3)
-  + (SELECT COUNT(*) FROM profile_wall_comment_likes cl
-   JOIN profile_wall_post_comments wc ON wc.id = cl.comment_id
-   WHERE wc.user_id = u.id AND cl.created_at >= $2 AND cl.created_at <= $3)) >= `+p)
+  + (SELECT COUNT(*) FROM post_votes pv
+   JOIN posts po ON po.id = pv.post_id
+   WHERE po.user_id = u.id AND pv.value = 1 AND pv.created_at >= $2 AND pv.created_at <= $3)
+  + (SELECT COUNT(*) FROM profile_wall_comment_votes cv
+   JOIN profile_wall_post_comments wc ON wc.id = cv.comment_id
+   WHERE wc.user_id = u.id AND cv.value = 1 AND cv.created_at >= $2 AND cv.created_at <= $3)) >= `+p)
 	}
 	if r.MinActiveDays > 0 {
 		p := next(r.MinActiveDays)

@@ -969,7 +969,7 @@ describe("ProfileWall", () => {
     // there (but no pin/edit/delete management items).
     await userEvent.click(screen.getByTitle("Меню поста"));
     await waitFor(() => {
-      expect(screen.getByTitle("Пожаловаться")).toBeInTheDocument();
+      expect(screen.getByTitle("Пожаловаться на запись")).toBeInTheDocument();
     });
     expect(screen.queryByTitle("Закрепить пост")).not.toBeInTheDocument();
     expect(screen.queryByTitle("Редактировать")).not.toBeInTheDocument();
@@ -1902,8 +1902,8 @@ describe("ProfileWall", () => {
       expect(screen.getByText("Delete this")).toBeInTheDocument();
     });
 
-    const deleteCommentButton = screen.getByTitle("Удалить");
-    await userEvent.click(deleteCommentButton);
+    await userEvent.click(screen.getByTitle("Действия с комментарием"));
+    await userEvent.click(await screen.findByRole("menuitem", { name: /Удалить/ }));
 
     await waitFor(() => {
       expect(toast.success).toHaveBeenCalledWith("Комментарий удалён");

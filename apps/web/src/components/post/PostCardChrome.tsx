@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { Link } from "react-router-dom";
-import { formatDistanceToNow } from "date-fns";
+import { Eye } from "lucide-react";
 
 import { Card, CardContent } from "@/components/ui/card";
 import { UserAvatar } from "@/components/UserAvatar";
@@ -298,7 +298,7 @@ export const PostCardHeader = ({
       </time>
     ) : (
       <span className={cn("shrink-0 text-xs text-muted-foreground/80", timeClass)}>
-        {formatDistanceToNow(date, { locale: dateLocale, addSuffix: true })}
+        {formatShortRelativeTime(date, i18n.language)}
       </span>
     );
 
@@ -331,9 +331,10 @@ export const PostCardHeader = ({
             {viewsCount != null && (
               <span
                 title={`${viewsCount} просмотров`}
-                className="shrink-0 text-[10px] font-medium tabular-nums text-muted-foreground/45"
+                className="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium tabular-nums text-muted-foreground/45"
               >
-                {viewsCount}v
+                {viewsCount}
+                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
               </span>
             )}
           </span>

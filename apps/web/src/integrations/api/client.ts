@@ -40,6 +40,7 @@ export type Notification = components['schemas']['Notification'] & {
     badge_image_url?: string;
     perks?: Record<string, unknown>;
     badge_auto?: boolean;
+    downvote?: boolean;
   };
 };
 export type AuthResponse = components['schemas']['AuthResponse'];

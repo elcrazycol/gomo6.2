@@ -82,7 +82,7 @@ export const PostActionsMenu = ({
             className={cn(
               subtle
                 ? "h-6 w-6 shrink-0 rounded-md p-0 text-foreground/20 hover:bg-transparent hover:text-foreground/55 active:bg-transparent data-[state=open]:bg-transparent"
-                : "h-9 w-9 rounded-full",
+                : "h-9 w-9 rounded-full bg-transparent p-0 text-foreground/70 hover:bg-transparent hover:text-foreground active:bg-transparent data-[state=open]:bg-transparent",
               "outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0",
               triggerClassName,
             )}
@@ -102,22 +102,22 @@ export const PostActionsMenu = ({
               }
               title={blockedByMe ? "Разблокировать" : "Заблокировать"}
             >
-              {blockedByMe ? <ShieldCheck className="h-4 w-4" /> : <Ban className="h-4 w-4" />}
+              {blockedByMe ? <ShieldCheck className="mr-3 h-4 w-4" /> : <Ban className="mr-3 h-4 w-4" />}
               {blockedByMe ? "Разблокировать" : "Заблокировать"}
             </DropdownMenuItem>
           )}
           {children}
+          {(children || onToggleBlock) && (onNotInterested || canReport) && <DropdownMenuSeparator />}
           {onNotInterested && (
             <DropdownMenuItem
               onClick={onNotInterested}
               className="text-muted-foreground focus:bg-muted/60 focus:text-foreground"
               title="Не интересно"
             >
-              <EyeOff className="h-4 w-4" />
+              <EyeOff className="mr-3 h-4 w-4" />
               Не интересно
             </DropdownMenuItem>
           )}
-          {(children || onToggleBlock || onNotInterested) && canReport && <DropdownMenuSeparator />}
           {canReport &&
             (alreadyReported ? (
               <DropdownMenuItem
@@ -125,7 +125,7 @@ export const PostActionsMenu = ({
                 className="text-muted-foreground"
                 title="Вы уже пожаловались"
               >
-                <BadgeCheck className="h-4 w-4 text-green-600" />
+                <BadgeCheck className="mr-3 h-4 w-4 text-green-600" />
                 Вы уже пожаловались
               </DropdownMenuItem>
             ) : (
@@ -134,7 +134,7 @@ export const PostActionsMenu = ({
                 className="text-orange-600 focus:bg-orange-500/15 focus:text-orange-600"
                 title={reportLabel}
               >
-                <Flag className="h-4 w-4" />
+                <Flag className="mr-3 h-4 w-4" />
                 {reportLabel}
               </DropdownMenuItem>
             ))}

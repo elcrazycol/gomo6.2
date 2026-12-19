@@ -650,11 +650,14 @@ var genericTables = []TableMeta{
 		Name:         "thread_subscriptions",
 		ReadAccess:   ProtectedRead,
 		ReadWildcard: true,
+		Writes:       fullWrites(),
+		WriteGroup:   GenericWrite,
 		// user_id is forced to the caller by OwnSingle.
 		WritableColumns: map[string]bool{"thread_id": true},
 		UserScopedRead:  true,
 		PostOwner:       OwnSingle,
 		WriteOwner:      OwnSingle,
+		InvalidateCache: invalidateThreadSubscriptionsCache,
 	},
 	{
 		Name:         "user_achievements",

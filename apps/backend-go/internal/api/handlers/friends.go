@@ -330,9 +330,7 @@ func (h *FriendsHandler) GetFollowStatus(c *gin.Context) {
 // @Router       /follows/followers [get]
 // @Security     BearerAuth
 func (h *FriendsHandler) GetFollowers(c *gin.Context) {
-	targetUserID, hidden, ok := h.socialListTarget(c, func(cfg privacy.Config) privacy.Audience {
-		return cfg.SubscribersVisibility
-	})
+	targetUserID, hidden, ok := h.socialListTarget(c)
 	if !ok {
 		return
 	}
@@ -373,9 +371,7 @@ func (h *FriendsHandler) GetFollowers(c *gin.Context) {
 // @Router       /follows/following [get]
 // @Security     BearerAuth
 func (h *FriendsHandler) GetFollowing(c *gin.Context) {
-	targetUserID, hidden, ok := h.socialListTarget(c, func(cfg privacy.Config) privacy.Audience {
-		return cfg.SubscriptionsVisibility
-	})
+	targetUserID, hidden, ok := h.socialListTarget(c)
 	if !ok {
 		return
 	}
@@ -407,10 +403,12 @@ func (h *FriendsHandler) GetFollowing(c *gin.Context) {
 }
 
 // socialListTarget resolves the user whose social list is requested (the caller
-// by default), enforcing blocks and the requested v2 audience. Returns
-// (target, hidden, ok): hidden=true means the list must be returned empty;
-// ok=false means a response was already written.
-func (h *FriendsHandler) socialListTarget(c *gin.Context, pick func(privacy.Config) privacy.Audience) (string, bool, bool) {
+// by default), enforcing blocks and the «Кто видит счётчики» audience. The
+// social counters/list controls share the counters audience — there is no
+// separate UI for list visibility, so the counters setting is the single gate.
+// Returns (target, hidden, ok): hidden=true means the list must be returned
+// empty; ok=false means a response was already written.
+func (h *FriendsHandler) socialListTarget(c *gin.Context) (string, bool, bool) {
 	viewerID := httpx.AuthenticatedUserID(c)
 
 	targetUserID := c.Query("user_id")
@@ -430,7 +428,9 @@ func (h *FriendsHandler) socialListTarget(c *gin.Context, pick func(privacy.Conf
 		return targetUserID, true, true
 	}
 
-	allowed, err := privacy.CanViewAudience(h.db, viewerID, targetUserID, pick)
+	allowed, err := privacy.CanViewAudience(h.db, viewerID, targetUserID, func(cfg privacy.Config) privacy.Audience {
+		return cfg.CountersVisibility
+	})
 	if err != nil {
 		httpx.ServerError(c, "handler error", err)
 		return "", false, false
@@ -497,9 +497,9 @@ func (h *FriendsHandler) querySubscriptionUsers(c *gin.Context, query, targetUse
 }
 
 // GetSocialCounts returns followers/following/friends counts for a profile,
-// each gated independently by the owner's privacy audiences. A hidden list is
-// returned as null (not zero) so the UI never claims "0 followers" when the
-// list is actually private.
+// gated by the owner's «Кто видит счётчики» audience (the same setting that
+// controls the visible profile counters). A hidden value is null (not zero) so
+// the UI never claims "0 followers" when the counters are private.
 func (h *FriendsHandler) GetSocialCounts(c *gin.Context) {
 	viewerID := httpx.AuthenticatedUserID(c)
 
@@ -521,64 +521,35 @@ func (h *FriendsHandler) GetSocialCounts(c *gin.Context) {
 		return
 	}
 
-	cfg, err := privacy.GetUserVisibilityConfig(h.db, targetUserID)
+	visible, err := privacy.CanViewAudience(h.db, viewerID, targetUserID, func(cfg privacy.Config) privacy.Audience {
+		return cfg.CountersVisibility
+	})
 	if err != nil {
 		httpx.ServerError(c, "load social counts visibility", err)
 		return
 	}
-
-	isOwner := viewerID != "" && viewerID == targetUserID
-	needsFriend := !isOwner && viewerID != "" &&
-		(cfg.SubscribersVisibility == privacy.AudienceFriends ||
-			cfg.SubscriptionsVisibility == privacy.AudienceFriends ||
-			cfg.FriendsVisibility == privacy.AudienceFriends)
-	isFriend := false
-	if needsFriend {
-		isFriend, err = privacy.IsMutualFriend(h.db, viewerID, targetUserID)
-		if err != nil {
-			httpx.ServerError(c, "check social counts visibility", err)
-			return
-		}
-	}
-	allowed := func(a privacy.Audience) bool {
-		if isOwner {
-			return true
-		}
-		switch a {
-		case privacy.AudienceEveryone, "":
-			return true
-		case privacy.AudienceFriends:
-			return viewerID != "" && isFriend
-		default:
-			return false
-		}
+	if !visible {
+		c.JSON(http.StatusOK, models.SuccessResponse(hiddenAll))
+		return
 	}
 
 	var counts models.SocialCounts
-	if allowed(cfg.SubscribersVisibility) {
-		var n int
-		if err := h.db.QueryRow(`SELECT COUNT(*) FROM subscriptions WHERE target_id = $1`, targetUserID).Scan(&n); err != nil {
-			httpx.ServerError(c, "count followers", err)
-			return
-		}
-		counts.Subscribers = &n
+	var subscribers, subscriptions, friends int
+	if err := h.db.QueryRow(`SELECT COUNT(*) FROM subscriptions WHERE target_id = $1`, targetUserID).Scan(&subscribers); err != nil {
+		httpx.ServerError(c, "count followers", err)
+		return
 	}
-	if allowed(cfg.SubscriptionsVisibility) {
-		var n int
-		if err := h.db.QueryRow(`SELECT COUNT(*) FROM subscriptions WHERE subscriber_id = $1`, targetUserID).Scan(&n); err != nil {
-			httpx.ServerError(c, "count following", err)
-			return
-		}
-		counts.Subscriptions = &n
+	if err := h.db.QueryRow(`SELECT COUNT(*) FROM subscriptions WHERE subscriber_id = $1`, targetUserID).Scan(&subscriptions); err != nil {
+		httpx.ServerError(c, "count following", err)
+		return
 	}
-	if allowed(cfg.FriendsVisibility) {
-		var n int
-		if err := h.db.QueryRow(`SELECT COUNT(*) FROM friendships WHERE user1_id = $1 OR user2_id = $1`, targetUserID).Scan(&n); err != nil {
-			httpx.ServerError(c, "count friends", err)
-			return
-		}
-		counts.Friends = &n
+	if err := h.db.QueryRow(`SELECT COUNT(*) FROM friendships WHERE user1_id = $1 OR user2_id = $1`, targetUserID).Scan(&friends); err != nil {
+		httpx.ServerError(c, "count friends", err)
+		return
 	}
+	counts.Subscribers = &subscribers
+	counts.Subscriptions = &subscriptions
+	counts.Friends = &friends
 
 	c.JSON(http.StatusOK, models.SuccessResponse(counts))
 }
@@ -595,9 +566,7 @@ func (h *FriendsHandler) GetSocialCounts(c *gin.Context) {
 // @Router       /friends [get]
 // @Security     BearerAuth
 func (h *FriendsHandler) GetFriends(c *gin.Context) {
-	targetUserID, hidden, ok := h.socialListTarget(c, func(cfg privacy.Config) privacy.Audience {
-		return cfg.FriendsVisibility
-	})
+	targetUserID, hidden, ok := h.socialListTarget(c)
 	if !ok {
 		return
 	}

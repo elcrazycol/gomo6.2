@@ -29,6 +29,7 @@ vi.mock("@/components/NicknameEmoji", () => ({ NicknameEmoji: () => null }));
 vi.mock("@/components/OnlineStatus", () => ({ OnlineStatus: () => null }));
 vi.mock("@/components/UserAvatar", () => ({ UserAvatar: () => null }));
 vi.mock("@/components/AvatarUploadProgress", () => ({ AvatarUploadProgress: () => null }));
+vi.mock("@/components/emoji/EmojiPanel", () => ({ EmojiPanel: ({ children }: { children?: React.ReactNode }) => <>{children}</> }));
 
 const baseProfile: Profile = {
   id: "u1",

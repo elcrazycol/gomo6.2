@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -252,43 +253,28 @@ DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`, userID, key, value)
 	}
 }
 
-// applyLevelExact writes the level exactly as computed (recompute / derived
-// path): it may go down or disappear when rules change.
+// applyLevelExact reconciles an unlocked milestone with live progress.
+//
+// Milestone levels are permanent high-water marks: live values such as the
+// current visit streak can fall back to zero, and catalog recomputes can
+// produce a smaller value, but an already-earned level must never be deleted
+// or demoted. Otherwise the next climb re-crosses the same threshold and
+// writes the same "Новая веха" notification again on every cycle.
+//
+// The unlock itself is a single atomic conditional upsert: concurrent events
+// for the same user/group serialize on the row, and only the transaction that
+// actually raises current_level gets a row back (whereupon the caller notifies
+// once). A skipped update falls through to a progress high-water update.
 func (e *Engine) applyLevelExact(ctx context.Context, userID string, g *Group, newLevel, progress int) bool {
-	currentLevel := e.currentLevel(ctx, userID, g.Key)
-	if newLevel == 0 {
-		if currentLevel > 0 {
-			e.deleteRow(ctx, userID, g.Key)
-		}
+	if newLevel <= 0 {
 		return false
 	}
+	var unlockedLevel int
 	// The row MUST be durably written before anyone is told about the
 	// unlock: the toast, the bell and the achievements page all read it
 	// back. A swallowed upsert error with an unconditional notify produced
 	// the "toast says earned but the page shows nothing" ghost.
-	if err := e.upsertExact(ctx, userID, g, newLevel, progress); err != nil {
-		return false
-	}
-	if newLevel > currentLevel {
-		e.onLevelUp(ctx, userID, g, currentLevel, newLevel)
-		return true
-	}
-	return false
-}
-
-func (e *Engine) currentLevel(ctx context.Context, userID, key string) int {
-	var level int
-	err := e.db.QueryRowContext(ctx,
-		"SELECT COALESCE(current_level, 0) FROM user_achievements WHERE user_id = $1 AND achievement_id = $2",
-		userID, GroupID(key)).Scan(&level)
-	if err != nil {
-		return 0
-	}
-	return level
-}
-
-func (e *Engine) upsertExact(ctx context.Context, userID string, g *Group, newLevel, progress int) error {
-	_, err := e.db.ExecContext(ctx, `
+	err := e.db.QueryRowContext(ctx, `
 INSERT INTO user_achievements (user_id, achievement_id, current_level, progress_current, unlocked_at, rule_hash)
 VALUES ($1, $2, $3, $4, NOW(), $5)
 ON CONFLICT (user_id, achievement_id)
@@ -296,21 +282,30 @@ DO UPDATE SET
 	current_level = EXCLUDED.current_level,
 	progress_current = EXCLUDED.progress_current,
 	unlocked_at = COALESCE(user_achievements.unlocked_at, NOW()),
-	rule_hash = EXCLUDED.rule_hash`,
-		userID, GroupID(g.Key), newLevel, progress, e.ruleHash(g))
+	rule_hash = EXCLUDED.rule_hash
+WHERE user_achievements.current_level < EXCLUDED.current_level
+RETURNING current_level`,
+		userID, GroupID(g.Key), newLevel, progress, e.ruleHash(g)).Scan(&unlockedLevel)
+	if errors.Is(err, sql.ErrNoRows) {
+		// Already unlocked at this level or higher: advance the stored
+		// progress only if this reading is a new high-water mark.
+		if _, uerr := e.db.ExecContext(ctx, `
+UPDATE user_achievements
+SET progress_current = GREATEST(COALESCE(progress_current, 0), $3),
+    rule_hash = $4
+WHERE user_id = $1 AND achievement_id = $2
+  AND GREATEST(COALESCE(progress_current, 0), $3) > COALESCE(progress_current, 0)`,
+			userID, GroupID(g.Key), progress, e.ruleHash(g)); uerr != nil {
+			e.logf("progress update(%s,%s): %v", userID, g.Key, uerr)
+		}
+		return false
+	}
 	if err != nil {
 		e.logf("upsert exact(%s,%s): %v", userID, g.Key, err)
-		return err
+		return false
 	}
-	return nil
-}
-
-func (e *Engine) deleteRow(ctx context.Context, userID, key string) {
-	if _, err := e.db.ExecContext(ctx,
-		"DELETE FROM user_achievements WHERE user_id = $1 AND achievement_id = $2",
-		userID, GroupID(key)); err != nil {
-		e.logf("delete row(%s,%s): %v", userID, key, err)
-	}
+	e.onLevelUp(ctx, userID, g, newLevel-1, unlockedLevel)
+	return true
 }
 
 func (e *Engine) ruleHash(g *Group) string {

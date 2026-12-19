@@ -508,13 +508,13 @@ func TestGetSocialCounts_PublicProfile(t *testing.T) {
 	}
 }
 
-func TestGetSocialCounts_HiddenListsAreNull(t *testing.T) {
+func TestGetSocialCounts_HiddenCountersAreNull(t *testing.T) {
 	handler, mock := setupFriendsHandler(t)
 	claims := &auth.Claims{UserID: friendSender}
 
 	expectNotBlocked(mock)
 	mock.ExpectQuery(`SELECT COALESCE\(preset, 'public'\)`).
-		WillReturnRows(privacyConfigRowsWith(`{"subscribers_visibility":"nobody","subscriptions_visibility":"nobody","friends_visibility":"nobody"}`))
+		WillReturnRows(privacyConfigRowsWith(`{"counters_visibility":"nobody"}`))
 
 	c, w := newGETContextWithClaims("/api/v1/friends/counts", map[string]string{"user_id": friendReceiver}, claims)
 	handler.GetSocialCounts(c)
@@ -524,7 +524,33 @@ func TestGetSocialCounts_HiddenListsAreNull(t *testing.T) {
 	}
 	body := w.Body.String()
 	if !strings.Contains(body, `"subscribers":null`) || !strings.Contains(body, `"subscriptions":null`) || !strings.Contains(body, `"friends":null`) {
-		t.Errorf("expected null counts for hidden lists, got: %s", body)
+		t.Errorf("expected null counts for hidden counters, got: %s", body)
+	}
+}
+
+func TestGetSocialCounts_CountersEveryoneIgnoresLegacyListAudiences(t *testing.T) {
+	handler, mock := setupFriendsHandler(t)
+	claims := &auth.Claims{UserID: friendSender}
+
+	expectNotBlocked(mock)
+	mock.ExpectQuery(`SELECT COALESCE\(preset, 'public'\)`).
+		WillReturnRows(privacyConfigRowsWith(`{"counters_visibility":"everyone","subscribers_visibility":"friends","subscriptions_visibility":"friends","friends_visibility":"friends"}`))
+	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM subscriptions WHERE target_id`).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
+	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM subscriptions WHERE subscriber_id`).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM friendships`).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+
+	c, w := newGETContextWithClaims("/api/v1/friends/counts", map[string]string{"user_id": friendReceiver}, claims)
+	handler.GetSocialCounts(c)
+
+	body := w.Body.String()
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d, body: %s", w.Code, body)
+	}
+	if !strings.Contains(body, `"subscribers":2`) || !strings.Contains(body, `"subscriptions":1`) || !strings.Contains(body, `"friends":0`) {
+		t.Errorf("expected visible social counters when counters_visibility=everyone, got: %s", body)
 	}
 }
 
@@ -534,13 +560,9 @@ func TestGetSocialCounts_FriendsAudienceNeedsFriendship(t *testing.T) {
 
 	expectNotBlocked(mock)
 	mock.ExpectQuery(`SELECT COALESCE\(preset, 'public'\)`).
-		WillReturnRows(privacyConfigRowsWith(`{"subscribers_visibility":"everyone","subscriptions_visibility":"everyone","friends_visibility":"friends"}`))
+		WillReturnRows(privacyConfigRowsWith(`{"counters_visibility":"friends"}`))
 	mock.ExpectQuery(`SELECT EXISTS\(\s*SELECT 1 FROM friendships`).
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
-	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM subscriptions WHERE target_id`).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
-	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM subscriptions WHERE subscriber_id`).
-		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 
 	c, w := newGETContextWithClaims("/api/v1/friends/counts", map[string]string{"user_id": friendReceiver}, claims)
 	handler.GetSocialCounts(c)
@@ -549,8 +571,8 @@ func TestGetSocialCounts_FriendsAudienceNeedsFriendship(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d, body: %s", w.Code, body)
 	}
-	if !strings.Contains(body, `"friends":null`) || !strings.Contains(body, `"subscribers":2`) {
-		t.Errorf("expected hidden friends count and visible followers, got: %s", body)
+	if !strings.Contains(body, `"friends":null`) || !strings.Contains(body, `"subscribers":null`) {
+		t.Errorf("expected hidden counters for a non-friend, got: %s", body)
 	}
 }
 
