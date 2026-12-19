@@ -576,7 +576,7 @@ func (h *FriendsHandler) GetFriends(c *gin.Context) {
 	}
 
 	rows, err := h.db.Query(`
-		SELECT 
+		SELECT
 			f.id AS friendship_id,
 			CASE WHEN f.user1_id = $1 THEN f.user2_id ELSE f.user1_id END AS friend_id,
 			p.username,
