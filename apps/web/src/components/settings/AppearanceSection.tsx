@@ -11,6 +11,7 @@ import {
   LayoutGrid,
   Monitor,
   Moon,
+  MousePointerClick,
   Palette,
   PanelBottom,
   PanelRight,
@@ -22,9 +23,11 @@ import {
   Send,
   Shuffle,
   Sparkles,
+  SquareUser,
   Star,
   Sun,
   Type,
+  UserRound,
   Users,
   Wifi,
   X,
@@ -135,6 +138,11 @@ const AUTOPLAY_OPTIONS = [
 const PROFILE_VIEW_OPTIONS = [
   { value: "social" as const, icon: Users, labelKey: "settings2.profileViewSocial" },
   { value: "forum" as const, icon: Rows3, labelKey: "settings2.profileViewForum" },
+];
+
+const NICKNAME_CLICK_OPTIONS = [
+  { value: "profile" as const, icon: UserRound, labelKey: "settings2.nicknameClickProfile" },
+  { value: "mini" as const, icon: SquareUser, labelKey: "settings2.nicknameClickMini" },
 ];
 
 /** Favourites, kept in sync across tabs and with the picker. */
@@ -566,8 +574,9 @@ function TextView({ appearance }: { appearance: AppearanceSettings }) {
 function InterfaceView({ appearance }: { appearance: AppearanceSettings }) {
   const { t } = useTranslation();
   const {
-    autoplayMode, headerBehavior, mrRandomCount, profileViewMode, publishStyle, transitionStyle,
-    setAutoplayMode, setHeaderBehavior, setMrRandomCount, setProfileViewMode, setPublishStyle, setTransitionStyle,
+    autoplayMode, headerBehavior, mrRandomCount, nicknameClickBehavior, profileViewMode, publishStyle, transitionStyle,
+    storiesRailHidden, setStoriesRailHidden,
+    setAutoplayMode, setHeaderBehavior, setMrRandomCount, setNicknameClickBehavior, setProfileViewMode, setPublishStyle, setTransitionStyle,
   } = appearance;
   const rowClass = SETTING_BLOCK_CHROME;
 
@@ -675,7 +684,30 @@ function InterfaceView({ appearance }: { appearance: AppearanceSettings }) {
         </SettingRow>
       </SettingGroup>
 
-      {/* Least-used control — parked at the very bottom of the tab. */}
+      {/* Stories rail visibility: also reachable by long-pressing any story
+          tile on the feed («Скрыть панель»). */}
+      <SettingGroup divided={false}>
+        <SettingRow
+          className={rowClass}
+          id="set-stories-panel"
+          icon={Rows3}
+          title={t("settings2.storiesPanel")}
+          description={t("settings2.storiesPanelDesc")}
+        >
+          <Segmented
+            aria-label={t("settings2.storiesPanel")}
+            value={storiesRailHidden ? "hide" : "show"}
+            onChange={(value) => setStoriesRailHidden(value === "hide")}
+            compactMobile
+            options={[
+              { value: "show", label: t("settings2.storiesPanelShow") },
+              { value: "hide", label: t("settings2.storiesPanelHide") },
+            ]}
+          />
+        </SettingRow>
+      </SettingGroup>
+
+      {/* Least-used controls — parked at the very bottom of the tab. */}
       <SettingGroup divided={false}>
         <SettingRow
           className={rowClass}
@@ -690,6 +722,24 @@ function InterfaceView({ appearance }: { appearance: AppearanceSettings }) {
             onChange={setProfileViewMode}
             compactMobile
             options={PROFILE_VIEW_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey), icon: option.icon }))}
+          />
+        </SettingRow>
+      </SettingGroup>
+
+      <SettingGroup divided={false}>
+        <SettingRow
+          className={rowClass}
+          id="set-nickname-click"
+          icon={MousePointerClick}
+          title={t("settings2.nicknameClickBehavior")}
+          description={t("settings2.nicknameClickBehaviorDesc")}
+        >
+          <Segmented
+            aria-label={t("settings2.nicknameClickBehavior")}
+            value={nicknameClickBehavior}
+            onChange={setNicknameClickBehavior}
+            compactMobile
+            options={NICKNAME_CLICK_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey), icon: option.icon }))}
           />
         </SettingRow>
       </SettingGroup>

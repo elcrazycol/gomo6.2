@@ -79,7 +79,7 @@ describe("CompactThreadList", () => {
     renderList(
       <CompactThreadList
         rows={[row]}
-        likes={new Map([["t1", { count: 2, isLiked: false }]])}
+        votes={new Map([["t1", { voteScore: 2, myVote: 0 }]])}
         lastPosts={
           new Map<string, ThreadLastPost>([
             [

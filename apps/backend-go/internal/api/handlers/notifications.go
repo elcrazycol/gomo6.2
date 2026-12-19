@@ -212,13 +212,22 @@ func (h *NotificationsHandler) enrichNotifications(notifications []models.Notifi
 					changed = true
 				}
 			}
-			if actor != "" && n.RelatedUserID == nil {
-				lookup := actor
-				if strings.EqualFold(actor, AutoBadgeActor) || strings.EqualFold(actor, "autoguy") {
-					lookup = AutoBadgeUsername
-				}
-				actorNames[strings.ToLower(lookup)] = true
+		}
+		// Quest milestones are system-assigned; older rows carry no actor/related
+		// user id, so point them at the real AutoGuy service account (same
+		// avatar and clickable profile as badge notifications).
+		if n.Type == "achievement_unlock" && actor == "" {
+			actor = AutoBadgeActor
+			p["actor"] = AutoBadgeActor
+			changed = true
+		}
+		if (n.Type == "badge_granted" || n.Type == "award_granted" || n.Type == "achievement_unlock") &&
+			actor != "" && n.RelatedUserID == nil {
+			lookup := actor
+			if strings.EqualFold(actor, AutoBadgeActor) || strings.EqualFold(actor, "autoguy") {
+				lookup = AutoBadgeUsername
 			}
+			actorNames[strings.ToLower(lookup)] = true
 		}
 		level := 1
 		if v, ok := p["level"].(float64); ok && v > 0 {

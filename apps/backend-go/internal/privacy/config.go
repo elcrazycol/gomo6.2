@@ -26,7 +26,7 @@ const (
 
 // StatsMetricKeys is the closed set of per-metric stats toggles. Kept in sync
 // with the web client's STAT_VISIBILITY_KEYS.
-var StatsMetricKeys = []string{"garma", "posts", "threads", "postLikes", "threadLikes", "replies", "time"}
+var StatsMetricKeys = []string{"garma", "posts", "comments", "likes", "time"}
 
 // Config is the full privacy configuration. Audience fields answer "who can
 // see it"; booleans are genuine on/off switches. The struct is marshalled to
@@ -436,10 +436,23 @@ func (c *Config) normalize() {
 	if c.StatsMetrics == nil {
 		c.StatsMetrics = map[string]bool{}
 	}
+	// Legacy pre-unified-stats configs used threads/postLikes/threadLikes/
+	// replies. Fold them into the unified keys before filling defaults.
+	if _, ok := c.StatsMetrics["comments"]; !ok {
+		if v, has := c.StatsMetrics["replies"]; has {
+			c.StatsMetrics["comments"] = v
+		}
+	}
+	if _, ok := c.StatsMetrics["likes"]; !ok {
+		c.StatsMetrics["likes"] = c.StatsMetrics["postLikes"] || c.StatsMetrics["threadLikes"]
+	}
 	for _, key := range StatsMetricKeys {
 		if _, ok := c.StatsMetrics[key]; !ok {
 			c.StatsMetrics[key] = false
 		}
+	}
+	for _, legacy := range []string{"threads", "postLikes", "threadLikes", "replies"} {
+		delete(c.StatsMetrics, legacy)
 	}
 	if c.Anonymous {
 		// The anonymous identity is not a cosmetic badge: the profile and

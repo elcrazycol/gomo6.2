@@ -24,7 +24,7 @@ const subscribers = Array.from({ length: 7 }, (_, i) => ({
 
 vi.mock("@/stores/friendsStore", () => ({
   useFriendsStore: (selector: (s: unknown) => unknown) =>
-    selector({ profileSubscribers: subscribers, profileSubscriptions: [] }),
+    selector({ profileSubscribers: subscribers, profileSubscriptions: [], profileFriends: [] }),
 }));
 
 import { SubscriptionList } from "./SubscriptionList";

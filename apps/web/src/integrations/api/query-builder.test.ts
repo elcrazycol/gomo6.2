@@ -275,14 +275,6 @@ describe('query-builder: boolean encoding', () => {
 });
 
 describe('query-builder: special table routing', () => {
-  it('routes thread_likes POST to /like endpoint', async () => {
-    mockRawRequest.mockResolvedValue({ success: true, data: { liked: true }, error: null });
-
-    await from('thread_likes').insert({ thread_id: 't1' });
-    const url = mockRawRequest.mock.calls[0][0] as string;
-    expect(url).toContain('/api/v1/threads/t1/like');
-  });
-
   it('routes post_likes POST to /like endpoint', async () => {
     mockRawRequest.mockResolvedValue({ success: true, data: { liked: true }, error: null });
 
@@ -291,13 +283,6 @@ describe('query-builder: special table routing', () => {
     expect(url).toContain('/api/v1/posts/p1/like');
   });
 
-  it('routes thread_likes DELETE to /like endpoint', async () => {
-    mockRawRequest.mockResolvedValue({ success: true, data: null, error: null });
-
-    await from('thread_likes').delete().eq('thread_id', 't1');
-    const url = mockRawRequest.mock.calls[0][0] as string;
-    expect(url).toContain('/api/v1/threads/t1/like');
-  });
 });
 
 describe('query-builder: GET cache', () => {
@@ -354,12 +339,12 @@ describe('query-builder: GET cache', () => {
     expect(mockRawRequest).toHaveBeenCalledTimes(3);
   });
 
-  it('invalidates thread cache when a thread_likes write happens', async () => {
+  it('invalidates wall-post cache when a wall reaction write happens', async () => {
     mockRawRequest.mockResolvedValue({ success: true, data: [], error: null });
 
-    await from('threads').select('*').eq('id', 't1');
-    await from('thread_likes').insert({ thread_id: 't1' });
-    await from('threads').select('*').eq('id', 't1');
+    await from('profile_wall_posts').select('*').eq('id', 'p1');
+    await from('profile_wall_post_reactions').insert({ post_id: 'p1' });
+    await from('profile_wall_posts').select('*').eq('id', 'p1');
 
     expect(mockRawRequest).toHaveBeenCalledTimes(3);
   });

@@ -37,9 +37,9 @@ func TestReindexAllPushesEveryIndex(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "public_id", "title", "content", "created_at", "updated_at",
 			"board_id", "board_slug", "board_name", "board_is_gomosub", "board_visibility",
-			"author_id", "author_username", "author_avatar_url",
+			"author_id", "author_username", "author_avatar_url", "tags",
 		}).AddRow("t1", 11, "Hello", "world", 1700000000, 1700000000,
-			"b1", "general", "General", false, "public", "u1", "neo", ""))
+			"b1", "general", "General", false, "public", "u1", "neo", "", "{news}"))
 
 	mock.ExpectQuery("FROM posts p").
 		WillReturnRows(sqlmock.NewRows([]string{

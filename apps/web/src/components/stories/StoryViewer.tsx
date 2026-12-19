@@ -8,7 +8,6 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import { formatDistanceToNow } from "date-fns";
 import {
   ChevronLeft,
   ChevronRight,
@@ -24,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -477,10 +477,7 @@ function StoryViewerInner({ viewer }: { viewer: StoryViewerState }) {
                   <p className="flex items-center gap-1.5 truncate text-[11px] text-white/70">
                     {isGosub && story.author && <span>@{story.author.username}</span>}
                     <span>
-                      {formatDistanceToNow(safeDate(story.created_at), {
-                        addSuffix: true,
-                        locale,
-                      })}
+                      {formatShortRelativeTime(safeDate(story.created_at))}
                     </span>
                     {story.is_own && <StoryPrivacyBadge privacy={story.privacy} />}
                   </p>

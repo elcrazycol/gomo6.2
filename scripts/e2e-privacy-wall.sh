@@ -201,7 +201,7 @@ expect_stranger_write "comment on private wall post" 403 POST "/api/v1/profile_w
   "{\"post_id\":\"$WALL_POST_ID\",\"content\":\"intruder comment\"}"
 
 # 7c. Stranger cannot like a post of the private wall
-expect_stranger_write "like on private wall post" 403 POST "/api/v1/profile_wall_post_likes" \
+expect_stranger_write "like on private wall post" 403 POST "/api/v1/profile_wall_post_reactions" \
   "{\"post_id\":\"$WALL_POST_ID\"}"
 
 # 7d. Stranger cannot repost a private wall post onto their own wall
@@ -278,7 +278,7 @@ FRIEND_MEDIA_CODE=$("${CURL[@]}" -o /dev/null -w '%{http_code}' "$BASE$MEDIA_PAT
   esac
 
   # Positive write controls: as a friend, the stranger CAN now interact.
-  FRIEND_LIKE_CODE=$("${CURL[@]}" -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/profile_wall_post_likes" \
+  FRIEND_LIKE_CODE=$("${CURL[@]}" -o /dev/null -w '%{http_code}' -X POST "$BASE/api/v1/profile_wall_post_reactions" \
     -H "Authorization: Bearer $STRANGER_TOKEN" -H 'Content-Type: application/json' \
     -d "{\"post_id\":\"$WALL_POST_ID\"}")
   [ "$FRIEND_LIKE_CODE" = "200" ] || fail "Friend like returned $FRIEND_LIKE_CODE (expected 200)"

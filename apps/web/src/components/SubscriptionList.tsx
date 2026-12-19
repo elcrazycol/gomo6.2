@@ -1,16 +1,16 @@
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { AlertCircle, ChevronRight, RotateCw, Users, UserX } from "lucide-react";
+import { AlertCircle, ChevronRight, Users } from "lucide-react";
 import { useFriendsStore, type SubscriptionUser } from "@/stores/friendsStore";
 import { UserAvatar } from "@/components/UserAvatar";
-import { NicknameEmoji } from "@/components/NicknameEmoji";
+import { UserInlineBadges } from "@/components/UserInlineBadges";
 import { useRealtimeOnlineStatus, type UserStatus } from "@/hooks/useRealtimeStatus";
 import { profileUrl } from "@/utils/entityUrl";
 import { cn } from "@/lib/utils";
 
 interface SubscriptionListProps {
-  /** `subscribers` = people following this user; `subscriptions` = who they follow. */
-  kind: "subscribers" | "subscriptions";
+  /** `subscribers` = people following this user; `subscriptions` = who they follow; `friends` = confirmed friends. */
+  kind: "subscribers" | "subscriptions" | "friends";
   /** Cap the rendered rows (the forum side panel previews the first 5). */
   limit?: number;
   /** Case-insensitive name/username filter (the profile tab's search field). */
@@ -31,7 +31,7 @@ const matches = (user: SubscriptionUser, query: string): boolean => {
   );
 };
 
-const SubscriptionItem = ({ user, liveStatus }: { user: SubscriptionUser; liveStatus?: UserStatus }) => {
+const SubscriptionItem = ({ user, liveStatus, showFriendBadge = true }: { user: SubscriptionUser; liveStatus?: UserStatus; showFriendBadge?: boolean }) => {
   const { t } = useTranslation();
   // Live status from the presence room when available, otherwise the
   // REST-loaded value from the store.
@@ -55,13 +55,17 @@ const SubscriptionItem = ({ user, liveStatus }: { user: SubscriptionUser; liveSt
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-1 text-sm font-medium">
           <span className="truncate">{user.display_name || user.username}</span>
-          {user.nickname_emoji_id && <NicknameEmoji emojiId={user.nickname_emoji_id} />}
+          <UserInlineBadges
+            userId={user.user_id}
+            emojiId={user.nickname_emoji_id}
+            className="contents"
+          />
         </span>
         <span className="block truncate text-xs text-muted-foreground">@{user.username}</span>
       </span>
 
-      {/* Mutual pair badge — friends are marked inside both lists. */}
-      {user.is_friend && (
+      {/* Friend badge — confirmed friends are marked inside both follow lists. */}
+      {showFriendBadge && user.is_friend && (
         <span className="flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
           <Users className="h-3 w-3" />
           <span>{t("profile.friends")}</span>
@@ -90,25 +94,6 @@ const SkeletonRows = () => (
   </div>
 );
 
-const StateBlock = ({
-  icon,
-  title,
-  hint,
-  action,
-}: {
-  icon: React.ReactNode;
-  title: string;
-  hint?: string;
-  action?: React.ReactNode;
-}) => (
-  <div className="flex flex-col items-center gap-2 border border-dashed border-border/70 bg-muted/10 px-4 py-10 text-center">
-    <span className="grid h-10 w-10 place-items-center rounded-full bg-muted text-muted-foreground">{icon}</span>
-    <p className="text-sm font-medium">{title}</p>
-    {hint && <p className="max-w-xs text-xs leading-snug text-muted-foreground">{hint}</p>}
-    {action}
-  </div>
-);
-
 /**
  * Presentational list of subscribers/subscriptions. The parent
  * (SubscriptionsPanel) owns the mode, search and request state, so this file
@@ -126,8 +111,9 @@ export const SubscriptionList = ({
   const { t } = useTranslation();
   const profileSubscribers = useFriendsStore((s) => s.profileSubscribers);
   const profileSubscriptions = useFriendsStore((s) => s.profileSubscriptions);
+  const profileFriends = useFriendsStore((s) => s.profileFriends);
 
-  const list = kind === "subscribers" ? profileSubscribers : profileSubscriptions;
+  const list = kind === "subscribers" ? profileSubscribers : kind === "subscriptions" ? profileSubscriptions : profileFriends;
   const filtered = query.trim() ? list.filter((user) => matches(user, query)) : list;
   const shown = limit ? filtered.slice(0, limit) : filtered;
   const hiddenCount = filtered.length - shown.length;
@@ -141,37 +127,34 @@ export const SubscriptionList = ({
 
   if (error) {
     return (
-      <StateBlock
-        icon={<AlertCircle className="h-5 w-5" />}
-        title={t("profile.peopleError")}
-        action={
-          onRetry ? (
-            <button
-              type="button"
-              onClick={onRetry}
-              className="mt-1 inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-medium transition-colors hover:bg-foreground/[0.04]"
-            >
-              <RotateCw className="h-3.5 w-3.5" />
-              {t("profile.retry")}
-            </button>
-          ) : undefined
-        }
-      />
+      <div className="flex items-center gap-2 px-2 py-4 text-sm text-muted-foreground">
+        <AlertCircle className="h-4 w-4 shrink-0" />
+        <span>{t("profile.peopleError")}</span>
+        {onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="font-medium text-foreground underline underline-offset-2 hover:text-primary"
+          >
+            {t("profile.retry")}
+          </button>
+        )}
+      </div>
     );
   }
 
   if (list.length === 0) {
-    return (
-      <StateBlock
-        icon={<UserX className="h-5 w-5" />}
-        title={kind === "subscribers" ? t("profile.subscribersEmpty") : t("profile.subscriptionsEmpty")}
-        hint={kind === "subscribers" ? t("profile.subscribersEmptyHint") : t("profile.subscriptionsEmptyHint")}
-      />
-    );
+    const emptyTitle =
+      kind === "subscribers"
+        ? t("profile.subscribersEmpty")
+        : kind === "subscriptions"
+          ? t("profile.subscriptionsEmpty")
+          : t("profile.friendsEmpty");
+    return <p className="px-2 py-4 text-sm text-muted-foreground">{emptyTitle}</p>;
   }
 
   if (filtered.length === 0) {
-    return <StateBlock icon={<Users className="h-5 w-5" />} title={t("profile.peopleNoMatches")} />;
+    return <p className="px-2 py-4 text-sm text-muted-foreground">{t("profile.peopleNoMatches")}</p>;
   }
 
   return (
@@ -179,7 +162,11 @@ export const SubscriptionList = ({
       <div>
         {shown.map((user, index) => (
           <div key={user.user_id} className={cn(index > 0 && "border-t border-border/50")}>
-            <SubscriptionItem user={user} liveStatus={liveStatuses.get(user.user_id)} />
+            <SubscriptionItem
+              user={user}
+              liveStatus={liveStatuses.get(user.user_id)}
+              showFriendBadge={kind !== "friends"}
+            />
           </div>
         ))}
       </div>

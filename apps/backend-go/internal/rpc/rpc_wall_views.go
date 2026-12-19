@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gomo6/backend/internal/iphash"
 	"github.com/gomo6/backend/internal/models"
+	"github.com/gomo6/backend/internal/privacy"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 )
@@ -201,17 +202,14 @@ func (h *RPCHandler) RecordWallViews(c *gin.Context) {
 	// AND the rows just migrated above (they now carry the viewer's user id).
 	// All uuid columns are compared via ::text so the empty viewer string
 	// (anonymous — never seen by Postgres as a uuid) cannot fail the cast.
+	wallGate := privacy.WallVisibilityClause("p.user_id", "ps", "NULLIF($4, '')::uuid")
 	res, err := h.db.Exec(`
 INSERT INTO profile_wall_post_views (post_id, viewer_id, viewer_key)
 SELECT p.id, $1, $2
 FROM profile_wall_posts p
 LEFT JOIN privacy_settings ps ON ps.user_id = p.user_id
 WHERE p.id::text = ANY($3)
-  AND (p.user_id::text = $4
-       OR (COALESCE(ps.private_profile, false) = false AND COALESCE(ps.private_hide_wall, false) = false)
-       OR EXISTS (SELECT 1 FROM friendships f
-                  WHERE (f.user1_id::text = p.user_id::text AND f.user2_id::text = $4)
-                     OR (f.user1_id::text = $4 AND f.user2_id::text = p.user_id::text)))
+  AND `+wallGate+`
 ON CONFLICT DO NOTHING`, viewerIDArg, viewerKeyArg, pq.Array(ids), viewerID)
 	if err != nil {
 		httpx.ServerError(c, "failed to record wall views", err)

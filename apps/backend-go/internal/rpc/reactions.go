@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
-	"github.com/gomo6/backend/internal/achievements"
 	"github.com/gomo6/backend/internal/cache"
 	"github.com/gomo6/backend/internal/httpx"
 	"github.com/gomo6/backend/internal/models"
@@ -234,11 +233,17 @@ type reactionUser struct {
 	AvatarURL   *string `json:"avatar_url,omitempty"`
 }
 
+type reactionChoice struct {
+	Emoji         string `json:"emoji,omitempty"`
+	CustomEmojiID string `json:"custom_emoji_id,omitempty"`
+}
+
 type reactionDetails struct {
-	Reactions []reactionGroup `json:"reactions"`
-	Users     []reactionUser  `json:"users"`
-	Count     int             `json:"count"`
-	HasMore   bool            `json:"has_more"`
+	Reactions  []reactionGroup `json:"reactions"`
+	MyReaction *reactionChoice `json:"my_reaction"`
+	Users      []reactionUser  `json:"users"`
+	Count      int             `json:"count"`
+	HasMore    bool            `json:"has_more"`
 }
 
 type reactionTarget struct {
@@ -260,13 +265,13 @@ var postReactionTarget = reactionTarget{
 	kind:        "post",
 }
 var threadReactionTarget = reactionTarget{
-	table: "thread_likes", idColumn: "thread_id",
+	table: "thread_reactions", idColumn: "thread_id",
 	ownerSelect: "SELECT user_id, id FROM threads WHERE id = $1",
 	cacheName:   "thread",
 	kind:        "thread",
 }
 var wallPostReactionTarget = reactionTarget{
-	table: "profile_wall_post_likes", idColumn: "post_id",
+	table: "profile_wall_post_reactions", idColumn: "post_id",
 	ownerSelect: "SELECT user_id, author_id FROM profile_wall_posts WHERE id = $1",
 	cacheName:   "wall_post",
 	kind:        "wall_post",
@@ -364,8 +369,14 @@ func (h *RPCHandler) setContentReaction(c *gin.Context, target reactionTarget) {
 		h.emitReactionLikeEffects(target, contentID, relatedThreadID, authorID, userID)
 	}
 	h.invalidateReactionCache(target, contentID, relatedThreadID)
+	groups, _ := h.loadReactionGroups(target, contentID)
+	myReaction := &reactionChoice{Emoji: body.Emoji}
+	if body.CustomEmojiID != "" {
+		myReaction = &reactionChoice{CustomEmojiID: body.CustomEmojiID}
+	}
 	c.JSON(http.StatusOK, models.SuccessResponse(gin.H{
 		"emoji": body.Emoji, "custom_emoji_id": body.CustomEmojiID, "is_liked": true,
+		"reactions": groups, "my_reaction": myReaction,
 	}))
 }
 
@@ -418,12 +429,12 @@ func (h *RPCHandler) deleteContentReaction(c *gin.Context, target reactionTarget
 		return
 	}
 	changed, _ := result.RowsAffected()
-	if changed > 0 {
-		h.recomputeStatsFn(h.db, authorID)
-		h.recomputeStatsFn(h.db, userID)
-	}
 	h.invalidateReactionCache(target, contentID, relatedThreadID)
-	c.JSON(http.StatusOK, models.SuccessResponse(gin.H{"deleted": changed > 0, "is_liked": false}))
+	groups, _ := h.loadReactionGroups(target, contentID)
+	c.JSON(http.StatusOK, models.SuccessResponse(gin.H{
+		"deleted": changed > 0, "is_liked": false,
+		"reactions": groups, "my_reaction": nil,
+	}))
 }
 
 func (h *RPCHandler) contentReactionVisible(target reactionTarget, contentID, viewerID string) (bool, error) {
@@ -467,9 +478,6 @@ func (h *RPCHandler) contentReactionVisible(target reactionTarget, contentID, vi
 }
 
 func (h *RPCHandler) emitReactionLikeEffects(target reactionTarget, contentID, relatedID, authorID, userID string) {
-	h.recomputeStatsFn(h.db, authorID)
-	h.recomputeStatsFn(h.db, userID)
-
 	if authorID != "" && authorID != userID && h.notif != nil {
 		actor := ""
 		_ = h.db.QueryRow(`SELECT username FROM users WHERE id = $1`, userID).Scan(&actor)
@@ -507,11 +515,6 @@ func (h *RPCHandler) emitReactionLikeEffects(target reactionTarget, contentID, r
 		}
 	}
 
-	entityType := target.kind
-	achievements.EmitAchievementTarget(h.achEngine, userID, achievements.EventLikeGiven, entityType, contentID)
-	if authorID != "" && authorID != userID {
-		achievements.EmitAchievementTarget(h.achEngine, authorID, achievements.EventLikeReceived, entityType, contentID)
-	}
 }
 
 func (h *RPCHandler) invalidateReactionCache(target reactionTarget, contentID, relatedID string) {
@@ -520,8 +523,9 @@ func (h *RPCHandler) invalidateReactionCache(target reactionTarget, contentID, r
 	}
 	if target.kind == "wall_post" {
 		cache.InvalidateCacheForWallPost(h.redis, contentID)
-		cache.InvalidateByPattern(h.redis, "data:/api/v1/profile_wall_post_likes*post_id=eq."+contentID+"*")
-		cache.InvalidateByPattern(h.redis, "data:/api/v1/profile_wall_post_likes*")
+		cache.InvalidateByPattern(h.redis, "data:/api/v1/wall-posts/"+contentID+"/reactions*")
+		cache.InvalidateByPattern(h.redis, "data:/api/v1/profile_wall_post_reactions*post_id=eq."+contentID+"*")
+		cache.InvalidateByPattern(h.redis, "data:/api/v1/profile_wall_post_reactions*")
 		if relatedID != "" {
 			cache.InvalidateCacheForProfileWall(h.redis, relatedID)
 		}
@@ -534,6 +538,7 @@ func (h *RPCHandler) invalidateReactionCache(target reactionTarget, contentID, r
 	} else {
 		cache.InvalidateCacheForThreadLike(h.redis, contentID)
 		cache.InvalidateByPattern(h.redis, "data:/api/v1/threads/"+contentID+"/reactions*")
+		cache.InvalidateCacheForFeed(h.redis)
 	}
 }
 
@@ -551,10 +556,6 @@ func (h *RPCHandler) GetWallPostReactionDetails(c *gin.Context) {
 
 func (h *RPCHandler) getReactionDetails(c *gin.Context, target reactionTarget) {
 	viewerID := httpx.AuthenticatedUserID(c)
-	if viewerID == "" {
-		c.JSON(http.StatusUnauthorized, models.ErrorResponse("Not authenticated"))
-		return
-	}
 	contentID := c.Param("id")
 	if _, err := uuid.Parse(contentID); err != nil {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid content ID"))
@@ -576,8 +577,13 @@ func (h *RPCHandler) getReactionDetails(c *gin.Context, target reactionTarget) {
 		httpx.ServerError(c, "content lookup failed", err)
 		return
 	}
-	if authorID != viewerID {
-		c.JSON(http.StatusForbidden, models.ErrorResponse("Only the author can view reaction details"))
+	visible, err := h.contentReactionVisible(target, contentID, viewerID)
+	if err != nil {
+		httpx.ServerError(c, "content visibility check failed", err)
+		return
+	}
+	if !visible {
+		c.JSON(http.StatusNotFound, models.ErrorResponse("Content not found"))
 		return
 	}
 
@@ -586,7 +592,19 @@ func (h *RPCHandler) getReactionDetails(c *gin.Context, target reactionTarget) {
 		httpx.ServerError(c, "reaction summary failed", err)
 		return
 	}
-	details := reactionDetails{Reactions: groups, Users: []reactionUser{}}
+	myReaction, err := h.loadMyReaction(target, contentID, viewerID)
+	if err != nil {
+		httpx.ServerError(c, "viewer reaction lookup failed", err)
+		return
+	}
+	details := reactionDetails{Reactions: groups, MyReaction: myReaction, Users: []reactionUser{}}
+
+	// The audience list (who reacted) is visible only to the content's author.
+	// Everyone else still gets the public aggregate chips and their own state.
+	if viewerID == "" || viewerID != authorID {
+		c.JSON(http.StatusOK, models.SuccessResponse(details))
+		return
+	}
 	selectedEmoji := strings.TrimSpace(c.Query("emoji"))
 	selectedCustomID := strings.TrimSpace(c.Query("custom_emoji_id"))
 	if selectedEmoji != "" || selectedCustomID != "" {
@@ -610,6 +628,29 @@ func (h *RPCHandler) getReactionDetails(c *gin.Context, target reactionTarget) {
 		details.HasMore = offset+len(details.Users) < details.Count
 	}
 	c.JSON(http.StatusOK, models.SuccessResponse(details))
+}
+
+func (h *RPCHandler) loadMyReaction(target reactionTarget, contentID, viewerID string) (*reactionChoice, error) {
+	if viewerID == "" {
+		return nil, nil
+	}
+	var emoji string
+	var customID sql.NullString
+	err := h.db.QueryRow(`
+		SELECT reaction_emoji, custom_emoji_id::text
+		FROM `+target.table+`
+		WHERE `+target.idColumn+` = $1 AND user_id = $2
+	`, contentID, viewerID).Scan(&emoji, &customID)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if customID.Valid && customID.String != "" {
+		return &reactionChoice{CustomEmojiID: customID.String}, nil
+	}
+	return &reactionChoice{Emoji: emoji}, nil
 }
 
 func (h *RPCHandler) loadReactionGroups(target reactionTarget, contentID string) ([]reactionGroup, error) {

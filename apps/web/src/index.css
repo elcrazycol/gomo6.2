@@ -17,6 +17,30 @@
   display: none;
 }
 
+/* Notification preview list — slim themed scrollbar instead of the default
+   chunky browser bar. */
+.notif-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.notif-scroll::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 4px 0;
+}
+.notif-scroll::-webkit-scrollbar-thumb {
+  background: oklch(var(--muted-foreground) / 0.32);
+  border-radius: 9999px;
+}
+.notif-scroll::-webkit-scrollbar-thumb:hover {
+  background: oklch(var(--muted-foreground) / 0.55);
+}
+@supports not selector(::-webkit-scrollbar) {
+  .notif-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: oklch(var(--muted-foreground) / 0.35) transparent;
+  }
+}
+
 /* Minimal scrollbar that stays invisible at rest and only appears while
    actively scrolling (`data-scrolling="true"`). */
 .scrollbar-on-scroll::-webkit-scrollbar {
@@ -145,16 +169,70 @@ html, body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Always reserve the classic scrollbar's track. Without this, a page that
-   crosses the viewport height — or a route whose content is shorter than the
-   screen — flips the scrollbar on/off, which changes the layout width and
-   shifts everything (including the fixed header, whose inner content is
-   centred) sideways by half the scrollbar. `stable` keeps the gutter reserved
-   whether or not the bar is showing, so nothing moves.
-   Overlay-scrollbar platforms (macOS default, mobile) have a zero gutter, so
-   this is a no-op there. */
-html {
-  scrollbar-gutter: stable;
+/* Page scrollbar is drawn by <GlobalScrollbar /> (a slim pastel strip that
+   appears while scrolling and fades out at rest). Hide the native root
+   scrollbar only — nested scroll containers keep their own scrollbars. */
+html,
+body {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+.global-scrollbar {
+  position: fixed;
+  top: 8px;
+  bottom: 8px;
+  right: 3px;
+  z-index: 60;
+  width: 4px;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 480ms ease;
+}
+.global-scrollbar--active {
+  opacity: 1;
+  transition: opacity 120ms ease-out;
+}
+.global-scrollbar__thumb {
+  width: 100%;
+  min-height: 28px;
+  border-radius: 9999px;
+  background-image: linear-gradient(
+    180deg,
+    oklch(82% 0.06 342) 0%,
+    oklch(84% 0.06 40) 22%,
+    oklch(85% 0.07 120) 45%,
+    oklch(84% 0.06 210) 68%,
+    oklch(82% 0.06 295) 100%
+  );
+  background-size: 100% 260%;
+  background-position: 0% var(--scroll-progress, 0%);
+  box-shadow: 0 0 6px oklch(85% 0.05 220 / 0.25);
+  will-change: transform, background-position;
+  transition: background-position 160ms linear;
+}
+.global-scrollbar--active .global-scrollbar__thumb {
+  animation: global-scrollbar-shimmer 5s ease-in-out infinite alternate;
+}
+@keyframes global-scrollbar-shimmer {
+  0% { filter: hue-rotate(-10deg) saturate(0.95); }
+  100% { filter: hue-rotate(14deg) saturate(1.05); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .global-scrollbar,
+  .global-scrollbar__thumb {
+    transition: none;
+  }
+  .global-scrollbar--active .global-scrollbar__thumb {
+    animation: none;
+  }
 }
 
 @media (max-width: 640px) {
@@ -387,9 +465,11 @@ html {
 
   /* tiptap placeholders: the Placeholder extension marks the empty block
      with .is-empty + data-placeholder (a bare [contenteditable]:empty can
-     never match — ProseMirror always renders at least one <p>). Scoped to
-     the editor so stored-content renderers are untouched. */
-  .tiptap p.is-empty::before {
+     never match — ProseMirror always renders at least one <p>). Only the
+     whole-empty-document state (`is-editor-empty`) shows the hint — pressing
+     Enter into a fresh empty line must not repeat it. Scoped to the editor so
+     stored-content renderers are untouched. */
+  .tiptap p.is-editor-empty::before {
     content: attr(data-placeholder);
     float: left;
     height: 0;
@@ -425,17 +505,46 @@ html.kb-open body {
   overscroll-behavior-y: none;
 }
 
-/* Emoji panel ↔ soft-keyboard swap (see hooks/useEmojiKeyboardSwap.ts and
-   components/EmojiPicker.tsx). The panel slides up/down with the same ease
-   as the native keyboard it replaces, so the swap reads as one motion. */
-@keyframes emoji-sheet-up {
+/* Overlay emoji panel (components/emoji/EmojiPanel.tsx). Only transform and
+   opacity animate — no layout writes, so it cannot fight the soft keyboard. */
+@keyframes emoji-panel-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes emoji-panel-sheet-in {
+  from { opacity: 0; transform: translateY(22px) scale(0.985); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.emoji-panel-backdrop-in {
+  animation: emoji-panel-fade-in 140ms ease-out both;
+}
+
+.emoji-panel-sheet-in {
+  animation: emoji-panel-sheet-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+/* Keyboard-slot panel (touch): replaces the soft keyboard in place — it
+   slides up from the bottom edge into the keyboard's exact slot while the
+   composer sheet stays docked directly above it. */
+@keyframes emoji-keyboard-panel-in {
   from { transform: translateY(100%); }
   to { transform: translateY(0); }
 }
 
-@keyframes emoji-sheet-down {
-  from { transform: translateY(0); }
-  to { transform: translateY(100%); }
+.emoji-keyboard-panel-in {
+  animation: emoji-keyboard-panel-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .emoji-panel-backdrop-in,
+  .emoji-panel-sheet-in,
+  .emoji-keyboard-panel-in {
+    animation: none;
+  }
 }
 
 /* Keyboard-aware bottom anchors: base offset + keyboard inset. */
@@ -996,6 +1105,31 @@ html.perf-lite .profile-forum-bg-blur {
    refreshes, …). The single remaining entrance: a plain 200ms fade. */
 .view-fade-in {
   animation: gomo-view-fade-in 200ms ease-out both;
+}
+
+/* Feed first-screen cascade — plain CSS (never a JS-driven initial opacity
+   state that a re-render could leave stuck at 0). Ends at opacity 1 / no
+   transform; `animation: none` (reduced motion / «Без анимации») leaves the
+   row in its normal fully visible state. */
+.stream-cascade-row {
+  animation: gomo-stream-row-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes gomo-stream-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stream-cascade-row {
+    animation: none;
+  }
 }
 
 @keyframes gomo-view-fade-in {

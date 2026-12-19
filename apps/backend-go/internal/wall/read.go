@@ -55,10 +55,14 @@ const profileWallCommentAuthorJSON = `CASE WHEN c.is_deleted THEN '{}'::json ELS
 // stay correlated: they are single indexed lookups, not counts.
 const wallPostCountsSQL = `
        p.likes_count AS likes_count,
+       (COALESCE(p.upvotes_count, 0) - COALESCE(p.downvotes_count, 0))::bigint AS vote_score,
+       COALESCE((SELECT v.value FROM profile_wall_post_votes v WHERE v.post_id = p.id AND v.user_id = {viewer}), 0)::smallint AS my_vote,
+       COALESCE(p.upvotes_count, 0)::bigint AS upvotes_count,
+       COALESCE(p.downvotes_count, 0)::bigint AS downvotes_count,
        p.comments_count AS comments_count,
        p.reposts_count AS reposts_count,
        p.views_count AS views_count,
-       EXISTS(SELECT 1 FROM profile_wall_post_likes l WHERE l.post_id = p.id AND l.user_id = {viewer}) AS liked_by_viewer,
+       EXISTS(SELECT 1 FROM profile_wall_post_votes l WHERE l.post_id = p.id AND l.user_id = {viewer} AND l.value = 1) AS liked_by_viewer,
        (SELECT r.id FROM profile_wall_post_reposts r WHERE r.post_id = p.id AND r.user_id = {viewer} AND r.wall_user_id = {viewer} LIMIT 1) AS my_repost_record_id,
        (SELECT r.reposted_wall_post_id FROM profile_wall_post_reposts r WHERE r.post_id = p.id AND r.user_id = {viewer} AND r.wall_user_id = {viewer} LIMIT 1) AS my_reposted_wall_post_id,`
 
@@ -66,7 +70,11 @@ const wallPostCountsSQL = `
 // embedded, so the comment tree needs no per-comment requests.
 const wallCommentCountsSQL = `
        (SELECT COUNT(*) FROM profile_wall_comment_likes cl WHERE cl.comment_id = c.id) AS likes_count,
-       EXISTS(SELECT 1 FROM profile_wall_comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = {viewer}) AS liked_by_viewer,`
+       EXISTS(SELECT 1 FROM profile_wall_comment_likes cl WHERE cl.comment_id = c.id AND cl.user_id = {viewer}) AS liked_by_viewer,
+       (COALESCE(c.upvotes_count, 0) - COALESCE(c.downvotes_count, 0))::bigint AS vote_score,
+       COALESCE(c.upvotes_count, 0)::bigint AS upvotes_count,
+       COALESCE(c.downvotes_count, 0)::bigint AS downvotes_count,
+       COALESCE((SELECT v.value FROM profile_wall_comment_votes v WHERE v.comment_id = c.id AND v.user_id = {viewer}), 0)::smallint AS my_vote,`
 
 // wallPostListBaseQuery — SELECT skeleton shared by the legacy single-query
 // path and the keyset pages. The {viewer} placeholder is substituted by

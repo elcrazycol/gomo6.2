@@ -24,14 +24,14 @@ import { UserBadge } from "@/components/UserBadge";
 import { getProfileCustomization, parseCssToStyle } from "@/utils/profileCustomization";
 
 // Ключ 'post_count' сохранён для обратной совместимости с сохранёнными
-// user_placeholders, но теперь рендерит объединённое «записи» (записи сабов + стена).
+// user_placeholders, но теперь рендерит объединённое количество постов
+// (бывшие записи в сабах + записи на стене).
 const PRESET_PLACEHOLDERS = [
   { value: '', labelKey: 'placeholderNone' },
   { value: 'bio', labelKey: 'placeholderBio' },
   { value: 'created_at', labelKey: 'placeholderCreatedAt' },
   { value: 'post_count', labelKey: 'placeholderPostCount' },
   { value: 'comment_count', labelKey: 'placeholderCommentCount' },
-  { value: 'thread_count', labelKey: 'placeholderThreadCount' },
   { value: 'account_number', labelKey: 'placeholderAccountNumber' },
   { value: 'id', labelKey: 'placeholderUserId' },
 ];
@@ -85,7 +85,7 @@ const Placeholders = () => {
         const p = placeholders as { placeholder_1?: string; placeholder_2?: string; placeholder_3?: string; use_custom?: boolean; custom_placeholder?: string };
         setPlaceholder1(p.placeholder_1 || 'bio');
         setPlaceholder2(p.placeholder_2 || 'created_at');
-        setPlaceholder3(p.placeholder_3 || 'post_count');
+        setPlaceholder3(p.placeholder_3 === 'thread_count' ? 'post_count' : (p.placeholder_3 || 'post_count'));
         setUseCustom(p.use_custom || false);
         setCustomPlaceholder(p.custom_placeholder || '');
       }
@@ -147,11 +147,12 @@ const Placeholders = () => {
       case 'created_at':
         return format(safeDate(profile.created_at), "dd.MM.yyyy", { locale: dateLocale });
       case 'post_count':
-        return t("settings.placeholderPostsCount", { count: (profile.thread_count || 0) + (profile.wall_post_count || 0) });
+      case 'thread_count':
+        return t("settings.placeholderPostsCount", {
+          count: profile.post_count ?? ((profile.thread_count || 0) + (profile.wall_post_count || 0)),
+        });
       case 'comment_count':
         return t("settings.placeholderCommentsCount", { count: profile.comment_count || 0 });
-      case 'thread_count':
-        return t("settings.placeholderThreadsCount", { count: profile.thread_count || 0 });
       case 'account_number':
         return profile.account_number ? `#${profile.account_number}` : null;
       case 'id':

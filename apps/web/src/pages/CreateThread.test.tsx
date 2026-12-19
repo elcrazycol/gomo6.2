@@ -23,35 +23,9 @@ vi.mock("@/utils/mediaUpload", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/utils/mediaUpload")>();
   return { ...actual, uploadAttachments: vi.fn(), uploadEditedDataUrl: vi.fn() };
 });
-
-// The раздел taxonomy comes from the backend — feed the picker a fixed tree.
-const SECTIONS = [
-  {
-    id: "sec-1",
-    slug: "games",
-    name: "Игры",
-    description: "Игры и всё вокруг",
-    icon: "gamepad-2",
-    is_nsfw: false,
-    sort_order: 10,
-    subsections: [
-      { id: "sub-1", section_id: "sec-1", slug: "pc", name: "ПК", description: null, sort_order: 10 },
-      { id: "sub-2", section_id: "sec-1", slug: "consoles", name: "Консоли", description: null, sort_order: 20 },
-    ],
-  },
-  {
-    id: "sec-2",
-    slug: "news",
-    name: "Новости",
-    description: null,
-    icon: "newspaper",
-    is_nsfw: false,
-    sort_order: 20,
-    subsections: [],
-  },
-];
-vi.mock("@/hooks/useThreadSections", () => ({
-  useThreadSections: () => ({ sections: SECTIONS, loading: false, error: null, reload: vi.fn() }),
+vi.mock("@/hooks/useTagsCatalog", () => ({
+  useTagsCatalog: () => ({ tags: [], aliases: [], blocked: [] }),
+  invalidateTagsCatalog: vi.fn(),
 }));
 
 vi.mock("@/components/GomoRichEditor", () => {
@@ -91,24 +65,27 @@ vi.mock("@/components/GomoRichEditor", () => {
   });
   return { GomoRichEditor: MockEditor, Toolbar: () => null };
 });
-vi.mock("@/components/EmojiPicker", () => ({ EmojiPicker: ({ children }: any) => <>{children}</> }));
+vi.mock("@/components/emoji/EmojiPanel", () => ({ EmojiPanel: ({ children }: any) => <>{children}</> }));
 vi.mock("@/components/Lightbox", () => ({ Lightbox: () => null }));
 
 const mockNavigate = vi.fn();
-// Set per-test to simulate «Создать тему» from inside a раздел (?section=&sub=).
-let currentSearchParams = new URLSearchParams();
 vi.mock("react-router-dom", async () => {
   const actual = await vi.importActual("react-router-dom");
   return {
     ...actual,
     useNavigate: () => mockNavigate,
-    useSearchParams: () => [currentSearchParams, vi.fn()],
   };
 });
 
 let Component: any;
 
-describe("CreateThread (global topic)", () => {
+const publishPayload = () => {
+  const call = mockFetch.mock.calls.find(([url]) => String(url).startsWith("/api/rpc/create_thread"));
+  expect(call).toBeTruthy();
+  return JSON.parse((call![1] as RequestInit).body as string);
+};
+
+describe("CreateThread (global topic, inline hashtags)", () => {
   beforeAll(async () => {
     const mod = await import("./CreateThread");
     Component = mod.default;
@@ -117,7 +94,6 @@ describe("CreateThread (global topic)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
-    currentSearchParams = new URLSearchParams();
     mockAuth.getSession.mockResolvedValue({ data: { session: { access_token: "token-abc" } }, error: null });
     mockFetch.mockImplementation((url: string) => {
       if (String(url).startsWith("/api/rpc/create_thread")) {
@@ -127,97 +103,60 @@ describe("CreateThread (global topic)", () => {
     });
   });
 
-  it("selects the section on row tap; the chevron only expands", async () => {
-    const user = userEvent.setup();
+  it("opens the composer straight away without a separate tag picker/hint", async () => {
     render(<Component />);
-
-    // The composer is up straight away, the picker is not.
     await waitFor(() => expect(screen.getByPlaceholderText("Заголовок темы")).toBeTruthy());
     expect(screen.getByTestId("topic-composer")).toBeTruthy();
     expect(screen.queryByText("Выберите раздел")).toBeNull();
-
-    // Placement is chosen on demand through the header button.
-    await user.click(screen.getByRole("button", { name: "Выбрать раздел" }));
-    await waitFor(() => expect(screen.getByText("Выберите раздел")).toBeTruthy());
-
-    // Subsections stay hidden until the chevron disclosure is used.
-    expect(screen.queryByText("ПК")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Показать подразделы" }));
-    expect(screen.getByText("ПК")).toBeTruthy();
-    expect(screen.getByText("Консоли")).toBeTruthy();
-    expect(screen.getByText("Весь раздел")).toBeTruthy();
-
-    // Tapping the row itself picks the whole section at once.
-    await user.click(screen.getByText("Игры"));
-    await waitFor(() => expect(screen.queryByText("Выберите раздел")).toBeNull());
-    expect(screen.getByText("Игры")).toBeTruthy();
+    expect(screen.queryByLabelText("Добавить тег")).toBeNull();
+    expect(screen.queryByText(/До 5 тегов/)).toBeNull();
   });
 
-  it("advances straight to the composer for a раздел without подразделы", async () => {
+  it("extracts #hashtags from the post body and publishes them as tags", async () => {
     const user = userEvent.setup();
     render(<Component />);
     await waitFor(() => expect(screen.getByPlaceholderText("Заголовок темы")).toBeTruthy());
-    await user.click(screen.getByRole("button", { name: "Выбрать раздел" }));
-    await waitFor(() => expect(screen.getByText("Выберите раздел")).toBeTruthy());
-    await user.click(screen.getByText("Новости"));
 
-    await waitFor(() => expect(screen.queryByText("Выберите раздел")).toBeNull());
-    expect(screen.getByText("Новости")).toBeTruthy();
-  });
-
-  it("publishes a topic with section and subsection", async () => {
-    const user = userEvent.setup();
-    render(<Component />);
-    await waitFor(() => expect(screen.getByPlaceholderText("Заголовок темы")).toBeTruthy());
-    await user.click(screen.getByRole("button", { name: "Выбрать раздел" }));
-    await waitFor(() => expect(screen.getByText("Выберите раздел")).toBeTruthy());
-    await user.click(screen.getByRole("button", { name: "Показать подразделы" }));
-    await user.click(screen.getByText("ПК"));
-
-    await waitFor(() => expect(screen.getByPlaceholderText("Заголовок темы")).toBeTruthy());
     await user.type(screen.getByPlaceholderText("Заголовок темы"), "Моя тема");
-    await user.type(screen.getByTestId("composer-editor"), "Текст темы");
-
+    await user.type(
+      screen.getByTestId("composer-editor"),
+      "смотри #meme и #Мой_тег, ещё #meme{Enter}",
+    );
     const publish = screen.getByRole("button", { name: "Опубликовать" });
     await waitFor(() => expect((publish as HTMLButtonElement).disabled).toBe(false));
     await user.click(publish);
 
     await waitFor(() => {
-      const call = mockFetch.mock.calls.find(([url]) => String(url).startsWith("/api/rpc/create_thread"));
-      expect(call).toBeTruthy();
-      const body = JSON.parse((call![1] as RequestInit).body as string);
-      expect(body.section_id).toBe("sec-1");
-      expect(body.subsection_id).toBe("sub-1");
+      const body = publishPayload();
+      expect(body.section_id).toBeUndefined();
+      expect(body.tags).toEqual(["meme", "Мой_тег"]);
       expect(body.title).toBe("Моя тема");
-      expect(body.content).toBe("Текст темы");
+      expect(body.content).toBe("смотри #meme и #Мой_тег, ещё #meme");
     });
-
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/thread/topic-1", { replace: true }));
-    expect(localStorage.getItem("gomo6:topic-draft:new")).toBeNull();
   });
 
-  it("preselects the раздел/подраздел from the URL and opens the editor directly", async () => {
-    currentSearchParams = new URLSearchParams("section=games&sub=pc");
+  it("publishes with no tags when the body has no hashtags", async () => {
+    const user = userEvent.setup();
     render(<Component />);
-
-    // No picker: the composer is already up with the placement applied.
     await waitFor(() => expect(screen.getByPlaceholderText("Заголовок темы")).toBeTruthy());
-    expect(screen.getByTestId("topic-composer")).toBeTruthy();
-    expect(screen.queryByText("Выберите раздел")).toBeNull();
-    expect(screen.getByText("Игры · ПК")).toBeTruthy();
+
+    await user.type(screen.getByPlaceholderText("Заголовок темы"), "Тема");
+    await user.type(screen.getByTestId("composer-editor"), "Просто текст");
+    await user.click(screen.getByRole("button", { name: "Опубликовать" }));
+
+    await waitFor(() => expect(publishPayload().tags).toEqual([]));
   });
 
   it("closes back in-app and falls back to the feed on a direct visit", async () => {
     const user = userEvent.setup();
 
-    // Direct visit (no history): the X falls back to the feed.
     const first = render(<Component />);
     await waitFor(() => expect(screen.getByTestId("topic-composer")).toBeTruthy());
     await user.click(screen.getByRole("button", { name: "Закрыть" }));
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/feed", { replace: true }));
     first.unmount();
 
-    // In-app navigation: plain back.
     vi.clearAllMocks();
     window.history.pushState({}, "", "/create");
     render(<Component />);

@@ -556,7 +556,7 @@ var genericTables = []TableMeta{
 		EmitAchievements: emitProfileWallPostCommentsAchievements,
 	},
 	{
-		Name:         "profile_wall_post_likes",
+		Name:         "profile_wall_post_reactions",
 		ReadAccess:   GuestRead,
 		ReadWildcard: true,
 		Writes:       fullWrites(),
@@ -647,29 +647,17 @@ var genericTables = []TableMeta{
 		BuildUpsert:    upsertThreadCustomMessageVisits,
 	},
 	{
-		Name:         "thread_sections",
-		ReadAccess:   GuestRead,
-		ReadWildcard: true,
-		// The раздел/подраздел taxonomy is created by migrations only — a client
-		// write could renumber/rename the catalog for everyone (WriteDenied).
-		WriteDenied: true,
-	},
-	{
 		Name:         "thread_subscriptions",
 		ReadAccess:   ProtectedRead,
 		ReadWildcard: true,
+		Writes:       fullWrites(),
+		WriteGroup:   GenericWrite,
 		// user_id is forced to the caller by OwnSingle.
 		WritableColumns: map[string]bool{"thread_id": true},
 		UserScopedRead:  true,
 		PostOwner:       OwnSingle,
 		WriteOwner:      OwnSingle,
-	},
-	{
-		Name:         "thread_subsections",
-		ReadAccess:   GuestRead,
-		ReadWildcard: true,
-		// Same posture as thread_sections: migrations own the catalog.
-		WriteDenied: true,
+		InvalidateCache: invalidateThreadSubscriptionsCache,
 	},
 	{
 		Name:         "user_achievements",

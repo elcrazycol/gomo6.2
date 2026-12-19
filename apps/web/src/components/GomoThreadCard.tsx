@@ -4,7 +4,7 @@ import { NavigationLink } from "@/components/NavigationLink";
 import { useTranslation } from "react-i18next";
 import { ArrowUpRight, Hash, MessageCircle, Share2 } from "lucide-react";
 
-import { LikeButton } from "@/components/LikeButton";
+import { VoteButtons } from "@/components/VoteButtons";
 import { ProcessedContent } from "@/components/ProcessedContent";
 import { WallAttachments } from "@/components/WallAttachments";
 import { MediaAttachmentsProvider } from "@/components/editor/media/mediaViewContext";
@@ -241,11 +241,10 @@ export const GomoThreadCard = ({
 
         {/* Actions */}
         <PostCardActions>
-          <LikeButton
-            postId={thread.id}
+          <VoteButtons
+            targetId={thread.id}
+            kind="thread"
             currentUserId={currentUserId}
-            postAuthorId={thread.user_id}
-            isThread
           />
           <ActionButton
             minimal

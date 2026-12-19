@@ -53,7 +53,7 @@ WITH ids AS (
   JOIN users u ON u.id = t.user_id
   WHERE s.slug = '$SECTION_SLUG' AND u.username IN ('demo','alice','bob')
 )
-, del_likes AS (DELETE FROM thread_likes WHERE thread_id IN (SELECT id FROM ids))
+, del_likes AS (DELETE FROM thread_reactions WHERE thread_id IN (SELECT id FROM ids)), del_votes AS (DELETE FROM thread_votes WHERE thread_id IN (SELECT id FROM ids))
 , del_posts AS (DELETE FROM posts WHERE thread_id IN (SELECT id FROM ids))
 DELETE FROM threads WHERE id IN (SELECT id FROM ids);
 SQL
@@ -121,7 +121,7 @@ for i in $(seq 1 "$THREADS"); do
     REPLIES=$((REPLIES-1))
   done
   for _ in $(seq 1 $((RANDOM % 4))); do
-    req POST "/api/v1/threads/$tid/like" "${U_TOKEN[$((RANDOM % N))]}" >/dev/null
+    req PUT "/api/v1/threads/$tid/vote" "${U_TOKEN[$((RANDOM % N))]}" '{"value":1}' >/dev/null
   done
   [ $((i % 25)) -eq 0 ] && echo "  … threads: $made"
 done

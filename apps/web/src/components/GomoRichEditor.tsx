@@ -24,9 +24,13 @@ import { CharacterCount } from "@tiptap/extension-character-count";
 import { isMentionPopupActive, mentionSuggestion } from "@/components/editor/mentionSuggestions";
 import { CustomTabExtension } from "@/components/CustomTabExtension";
 import { CustomEmojiNode } from "@/components/emoji/CustomEmojiNode";
-import { useEmojiData } from "@/contexts/EmojiDataContext";
-import { createCustomEmojiSuggestionExtension } from "@/components/editor/customEmojiSuggestions";
+import { createTagSuggestionsExtension, isTagPopupActive } from "@/components/editor/tagSuggestions";
+import { useTagsCatalog } from "@/hooks/useTagsCatalog";
 import { isSlashPopupActive } from "@/components/editor/slash/slashCommands";
+import {
+  handleBeforeInputEmojiDelete,
+  handleKeyDownEmojiDelete,
+} from "@/components/editor/deleteEmojiGrapheme";
 
 interface GomoRichEditorProps {
   contentJson?: unknown;
@@ -56,6 +60,8 @@ interface GomoRichEditorProps {
   autoFocus?: boolean;
   /** Extra tiptap extensions appended to the default set (e.g. media nodes). */
   extraExtensions?: Extensions;
+  /** Enable inline hashtag autocomplete from the topic-tag dictionary. */
+  enableTagSuggestions?: boolean;
   /** Enable the ProseMirror dropcursor and hand dropped files to onFilesDropped. */
   enableMediaDrop?: boolean;
   /** Files dropped into the editor; `pos` is the drop position (null = unknown). */
@@ -68,7 +74,10 @@ interface GomoRichEditorProps {
 
 export interface GomoRichEditorHandle {
   focus: () => void;
-  insertText: (text: string) => void;
+  /** Insert plain text (e.g. a Unicode emoji). `focus: false` keeps the
+      current selection and does NOT summon the soft keyboard — used by the
+      overlay emoji panel while the editor stays blurred. */
+  insertText: (text: string, opts?: { focus?: boolean }) => void;
   /** Wipe the editor content synchronously (used to clear the composer in the
       same tick as send, instead of waiting for the parent's async round-trip). */
   clear: () => void;
@@ -399,6 +408,7 @@ export const GomoRichEditor = forwardRef<GomoRichEditorHandle, GomoRichEditorPro
   toolbarClassName,
   autoFocus = false,
   extraExtensions,
+  enableTagSuggestions = false,
   enableMediaDrop = false,
   onFilesDropped,
   onFilesPasted,
@@ -406,9 +416,6 @@ export const GomoRichEditor = forwardRef<GomoRichEditorHandle, GomoRichEditorPro
   onSubmit,
 }, ref) => {
   const editorContainerRef = useRef<HTMLDivElement>(null);
-  const { customEmojiList } = useEmojiData();
-  const customEmojiListRef = useRef(customEmojiList);
-  customEmojiListRef.current = customEmojiList;
   // Keep the latest file handlers reachable from editorProps, which is only
   // read when the editor is created — a stale closure would break drop/paste.
   const onFilesDroppedRef = useRef(onFilesDropped);
@@ -417,6 +424,9 @@ export const GomoRichEditor = forwardRef<GomoRichEditorHandle, GomoRichEditorPro
   onFilesPastedRef.current = onFilesPasted;
   const onSubmitRef = useRef(onSubmit);
   onSubmitRef.current = onSubmit;
+  const tagsCatalog = useTagsCatalog(enableTagSuggestions);
+  const tagsCatalogRef = useRef(tagsCatalog);
+  tagsCatalogRef.current = tagsCatalog;
   const composerKey = useMemo(() => String(resetKey ?? "stable"), [resetKey]);
   // Start "handled" at the current key: useEditor already applies the initial
   // content at creation, so we only need to reset when resetKey changes.
@@ -463,7 +473,12 @@ export const GomoRichEditor = forwardRef<GomoRichEditorHandle, GomoRichEditorPro
       }),
       CustomTabExtension,
       CustomEmojiNode,
-      createCustomEmojiSuggestionExtension(() => customEmojiListRef.current),
+      // The custom-emoji replacement popup ("Кастомные эмодзи для …") is
+      // intentionally disabled for now — it appeared under every typed or
+      // picked Unicode emoji.
+      ...(enableTagSuggestions
+        ? [createTagSuggestionsExtension(() => tagsCatalogRef.current)]
+        : []),
       ...(enableTextAlign
         ? [
             TextAlign.configure({
@@ -475,7 +490,7 @@ export const GomoRichEditor = forwardRef<GomoRichEditorHandle, GomoRichEditorPro
         : []),
       ...(extraExtensions ?? []),
     ],
-    [placeholder, maxLength, enableMediaDrop, extraExtensions, enableTextAlign, defaultTextAlign]
+    [placeholder, maxLength, enableMediaDrop, enableTagSuggestions, extraExtensions, enableTextAlign, defaultTextAlign]
   );
 
   const handleChange = useCallback(
@@ -509,6 +524,12 @@ export const GomoRichEditor = forwardRef<GomoRichEditorHandle, GomoRichEditorPro
         event.preventDefault();
         onFilesPastedRef.current(files, view.state.selection.from);
         return true;
+      },
+      handleKeyDown: (view: EditorView, event: KeyboardEvent) =>
+        handleKeyDownEmojiDelete(view, event),
+      handleDOMEvents: {
+        beforeinput: (view: EditorView, event: Event) =>
+          handleBeforeInputEmojiDelete(view, event),
       },
     },
     onUpdate: ({ editor: e }) => {
@@ -629,8 +650,12 @@ export const GomoRichEditor = forwardRef<GomoRichEditorHandle, GomoRichEditorPro
         }
       });
     },
-    insertText: (text: string) => {
-      editor?.chain().focus().insertContent(text).run();
+    insertText: (text: string, opts) => {
+      if (opts?.focus === false) {
+        editor?.chain().insertContent(text).run();
+      } else {
+        editor?.chain().focus().insertContent(text).run();
+      }
     },
     clear: () => {
       // Emits an update, so the parent's draft lands on "" in the same tick.
@@ -677,6 +702,7 @@ export const GomoRichEditor = forwardRef<GomoRichEditorHandle, GomoRichEditorPro
       if (
         isSlashPopupActive() ||
         isMentionPopupActive() ||
+        isTagPopupActive() ||
         document.querySelector("[data-slash-menu]") !== null ||
         document.querySelector("[data-mention-menu]") !== null
       ) {

@@ -12,13 +12,12 @@ export { clearQueryCache } from './queryCache';
 // interactions → wall post lists) must list those prefixes too, mirroring the
 // backend's cache invalidator.
 const INVALIDATE_ON_WRITE: Record<string, string[]> = {
-  thread_likes: ['/api/v1/threads', '/api/v1/thread_likes'],
   post_likes: ['/api/v1/posts', '/api/v1/post_likes'],
   // A post write changes the thread's post_count and the thread list ordering.
   posts: ['/api/v1/threads'],
   // A friend request write changes the friends list on accept.
   friend_requests: ['/api/v1/friends'],
-  profile_wall_post_likes: ['/api/v1/profile_wall_posts', '/api/v1/profile_wall_post_likes'],
+  profile_wall_post_reactions: ['/api/v1/profile_wall_posts', '/api/v1/profile_wall_post_reactions'],
   profile_wall_post_reposts: ['/api/v1/profile_wall_posts', '/api/v1/profile_wall_post_reposts'],
   profile_wall_post_comments: ['/api/v1/profile_wall_posts', '/api/v1/profile_wall_post_comments'],
   profile_wall_comment_likes: ['/api/v1/profile_wall_post_comments', '/api/v1/profile_wall_comment_likes'],
@@ -248,18 +247,9 @@ export const from = (table: string, opts?: { ttlMs?: number }): TableApi => {
       url += params.toString() ? `?${params}` : '';
     }
 
-    // ── Likes ──────────────────────────────────────────────────────────
-    else if (table === 'thread_likes' && method === 'POST' && body?.thread_id) {
-      url = `/api/v1/threads/${encodeURIComponent(String(body.thread_id))}/like`;
-    }
+    // ── Likes (thread replies) ─────────────────────────────────────────
     else if (table === 'post_likes' && method === 'POST' && body?.post_id) {
       url = `/api/v1/posts/${encodeURIComponent(String(body.post_id))}/like`;
-    }
-    else if (table === 'thread_likes' && method === 'DELETE') {
-      const tid = queryState.filters.find((f) => f.type === 'eq' && f.column === 'thread_id');
-      url = tid?.value
-        ? `/api/v1/threads/${encodeURIComponent(String(tid.value))}/like`
-        : buildQuery();
     }
     else if (table === 'post_likes' && method === 'DELETE') {
       const pid = queryState.filters.find((f) => f.type === 'eq' && f.column === 'post_id');

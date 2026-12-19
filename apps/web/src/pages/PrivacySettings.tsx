@@ -110,6 +110,7 @@ const FIELDS: FieldDef[] = [
   { key: "last_seen_visibility", group: "presence" },
   { key: "dm_policy", group: "interactions" },
   { key: "wall_posts_policy", group: "interactions" },
+  { key: "follows_policy", group: "interactions" },
   { key: "search_users", group: "search" },
   { key: "search_content", group: "search" },
   { key: "search_by_username", group: "search" },
@@ -119,7 +120,7 @@ const FIELDS: FieldDef[] = [
 
 const GROUPS: Group[] = ["profile", "content", "presence", "interactions", "search"];
 
-const STAT_KEYS = ["garma", "posts", "threads", "postLikes", "threadLikes", "replies", "time"] as const;
+const STAT_KEYS = ["garma", "posts", "comments", "likes", "time"] as const;
 
 type Copy = Record<string, string>;
 
@@ -162,12 +163,10 @@ const COPY = {
     detailed_stats: "Подробная статистика",
     detailed_stats_hint: "Графики и разбивка по метрикам.",
     stats_metrics: "Метрики",
-    stat_garma: "Гамма",
-    stat_posts: "Записи",
-    stat_threads: "Треды",
-    stat_postLikes: "Лайки постов",
-    stat_threadLikes: "Лайки тредов",
-    stat_replies: "Ответы",
+    stat_garma: "Гарма",
+    stat_posts: "Посты",
+    stat_comments: "Комментарии",
+    stat_likes: "Апвоуты",
     stat_time: "Время на сайте",
 
     profile_visibility: "Страница профиля",
@@ -190,7 +189,7 @@ const COPY = {
     bio_visibility_hint: "Био и оформленное описание.",
     counters_visibility: "Счётчики",
     counters_visibility_question: "Кто видит счётчики",
-    counters_visibility_hint: "Посты, треды, лайки, просмотры, гамма.",
+    counters_visibility_hint: "Посты, треды, лайки, просмотры, гамма, подписчики, подписки, друзья.",
     join_date_visibility: "Дата регистрации",
     join_date_visibility_question: "Кто видит дату регистрации",
     join_date_visibility_hint: "Когда создан аккаунт.",
@@ -233,6 +232,9 @@ const COPY = {
     wall_posts_policy: "Кто может писать на стене",
     wall_posts_policy_question: "Кто может писать на моей стене",
     wall_posts_policy_hint: "Посты других людей на вашей стене.",
+    follows_policy: "Кто может подписываться",
+    follows_policy_question: "Кто может подписываться на меня",
+    follows_policy_hint: "Подписка не открывает приватный контент — его видят только друзья.",
     search_users: "В поиске людей",
     search_users_question: "Находить меня в поиске людей",
     search_users_hint: "Ваш профиль в результатах поиска пользователей.",
@@ -289,10 +291,8 @@ const COPY = {
     stats_metrics: "Metrics",
     stat_garma: "Garma",
     stat_posts: "Posts",
-    stat_threads: "Threads",
-    stat_postLikes: "Post likes",
-    stat_threadLikes: "Thread likes",
-    stat_replies: "Replies",
+    stat_comments: "Comments",
+    stat_likes: "Upvotes",
     stat_time: "Time on site",
 
     profile_visibility: "Profile page",
@@ -315,7 +315,7 @@ const COPY = {
     bio_visibility_hint: "Bio and rich description.",
     counters_visibility: "Counters",
     counters_visibility_question: "Who can see my counters",
-    counters_visibility_hint: "Posts, threads, likes, views, garma.",
+    counters_visibility_hint: "Posts, threads, likes, views, garma, subscribers, subscriptions, friends.",
     join_date_visibility: "Join date",
     join_date_visibility_question: "Who can see my join date",
     join_date_visibility_hint: "When the account was created.",
@@ -358,6 +358,9 @@ const COPY = {
     wall_posts_policy: "Who can post on the wall",
     wall_posts_policy_question: "Who can post on my wall",
     wall_posts_policy_hint: "Other people's posts on your wall.",
+    follows_policy: "Who can follow me",
+    follows_policy_question: "Who can follow me",
+    follows_policy_hint: "Following never unlocks private content — only friends can see it.",
     search_users: "In user search",
     search_users_question: "Find me in user search",
     search_users_hint: "Your profile in people search results.",
@@ -557,7 +560,15 @@ export default function PrivacySettings() {
       const resp = await apiClient.request<PrivacyResponse>("/api/v1/privacy/settings");
       const payload = unwrapPrivacy(resp.data as PrivacyResponse | PrivacyResponse[] | null);
       if (!payload) throw new Error("empty response");
-      setDraft(payload.settings);
+      const rawMetrics = payload.settings.stats_metrics || {};
+      const normalizedMetrics: Record<string, boolean> = {
+        garma: Boolean(rawMetrics.garma),
+        posts: Boolean(rawMetrics.posts),
+        comments: Boolean(rawMetrics.comments ?? rawMetrics.replies),
+        likes: Boolean(rawMetrics.likes ?? rawMetrics.postLikes ?? rawMetrics.threadLikes),
+        time: Boolean(rawMetrics.time),
+      };
+      setDraft({ ...payload.settings, stats_metrics: normalizedMetrics });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not load privacy settings");
     } finally {
@@ -661,7 +672,15 @@ export default function PrivacySettings() {
       });
       const payload = unwrapPrivacy(resp.data as PrivacyResponse | PrivacyResponse[] | null);
       if (!payload) throw new Error("empty response");
-      setDraft(payload.settings);
+      const rawMetrics = payload.settings.stats_metrics || {};
+      const normalizedMetrics: Record<string, boolean> = {
+        garma: Boolean(rawMetrics.garma),
+        posts: Boolean(rawMetrics.posts),
+        comments: Boolean(rawMetrics.comments ?? rawMetrics.replies),
+        likes: Boolean(rawMetrics.likes ?? rawMetrics.postLikes ?? rawMetrics.threadLikes),
+        time: Boolean(rawMetrics.time),
+      };
+      setDraft({ ...payload.settings, stats_metrics: normalizedMetrics });
       // Privacy is baked into every profile row, feed author and hover card the
       // client already holds. Clear them before leaving the screen, otherwise
       // the next page paints the old avatars/flags for up to a cache TTL.

@@ -39,11 +39,15 @@ interface FavoriteItem {
   section?: FeedThread["section"];
   subsection?: FeedThread["subsection"];
   wall_user_id?: string | null;
-  likes_count: number;
-  comments_count: number;
-  reposts_count: number;
-  liked_by_viewer: boolean;
-  views_count: number;
+  likes_count?: number;
+  comments_count?: number;
+  reposts_count?: number;
+  liked_by_viewer?: boolean;
+  vote_score?: number;
+  my_vote?: number;
+  upvotes_count?: number;
+  downvotes_count?: number;
+  views_count?: number;
   saved_at?: string;
 }
 
@@ -147,8 +151,10 @@ export const FavoritesView = ({
           currentUserId={currentUserId}
           currentUsername={currentUsername}
           currentUserColor={currentUserColor}
-          initialLikesCount={item.likes_count}
-          initialUserLiked={item.liked_by_viewer}
+          initialVoteScore={Number(item.vote_score ?? 0)}
+          initialMyVote={Number(item.my_vote ?? 0)}
+          initialUpvotesCount={item.upvotes_count}
+          initialDownvotesCount={item.downvotes_count}
           onImageClick={(items2, idx) => {
             setGalleryItems(items2);
             setGalleryIndex(idx);

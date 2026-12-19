@@ -12,7 +12,8 @@ import { Button } from "@/components/ui/button";
 import { ChevronDown, Hash, Loader2, Pencil, SendHorizontal, Trash2, X } from "lucide-react";
 import { safeDate } from "@/utils/safeDate";
 import { useDateLocale } from "@/i18n/dateLocale";
-import { format, formatDistanceToNow } from "date-fns";
+import { format } from "date-fns";
+import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
 import { toast } from "sonner";
 import { hasScrollAnchoring } from "@/lib/scrollAnchoring";
 import { animateScroll, isAnimatingScroll } from "./messenger/core/animateScroll";
@@ -222,7 +223,7 @@ export function ChannelChat({
   const followingFreezeUntilRef = useRef(0);
 
   const timeLabel = useMemo(
-    () => (iso: string) => formatDistanceToNow(safeDate(iso), { locale: dateLocale, addSuffix: true }),
+    () => (iso: string) => formatShortRelativeTime(safeDate(iso)),
     [dateLocale]
   );
   // Discord shows HH:MM in the left gutter when hovering a grouped row.

@@ -1,16 +1,12 @@
 import { useCallback, useRef, type ReactNode } from "react";
 import { Plus } from "lucide-react";
-import { EmojiPicker } from "@/components/EmojiPicker";
+import { EmojiPanel } from "@/components/emoji/EmojiPanel";
 import { cn } from "@/lib/utils";
 
 /**
- * The one place a custom emoji is chosen across the app (reaction settings
- * today). It is deliberately a thin shell around the messenger's EmojiPicker:
- * same packs, same recents, same panel geometry and gestures — so a fix or a
- * redesign of emoji picking lands in one file and every caller inherits it.
- *
- * Keep new "pick a custom emoji" UIs routed through this component instead of
- * building another grid; if the messenger picker changes, this is the seam.
+ * Thin shell around the overlay EmojiPanel for custom-only pickers (reaction
+ * settings etc.): custom packs + shared recents, no Unicode tab. Every caller
+ * inherits the same overlay behaviour and fixes.
  */
 export interface PickedCustomEmoji {
   id: string;
@@ -48,10 +44,11 @@ export const CustomEmojiPicker = ({
   );
 
   return (
-    <EmojiPicker
+    <EmojiPanel
       onEmojiSelect={handleSelect}
       triggerRef={triggerRef}
       closeOnSelect
+      title="Выбрать эмодзи"
       triggerAriaLabel={label}
       triggerClassName={cn(
         "inline-flex shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
@@ -66,6 +63,6 @@ export const CustomEmojiPicker = ({
           <Plus className="h-5 w-5" strokeWidth={1.8} aria-hidden="true" />
         </span>
       )}
-    </EmojiPicker>
+    </EmojiPanel>
   );
 };

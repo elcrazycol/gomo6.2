@@ -5,8 +5,8 @@ import { CustomEmojiPicker } from "./CustomEmojiPicker";
 
 const mockPickerProps = vi.hoisted(() => ({ current: null as any }));
 
-vi.mock("@/components/EmojiPicker", () => ({
-  EmojiPicker: (props: any) => {
+vi.mock("@/components/emoji/EmojiPanel", () => ({
+  EmojiPanel: (props: any) => {
     mockPickerProps.current = props;
     return (
       <div>
@@ -27,7 +27,7 @@ vi.mock("@/components/EmojiPicker", () => ({
 }));
 
 describe("CustomEmojiPicker", () => {
-  it("reuses the messenger picker and maps the selection for reaction settings", async () => {
+  it("reuses the shared overlay panel and maps the selection for reaction settings", async () => {
     const onSelect = vi.fn();
     const user = userEvent.setup();
     render(<CustomEmojiPicker onSelect={onSelect} label="Выбрать эмодзи" />);

@@ -83,11 +83,14 @@ describe("rpc() compatibility wrapper", () => {
       expect(mocks.getPostLikesBatch).toHaveBeenCalledWith([], undefined);
     });
 
-    it("get_thread_likes_batch splits ids and passes user_uuid", async () => {
-      mocks.getThreadLikesBatch.mockResolvedValue(ok([]));
-      await rpc("get_thread_likes_batch", { thread_ids: "t1,t2", user_uuid: "u-2" });
+    it("get_thread_votes_batch forwards thread_ids and user_uuid", async () => {
+      mocks.rawRequest.mockResolvedValue(ok([]));
+      await rpc("get_thread_votes_batch", { thread_ids: "t1,t2", user_uuid: "u-2" });
 
-      expect(mocks.getThreadLikesBatch).toHaveBeenCalledWith(["t1", "t2"], "u-2");
+      const url = mocks.rawRequest.mock.calls[0][0] as string;
+      expect(url).toContain("/api/rpc/get_thread_votes_batch?");
+      expect(url).toContain("thread_ids=t1%2Ct2");
+      expect(url).toContain("user_uuid=u-2");
     });
   });
 

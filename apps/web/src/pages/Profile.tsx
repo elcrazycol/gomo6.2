@@ -3,6 +3,7 @@ import { useParams, useNavigate, useLocation, useNavigationType } from "react-ro
 import { ArrowDown, Edit2, ImagePlus, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { api } from "@/integrations/api/compat";
+import { apiClient } from "@/integrations/api/client";
 import { storageUrl } from "@/utils/storage";
 import { Button } from "@/components/ui/button";
 import { PentagramLoader } from "@/components/PentagramLoader";
@@ -12,6 +13,7 @@ import { ProcessedContent } from "@/components/ProcessedContent";
 import { SpotifyNowPlaying } from "@/components/SpotifyNowPlaying";
 import { useUserRealtimeStatus } from "@/hooks/useRealtimeStatus";
 import { dispatchProfileCacheInvalidate, getProfileCustomization, type ProfileCustomization } from "@/utils/profileCustomization";
+import { getCachedProfileSummary, type FeaturedBadgeSummary } from "@/utils/profileSummaryLoader";
 import { PROFILE_CACHE_INVALIDATE_EVENT } from "@/utils/profileCacheEvents";
 import type { ProfileBackgroundVariant } from "@/utils/profileBackground";
 import { isValidThemeTokens, applyProfileThemeTokens } from "@/utils/profileTheme";
@@ -25,7 +27,7 @@ import { ProfileStats } from "./profile/ProfileStats";
 import { ProfileEditPanel } from "./profile/ProfileEditPanel";
 import { ProfileTabs, type ProfileTab } from "./profile/ProfileTabs";
 import { ProfileBadgeShowcase } from "@/components/profile/ProfileBadgeShowcase";
-import { pickFeaturedBadge } from "@/utils/trophies";
+import { featuredBadgeToTrophy, pickFeaturedBadge } from "@/utils/trophies";
 import { ProfilePinnedThreads } from "./profile/ProfilePinnedThreads";
 import { MediaAttachmentsProvider } from "@/components/editor/media/mediaViewContext";
 import { ensureAttachmentIds, type MediaAttachment } from "@/components/editor/media/mediaSchema";
@@ -99,7 +101,10 @@ const Profile = () => {
   const peekWarmRow = () => peekWarmedProfilePageRow(userId ?? "");
   const [profile, setProfile] = useState<Profile | null>(() => peekWarmRow());
   const [avatarUrl, setAvatarUrl] = useState<string | null>(() => peekWarmRow()?.avatar_url ?? null);
-  const [lastSeen, setLastSeen] = useState<string | null>(() => peekWarmRow()?.last_seen_at ?? null);
+  const [lastSeen, setLastSeen] = useState<string | null>(() => {
+    const row = peekWarmRow();
+    return row?.last_seen ?? row?.last_seen_at ?? null;
+  });
   const [isOnline, setIsOnline] = useState<boolean>(() => peekWarmRow()?.is_online || false);
   // A route parameter can resolve to nothing (deleted account, or an old public
   // number that was reissued). Without this flag the page rendered an empty
@@ -109,8 +114,32 @@ const Profile = () => {
   const [isModerator, setIsModerator] = useState(false);
   const [currentUserUsername, setCurrentUserUsername] = useState("");
   const [currentUserColor, setCurrentUserColor] = useState("");
-  const [customization, setCustomization] = useState<ProfileCustomization | null>(null);
-  const [nicknameEmojiId, setNicknameEmojiId] = useState<string | null>(null);
+  // Record a profile visit once per profile/viewer — strong author-interest
+  // signal for the feed recommendations.
+  const recordedProfileViewRef = useRef<string | null>(null);
+  useEffect(() => {
+    const profileID = profile?.id;
+    const viewerID = currentUser?.id;
+    if (!profileID || !viewerID || profileID === viewerID) return;
+    const key = `${viewerID}:${profileID}`;
+    if (recordedProfileViewRef.current === key) return;
+    recordedProfileViewRef.current = key;
+    void apiClient
+      .rawRequest(`/api/v1/profiles/${encodeURIComponent(profileID)}/view`, { method: "POST" })
+      .catch(() => {});
+  }, [profile?.id, currentUser?.id]);
+  // Peek the warmed profile summary synchronously: the route preloader fetches
+  // it alongside the profile row, so nickname styling and the pinned badge are
+  // already known on the very first painted frame.
+  const peekSummary = () => (userId ? getCachedProfileSummary(userId) : null);
+  const [customization, setCustomization] = useState<ProfileCustomization | null>(() => {
+    const summary = peekSummary();
+    return (summary?.customization as ProfileCustomization | null) ?? null;
+  });
+  const [featuredBadgeSummary, setFeaturedBadgeSummary] = useState<FeaturedBadgeSummary | null>(
+    () => peekSummary()?.featured_badge ?? null,
+  );
+  const [nicknameEmojiId, setNicknameEmojiId] = useState<string | null>(() => peekSummary()?.nickname_emoji_id ?? null);
   const [showLastSeen, setShowLastSeen] = useState(true);
   const [showOnlineStatus, setShowOnlineStatus] = useState(true);
   const [showProfileWall, setShowProfileWall] = useState(true);
@@ -126,10 +155,8 @@ const Profile = () => {
   const [statsVisibility, setStatsVisibility] = useState<Record<string, boolean>>({
     garma: false,
     posts: false,
-    threads: false,
-    postLikes: false,
-    threadLikes: false,
-    replies: false,
+    comments: false,
+    likes: false,
     time: false,
   });
   const [privateProfile, setPrivateProfile] = useState(false);
@@ -247,7 +274,7 @@ const Profile = () => {
         views_received_count: data.views_received_count ?? 0,
       });
       setAvatarUrl(data.avatar_url);
-      setLastSeen(data.last_seen_at);
+      setLastSeen(data.last_seen ?? data.last_seen_at ?? null);
       setIsOnline(data.is_online || false);
       setBlockedByMe(Boolean(data.blocked_by_me));
     }
@@ -292,16 +319,16 @@ const Profile = () => {
         setShowThreadsTab(privacyData.show_threads_tab ?? true);
         setShowProfileStats(privacyData.show_profile_stats ?? true);
         setShowDetailedStats(privacyData.show_detailed_stats ?? false);
-        setStatsVisibility({
-          garma: false,
-          posts: false,
-          threads: false,
-          postLikes: false,
-          threadLikes: false,
-          replies: false,
-          time: false,
-          ...(privacyData.stats_visibility || {}),
-        });
+        {
+          const raw = privacyData.stats_visibility || {};
+          setStatsVisibility({
+            garma: Boolean(raw.garma),
+            posts: Boolean(raw.posts),
+            comments: Boolean(raw.comments ?? raw.replies),
+            likes: Boolean(raw.likes ?? raw.postLikes ?? raw.threadLikes),
+            time: Boolean(raw.time),
+          });
+        }
         setPrivateProfile(privacyData.private_profile ?? false);
         setPrivateHideWall(privacyData.private_hide_wall ?? false);
         setPrivateHideThreads(privacyData.private_hide_threads ?? true);
@@ -322,8 +349,8 @@ const Profile = () => {
         setIsMutualFriend(true);
       } else if (localSessionUser?.id) {
         setIsMutualFriend(null);
-        void useFriendsStore.getState().checkStatus(profileId).then((s) => {
-          setIsMutualFriend(s === "friends");
+        void useFriendsStore.getState().checkStatus(profileId).then((rel) => {
+          setIsMutualFriend(rel.friendship === "friends");
         });
       } else {
         setIsMutualFriend(false);
@@ -335,7 +362,7 @@ const Profile = () => {
       // is read-scoped to the viewer).
       setCustomization(customization);
       setNicknameEmojiId((data as { nickname_emoji_id?: string | null }).nickname_emoji_id || null);
-
+      setFeaturedBadgeSummary(getCachedProfileSummary(profileId)?.featured_badge ?? null);
     }
   }, [userId]);
 
@@ -348,10 +375,10 @@ const Profile = () => {
   const resolvedUserId = profile?.id ?? "";
 
   // Live friendship status for the private-profile guards below. The store is
-  // the single source (loadProfile resolves through it too), so befriending
-  // via the FriendButton updates the guards without a page reload.
+  // the single source (loadProfile resolves through it too), so accepting a
+  // friend request via the FriendButton updates the guards without a reload.
   const liveFriendStatus = useFriendsStore((s) =>
-    resolvedUserId ? s.friendStatusMap[resolvedUserId]?.status : undefined,
+    resolvedUserId ? s.relationshipMap[resolvedUserId]?.friendship : undefined,
   );
 
   const realtimeStatus = useUserRealtimeStatus(
@@ -454,7 +481,6 @@ const Profile = () => {
   // immediately.
   const { stories: profileStories } = useOwnerStories("user", resolvedUserId || null);
   const openStoryViewer = useStoriesStore((state) => state.openViewer);
-  const openStoryComposer = useStoriesStore((state) => state.openComposer);
   const storyCount = profileStories.length;
   const storyReadCount = profileStories.filter((story) => story.is_viewed).length;
   const storyCloseFriends = hasUnreadCloseFriends(profileStories);
@@ -466,14 +492,6 @@ const Profile = () => {
       ownerId: resolvedUserId,
       storyId: firstUnread.id,
       origin: "profile",
-    });
-  };
-  const addProfileStory = () => {
-    if (!currentUser?.id) return;
-    openStoryComposer({
-      ownerType: "user",
-      ownerId: currentUser.id,
-      ownerName: profile?.display_name || currentUserUsername || "",
     });
   };
 
@@ -887,9 +905,18 @@ const Profile = () => {
   }, []);
 
   // Owner-picked featured badge shown next to the nickname (null until chosen).
+  // Prefer the summary-resolved descriptor so it paints immediately with the
+  // header; upgrade to the full trophy once the achievements/awards wall loads.
+  const summaryFeaturedTrophy = useMemo(() => {
+    const ref = customization?.featured_badge ?? null;
+    if (!featuredBadgeSummary || !ref || featuredBadgeSummary.ref !== ref) return null;
+    return featuredBadgeToTrophy(featuredBadgeSummary);
+  }, [featuredBadgeSummary, customization?.featured_badge]);
   const featuredTrophy = useMemo(
-    () => pickFeaturedBadge(data.badges, customization?.featured_badge ?? null),
-    [data.badges, customization?.featured_badge],
+    () =>
+      pickFeaturedBadge(data.badges, customization?.featured_badge ?? null) ??
+      summaryFeaturedTrophy,
+    [data.badges, customization?.featured_badge, summaryFeaturedTrophy],
   );
 
   const headerElement = profile ? (
@@ -906,11 +933,14 @@ const Profile = () => {
       newDisplayName={editing.newDisplayName}
       onNewDisplayNameChange={editing.setNewDisplayName}
       flairDraft={editing.flair}
+      pronounsDraft={editing.pronouns}
       customization={customization}
       nicknameEmojiId={nicknameEmojiId}
       featuredBadge={featuredTrophy}
       onFeaturedSaved={handleFeaturedBadgeSaved}
       showOnlineStatus={showOnlineStatus}
+      isOnline={isOnline}
+      lastSeen={lastSeen}
       currentUser={currentUser}
       onAvatarClick={openAvatarGallery}
       avatarRef={setAvatarOrigin}
@@ -927,7 +957,6 @@ const Profile = () => {
       storyReadCount={storyReadCount}
       storyCloseFriends={storyCloseFriends}
       onOpenStories={openProfileStories}
-      onAddStory={addProfileStory}
     />
   ) : null;
 
@@ -935,13 +964,16 @@ const Profile = () => {
   // the «Награды» tab. Hidden when achievements are private for this viewer or
   // when the profile has no earned badges yet.
   const showBadgeShowcase =
-    canViewSection(privateHideAchievements) && data.badgesLoaded && data.badges.length > 0;
+    privacyChecked &&
+    canViewSection(privateHideAchievements) &&
+    (featuredTrophy != null || (data.badgesLoaded && data.badges.length > 0));
   const badgeShowcaseElement = showBadgeShowcase ? (
     <ProfileBadgeShowcase
       userId={resolvedUserId}
       isOwnProfile={isOwnProfile}
       badges={data.badges}
       featuredBadge={customization?.featured_badge ?? null}
+      featuredTrophy={featuredTrophy}
       panel={forumMode}
       onFeaturedSaved={handleFeaturedBadgeSaved}
     />
@@ -961,7 +993,6 @@ const Profile = () => {
       isOwnProfile={isOwnProfile}
       isEditing={editing.isEditing}
       panel={forumMode}
-      contentPanel={forumMode && activeTab === "subscribers"}
       currentUser={currentUser}
       currentUsername={currentUserUsername}
       currentUserColor={currentUserColor}
@@ -971,7 +1002,6 @@ const Profile = () => {
       canViewAchievements={canViewSection(privateHideAchievements)}
       canViewThreads={canViewThreads}
       canViewGifts={canViewSection(privateHideGifts)}
-      canViewSubscriptions={canViewSection(privateHideFriends)}
       showProfileWall={showProfileWall}
       allowWallPostsFromOthers={allowWallPostsFromOthers}
       wallHiddenFromViewer={wallHiddenFromViewer}
@@ -1106,6 +1136,9 @@ const Profile = () => {
                         avatarUrl={avatarUrl}
                         currentUser={currentUser}
                         canViewSubscriptions={canViewSection(privateHideFriends)}
+                        isOnline={isOnline}
+                        lastSeen={lastSeen}
+                        presenceVisible={showOnlineStatus !== false && !profile.presence_hidden}
                         customization={customization}
                         onAvatarClick={openAvatarGallery}
                         avatarRef={setAvatarOrigin}
@@ -1292,6 +1325,8 @@ const Profile = () => {
                 isOwnProfile={isOwnProfile}
                 onOpenStudio={() => navigate("/settings/prof-studio")}
                 profile={profile}
+                pronouns={editing.pronouns}
+                onPronounsChange={editing.setPronouns}
                 flair={editing.flair}
                 onFlairChange={editing.setFlair}
                 bioAttachments={editing.bioAttachments}

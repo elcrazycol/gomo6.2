@@ -396,12 +396,12 @@ func TestEnginePost_UpsertWallPostLikes(t *testing.T) {
 		WithArgs("post1").
 		WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow("u1"))
 
-	mock.ExpectQuery(`(?s).*INSERT INTO profile_wall_post_likes.*VALUES.*ON CONFLICT.*DO UPDATE SET user_id = EXCLUDED.user_id.*RETURNING \*`).
+	mock.ExpectQuery(`(?s).*INSERT INTO profile_wall_post_reactions.*VALUES.*ON CONFLICT.*DO UPDATE SET user_id = EXCLUDED.user_id.*RETURNING \*`).
 		WithArgs("post1", "u1").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "post_id", "user_id"}).
 			AddRow("1", "post1", "u1"))
 
-	c, w := newRequestContext("POST", "/api/v1/profile_wall_post_likes", map[string]string{
+	c, w := newRequestContext("POST", "/api/v1/profile_wall_post_reactions", map[string]string{
 		"post_id": "post1",
 		"user_id": "u1",
 	}, &auth.Claims{UserID: "u1"})
@@ -658,13 +658,13 @@ func TestEnginePost_Likes_ForcesOwner(t *testing.T) {
 		WithArgs("post1").
 		WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow("u1"))
 
-	mock.ExpectQuery(`(?s).*INSERT INTO profile_wall_post_likes.*VALUES.*ON CONFLICT.*DO UPDATE SET user_id = EXCLUDED.user_id.*RETURNING \*`).
+	mock.ExpectQuery(`(?s).*INSERT INTO profile_wall_post_reactions.*VALUES.*ON CONFLICT.*DO UPDATE SET user_id = EXCLUDED.user_id.*RETURNING \*`).
 		WithArgs("post1", "u1").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "post_id", "user_id"}).
 			AddRow("1", "post1", "u1"))
 
 	// The client attempts to like as another user; the server must use the caller.
-	c, w := newRequestContext("POST", "/api/v1/profile_wall_post_likes", map[string]string{
+	c, w := newRequestContext("POST", "/api/v1/profile_wall_post_reactions", map[string]string{
 		"post_id": "post1",
 		"user_id": "victim",
 	}, &auth.Claims{UserID: "u1"})

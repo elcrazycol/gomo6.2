@@ -178,22 +178,24 @@ func StatsSweepLoop(ctx context.Context, db *sql.DB, interval, fullEvery time.Du
 
 // snapshotStatsSQL is the batched unified-stats UPDATE.
 //
-// Counters follow the unified content model the feed already uses:
+// Counters follow the unified content model — content is only posts and
+// comments (no separate "thread" category):
 //
-//	Записи:        threads + profile_wall_posts (by author_id — a post written
-//	               on someone else's wall counts for the AUTHOR)
-//	Комментарии:   posts (inside threads) + profile_wall_post_comments
-//	Лайки:         post_likes + thread_likes + profile_wall_post_likes +
-//	               profile_wall_comment_likes (received / given)
-//	Просмотры:     profile_wall_post_views of the author's wall posts (one row
-//	               per unique viewer per post, by author_id)
+//	Посты:          threads + profile_wall_posts (by author_id — a post written
+//	                on someone else's wall counts for the AUTHOR)
+//	Комментарии:    posts (thread comments) + profile_wall_post_comments
+//	Апвоуты:        upvotes (value = 1) received/given across all four content
+//	                types: threads, wall posts, thread comments, wall comments
+//	Просмотры:      profile_wall_post_views of the author's wall posts (one row
+//	                per unique viewer per post, by author_id)
 //
 // Garma formula matches the Stats page weights:
 //
-//	посты в тредах ×0.5 + треды ×4 + записи стены ×0.5 + комменты стены ×0.5 +
-//	лайки постов ×2 + лайки тредов ×3 + лайки записей стены ×2 +
-//	лайки комментов стены ×1 + ответы других в моих тредах ×0.25 +
+//	посты × 1 + комментарии × 0.5 + апвоуты полученные × 1 +
 //	floor(session_minutes/30) + награды достижений.
+//
+// `post_count` holds all posts; `thread_count` and `wall_post_count` stay as
+// raw compatibility counters but are not part of the public stats model.
 const snapshotStatsSQL = `
 UPDATE users u SET
   post_count = s.pc,
@@ -207,46 +209,63 @@ UPDATE users u SET
   updated_at = NOW()
 FROM (
   SELECT t.id AS uid,
-    (SELECT COUNT(*)::int FROM posts WHERE user_id = t.id) AS pc,
+    ((SELECT COUNT(*)::int FROM threads WHERE user_id = t.id)
+      + (SELECT COUNT(*)::int FROM profile_wall_posts WHERE author_id = t.id)) AS pc,
     (SELECT COUNT(*)::int FROM threads WHERE user_id = t.id) AS tc,
     (SELECT COUNT(*)::int FROM profile_wall_posts WHERE author_id = t.id) AS wpc,
-    (SELECT (SELECT COUNT(*)::int FROM posts WHERE user_id = t.id)
-          + (SELECT COUNT(*)::int FROM profile_wall_post_comments WHERE user_id = t.id)) AS cc,
-    (SELECT
-        (SELECT COUNT(*)::int FROM post_likes pl
-           INNER JOIN posts po ON po.id = pl.post_id WHERE po.user_id = t.id)
-      + (SELECT COUNT(*)::int FROM thread_likes tl
-           INNER JOIN threads th ON th.id = tl.thread_id WHERE th.user_id = t.id)
-      + (SELECT COUNT(*)::int FROM profile_wall_post_likes wl
-           INNER JOIN profile_wall_posts wp ON wp.id = wl.post_id WHERE wp.author_id = t.id)
-      + (SELECT COUNT(*)::int FROM profile_wall_comment_likes cl
-           INNER JOIN profile_wall_post_comments wc ON wc.id = cl.comment_id WHERE wc.user_id = t.id)
+    ((SELECT COUNT(*)::int FROM posts WHERE user_id = t.id)
+      + (SELECT COUNT(*)::int FROM profile_wall_post_comments WHERE user_id = t.id)) AS cc,
+    (
+      (SELECT COUNT(*)::int FROM thread_votes tl
+         INNER JOIN threads th ON th.id = tl.thread_id
+         WHERE th.user_id = t.id AND tl.value = 1)
+      + (SELECT COUNT(*)::int FROM profile_wall_post_votes wl
+         INNER JOIN profile_wall_posts wp ON wp.id = wl.post_id
+         WHERE wp.author_id = t.id AND wl.value = 1)
+      + (SELECT COUNT(*)::int FROM post_votes pv
+         INNER JOIN posts po ON po.id = pv.post_id
+         WHERE po.user_id = t.id AND pv.value = 1)
+      + (SELECT COUNT(*)::int FROM profile_wall_comment_votes cl
+         INNER JOIN profile_wall_post_comments wc ON wc.id = cl.comment_id
+         WHERE wc.user_id = t.id AND cl.value = 1)
     )::int AS lrc,
-    (SELECT
-        (SELECT COUNT(*)::int FROM post_likes WHERE user_id = t.id)
-      + (SELECT COUNT(*)::int FROM thread_likes WHERE user_id = t.id)
-      + (SELECT COUNT(*)::int FROM profile_wall_post_likes WHERE user_id = t.id)
-      + (SELECT COUNT(*)::int FROM profile_wall_comment_likes WHERE user_id = t.id)
+    (
+      (SELECT COUNT(*)::int FROM thread_votes WHERE user_id = t.id AND value = 1)
+      + (SELECT COUNT(*)::int FROM profile_wall_post_votes WHERE user_id = t.id AND value = 1)
+      + (SELECT COUNT(*)::int FROM post_votes WHERE user_id = t.id AND value = 1)
+      + (SELECT COUNT(*)::int FROM profile_wall_comment_votes WHERE user_id = t.id AND value = 1)
     )::int AS lgc,
     (SELECT COUNT(*)::int FROM profile_wall_post_views v
        INNER JOIN profile_wall_posts wp ON wp.id = v.post_id
        WHERE wp.author_id = t.id) AS vrc,
     GREATEST(0, LEAST(2147483647, FLOOR(
-      (SELECT COUNT(*)::numeric FROM posts WHERE user_id = t.id) * 0.5 +
-      (SELECT COUNT(*)::numeric FROM threads WHERE user_id = t.id) * 4 +
-      (SELECT COUNT(*)::numeric FROM profile_wall_posts WHERE author_id = t.id) * 0.5 +
-      (SELECT COUNT(*)::numeric FROM profile_wall_post_comments WHERE user_id = t.id) * 0.5 +
-      (SELECT COUNT(*)::numeric FROM post_likes pl
-         INNER JOIN posts po ON po.id = pl.post_id WHERE po.user_id = t.id) * 2 +
-      (SELECT COUNT(*)::numeric FROM thread_likes tl
-         INNER JOIN threads th ON th.id = tl.thread_id WHERE th.user_id = t.id) * 3 +
-      (SELECT COUNT(*)::numeric FROM profile_wall_post_likes wl
-         INNER JOIN profile_wall_posts wp ON wp.id = wl.post_id WHERE wp.author_id = t.id) * 2 +
-      (SELECT COUNT(*)::numeric FROM profile_wall_comment_likes cl
-         INNER JOIN profile_wall_post_comments wc ON wc.id = cl.comment_id WHERE wc.user_id = t.id) * 1 +
-      (SELECT COUNT(*)::numeric FROM posts p2
-         INNER JOIN threads th2 ON th2.id = p2.thread_id
-         WHERE th2.user_id = t.id AND p2.user_id <> t.id) * 0.25
+      (SELECT COUNT(*)::numeric FROM threads WHERE user_id = t.id)
+      + (SELECT COUNT(*)::numeric FROM profile_wall_posts WHERE author_id = t.id)
+      + ((SELECT COUNT(*)::numeric FROM posts WHERE user_id = t.id)
+         + (SELECT COUNT(*)::numeric FROM profile_wall_post_comments WHERE user_id = t.id)) * 0.5
+      + (SELECT COUNT(*)::numeric FROM thread_votes tl
+         INNER JOIN threads th ON th.id = tl.thread_id
+         WHERE th.user_id = t.id AND tl.value = 1)
+      + (SELECT COUNT(*)::numeric FROM profile_wall_post_votes wl
+         INNER JOIN profile_wall_posts wp ON wp.id = wl.post_id
+         WHERE wp.author_id = t.id AND wl.value = 1)
+      + (SELECT COUNT(*)::numeric FROM post_votes pv
+         INNER JOIN posts po ON po.id = pv.post_id
+         WHERE po.user_id = t.id AND pv.value = 1)
+      + (SELECT COUNT(*)::numeric FROM profile_wall_comment_votes cl
+         INNER JOIN profile_wall_post_comments wc ON wc.id = cl.comment_id
+         WHERE wc.user_id = t.id AND cl.value = 1)
+      + COALESCE((SELECT FLOOR(SUM(total_minutes)::numeric / 30)
+                    FROM user_session_time st WHERE st.user_id = t.id), 0)
+      + COALESCE((
+          SELECT SUM(CAST((l.value->>'reward_value') AS integer))
+          FROM user_achievements ua
+          INNER JOIN achievements a ON a.id = ua.achievement_id
+          CROSS JOIN LATERAL jsonb_array_elements(a.levels) l
+          WHERE ua.user_id = t.id
+            AND (l.value->>'reward_type') = 'garma'
+            AND (l.value->>'level')::int <= ua.current_level
+        ), 0)
     )::int)) AS g
   FROM users t
   WHERE $1::uuid[] IS NULL OR t.id = ANY($1::uuid[])

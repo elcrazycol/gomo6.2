@@ -1,6 +1,6 @@
 import i18n from "@/i18n";
 import { getDateLocale, getIntlLanguage } from "@/i18n/dateLocale";
-import { formatDistanceToNow } from "date-fns";
+import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
 
 export const formatTime = (dateStr: string | null): string => {
   if (!dateStr) return "";
@@ -63,7 +63,7 @@ export const formatPresence = (
   if (Number.isNaN(d.getTime())) return i18n.t("time.offline");
   const age = Date.now() - d.getTime();
   if (age <= JUST_NOW_MS) return i18n.t("time.wasOnlineJustNow");
-  const time = formatDistanceToNow(d, { addSuffix: true, locale: getDateLocale() });
+  const time = formatShortRelativeTime(d);
   return i18n.t("time.wasOnline", { time });
 };
 

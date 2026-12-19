@@ -8,6 +8,7 @@
  * trophy case and the full achievements page.
  */
 import { getTrophyArt } from "@/components/trophyAssets";
+import type { FeaturedBadgeSummary } from "@/utils/profileSummaryLoader";
 
 /** Nature of a catalog entry. */
 export type TrophyKind = "milestone" | "award";
@@ -419,6 +420,38 @@ export function badgeRef(trophy: Trophy): string {
     return `award:${trophy.awardId ?? trophy.key.replace(/^w:/, "")}`;
   }
   return `milestone:${trophy.groupKey || trophy.achievementId || ""}:${trophy.level}`;
+}
+
+/**
+ * Build a render-ready trophy from the resolved featured badge the profile
+ * summary returns. This is what lets the pinned badge render inline on every
+ * page without waiting for the full achievements/awards collection.
+ */
+export function featuredBadgeToTrophy(fb: FeaturedBadgeSummary): Trophy {
+  const kind: TrophyKind = fb.kind === "award" ? "award" : "milestone";
+  const share = typeof fb.owner_share === "number" && Number.isFinite(fb.owner_share) ? fb.owner_share : null;
+  return {
+    key: `featured:${fb.ref || fb.award_id || fb.achievement_id || fb.group_key || "badge"}`,
+    kind,
+    groupKey: fb.group_key ?? "",
+    achievementId: fb.achievement_id || undefined,
+    awardId: fb.award_id || undefined,
+    icon: fb.icon || "sparkles",
+    artUrl: fb.custom_art_url ?? null,
+    customArtUrl: fb.custom_art_url ?? null,
+    level: fb.level && fb.level > 0 ? fb.level : 1,
+    maxLevel: fb.max_level && fb.max_level > 0 ? fb.max_level : 1,
+    nameKey: fb.name_key || undefined,
+    titleKey: fb.title || undefined,
+    name: fb.name || fb.title || fb.group_key || "",
+    descriptionKey: fb.description_key || undefined,
+    description: fb.description || "",
+    ownerShare: share,
+    tier: (fb.tier as TrophyTier) || "common",
+    unlockedAt: fb.unlocked_at || undefined,
+    sortOrder: fb.sort_order,
+    grantedAt: fb.granted_at || undefined,
+  };
 }
 
 /** Pick the pinned featured badge, falling back to the first earned badge. */

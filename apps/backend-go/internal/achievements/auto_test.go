@@ -46,7 +46,7 @@ func TestAutoGrantQuery_OnlyNonzeroPredicates(t *testing.T) {
 			t.Errorf("query should count %s:\n%s", want, q)
 		}
 	}
-	for _, absent := range []string{"threads t", "post_likes", "thread_likes"} {
+	for _, absent := range []string{"threads t", "post_likes", "thread_likes", "thread_votes", "profile_wall_post_votes"} {
 		if strings.Contains(q, absent) {
 			t.Errorf("zero-threshold table %q must not be counted:\n%s", absent, q)
 		}

@@ -4,7 +4,10 @@ import { describe, it, expect, vi } from "vitest";
 // Decouple the panel from the store-backed controls: this suite only checks
 // which pieces the panel relocates, not how the controls behave.
 vi.mock("@/components/FriendButton", () => ({
-  FriendButton: ({ withLabel }: { withLabel?: boolean }) => (withLabel ? <button>Подписаться</button> : null),
+  FriendButton: ({ withLabel }: { withLabel?: boolean }) => (withLabel ? <button>В друзья</button> : null),
+}));
+vi.mock("@/components/FollowButton", () => ({
+  FollowButton: ({ withLabel }: { withLabel?: boolean }) => (withLabel ? <button>Подписаться</button> : null),
 }));
 vi.mock("@/components/UserAvatar", () => ({
   UserAvatar: () => <span data-testid="avatar" />,
@@ -60,7 +63,8 @@ describe("ForumProfilePanel", () => {
     expect(screen.getByTestId("avatar")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Написать" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Подписаться" })).toBeInTheDocument();
-    // The actions menu sits next to the subscribe button (forum-panel layout).
+    expect(screen.getByRole("button", { name: "В друзья" })).toBeInTheDocument();
+    // The actions menu sits next to the friend button (forum-panel layout).
     expect(screen.getByRole("button", { name: "Действия" })).toBeInTheDocument();
   });
 
@@ -69,6 +73,7 @@ describe("ForumProfilePanel", () => {
     renderPanel({ isOwnProfile: true, onEditClick });
     expect(screen.queryByRole("button", { name: "Написать" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Подписаться" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "В друзья" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Редактировать" }));
     expect(onEditClick).toHaveBeenCalled();
   });
@@ -78,6 +83,7 @@ describe("ForumProfilePanel", () => {
     expect(screen.getByTestId("avatar")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Написать" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Подписаться" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "В друзья" })).not.toBeInTheDocument();
   });
 
   it("renders the social graph only when the viewer may see it", async () => {

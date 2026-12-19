@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/alicebob/miniredis/v2"
@@ -326,6 +327,33 @@ func TestApplyProfileVisibility_ServesPublicAvatar(t *testing.T) {
 	applyProfileVisibility(&owner, vis, "u1")
 	if owner.AvatarURL == nil || *owner.AvatarURL != realAvatar {
 		t.Fatalf("expected the real avatar for the owner, got %v", owner.AvatarURL)
+	}
+}
+
+// TestApplyProfileVisibility_PresenceHidden: hiding the online status hides
+// the avatar dot for non-owners and withholds last_seen too; the owner still
+// sees their own presence.
+func TestApplyProfileVisibility_PresenceHidden(t *testing.T) {
+	seen := time.Now()
+	vis := privacy.ProfileVisibility{
+		Config: privacy.Config{
+			OnlineVisibility:   privacy.AudienceNobody,
+			LastSeenVisibility: privacy.AudienceEveryone,
+		},
+	}
+
+	stranger := models.User{ID: "u1", IsOnline: true, LastSeen: &seen}
+	applyProfileVisibility(&stranger, vis, "stranger")
+	if !stranger.PresenceHidden || stranger.IsOnline || stranger.LastSeen != nil {
+		t.Fatalf("expected hidden presence and cleared last_seen for stranger, got hidden=%v online=%v lastSeen=%v",
+			stranger.PresenceHidden, stranger.IsOnline, stranger.LastSeen)
+	}
+
+	owner := models.User{ID: "u1", IsOnline: true, LastSeen: &seen}
+	applyProfileVisibility(&owner, vis, "u1")
+	if owner.PresenceHidden || !owner.IsOnline || owner.LastSeen == nil {
+		t.Fatalf("expected owner to keep own presence, got hidden=%v online=%v lastSeen=%v",
+			owner.PresenceHidden, owner.IsOnline, owner.LastSeen)
 	}
 }
 

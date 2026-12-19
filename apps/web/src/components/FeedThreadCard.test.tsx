@@ -42,17 +42,19 @@ vi.mock("@/components/UserBadge", () => ({
   ),
 }));
 
-vi.mock("@/components/LikeButton", () => ({
-  LikeButton: ({ initialLikesCount = 0, initialUserLiked = false }: any) => (
+vi.mock("@/components/VoteButtons", () => ({
+  VoteButtons: ({ initialVoteScore = 0, initialMyVote = 0 }: any) => (
     <button
       type="button"
       aria-label="Нравится"
       data-testid="reaction-button"
-      data-count={initialLikesCount}
-      data-liked={initialUserLiked}
+      data-count={initialVoteScore}
+      data-score={initialVoteScore}
+      data-liked={initialMyVote === 1}
       onClick={(event) => event.stopPropagation()}
     >
-      {initialLikesCount > 0 ? initialLikesCount : null}
+      <svg aria-hidden="true" />
+      {initialVoteScore !== 0 ? initialVoteScore : null}
     </button>
   ),
 }));
@@ -270,7 +272,7 @@ describe("FeedThreadCard", () => {
   // ─── Likes ──────────────────────────────────────────────────────────────────
 
   it("passes the feed's initial count and my reaction state to the shared reaction control", async () => {
-    renderCard(createMockThread(), { initialLikesCount: 7, initialUserLiked: true });
+    renderCard(createMockThread(), { initialVoteScore: 7, initialMyVote: 1 });
 
     const reaction = await screen.findByTestId("reaction-button");
     expect(reaction).toHaveAttribute("data-count", "7");

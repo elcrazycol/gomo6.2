@@ -10,7 +10,21 @@ import {
 // ─── Mocks ───────────────────────────────────────────────────────────────────
 
 const mockFetch = vi.fn();
-vi.stubGlobal("fetch", mockFetch);
+// apiClient.rawRequest parses via response.text()/status; adapt the lightweight
+// {ok, json} fetch mocks used throughout this file.
+const normalizeFetchResponse = async (res: any) => {
+  if (!res || typeof res.text === "function") return res;
+  const body = typeof res.json === "function" ? await res.json() : {};
+  return {
+    ok: res.ok ?? true,
+    status: res.status ?? 200,
+    text: async () => JSON.stringify(body),
+    headers: res.headers ?? { get: () => null },
+  };
+};
+vi.stubGlobal("fetch", (input: any, init?: any) =>
+  Promise.resolve(mockFetch(input, init)).then(normalizeFetchResponse),
+);
 
 vi.mock("@/components/FeedThreadCard", () => ({
   FeedThreadCard: ({ thread, currentUserId }: any) => (
@@ -212,7 +226,7 @@ describe("ThreadFeed", () => {
     expect(screen.getByText("Second Thread")).toBeInTheDocument();
   });
 
-  it("cascades the first three cards without animating the rest of a long page", async () => {
+  it("cascades only the cards inside the first viewport", async () => {
     const items = Array.from({ length: 8 }, (_, index) =>
       createMockThreadItem({ id: `thread-${index}`, title: `Thread ${index}` }),
     );
@@ -221,12 +235,25 @@ describe("ThreadFeed", () => {
       json: () => Promise.resolve(makeFeedResponse(items)),
     });
 
-    const { container } = render(
-      <ThreadFeedComponent currentUserId="current-user" currentUsername="currentuser" />,
-    );
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        const row = this.getAttribute("data-feed-row") !== null;
+        const top = row ? Array.from(document.querySelectorAll("[data-feed-row]")).indexOf(this) * 400 : 0;
+        return { top, left: 0, right: 0, bottom: top + 400, width: 0, height: 0, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+      });
 
-    await waitFor(() => expect(screen.getByText("Thread 7")).toBeInTheDocument());
-    expect(container.querySelectorAll('[data-motion="cascade-row"]')).toHaveLength(3);
+    try {
+      const { container } = render(
+        <ThreadFeedComponent currentUserId="current-user" currentUsername="currentuser" />,
+      );
+
+      await waitFor(() => expect(screen.getByText("Thread 7")).toBeInTheDocument());
+      // jsdom viewport height is 768 → rows at top 0 and 400 animate, rows from 800 on do not.
+      expect(container.querySelectorAll('[data-motion="cascade-row"]')).toHaveLength(2);
+    } finally {
+      rectSpy.mockRestore();
+    }
   });
 
   it("skips the cascade when the parent disables entrance motion", async () => {
@@ -269,7 +296,7 @@ describe("ThreadFeed", () => {
     );
   });
 
-  it("keeps cached posts in place and reveals fetched newcomers through the existing pill", async () => {
+  it("replaces a cached first page with the fresh response and shows no new-posts pill", async () => {
     const cachedItem = createMockThreadItem({
       id: "cached-thread",
       title: "Cached Thread",
@@ -292,14 +319,24 @@ describe("ThreadFeed", () => {
       <ThreadFeedComponent currentUserId="current-user" currentUsername="currentuser" />,
     );
 
+    // Cached content paints immediately, then the fresh response takes over.
     expect(screen.getByText("Cached Thread")).toBeInTheDocument();
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: /Показать 1 новых пост/ })).toBeInTheDocument();
-    });
-    expect(screen.queryByText("New Thread")).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("New Thread")).toBeInTheDocument());
+    expect(screen.getByText("Cached Thread")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Показать/i })).not.toBeInTheDocument();
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: /Показать 1 новых пост/ }));
-    expect(screen.getByText("New Thread")).toBeInTheDocument();
+  it("has no pull-to-refresh indicator on touch drag", async () => {
+    render(
+      <ThreadFeedComponent currentUserId="current-user" currentUsername="currentuser" />,
+    );
+    await waitFor(() => expect(screen.getByText("First Thread")).toBeInTheDocument());
+
+    const stream = screen.getByTestId("post-stream").parentElement as HTMLElement;
+    fireEvent.touchStart(stream, { touches: [{ clientY: 10 }] });
+    fireEvent.touchMove(stream, { touches: [{ clientY: 120 }] });
+    expect(screen.queryByText(/Потяни, чтобы обновить/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Обновляем/)).not.toBeInTheDocument();
   });
 
   it("renders correct number of thread cards", async () => {

@@ -217,14 +217,16 @@ func CanViewWall(db *sql.DB, viewerID, ownerID string) (bool, error) {
 // anonymous reads expose only public non-hidden walls). Keep this string in
 // sync with CanViewWall.
 func WallVisibilityClause(ownerColumn, privacyAlias, viewerArg string) string {
-	// show_profile_wall = false encodes wall_visibility=nobody; private_hide_wall
-	// = true encodes friends-only (the legacy columns are synced from v2 by PUT).
-	// private_profile is deliberately NOT consulted: the wall follows its own
-	// audience even when the profile page itself is friends-only.
+	// v2: wall_visibility (everyone | friends | nobody) is authoritative; the
+	// legacy booleans are only a fallback for rows that predate the v2 backfill
+	// (and for a missing privacy_settings row → everyone). This mirrors
+	// CanViewWall exactly. private_profile is deliberately NOT consulted: the
+	// wall follows its own audience even when the profile page is friends-only.
 	friendExists := "EXISTS (SELECT 1 FROM friendships f WHERE (f.user1_id = " + ownerColumn + " AND f.user2_id = " + viewerArg + ") OR (f.user1_id = " + viewerArg + " AND f.user2_id = " + ownerColumn + "))"
+	audience := "COALESCE(NULLIF(" + privacyAlias + ".visibility->>'wall_visibility', ''), CASE WHEN COALESCE(" + privacyAlias + ".private_profile, false) OR COALESCE(" + privacyAlias + ".private_hide_wall, false) THEN 'friends' ELSE 'everyone' END)"
 	allowed := "(" + ownerColumn + " = " + viewerArg +
-		" OR (COALESCE(" + privacyAlias + ".show_profile_wall, true) = true AND (" +
-		"COALESCE(" + privacyAlias + ".private_hide_wall, false) = false OR " + friendExists + ")))"
+		" OR (" + audience + ") = 'everyone'" +
+		" OR ((" + audience + ") = 'friends' AND " + friendExists + "))"
 	notBlocked := "NOT EXISTS (SELECT 1 FROM user_blocks b WHERE b.blocker_id = " + ownerColumn + " AND b.blocked_id = " + viewerArg + ")"
 	return "(" + allowed + " AND " + notBlocked + ")"
 }

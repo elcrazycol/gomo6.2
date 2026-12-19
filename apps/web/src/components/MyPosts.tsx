@@ -11,7 +11,7 @@ import {
   normalizeWallPostRecord,
   type WallPost,
 } from "@/utils/wallNormalizers";
-import { fetchThreadLikesBatch, toFeedThread, type ThreadApiRow } from "@/utils/threadFeedItem";
+import { fetchThreadVotesBatch, toFeedThread, type ThreadApiRow, type ThreadVoteBatchState } from "@/utils/threadFeedItem";
 import { ContentEnter } from "@/components/motion/ContentEnter";
 import { PostStream } from "@/components/post/PostCardChrome";
 
@@ -41,7 +41,7 @@ export const MyPosts = ({
   onReady,
 }: MyPostsProps) => {
   const [items, setItems] = useState<MergedItem[] | null>(null);
-  const [likes, setLikes] = useState<Map<string, { count: number; isLiked: boolean }>>(new Map());
+  const [votes, setVotes] = useState<Map<string, ThreadVoteBatchState>>(new Map());
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -96,9 +96,9 @@ export const MyPosts = ({
         setItems(merged);
         setHasMore(threadRows.length === limit || wallRows.length === limit);
 
-        const threadLikes = await fetchThreadLikesBatch(threadRows.map((row) => row.id), currentUserId);
+        const threadVotes = await fetchThreadVotesBatch(threadRows.map((row) => row.id), currentUserId);
         if (cancelled) return;
-        setLikes(threadLikes);
+        setVotes(threadVotes);
       } catch (error) {
         if (cancelled) return;
         console.error("Error loading my posts:", error);
@@ -130,7 +130,7 @@ export const MyPosts = ({
     if (!items) return null;
     return items.map((item) => {
       if (item.kind === "thread") {
-        const like = likes.get(item.thread.id);
+        const vote = votes.get(item.thread.id);
         return (
           <FeedThreadCard
             key={`thread-${item.thread.id}`}
@@ -138,8 +138,10 @@ export const MyPosts = ({
             currentUserId={currentUserId}
             currentUsername={currentUsername}
             currentUserColor={currentUserColor}
-            initialLikesCount={like?.count ?? 0}
-            initialUserLiked={like?.isLiked ?? false}
+            initialVoteScore={vote?.voteScore ?? 0}
+            initialMyVote={vote?.myVote ?? 0}
+            initialUpvotesCount={vote?.upvotesCount}
+            initialDownvotesCount={vote?.downvotesCount}
             onImageClick={(items2, idx) => {
               setGalleryItems(items2);
               setGalleryIndex(idx);
@@ -161,7 +163,7 @@ export const MyPosts = ({
         />
       );
     });
-  }, [items, likes, currentUserId, currentUsername, currentUserColor]);
+  }, [items, votes, currentUserId, currentUsername, currentUserColor]);
 
   return (
     <div className="space-y-4">

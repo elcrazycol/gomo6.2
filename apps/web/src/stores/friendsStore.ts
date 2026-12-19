@@ -3,16 +3,39 @@ import { api } from "@/integrations/api/compat";
 import { useLoadingBarStore } from "@/stores/loadingBarStore";
 
 // In-flight status checks per user: the profile page and every mounted
-// FriendButton ask for the same status on mount — they share one request.
-const statusInFlight = new Map<string, Promise<FriendStatus>>();
+// FriendButton/FollowButton ask for the same relationship on mount — they share
+// one request.
+const statusInFlight = new Map<string, Promise<Relationship>>();
 
 /**
- * Relationship with another user from the viewer's perspective.
- * - `none` — not following, not followed by, not friends
- * - `subscribed` — the viewer follows them (they may or may not follow back)
- * - `friends` — mutual follow (friendship)
+ * Friendship status from the viewer's perspective.
+ * - `none`     — no friendship and no pending request
+ * - `outgoing` — the viewer sent a request that is still pending
+ * - `incoming` — the other user sent a request to the viewer
+ * - `friends`  — confirmed friendship
+ * - `self`     — the viewer is looking at their own profile
  */
-export type FriendStatus = "none" | "subscribed" | "friends";
+export type FriendshipStatus = "none" | "outgoing" | "incoming" | "friends" | "self";
+
+/**
+ * Follows and friendships are independent:
+ * - `following` — the viewer follows the other user (one-directional)
+ * - `followsYou` — the other user follows the viewer
+ * - `friendship` — explicit friendship / pending request state
+ */
+export interface Relationship {
+  following: boolean;
+  followsYou: boolean;
+  friendship: FriendshipStatus;
+  requestId?: string | null;
+}
+
+export const DEFAULT_RELATIONSHIP: Relationship = {
+  following: false,
+  followsYou: false,
+  friendship: "none",
+  requestId: null,
+};
 
 export interface Friend {
   friendship_id: string;
@@ -26,7 +49,7 @@ export interface Friend {
   is_online: boolean;
 }
 
-/** A user in a subscriber/subscription list. `is_friend` marks a mutual pair. */
+/** A user in a follower/following/friends list. `is_friend` marks a confirmed friend. */
 export interface SubscriptionUser {
   user_id: string;
   /** Public number of the user, for /profile/<n> links. */
@@ -40,33 +63,77 @@ export interface SubscriptionUser {
   subscribed_at: string;
 }
 
+/** One pending friend request row. `user_id` is the other side of the pair. */
+export interface FriendRequestItem {
+  id: string;
+  user_id: string;
+  public_id?: number | null;
+  username: string;
+  display_name?: string | null;
+  nickname_emoji_id?: string | null;
+  avatar_url?: string | null;
+  is_online: boolean;
+  created_at: string;
+}
+
+export interface FriendRequests {
+  incoming: FriendRequestItem[];
+  outgoing: FriendRequestItem[];
+}
+
+export interface SocialCounts {
+  subscribers: number | null;
+  subscriptions: number | null;
+  friends: number | null;
+}
+
 interface FriendsStore {
   friends: Friend[];
-  profileFriends: Friend[];
+  profileFriends: SubscriptionUser[];
   profileSubscribers: SubscriptionUser[];
   profileSubscriptions: SubscriptionUser[];
-  /** Which profile the cached subscriber/subscription lists belong to (guards
-   *  against showing a previous profile's list while the next one loads). */
+  /** Which profile the cached lists belong to (guards against showing a
+   *  previous profile's list while the next one loads). */
+  profileFriendsFor: string | null;
   profileSubscribersFor: string | null;
   profileSubscriptionsFor: string | null;
   /** Per-list request state. The panel renders skeletons while loading and a
    *  retry on error — the old code returned null and could leave the previous
    *  profile's rows on screen after a failure. */
+  profileFriendsLoading: boolean;
   profileSubscribersLoading: boolean;
   profileSubscriptionsLoading: boolean;
+  profileFriendsError: boolean;
   profileSubscribersError: boolean;
   profileSubscriptionsError: boolean;
-  friendStatusMap: Record<string, { status: FriendStatus; followsYou?: boolean }>;
+
+  friendRequests: FriendRequests;
+  friendRequestsLoaded: boolean;
+  friendRequestsLoading: boolean;
+  friendRequestsError: boolean;
+
+  socialCounts: Record<string, SocialCounts>;
+
+  relationshipMap: Record<string, Relationship>;
   isLoading: boolean;
 
   fetchFriends: () => Promise<void>;
   fetchProfileFriends: (userId: string) => Promise<void>;
   fetchProfileSubscribers: (userId: string) => Promise<void>;
   fetchProfileSubscriptions: (userId: string) => Promise<void>;
-  subscribe: (userId: string) => Promise<void>;
-  unsubscribe: (userId: string) => Promise<void>;
-  checkStatus: (userId: string) => Promise<FriendStatus>;
-  setStatus: (userId: string, status: FriendStatus, followsYou?: boolean) => void;
+  fetchSocialCounts: (userId: string) => Promise<void>;
+  fetchFriendRequests: () => Promise<void>;
+
+  follow: (userId: string) => Promise<void>;
+  unfollow: (userId: string) => Promise<void>;
+  sendFriendRequest: (userId: string) => Promise<void>;
+  acceptFriendRequest: (requestId: string, userId: string) => Promise<void>;
+  rejectFriendRequest: (requestId: string, userId: string) => Promise<void>;
+  cancelFriendRequest: (requestId: string, userId: string) => Promise<void>;
+  removeFriend: (userId: string) => Promise<void>;
+
+  checkStatus: (userId: string) => Promise<Relationship>;
+  setRelationship: (userId: string, relationship: Partial<Relationship>) => void;
 }
 
 async function apiRequest(url: string, options?: RequestInit) {
@@ -81,20 +148,44 @@ async function apiRequest(url: string, options?: RequestInit) {
   return res.json();
 }
 
-/** Restore a status entry to its previous value (or drop it if there was none). */
-function restoreStatus(
+function normalizeRelationship(data: Record<string, unknown> | undefined | null): Relationship {
+  const rawFriendship = data?.friendship;
+  let friendship: FriendshipStatus = "none";
+  if (
+    rawFriendship === "friends" ||
+    rawFriendship === "outgoing" ||
+    rawFriendship === "incoming" ||
+    rawFriendship === "self"
+  ) {
+    friendship = rawFriendship;
+  } else if (data?.status === "friends") {
+    friendship = "friends";
+  } else if (data?.status === "self") {
+    friendship = "self";
+  }
+  const legacyFollowing = data?.status === "subscribed";
+  return {
+    following: typeof data?.following === "boolean" ? data.following : legacyFollowing,
+    followsYou: Boolean(data?.followed_by ?? data?.follows_you),
+    friendship,
+    requestId: typeof data?.request_id === "string" && data.request_id ? data.request_id : null,
+  };
+}
+
+/** Restore a relationship entry to its previous value (or drop it if there was none). */
+function restoreRelationship(
   set: (fn: (state: FriendsStore) => Partial<FriendsStore>) => void,
   userId: string,
-  prev?: { status: FriendStatus; followsYou?: boolean },
+  prev?: Relationship,
 ) {
   if (prev) {
     set((state) => ({
-      friendStatusMap: { ...state.friendStatusMap, [userId]: prev },
+      relationshipMap: { ...state.relationshipMap, [userId]: prev },
     }));
   } else {
     set((state) => {
-      const { [userId]: _removed, ...rest } = state.friendStatusMap;
-      return { friendStatusMap: rest };
+      const { [userId]: _removed, ...rest } = state.relationshipMap;
+      return { relationshipMap: rest };
     });
   }
 }
@@ -104,13 +195,24 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
   profileFriends: [],
   profileSubscribers: [],
   profileSubscriptions: [],
+  profileFriendsFor: null,
   profileSubscribersFor: null,
   profileSubscriptionsFor: null,
+  profileFriendsLoading: false,
   profileSubscribersLoading: false,
   profileSubscriptionsLoading: false,
+  profileFriendsError: false,
   profileSubscribersError: false,
   profileSubscriptionsError: false,
-  friendStatusMap: {},
+
+  friendRequests: { incoming: [], outgoing: [] },
+  friendRequestsLoaded: false,
+  friendRequestsLoading: false,
+  friendRequestsError: false,
+
+  socialCounts: {},
+
+  relationshipMap: {},
   isLoading: false,
 
   fetchFriends: async () => {
@@ -131,26 +233,41 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
   },
 
   fetchProfileFriends: async (userId: string) => {
-    // Guests cannot read other users' friends (protected endpoint) — skip the
-    // doomed 401 instead of firing it on every profile page load.
-    const { data: { session } } = await api.auth.getSession();
-    if (!session?.user) {
-      set({ profileFriends: [], isLoading: false });
-      return;
-    }
-    set({ isLoading: true });
-    const { begin, end } = useLoadingBarStore.getState();
-    begin();
+    if (!userId) return;
+    const switching = get().profileFriendsFor !== userId;
+    set({
+      profileFriendsFor: userId,
+      profileFriendsLoading: true,
+      profileFriendsError: false,
+      ...(switching ? { profileFriends: [] } : {}),
+    });
     try {
       const resp = await apiRequest(`/api/v1/friends?user_id=${userId}`);
-      if (resp.success) {
-        set({ profileFriends: resp.data || [] });
+      if (get().profileFriendsFor !== userId) return;
+      if (resp?.success) {
+        // Map to the shared list shape: every row here is a confirmed friend.
+        set({
+          profileFriends: (resp.data || []).map((f: Friend) => ({
+            user_id: f.user_id,
+            public_id: f.public_id,
+            username: f.username,
+            display_name: f.display_name,
+            nickname_emoji_id: f.nickname_emoji_id,
+            avatar_url: f.avatar_url,
+            is_online: f.is_online,
+            is_friend: true,
+            subscribed_at: "",
+          })),
+        });
+      } else {
+        set({ profileFriends: [], profileFriendsError: true });
       }
     } catch {
-      // Silent
+      if (get().profileFriendsFor === userId) {
+        set({ profileFriends: [], profileFriendsError: true });
+      }
     } finally {
-      end();
-      set({ isLoading: false });
+      if (get().profileFriendsFor === userId) set({ profileFriendsLoading: false });
     }
   },
 
@@ -172,7 +289,7 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
     const { begin, end } = useLoadingBarStore.getState();
     begin();
     try {
-      const resp = await apiRequest(`/api/v1/friends/subscribers?user_id=${userId}`);
+      const resp = await apiRequest(`/api/v1/follows/followers?user_id=${userId}`);
       if (get().profileSubscribersFor !== userId) return;
       if (resp?.success) set({ profileSubscribers: resp.data || [] });
       else set({ profileSubscribers: [], profileSubscribersError: true });
@@ -198,7 +315,7 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
     const { begin, end } = useLoadingBarStore.getState();
     begin();
     try {
-      const resp = await apiRequest(`/api/v1/friends/subscriptions?user_id=${userId}`);
+      const resp = await apiRequest(`/api/v1/follows/following?user_id=${userId}`);
       if (get().profileSubscriptionsFor !== userId) return;
       if (resp?.success) set({ profileSubscriptions: resp.data || [] });
       else set({ profileSubscriptions: [], profileSubscriptionsError: true });
@@ -212,93 +329,246 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
     }
   },
 
-  subscribe: async (userId: string) => {
-    const prev = get().friendStatusMap[userId];
+  fetchSocialCounts: async (userId: string) => {
+    if (!userId) return;
+    try {
+      const resp = await apiRequest(`/api/v1/friends/counts?user_id=${userId}`);
+      if (resp?.success && resp.data) {
+        set((state) => ({
+          socialCounts: { ...state.socialCounts, [userId]: resp.data as SocialCounts },
+        }));
+      }
+    } catch {
+      // Silent — counters simply do not render.
+    }
+  },
 
+  fetchFriendRequests: async () => {
+    set({ friendRequestsLoading: true, friendRequestsError: false });
+    try {
+      const resp = await apiRequest("/api/v1/friends/requests");
+      if (resp?.success && resp.data) {
+        const data = resp.data as Partial<FriendRequests>;
+        set({
+          friendRequests: {
+            incoming: data.incoming || [],
+            outgoing: data.outgoing || [],
+          },
+          friendRequestsLoaded: true,
+        });
+      } else {
+        set({ friendRequestsLoaded: true, friendRequestsError: true });
+      }
+    } catch {
+      set({ friendRequestsLoaded: true, friendRequestsError: true });
+    } finally {
+      set({ friendRequestsLoading: false });
+    }
+  },
+
+  follow: async (userId: string) => {
+    const prev = get().relationshipMap[userId];
+    const base = prev ?? DEFAULT_RELATIONSHIP;
     set((state) => ({
-      friendStatusMap: {
-        ...state.friendStatusMap,
-        [userId]: { status: "subscribed", followsYou: prev?.followsYou },
+      relationshipMap: {
+        ...state.relationshipMap,
+        [userId]: { ...base, following: true },
       },
     }));
-
     try {
-      const resp = await apiRequest("/api/v1/friends/subscribe", {
+      const resp = await apiRequest("/api/v1/follows", {
         method: "POST",
         body: JSON.stringify({ user_id: userId }),
       });
-
       if (!resp.success) {
-        restoreStatus(set, userId, prev);
+        restoreRelationship(set, userId, prev);
         throw new Error(resp.error || "Failed");
       }
-
-      const status: FriendStatus = resp.data?.status === "friends" ? "friends" : "subscribed";
-      set((state) => ({
-        friendStatusMap: {
-          ...state.friendStatusMap,
-          [userId]: { status, followsYou: status === "friends" ? true : prev?.followsYou },
-        },
-      }));
-      if (status === "friends") {
-        get().fetchFriends();
-      }
+      if (get().socialCounts[userId]) void get().fetchSocialCounts(userId);
     } catch (e) {
-      restoreStatus(set, userId, prev);
+      restoreRelationship(set, userId, prev);
       throw e;
     }
   },
 
-  unsubscribe: async (userId: string) => {
-    const prev = get().friendStatusMap[userId];
-    const prevFriends = get().friends;
-
+  unfollow: async (userId: string) => {
+    const prev = get().relationshipMap[userId];
+    const base = prev ?? DEFAULT_RELATIONSHIP;
     set((state) => ({
-      friends: state.friends.filter((f) => f.user_id !== userId),
-      friendStatusMap: {
-        ...state.friendStatusMap,
-        [userId]: { status: "none", followsYou: prev?.followsYou },
+      relationshipMap: {
+        ...state.relationshipMap,
+        [userId]: { ...base, following: false },
       },
     }));
-
     try {
-      const resp = await apiRequest(`/api/v1/friends/subscribe/${userId}`, {
+      const resp = await apiRequest(`/api/v1/follows/${userId}`, {
         method: "DELETE",
       });
-
       if (!resp.success) {
-        set({ friends: prevFriends });
-        restoreStatus(set, userId, prev);
+        restoreRelationship(set, userId, prev);
         throw new Error(resp.error || "Failed");
       }
+      if (get().socialCounts[userId]) void get().fetchSocialCounts(userId);
     } catch (e) {
-      set({ friends: prevFriends });
-      restoreStatus(set, userId, prev);
+      restoreRelationship(set, userId, prev);
       throw e;
     }
   },
 
-  checkStatus: async (userId: string): Promise<FriendStatus> => {
+  sendFriendRequest: async (userId: string) => {
+    const prev = get().relationshipMap[userId];
+    const base = prev ?? DEFAULT_RELATIONSHIP;
+    set((state) => ({
+      relationshipMap: {
+        ...state.relationshipMap,
+        [userId]: { ...base, friendship: "outgoing" },
+      },
+    }));
+    try {
+      const resp = await apiRequest("/api/v1/friends/requests", {
+        method: "POST",
+        body: JSON.stringify({ user_id: userId }),
+      });
+      if (!resp.success) {
+        restoreRelationship(set, userId, prev);
+        throw new Error(resp.error || "Failed");
+      }
+      const becameFriends = resp.data?.status === "friends" || Boolean(resp.data?.became_friends);
+      if (becameFriends) {
+        set((state) => ({
+          relationshipMap: {
+            ...state.relationshipMap,
+            [userId]: { ...base, friendship: "friends", requestId: null },
+          },
+        }));
+        if (get().friends.length > 0) void get().fetchFriends();
+      } else {
+        const requestId = resp.data?.request_id ?? null;
+        const current = get().relationshipMap[userId] ?? base;
+        set((state) => ({
+          relationshipMap: {
+            ...state.relationshipMap,
+            [userId]: { ...current, friendship: "outgoing", requestId },
+          },
+        }));
+      }
+      if (get().socialCounts[userId]) void get().fetchSocialCounts(userId);
+      if (get().friendRequestsLoaded) void get().fetchFriendRequests();
+    } catch (e) {
+      restoreRelationship(set, userId, prev);
+      throw e;
+    }
+  },
+
+  acceptFriendRequest: async (requestId: string, userId: string) => {
+    const resp = await apiRequest(`/api/v1/friends/requests/${requestId}/accept`, {
+      method: "POST",
+    });
+    if (!resp.success) throw new Error(resp.error || "Failed");
+    const prev = get().relationshipMap[userId] ?? DEFAULT_RELATIONSHIP;
+    set((state) => ({
+      relationshipMap: {
+        ...state.relationshipMap,
+        [userId]: { ...prev, friendship: "friends", requestId: null },
+      },
+      friendRequests: {
+        ...state.friendRequests,
+        incoming: state.friendRequests.incoming.filter((r) => r.id !== requestId),
+        outgoing: state.friendRequests.outgoing.filter((r) => r.id !== requestId),
+      },
+    }));
+    if (get().friends.length > 0) void get().fetchFriends();
+    if (get().socialCounts[userId]) void get().fetchSocialCounts(userId);
+  },
+
+  rejectFriendRequest: async (requestId: string, userId: string) => {
+    const resp = await apiRequest(`/api/v1/friends/requests/${requestId}/reject`, {
+      method: "POST",
+    });
+    if (!resp.success) throw new Error(resp.error || "Failed");
+    const prev = get().relationshipMap[userId] ?? DEFAULT_RELATIONSHIP;
+    set((state) => ({
+      relationshipMap: {
+        ...state.relationshipMap,
+        [userId]: { ...prev, friendship: "none", requestId: null },
+      },
+      friendRequests: {
+        ...state.friendRequests,
+        incoming: state.friendRequests.incoming.filter((r) => r.id !== requestId),
+        outgoing: state.friendRequests.outgoing.filter((r) => r.id !== requestId),
+      },
+    }));
+  },
+
+  cancelFriendRequest: async (requestId: string, userId: string) => {
+    const resp = await apiRequest(`/api/v1/friends/requests/${requestId}`, {
+      method: "DELETE",
+    });
+    if (!resp.success) throw new Error(resp.error || "Failed");
+    const prev = get().relationshipMap[userId] ?? DEFAULT_RELATIONSHIP;
+    set((state) => ({
+      relationshipMap: {
+        ...state.relationshipMap,
+        [userId]: { ...prev, friendship: "none", requestId: null },
+      },
+      friendRequests: {
+        ...state.friendRequests,
+        incoming: state.friendRequests.incoming.filter((r) => r.id !== requestId),
+        outgoing: state.friendRequests.outgoing.filter((r) => r.id !== requestId),
+      },
+    }));
+  },
+
+  removeFriend: async (userId: string) => {
+    const prev = get().relationshipMap[userId];
+    const prevFriends = get().friends;
+    const prevProfileFriends = get().profileFriends;
+    const base = prev ?? DEFAULT_RELATIONSHIP;
+    set((state) => ({
+      friends: state.friends.filter((f) => f.user_id !== userId),
+      profileFriends: state.profileFriends.filter((f) => f.user_id !== userId),
+      relationshipMap: {
+        ...state.relationshipMap,
+        [userId]: { ...base, friendship: "none", requestId: null },
+      },
+    }));
+    try {
+      const resp = await apiRequest(`/api/v1/friends/${userId}`, {
+        method: "DELETE",
+      });
+      if (!resp.success) {
+        set({ friends: prevFriends, profileFriends: prevProfileFriends });
+        restoreRelationship(set, userId, prev);
+        throw new Error(resp.error || "Failed");
+      }
+      if (get().socialCounts[userId]) void get().fetchSocialCounts(userId);
+    } catch (e) {
+      set({ friends: prevFriends, profileFriends: prevProfileFriends });
+      restoreRelationship(set, userId, prev);
+      throw e;
+    }
+  },
+
+  checkStatus: async (userId: string): Promise<Relationship> => {
     const pending = statusInFlight.get(userId);
     if (pending) return pending;
-    const run = (async (): Promise<FriendStatus> => {
+    const run = (async (): Promise<Relationship> => {
       try {
         const resp = await apiRequest(`/api/v1/friends/status/${userId}`);
         if (resp.success) {
-          const status = resp.data.status as FriendStatus;
-          const followsYou = Boolean(resp.data.follows_you);
+          const relationship = normalizeRelationship(resp.data);
           set((state) => ({
-            friendStatusMap: {
-              ...state.friendStatusMap,
-              [userId]: { status, followsYou },
+            relationshipMap: {
+              ...state.relationshipMap,
+              [userId]: relationship,
             },
           }));
-          return status;
+          return relationship;
         }
       } catch {
         // Silent
       }
-      return "none";
+      return { ...DEFAULT_RELATIONSHIP };
     })();
     statusInFlight.set(userId, run);
     try {
@@ -308,11 +578,14 @@ export const useFriendsStore = create<FriendsStore>((set, get) => ({
     }
   },
 
-  setStatus: (userId: string, status: FriendStatus, followsYou?: boolean) => {
+  setRelationship: (userId: string, relationship: Partial<Relationship>) => {
     set((state) => ({
-      friendStatusMap: {
-        ...state.friendStatusMap,
-        [userId]: { status, followsYou },
+      relationshipMap: {
+        ...state.relationshipMap,
+        [userId]: {
+          ...(state.relationshipMap[userId] ?? DEFAULT_RELATIONSHIP),
+          ...relationship,
+        },
       },
     }));
   },

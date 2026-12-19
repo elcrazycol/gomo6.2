@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { LucideIcon } from "lucide-react";
-import { Bell, Lock, Palette, Plug, Search, ShieldCheck, Sparkles, UserRound, X } from "lucide-react";
+import { Bell, Lock, Palette, Plug, Search, ShieldCheck, UserRound, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 
@@ -14,7 +14,6 @@ export type SettingsSectionId =
   | "profile"
   | "appearance"
   | "notifications"
-  | "reactions"
   | "privacy"
   | "security"
   | "integrations";
@@ -30,7 +29,6 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: "appearance", labelKey: "settings.appearance", descriptionKey: "settings2.secAppearanceDesc", icon: Palette },
   { id: "profile", labelKey: "settings.profile", descriptionKey: "settings2.secProfileDesc", icon: UserRound },
   { id: "notifications", labelKey: "settings.notifications", descriptionKey: "settings2.secNotificationsDesc", icon: Bell },
-  { id: "reactions", labelKey: "settings.reactions", descriptionKey: "settings2.secReactionsDesc", icon: Sparkles },
   { id: "privacy", labelKey: "settings.privacy", descriptionKey: "settings2.secPrivacyDesc", icon: Lock },
   { id: "security", labelKey: "settings.security", descriptionKey: "settings2.secSecurityDesc", icon: ShieldCheck },
   { id: "integrations", labelKey: "settings.integrations", descriptionKey: "settings2.secIntegrationsDesc", icon: Plug },
@@ -60,6 +58,7 @@ const APPEARANCE_ENTRIES: SearchEntry[] = [
   { section: "appearance", anchor: "set-transitions", view: "interface", labelKey: "settings2.transitions", keywords: "анимация переходы transition" },
   { section: "appearance", anchor: "set-mrrandom", view: "interface", labelKey: "settings2.mrRandom", keywords: "рандом сайдбар записи random" },
   { section: "appearance", anchor: "set-publish", view: "interface", labelKey: "settings2.publishButton", keywords: "кнопка публикации publish" },
+  { section: "appearance", anchor: "set-nickname-click", view: "interface", labelKey: "settings2.nicknameClickBehavior", keywords: "никнейм ник профиль мини-профиль клик тап nickname mini profile click tap" },
 ];
 
 // Privacy is a standalone page: the section entry alone navigates there, so

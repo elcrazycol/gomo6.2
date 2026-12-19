@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { Link } from "react-router-dom";
-import { formatDistanceToNow } from "date-fns";
+import { Eye } from "lucide-react";
 
 import { Card, CardContent } from "@/components/ui/card";
 import { UserAvatar } from "@/components/UserAvatar";
@@ -75,14 +75,13 @@ export const PostStream = ({
 /**
  * Base geometry shared by both surfaces.
  *
- * Long feed / wall / board sessions accumulate hundreds of cards. Off-screen
- * cards skip layout and paint entirely, and `auto <length>` makes the browser
- * remember each card's real height after its first render, so the 300px figure
- * is only a placeholder for cards that have never been on screen — which keeps
- * the scrollbar from jumping.
+ * NOTE: do NOT put `content-visibility: auto` (or contain-intrinsic-size) on
+ * post cards. Off-screen cards are skipped by that optimization, and after a
+ * re-render / fast scroll Chromium can leave them painted as blank placeholder
+ * boxes — posts visibly disappear from the feed until a full reload. Card
+ * height is cheap; correctness wins.
  */
-const POST_CARD_BASE =
-  "relative overflow-clip [content-visibility:auto] [contain-intrinsic-size:auto_300px]";
+const POST_CARD_BASE = "relative overflow-clip";
 
 /** Stand-alone card surface (kept exported for the perf guard test). */
 export const POST_CARD_CLASS = cn(
@@ -229,6 +228,8 @@ interface PostCardHeaderProps {
   hideTimestampOnCompactMobile?: boolean;
   /** Chips rendered on the meta line under the author (source, pinned, …). */
   chips?: ReactNode;
+  /** Shown as tiny `Nv` next to the timestamp (opened post pages only). */
+  viewsCount?: number | null;
   /** Trailing slot at the far right of the identity line (management menu, …). */
   trailing?: ReactNode;
 }
@@ -252,6 +253,7 @@ export const PostCardHeader = ({
   timeStyle = "compact",
   hideTimestampOnCompactMobile = false,
   chips,
+  viewsCount,
   trailing,
 }: PostCardHeaderProps) => {
   const dateLocale = useDateLocale();
@@ -296,7 +298,7 @@ export const PostCardHeader = ({
       </time>
     ) : (
       <span className={cn("shrink-0 text-xs text-muted-foreground/80", timeClass)}>
-        {formatDistanceToNow(date, { locale: dateLocale, addSuffix: true })}
+        {formatShortRelativeTime(date, i18n.language)}
       </span>
     );
 
@@ -324,7 +326,18 @@ export const PostCardHeader = ({
             />
           </div>
           {chips}
-          {timeNode}
+          <span className="inline-flex shrink-0 items-baseline gap-1">
+            {timeNode}
+            {viewsCount != null && (
+              <span
+                title={`${viewsCount} просмотров`}
+                className="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium tabular-nums text-muted-foreground/45"
+              >
+                {viewsCount}
+                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+              </span>
+            )}
+          </span>
           {trailing}
         </div>
       </div>

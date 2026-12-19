@@ -258,7 +258,7 @@ func (s *Service) AfterPostWrite(c *gin.Context, method string, result map[strin
 		// Cascade: invalidate comments, likes and reposts of the deleted post.
 		if postID := crud.WallResultString(result["id"]); postID != "" && s.redis != nil {
 			cache.InvalidateForTable(s.redis, "profile_wall_post_comments", map[string]string{"post_id": postID})
-			cache.InvalidateForTable(s.redis, "profile_wall_post_likes", map[string]string{"post_id": postID})
+			cache.InvalidateForTable(s.redis, "profile_wall_post_reactions", map[string]string{"post_id": postID})
 			cache.InvalidateForTable(s.redis, "profile_wall_post_reposts", map[string]string{"post_id": postID})
 		}
 		if s.hub != nil {
@@ -357,8 +357,8 @@ func (s *Service) AfterPostLikeWrite(c *gin.Context, method string, result map[s
 	case "DELETE":
 		if s.redis != nil {
 			cache.InvalidateCacheForWallPost(s.redis, postID)
-			cache.InvalidateByPattern(s.redis, fmt.Sprintf("data:/api/v1/profile_wall_post_likes*post_id=eq.%s*", postID))
-			cache.InvalidateByPattern(s.redis, "data:/api/v1/profile_wall_post_likes*")
+			cache.InvalidateByPattern(s.redis, fmt.Sprintf("data:/api/v1/profile_wall_post_reactions*post_id=eq.%s*", postID))
+			cache.InvalidateByPattern(s.redis, "data:/api/v1/profile_wall_post_reactions*")
 			s.invalidateWallListCache(c, postID)
 		}
 		s.recomputeStatsForPostLike(c, postID, likerID)
@@ -376,7 +376,7 @@ func (s *Service) EnforceTargetPrivacy(c *gin.Context, tableName string, data ma
 	switch tableName {
 	case "profile_wall_posts":
 		wallOwner, _ = data["user_id"].(string)
-	case "profile_wall_post_comments", "profile_wall_post_likes":
+	case "profile_wall_post_comments", "profile_wall_post_reactions":
 		// L5: the target post must exist. A nonexistent post would leave
 		// wallOwner empty and let the `wallOwner == ""` guard below pass,
 		// creating an orphan comment/like whose post is gone — and such orphans

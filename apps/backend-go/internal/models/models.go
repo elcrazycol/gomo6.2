@@ -48,6 +48,7 @@ type User struct {
 	BioJSON            json.RawMessage `json:"bio_json,omitempty" db:"bio_json"`
 	BioAttachments     json.RawMessage `json:"bio_attachments,omitempty" db:"bio_attachments"`
 	Flair              *string         `json:"flair" db:"flair"`
+	Pronouns           *string         `json:"pronouns" db:"pronouns"`
 	Garma              *int            `json:"garma" db:"garma"`
 	Drops              *int            `json:"drops" db:"drops"`
 	WalletAddress      string          `json:"wallet_address" db:"wallet_address"`
@@ -74,6 +75,11 @@ type User struct {
 	// BlockedByMe is the viewer's own block of this profile. It only drives the
 	// «Разблокировать» affordance; it never hides anything from the viewer.
 	BlockedByMe bool `json:"blocked_by_me,omitempty" db:"-"`
+	// PresenceHidden is true when the owner's online-status audience hides
+	// presence from this viewer (or the profile itself is hidden/blocked).
+	// The dot on the avatar must then not render at all — even gray — so the
+	// viewer cannot infer activity or read last_seen.
+	PresenceHidden bool `json:"presence_hidden,omitempty" db:"-"`
 }
 
 // Board (local boards)
@@ -147,8 +153,6 @@ type Thread struct {
 	ID           string          `json:"id" db:"id"`
 	BoardID      string          `json:"board_id" db:"board_id"`
 	ChannelID    *string         `json:"channel_id,omitempty" db:"channel_id"`
-	SectionID    *string         `json:"section_id,omitempty" db:"section_id"`
-	SubsectionID *string         `json:"subsection_id,omitempty" db:"subsection_id"`
 	UserID       *string         `json:"user_id" db:"user_id"`
 	Title        string          `json:"title" db:"title"`
 	Content      string          `json:"content" db:"content"`
@@ -169,8 +173,6 @@ type ThreadWithBoards struct {
 	PublicID        *int64          `json:"public_id,omitempty" db:"public_id"`
 	BoardID         string          `json:"board_id" db:"board_id"`
 	ChannelID       *string         `json:"channel_id,omitempty" db:"channel_id"`
-	SectionID       *string         `json:"section_id,omitempty" db:"section_id"`
-	SubsectionID    *string         `json:"subsection_id,omitempty" db:"subsection_id"`
 	UserID          *string         `json:"user_id" db:"user_id"`
 	Title           string          `json:"title" db:"title"`
 	Content         string          `json:"content" db:"content"`
@@ -180,6 +182,7 @@ type ThreadWithBoards struct {
 	Attachments     JSONB           `json:"attachments" db:"attachments"` // Added for full attachment support
 	Tags            json.RawMessage `json:"tags" db:"tags"`
 	PostCount       int             `json:"post_count" db:"post_count"`
+	ViewsCount      int64           `json:"views_count" db:"views_count"`
 	ServerDomain    string          `json:"server_domain" db:"server_domain"`
 	CreatedAt       time.Time       `json:"created_at" db:"created_at"`
 	UpdatedAt       time.Time       `json:"updated_at" db:"updated_at"`
@@ -191,8 +194,6 @@ type ThreadWithBoards struct {
 	AvatarURL       *string         `json:"avatar_url"`
 	IsAnonymous     bool            `json:"is_anonymous"`
 	Boards          BoardInfo       `json:"boards"`
-	Section         *SectionInfo    `json:"section,omitempty"`
-	Subsection      *SubsectionInfo `json:"subsection,omitempty"`
 }
 
 type BoardInfo struct {
@@ -200,23 +201,6 @@ type BoardInfo struct {
 	Name         string `json:"name"`
 	IsGomosub    bool   `json:"is_gomosub"`
 	IsRulesBoard bool   `json:"is_rules_board"`
-}
-
-// SectionInfo is a top-level раздел (thread_sections row) as embedded in a
-// thread payload. Empty section_id on the thread means Section is nil.
-type SectionInfo struct {
-	ID     string  `json:"id"`
-	Slug   string  `json:"slug"`
-	Name   string  `json:"name"`
-	Icon   *string `json:"icon,omitempty"`
-	IsNSFW bool    `json:"is_nsfw"`
-}
-
-// SubsectionInfo is a подраздел (thread_subsections row) under a SectionInfo.
-type SubsectionInfo struct {
-	ID   string `json:"id"`
-	Slug string `json:"slug"`
-	Name string `json:"name"`
 }
 
 // Post with federation support
@@ -301,6 +285,9 @@ type NotificationParams struct {
 	GiftName string `json:"gift_name,omitempty"`
 	// Count is the number of liked wall posts in a wall_post_like burst group.
 	Count int `json:"count,omitempty"`
+	// Downvote marks a like/wall_post_like notification produced by a
+	// negative vote, so the client renders «даунвоутнул(а)» and its own icon.
+	Downvote bool `json:"downvote,omitempty"`
 	// GroupKey is the achievements group key for achievement_unlock/award_granted.
 	GroupKey string `json:"group_key,omitempty"`
 	// Level is the unlocked level for achievement_unlock (1 for awards).
@@ -312,6 +299,10 @@ type NotificationParams struct {
 	AwardTitle string `json:"award_title,omitempty"`
 	// Reason is the grant/revoke reason shown for award_granted/award_revoked.
 	Reason string `json:"reason,omitempty"`
+	// RequestID is the pending friend_requests row id carried by friend_request
+	// notifications so the notification row can offer Accept / Decline buttons
+	// without an extra lookup.
+	RequestID string `json:"request_id,omitempty"`
 	// Badge fields for badge_granted: the rich WPD-style notification card
 	// renders the badge face, title, description and permanent perks without
 	// an extra catalogue fetch.
@@ -415,16 +406,15 @@ type PollRequest struct {
 
 type CreateThreadRequest struct {
 	BoardID string `json:"board_id"`
-	// Global topics carry a section (and, optionally, a subsection) instead of
-	// a board. At least one of board_id / section_id is required.
-	SectionID         string          `json:"section_id,omitempty"`
-	SubsectionID      *string         `json:"subsection_id,omitempty"`
+	// Global topics have no board and no section — placement is free, topic
+	// tags are the optional organising layer.
 	ChannelID         *string         `json:"channel_id,omitempty"`
 	Title             string          `json:"title"`
 	Content           string          `json:"content"`
 	ContentJSON       json.RawMessage `json:"content_json,omitempty"`
 	ImageURLs         []string        `json:"image_urls"`
 	Attachments       JSONB           `json:"attachments,omitempty"` // Added for full attachment support
+	Tags              []string        `json:"tags,omitempty"`
 	Poll              *PollRequest    `json:"poll,omitempty"`
 	BoardServerDomain string          `json:"board_server_domain,omitempty"`
 }
@@ -624,6 +614,14 @@ type Friendship struct {
 	CreatedAt time.Time `json:"created_at" db:"created_at"`
 }
 
+// SocialCounts — per-profile social graph counters. A nil counter means the
+// owner's privacy audience hides that list from the viewer.
+type SocialCounts struct {
+	Subscribers   *int `json:"subscribers"`
+	Subscriptions *int `json:"subscriptions"`
+	Friends       *int `json:"friends"`
+}
+
 // FriendRequestResponse — friend request with sender info
 type FriendRequestResponse struct {
 	ID                    string  `json:"id"`
@@ -650,11 +648,26 @@ type FriendResponse struct {
 
 // SendFriendRequest — request body for sending a friend request
 type SendFriendRequest struct {
-	ReceiverID string `json:"receiver_id" binding:"required"`
+	UserID string `json:"user_id" binding:"required"`
+}
+
+// FriendRequestItem — one pending friend request as seen by its participant.
+// UserID is the other side (the sender for an incoming request, the receiver
+// for an outgoing one).
+type FriendRequestItem struct {
+	ID              string  `json:"id"`
+	UserID          string  `json:"user_id"`
+	PublicID        *int64  `json:"public_id,omitempty"`
+	Username        string  `json:"username"`
+	DisplayName     *string `json:"display_name"`
+	NicknameEmojiID *string `json:"nickname_emoji_id"`
+	AvatarURL       *string `json:"avatar_url"`
+	IsOnline        bool    `json:"is_online"`
+	CreatedAt       string  `json:"created_at"`
 }
 
 // Subscription — a one-directional follow relationship: subscriber_id follows
-// target_id. A mutual pair materializes a row in `friendships`.
+// target_id. It is independent of friendship.
 type Subscription struct {
 	ID           string    `json:"id" db:"id"`
 	SubscriberID string    `json:"subscriber_id" db:"subscriber_id"`
@@ -663,8 +676,7 @@ type Subscription struct {
 }
 
 // SubscriptionUser — a user in a subscriber/subscription list. IsFriend marks a
-// mutual pair (i.e. an actual friend) so the UI can badge shared rows without a
-// second request.
+// confirmed friend so the UI can badge shared rows without a second request.
 type SubscriptionUser struct {
 	UserID          string  `json:"user_id"`
 	PublicID        *int64  `json:"public_id,omitempty"`

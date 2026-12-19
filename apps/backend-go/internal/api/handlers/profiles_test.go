@@ -97,10 +97,10 @@ func TestGetProfiles_Success_IDFilter(t *testing.T) {
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
-		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
 	}).AddRow("550e8400-e29b-41d4-a716-446655440000", 42, "testuser", "testuser", nil, "test@example.com",
 		"localhost:8080", nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
-		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
+		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil, nil,
 	)
 
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1.*ORDER BY created_at DESC.*LIMIT \$2 OFFSET \$3`).
@@ -129,7 +129,7 @@ func TestGetProfiles_Success_IDInFilter(t *testing.T) {
 			"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 			"is_online", "last_seen_at",
 			"created_at", "is_remote", "is_anonymous", "is_service",
-			"background_url", "background_variant", "theme_enabled", "theme_tokens",
+			"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
 			"background_url", "background_variant", "theme_enabled", "theme_tokens",
 		}))
 
@@ -151,10 +151,10 @@ func TestGetProfiles_Success_UsernameFilter(t *testing.T) {
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
-		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
 	}).AddRow("u1", 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
 		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
-		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
+		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil, nil,
 	)
 
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.username = \$1.*ORDER BY created_at DESC.*LIMIT \$2 OFFSET \$3`).
@@ -199,11 +199,11 @@ func TestGetProfiles_BatchPrivacy_NoPerRowQueries(t *testing.T) {
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
-		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
 	})
 	for i := 0; i < n; i++ {
 		rows.AddRow(fmt.Sprintf("u%02d", i), 42, "user", "user", nil, "e@example.com", "localhost:8080", nil, false, nil, nil, nil, nil,
-			0, 0, 0, 0, 0, 0, 0, 0, false, nil, time.Now(), false, false, false, nil, "banner", false, nil)
+			0, 0, 0, 0, 0, 0, 0, 0, false, nil, time.Now(), false, false, false, nil, "banner", false, nil, nil)
 	}
 
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.username = \$1.*ORDER BY created_at DESC.*LIMIT \$2 OFFSET \$3`).
@@ -244,10 +244,10 @@ func TestGetProfile_Success(t *testing.T) {
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
-		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
 	}).AddRow(testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
 		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
-		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
+		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil, nil,
 	)
 
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1`).
@@ -365,10 +365,10 @@ func TestUpdateProfile_InvalidatesAuthorContentCache(t *testing.T) {
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
-		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
 	}).AddRow(testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
 		nil, false, "Updated bio!", nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
-		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
+		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil, nil,
 	)
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1`).
 		WithArgs(testProfileUUID1).
@@ -454,10 +454,10 @@ func TestUpdateProfile_NoAuthorContent_NothingToInvalidate(t *testing.T) {
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
-		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
 	}).AddRow(testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
 		nil, false, "Updated bio!", nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
-		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
+		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil, nil,
 	)
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1`).
 		WithArgs(testProfileUUID1).
@@ -501,10 +501,10 @@ func TestGetProfile_EmailHiddenFromAnonymous(t *testing.T) {
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
-		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
 	}).AddRow(testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
 		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
-		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
+		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil, nil,
 	)
 
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1`).
@@ -542,10 +542,10 @@ func TestGetProfile_OtherUserSeesNoEmail(t *testing.T) {
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
-		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
 	}).AddRow(testProfileUUID2, 42, "user2", "user2", nil, "user2@example.com", "localhost:8080",
 		nil, false, nil, nil, nil, nil, 50, 5, 1, 0, 0, 0, 0, 0, false,
-		nil, time.Now(), false, false, false, nil, "banner", false, nil,
+		nil, time.Now(), false, false, false, nil, "banner", false, nil, nil,
 	)
 
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1`).
@@ -580,10 +580,10 @@ func TestGetProfile_OwnerSeesEmail(t *testing.T) {
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
-		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
 	}).AddRow(testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
 		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
-		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
+		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil, nil,
 	)
 
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1`).
@@ -618,10 +618,10 @@ func TestGetProfile_ViewsReceivedCountReturned(t *testing.T) {
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
-		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
 	}).AddRow(testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
 		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
-		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
+		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil, nil,
 	)
 
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1`).
@@ -656,10 +656,10 @@ func TestGetProfile_ViewsReceivedCountStrippedForNonFriendOnPrivate(t *testing.T
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
-		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
 	}).AddRow(testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
 		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
-		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
+		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil, nil,
 	)
 
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1`).
@@ -699,11 +699,11 @@ func TestGetProfiles_EmailsHiddenFromAnonymous(t *testing.T) {
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
-		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
 	}).AddRow("u1", 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080", nil, false, nil, nil, nil, nil,
-		100, 10, 2, 3, 7, 25, 5, 777, true, time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
+		100, 10, 2, 3, 7, 25, 5, 777, true, time.Now(), time.Now(), false, false, false, nil, "banner", false, nil, nil,
 	).AddRow("u2", 42, "user2", "user2", nil, "user2@example.com", "localhost:8080", nil, false, nil, nil, nil, nil,
-		50, 5, 1, 0, 0, 0, 0, 0, false, nil, time.Now(), false, false, false, nil, "banner", false, nil,
+		50, 5, 1, 0, 0, 0, 0, 0, false, nil, time.Now(), false, false, false, nil, "banner", false, nil, nil,
 	)
 
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id IN \(\$1,\$2\).*ORDER BY created_at DESC.*LIMIT \$3 OFFSET \$4`).
@@ -750,10 +750,10 @@ func TestGetProfile_ReturnsSanitizedBackgroundURL(t *testing.T) {
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
-		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
 	}).AddRow(testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
 		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
-		time.Now(), time.Now(), false, false, false, "u1/background_1.webp", "banner", false, nil,
+		time.Now(), time.Now(), false, false, false, "u1/background_1.webp", "banner", false, nil, nil,
 	)
 
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*LEFT JOIN profile_customization.*WHERE u\.id = \$1`).
@@ -789,10 +789,10 @@ func TestGetProfile_StripsMaliciousBackgroundURL(t *testing.T) {
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
-		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
 	}).AddRow(testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
 		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
-		time.Now(), time.Now(), false, false, false, "https://evil.example/tracker.png", "banner", false, nil,
+		time.Now(), time.Now(), false, false, false, "https://evil.example/tracker.png", "banner", false, nil, nil,
 	)
 
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*LEFT JOIN profile_customization.*WHERE u\.id = \$1`).
@@ -839,10 +839,10 @@ func TestUpdateProfile_Success_UpdateBio(t *testing.T) {
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
-		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
 	}).AddRow(testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
 		nil, false, "Updated bio!", nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
-		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
+		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil, nil,
 	)
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1`).
 		WithArgs(testProfileUUID1).
@@ -915,10 +915,10 @@ func TestUpdateProfile_Success_UpdateAvatar(t *testing.T) {
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
-		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
 	}).AddRow(testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
 		&avatarURL, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
-		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
+		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil, nil,
 	)
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1`).
 		WithArgs(testProfileUUID1).
@@ -978,11 +978,11 @@ func TestUpdateProfile_Success_SetNicknameEmoji(t *testing.T) {
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
-		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
 	}).AddRow(
 		testProfileUUID1, 42, "testuser", "testuser", "11111111-1111-1111-1111-111111111111", "test@example.com", "localhost:8080",
 		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
-		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
+		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil, nil,
 	)
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1`).
 		WithArgs(testProfileUUID1).
@@ -1025,11 +1025,11 @@ func TestUpdateProfile_Success_ClearNicknameEmoji(t *testing.T) {
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
-		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
 	}).AddRow(
 		testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
 		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
-		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
+		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil, nil,
 	)
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1`).
 		WithArgs(testProfileUUID1).
@@ -1095,10 +1095,10 @@ func TestGetProfile_ByPublicID(t *testing.T) {
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
-		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
 	}).AddRow("550e8400-e29b-41d4-a716-446655440000", 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
 		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
-		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
+		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil, nil,
 	)
 
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.public_id = \$1`).
@@ -1136,10 +1136,10 @@ func TestGetProfiles_PublicIDFilter(t *testing.T) {
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
-		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
 	}).AddRow("550e8400-e29b-41d4-a716-446655440000", 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
 		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
-		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
+		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil, nil,
 	)
 
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.public_id = \$1.*ORDER BY created_at DESC.*LIMIT \$2 OFFSET \$3`).
@@ -1194,11 +1194,11 @@ func TestGetProfiles_BlockedByTargetErasesProfile(t *testing.T) {
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
-		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
 	}).AddRow("u1", 42, "alice", "Alice", "emoji-1", "alice@example.com", "localhost:8080",
 		"alice.png", false, "bio text", nil, nil, "flair text", 100, 10, 2, 3, 7, 25, 5, 777,
 		true, time.Now(), time.Now(), false, false, false,
-		"bg.png", "page", true, []byte(`{"--primary":"1 2% 3%"}`),
+		"bg.png", "page", true, []byte(`{"--primary":"1 2% 3%"}`), nil,
 	)
 
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1.*LIMIT \$2 OFFSET \$3`).
@@ -1264,11 +1264,11 @@ func TestGetProfiles_BlockerStillSeesTarget(t *testing.T) {
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
-		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
 	}).AddRow("u1", 42, "alice", "Alice", nil, "alice@example.com", "localhost:8080",
 		"alice.png", false, "bio text", nil, nil, "flair text", 100, 10, 2, 3, 7, 25, 5, 777,
 		true, time.Now(), time.Now(), false, false, false,
-		"bg.png", "banner", false, nil,
+		"bg.png", "banner", false, nil, nil,
 	)
 
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1.*LIMIT \$2 OFFSET \$3`).
@@ -1310,6 +1310,81 @@ func TestUpdateProfile_RejectsExternalAvatar(t *testing.T) {
 	}
 }
 
+func TestUpdateProfile_RejectsInvalidPronouns(t *testing.T) {
+	cases := []struct {
+		name     string
+		pronouns string
+		code     models.ErrorCode
+	}{
+		{name: "missing slash", pronouns: "он", code: models.ErrPronounsFormat},
+		{name: "too many slashes", pronouns: "он/его/ему/им", code: models.ErrPronounsFormat},
+		{name: "empty part", pronouns: "он/", code: models.ErrPronounsFormat},
+		{name: "too long", pronouns: "abcdefghij/klmno", code: models.ErrPronounsTooLong},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			handler, _ := setupProfilesHandler(t)
+			claims := &auth.Claims{UserID: testProfileUUID1, Username: "testuser"}
+			body := map[string]interface{}{"pronouns": tc.pronouns}
+			c, w := newPUTContext("/api/v1/profiles/u1", body, claims, map[string]string{"id": testProfileUUID1})
+
+			handler.UpdateProfile(c)
+
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+			}
+			var resp models.APIResponse
+			if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+				t.Fatalf("failed to unmarshal: %v", err)
+			}
+			if resp.Code == nil || *resp.Code != string(tc.code) {
+				t.Fatalf("expected code %q, got %v", tc.code, resp.Code)
+			}
+		})
+	}
+}
+
+func TestUpdateProfile_Success_SetAndNormalizePronouns(t *testing.T) {
+	handler, mock := setupProfilesHandler(t)
+	claims := &auth.Claims{UserID: testProfileUUID1, Username: "testuser"}
+	body := map[string]interface{}{"pronouns": "  он /  его  "}
+	c, w := newPUTContext("/api/v1/profiles/u1", body, claims, map[string]string{"id": testProfileUUID1})
+
+	mock.ExpectExec(`UPDATE users SET updated_at = NOW\(\), pronouns = \$1 WHERE id = \$2`).
+		WithArgs("он/его", testProfileUUID1).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	selectRow := sqlmock.NewRows([]string{
+		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
+		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"is_online", "last_seen_at",
+		"created_at", "is_remote", "is_anonymous", "is_service",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
+	}).AddRow(
+		testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
+		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
+		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil, "он/его",
+	)
+	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1`).
+		WithArgs(testProfileUUID1).
+		WillReturnRows(selectRow)
+	expectPrivacyBatch(mock)
+
+	handler.UpdateProfile(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var resp models.APIResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("failed to unmarshal: %v", err)
+	}
+	profile := profileFromAPIResponse(t, resp)
+	if profile.Pronouns == nil || *profile.Pronouns != "он/его" {
+		t.Fatalf("expected normalized pronouns, got %v", profile.Pronouns)
+	}
+}
+
 func TestUpdateProfile_Success_SetAndNormalizeFlair(t *testing.T) {
 	handler, mock := setupProfilesHandler(t)
 	claims := &auth.Claims{UserID: testProfileUUID1, Username: "testuser"}
@@ -1327,11 +1402,11 @@ func TestUpdateProfile_Success_SetAndNormalizeFlair(t *testing.T) {
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
-		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
 	}).AddRow(
 		testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
 		nil, false, nil, nil, nil, "главный шиз всего треда", 100, 10, 2, 3, 7, 25, 5, 777, true,
-		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
+		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil, nil,
 	)
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1`).
 		WithArgs(testProfileUUID1).
@@ -1371,11 +1446,11 @@ func TestUpdateProfile_Success_ClearFlair(t *testing.T) {
 		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
-		"background_url", "background_variant", "theme_enabled", "theme_tokens",
+		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
 	}).AddRow(
 		testProfileUUID1, 42, "testuser", "testuser", nil, "test@example.com", "localhost:8080",
 		nil, false, nil, nil, nil, nil, 100, 10, 2, 3, 7, 25, 5, 777, true,
-		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil,
+		time.Now(), time.Now(), false, false, false, nil, "banner", false, nil, nil,
 	)
 	mock.ExpectQuery(`SELECT u\.id, u\.public_id, u\.username.*FROM users.*WHERE u\.id = \$1`).
 		WithArgs(testProfileUUID1).

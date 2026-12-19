@@ -10,7 +10,7 @@ import { QuietLoading } from "@/components/QuietLoading";
 import { useLoadingBarStore } from "@/stores/loadingBarStore";
 import { EASE_OUT_EXPO } from "@/lib/motion";
 import { normalizeWallPostRecord, type WallPost } from "@/utils/wallNormalizers";
-import { fetchThreadLikesBatch, toFeedThread, type ThreadApiRow } from "@/utils/threadFeedItem";
+import { fetchThreadVotesBatch, toFeedThread, type ThreadApiRow, type ThreadVoteBatchState } from "@/utils/threadFeedItem";
 import { PostStream } from "@/components/post/PostCardChrome";
 
 /** Items per source per fetch. */
@@ -84,7 +84,7 @@ export const ProfileAllTab = ({
   const reduceMotion = useReducedMotion();
 
   const [items, setItems] = useState<MergedItem[] | null>(null);
-  const [likes, setLikes] = useState<Map<string, { count: number; isLiked: boolean }>>(new Map());
+  const [votes, setVotes] = useState<Map<string, ThreadVoteBatchState>>(new Map());
   const [page, setPage] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -105,7 +105,7 @@ export const ProfileAllTab = ({
     setItems(null);
     setPage(0);
     setHasMore(false);
-    setLikes(new Map());
+    setVotes(new Map());
   }, [profileUserId, includeThreads, includeWall]);
 
   useEffect(() => {
@@ -170,12 +170,12 @@ export const ProfileAllTab = ({
             (includeWall && wallRows.length === PAGE_SIZE),
         );
 
-        const threadLikes = await fetchThreadLikesBatch(
+        const threadVotes = await fetchThreadVotesBatch(
           threadRows.map((row) => row.id),
           currentUserId,
         );
         if (cancelled) return;
-        setLikes((prev) => new Map([...prev, ...threadLikes]));
+        setVotes((prev) => new Map([...prev, ...threadVotes]));
       } catch (error) {
         if (cancelled) return;
         console.error("Error loading profile content:", error);
@@ -231,8 +231,10 @@ export const ProfileAllTab = ({
             currentUserId={currentUserId}
             currentUsername={currentUsername}
             currentUserColor={currentUserColor}
-            initialLikesCount={likes.get(item.thread.id)?.count ?? 0}
-            initialUserLiked={likes.get(item.thread.id)?.isLiked ?? false}
+            initialVoteScore={votes.get(item.thread.id)?.voteScore ?? 0}
+            initialMyVote={votes.get(item.thread.id)?.myVote ?? 0}
+            initialUpvotesCount={votes.get(item.thread.id)?.upvotesCount}
+            initialDownvotesCount={votes.get(item.thread.id)?.downvotesCount}
             onImageClick={openGallery}
           />
         ) : (
@@ -255,7 +257,7 @@ export const ProfileAllTab = ({
         </motion.div>
       );
     });
-  }, [items, likes, currentUserId, currentUsername, currentUserColor, openGallery, reduceMotion]);
+  }, [items, votes, currentUserId, currentUsername, currentUserColor, openGallery, reduceMotion]);
 
   return (
     <div>

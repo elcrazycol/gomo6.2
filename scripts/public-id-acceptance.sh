@@ -346,8 +346,9 @@ assert author.get("public_id") == want_author, f"author.public_id={author.get("p
 done
 
 # Recent likers (the public /api/rpc surface the like tooltip uses).
-curl -sf -X POST "$BASE/api/v1/threads/$THREAD_UUID/like" -H "Authorization: Bearer $TOKEN" >/dev/null \
-  || fail "liking the seeded thread failed"
+curl -sf -X PUT "$BASE/api/v1/threads/$THREAD_UUID/vote" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"value":1}' >/dev/null \
+  || fail "upvoting the seeded thread failed"
 curl -sf "$BASE/api/rpc/get_recent_thread_likers?thread_uuid=$THREAD_UUID&limit_count=5" | python3 -c '
 import sys, json
 want = int(sys.argv[1])

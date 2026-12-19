@@ -1,3 +1,4 @@
+import { GlobalScrollbar } from "@/components/GlobalScrollbar";
 import { useEffect, useRef, lazy, type ComponentType } from "react";
 import { Toaster as Sonner, toast } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -28,7 +29,8 @@ import "@/routes/data";
 import { wsService } from "./services/websocket";
 import { useSpotifyAuthorPolling } from "@/hooks/useSpotifyAuthorPolling";
 import { ProfileCacheProvider } from "@/contexts/ProfileCacheContext";
-import { LikesCacheProvider } from "@/contexts/LikesCacheContext";
+import { VotesCacheProvider } from "@/contexts/VotesCacheContext";
+import { useStoriesRailHidden } from "@/hooks/useStoriesRailHidden";
 import { EmojiDataProvider } from "@/contexts/EmojiDataContext";
 import { AppErrorBoundary } from "@/components/AppErrorBoundary";
 import { logClientError } from "@/lib/logging";
@@ -91,6 +93,10 @@ const Auth = lazyWithRetry(() => import("./pages/Auth"));
 const Board = lazyWithRetry(() => import("./pages/Board"));
 const Thread = lazyWithRetry(() => import("./pages/Thread"));
 const Profile = lazyWithRetry(() => import("./pages/Profile"));
+const ProfileSocial = lazyWithRetry(() => import("./pages/ProfileSocial"));
+const ProfileSocialSubscribers = () => <ProfileSocial kind="subscribers" />;
+const ProfileSocialSubscriptions = () => <ProfileSocial kind="subscriptions" />;
+const ProfileSocialFriends = () => <ProfileSocial kind="friends" />;
 const WallPost = lazyWithRetry(() => import("./pages/WallPost"));
 const ModerationDashboard = lazyWithRetry(() => import("./pages/ModerationDashboard"));
 const ModerationPosts = lazyWithRetry(() => import("./pages/ModerationPosts"));
@@ -98,6 +104,9 @@ const ModerationAudit = lazyWithRetry(() => import("./pages/ModerationAudit"));
 const ModerationUser = lazyWithRetry(() => import("./pages/ModerationUser"));
 const ModerationAppeals = lazyWithRetry(() => import("./pages/ModerationAppeals"));
 const ModerationStaff = lazyWithRetry(() => import("./pages/ModerationStaff"));
+const ModerationTags = lazyWithRetry(() => import("./pages/ModerationTags"));
+const ModerationFeedStats = lazyWithRetry(() => import("./pages/ModerationFeedStats"));
+const TagFeed = lazyWithRetry(() => import("./pages/TagFeed"));
 const ModerationReport = lazyWithRetry(() => import("./pages/ModerationReport"));
 const ModerationAction = lazyWithRetry(() => import("./pages/ModerationAction"));
 const Appeals = lazyWithRetry(() => import("./pages/Appeals"));
@@ -117,6 +126,7 @@ const GomoSubSettings = lazyWithRetry(() => import("./pages/GomoSubSettings"));
 const GomoSubJoin = lazyWithRetry(() => import("./pages/GomoSubJoin"));
 const SearchResults = lazyWithRetry(() => import("./pages/SearchResults"));
 const Stats = lazyWithRetry(() => import("./pages/Stats"));
+const Votes = lazyWithRetry(() => import("./pages/Votes"));
 const Wallet = lazyWithRetry(() => import("./pages/Wallet"));
 const Notify = lazyWithRetry(() => import("./pages/Notify"));
 const NotificationLikes = lazyWithRetry(() => import("./pages/NotificationLikes"));
@@ -231,10 +241,11 @@ const App = () => {
       <MotionGate>
       <QueryClientProvider client={queryClient}>
         <ProfileCacheProvider>
-          <LikesCacheProvider>
+          <VotesCacheProvider>
             <EmojiDataProvider>
               <TooltipProvider>
                 <Sonner />
+                <GlobalScrollbar />
                 <BrowserRouter>
                   <ThemeSync />
                   <QuestUnlockOverlay />
@@ -247,7 +258,7 @@ const App = () => {
                 <VideoEditorHost />
               </TooltipProvider>
             </EmojiDataProvider>
-          </LikesCacheProvider>
+          </VotesCacheProvider>
         </ProfileCacheProvider>
       </QueryClientProvider>
       </MotionGate>
@@ -259,19 +270,22 @@ const App = () => {
 // for cold data), so even a cold first visit lands on a layout-matching
 // frame instead of a full-screen spinner. Data-cold states are handled inside
 // the pages themselves.
-const FeedFallback = () => (
-  <div className="bg-background min-h-screen">
-    <div className="max-w-6xl mx-auto px-4 py-6">
-      <div className="flex flex-col lg:grid lg:grid-cols-4 gap-6">
-        <div className="lg:col-span-3">
-          <StoriesRailSkeleton />
-          <ThreadFeedSkeleton />
+const FeedFallback = () => {
+  const storiesHidden = useStoriesRailHidden();
+  return (
+    <div className="bg-background min-h-screen">
+      <div className="max-w-6xl mx-auto px-4 py-6">
+        <div className="flex flex-col lg:grid lg:grid-cols-4 gap-6">
+          <div className="lg:col-span-3">
+            {!storiesHidden && <StoriesRailSkeleton />}
+            <ThreadFeedSkeleton />
+          </div>
+          <div className="hidden lg:block lg:col-span-1" aria-hidden="true" />
         </div>
-        <div className="hidden lg:block lg:col-span-1" aria-hidden="true" />
       </div>
     </div>
-  </div>
-);
+  );
+};
 
 const MessagesFallback = () => (
   // Self-sufficient: Tailwind only, no .messenger-* classes — the chunk CSS
@@ -378,22 +392,24 @@ function AppRoutes() {
         {/* Pages with layout */}
         <Route path="/" element={<AppLayout><Outlet /></AppLayout>}>
           <Route index element={<LazyPage component={Index} fallback={feedFallback} />} />
-          {/* App views and разделы as real paths. «c» = category, the
-              Discourse-style prefix for a category→subcategory hierarchy (our
-              раздел→подраздел). It also keeps раздел slugs out of the reserved
-              top-level namespace (/search, /create, /settings, /thread, …), so
-              no slug can ever shadow a route. */}
+          {/* App views as real paths. */}
           <Route path="feed" element={<LazyPage component={Index} fallback={feedFallback} />} />
           <Route path="mine" element={<LazyPage component={Index} fallback={feedFallback} />} />
           <Route path="history" element={<LazyPage component={Index} fallback={feedFallback} />} />
           <Route path="favorites" element={<LazyPage component={Index} fallback={feedFallback} />} />
-          <Route path="c/:sectionSlug" element={<LazyPage component={Index} fallback={feedFallback} />} />
-          <Route path="c/:sectionSlug/:subSlug" element={<LazyPage component={Index} fallback={feedFallback} />} />
+          {/* Sections were retired — old /c/<section> links land on the feed. */}
+          <Route path="c/:sectionSlug" element={<Navigate to="/feed" replace />} />
+          <Route path="c/:sectionSlug/:subSlug" element={<Navigate to="/feed" replace />} />
+          {/* Trusted tag feed (grey tags are not clickable, so never linked). */}
+          <Route path="tag/:slug" element={<LazyPage component={TagFeed} fallback={feedFallback} />} />
           <Route path="messages" element={<AuthGuard><LazyPage component={Messages} fallback={<MessagesFallback />} /></AuthGuard>} />
           {/* Static first: /achievements/daily must not be read as a userId. */}
           <Route path="achievements/daily" element={<LazyPage component={DailyQuests} />} />
           <Route path="achievements/:userId" element={<LazyPage component={Achievements} />} />
           <Route path="profile/:userId/wall/:postId" element={<LazyPage component={WallPost} />} />
+          <Route path="profile/:userId/subscribers" element={<LazyPage component={ProfileSocialSubscribers} />} />
+          <Route path="profile/:userId/subscriptions" element={<LazyPage component={ProfileSocialSubscriptions} />} />
+          <Route path="profile/:userId/friends" element={<LazyPage component={ProfileSocialFriends} />} />
           <Route path="profile/:userId" element={<LazyPage component={Profile} fallback={<ProfileFallback />} />} />
           <Route path="moderation" element={<AuthGuard><LazyPage component={ModerationDashboard} /></AuthGuard>} />
           <Route path="moderation/reports" element={<AuthGuard><LazyPage component={ModerationPosts} /></AuthGuard>} />
@@ -403,6 +419,8 @@ function AppRoutes() {
           <Route path="moderation/users/:userId" element={<AuthGuard><LazyPage component={ModerationUser} /></AuthGuard>} />
           <Route path="moderation/appeals" element={<AuthGuard><LazyPage component={ModerationAppeals} /></AuthGuard>} />
           <Route path="moderation/staff" element={<AuthGuard><LazyPage component={ModerationStaff} /></AuthGuard>} />
+          <Route path="moderation/tags" element={<AuthGuard><LazyPage component={ModerationTags} /></AuthGuard>} />
+          <Route path="moderation/feed-stats" element={<AuthGuard><LazyPage component={ModerationFeedStats} /></AuthGuard>} />
           <Route path="appeals" element={<AuthGuard><LazyPage component={Appeals} /></AuthGuard>} />
           {/* Legacy URL — the queue lives at /moderation/reports now. */}
           <Route path="moderation/posts" element={<Navigate to="/moderation/reports" replace />} />
@@ -428,6 +446,7 @@ function AppRoutes() {
           <Route path="settings/:section" element={<AuthGuard><LazyPage component={Settings} /></AuthGuard>} />
           <Route path="settings" element={<AuthGuard><LazyPage component={Settings} /></AuthGuard>} />
           <Route path="stats" element={<AuthGuard><LazyPage component={Stats} /></AuthGuard>} />
+          <Route path="votes/:kind/:id" element={<LazyPage component={Votes} />} />
           <Route path="wallet" element={<AuthGuard><LazyPage component={Wallet} /></AuthGuard>} />
           <Route path="notify" element={<AuthGuard><LazyPage component={Notify} /></AuthGuard>} />
           <Route path="notify/wall-likes/:notificationId" element={<AuthGuard><LazyPage component={NotificationLikes} /></AuthGuard>} />

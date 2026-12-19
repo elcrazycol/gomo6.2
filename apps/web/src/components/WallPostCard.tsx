@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { api } from "@/integrations/api/compat";
 import { toast } from "sonner";
 import {
-  Edit3, LayoutGrid, Loader2, MessageCircle, Pin, PinOff,
+  Edit3, Eye, LayoutGrid, Loader2, MessageCircle, Pin, PinOff,
   Repeat2, Share2, Trash2,
 } from "lucide-react";
 
@@ -13,6 +13,7 @@ import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 
 import { Button } from "@/components/ui/button";
 import { PostActionsMenu } from "@/components/PostActionsMenu";
+import { VotePairIcon } from "@/components/votes/VotePairIcon";
 import {
   Dialog, DialogContent, DialogDescription,
   DialogFooter, DialogHeader, DialogTitle,
@@ -21,7 +22,8 @@ import {
 import { ProcessedContent } from "@/components/ProcessedContent";
 import { GomoRichEditor } from "@/components/GomoRichEditor";
 import { ActionButton } from "@/components/WallActionButton";
-import { LikeButton } from "@/components/LikeButton";
+import { VoteButtons } from "@/components/VoteButtons";
+import { PostReactions } from "@/components/PostReactions";
 import { ShareSheet } from "@/components/share/ShareSheet";
 import { FavoriteButton } from "@/components/FavoriteButton";
 import { WallAttachments } from "@/components/WallAttachments";
@@ -37,7 +39,6 @@ import {
   PostCardShell,
   PostCardHeader,
   PostCardActions,
-  PostSourceChip,
 } from "@/components/post/PostCardChrome";
 import {
   type WallPost,
@@ -48,6 +49,7 @@ import { pauseAllInlineMedia } from "@/utils/mediaPlayback";
 import { needsPostTeaser } from "@/utils/postTeaser";
 import { COMMENTS_TARGET_FRACTION, shouldScrollToComments, smoothScrollToElement } from "@/utils/smoothScroll";
 import { usePostViewTracking } from "@/hooks/usePostViewTracking";
+import { submitNotInterested } from "@/services/feedFeedback";
 
 interface WallPostCardProps {
   post: WallPost;
@@ -106,75 +108,36 @@ export const WallPostCard = ({
   // Reports the post as viewed once the card becomes visible in the viewport
   // (server dedupes per unique visitor — see usePostViewTracking).
   const viewTrackingRef = usePostViewTracking(post.id);
+  const handleNotInterested = useCallback(async () => {
+    const ok = await submitNotInterested("wall_post", post.id);
+    if (!ok) {
+      toast.error("Не удалось скрыть запись");
+      return;
+    }
+    toast.success("Скрыто из рекомендаций");
+  }, [post.id]);
   const canManage = currentUserId === post.author_id || currentUserId === post.user_id;
   const [commentsCount, setCommentsCount] = useState(post.comments_count ?? 0);
+  const [commentsOpen, setCommentsOpen] = useState(forceCommentsOpen);
+  // Mount the comment tree on first open and keep it mounted while closed
+  // (plain `hidden`, no height animation) so reopening never refetches.
+  const [commentsMounted, setCommentsMounted] = useState(forceCommentsOpen);
+  const [commentsReady, setCommentsReady] = useState(false);
+  useEffect(() => {
+    if (commentsOpen) setCommentsMounted(true);
+  }, [commentsOpen]);
+  const handleCommentsReady = useCallback(() => setCommentsReady(true), []);
   const [repostsCount, setRepostsCount] = useState(post.reposts_count ?? 0);
   const [isReposted, setIsReposted] = useState(Boolean(post.my_repost_record_id));
   const [repostRecordId, setRepostRecordId] = useState<string | null>(post.my_repost_record_id ?? null);
   const [repostedWallPostId, setRepostedWallPostId] = useState<string | null>(post.my_reposted_wall_post_id ?? null);
-  const [commentsOpen, setCommentsOpen] = useState(forceCommentsOpen);
-  // The comment tree mounts on the FIRST open and then stays mounted forever
-  // (hidden via grid-rows). Remounting it on every toggle would refetch the
-  // comments and flash the loading skeleton — the "ghost" under the feed.
-  const [commentsMounted, setCommentsMounted] = useState(forceCommentsOpen);
-  // Unfolds the section only once the first fetch has settled, so the very
-  // first open shows real content (or the empty state), never a skeleton flash.
-  // Always starts false (even for forceCommentsOpen) so deep links behave the
-  // same way: the section unfolds the moment the fetch resolves.
-  const [commentsReady, setCommentsReady] = useState(false);
-  const commentsRef = useRef<HTMLDivElement>(null);
-  // Skip the auto-scroll on the very first open (e.g. forceCommentsOpen on load).
-  const initialMountRef = useRef(true);
-
-  const handleCommentsReady = useCallback(() => {
-    setCommentsReady(true);
-  }, []);
-
-  // When the user opens comments, gently nudge the page down so the comments
-  // take a good chunk of the screen — but only if they start below the target
-  // line. Already-low users are never moved, and we never scroll up.
-  useEffect(() => {
-    if (commentsOpen) {
-      setCommentsMounted(true);
-      return;
-    }
-    initialMountRef.current = false;
-  }, [commentsOpen]);
-
-  // The nudge runs the moment the section starts to unfold (no delay): the
-  // grid row grows DOWNWARD, so the section's top edge — the only thing the
-  // nudge measures — is already in its final place. The scroll and the unfold
-  // therefore glide together as one motion.
-  useEffect(() => {
-    if (!commentsOpen || !commentsReady) return;
-    if (initialMountRef.current) return;
-    const el = commentsRef.current;
-    if (!el) return;
-    const viewportHeight = window.innerHeight;
-    if (shouldScrollToComments(el, viewportHeight)) {
-      smoothScrollToElement(el, {
-        block: "start",
-        margin: viewportHeight * COMMENTS_TARGET_FRACTION,
-        duration: 650,
-      });
-    }
-  }, [commentsOpen, commentsReady]);
   const [isReposting, setIsReposting] = useState(false);
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
   const [repostComposerOpen, setRepostComposerOpen] = useState(false);
   const [repostText, setRepostText] = useState("");
   const [repostJson, setRepostJson] = useState<unknown>(EMPTY_EDITOR_STATE);
   const [repostResetKey, setRepostResetKey] = useState(0);
-  // Delete is guarded by a two-step confirmation: the menu item only opens a
-  // dialog that spells out the consequences, and the destructive action lives
-  // on a separate button in that dialog.
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-
-  // Interaction state comes embedded in the wall GET response (likes_count,
-  // comments_count, reposts_count, liked_by_viewer, my_repost_record_id,
-  // my_reposted_wall_post_id). The previous version fired 5 requests per post
-  // on mount — a 20-post wall cost 100 requests. WS-delivered posts have no
-  // counts yet, so default to 0/false (correct for a brand-new post).
 
   const handleToggleComments = () => {
     setCommentsOpen((prev) => !prev);
@@ -332,21 +295,22 @@ export const WallPostCard = ({
           avatarUrl={post.author.avatar_url}
           createdAt={post.created_at}
           chips={
-            <>
-              <PostSourceChip icon={<LayoutGrid className="shrink-0 text-primary" />} label="Стена" />
-              {post.is_pinned && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-primary/20 bg-primary/5 px-2.5 py-1 text-[11px] font-medium leading-none text-primary">
-                  <Pin className="h-3 w-3" />
-                  Закреплено
-                </span>
-              )}
-              {!!(post.repost_of_post_id) && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2.5 py-1 text-[11px] leading-none text-muted-foreground">
-                  <Repeat2 className="h-3 w-3" />
-                  Репост
-                </span>
-              )}
-            </>
+            post.is_pinned || post.repost_of_post_id ? (
+              <>
+                {post.is_pinned && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-primary/20 bg-primary/5 px-2.5 py-1 text-[11px] font-medium leading-none text-primary">
+                    <Pin className="h-3 w-3" />
+                    Закреплено
+                  </span>
+                )}
+                {!!(post.repost_of_post_id) && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2.5 py-1 text-[11px] leading-none text-muted-foreground">
+                    <Repeat2 className="h-3 w-3" />
+                    Репост
+                  </span>
+                )}
+              </>
+            ) : undefined
           }
           trailing={
             /* The three-dots menu: on the standalone post page it carries the
@@ -354,14 +318,24 @@ export const WallPostCard = ({
                wall lists only the owner/author sees their management items
                (pin/edit/delete) — reporting happens on the opened post, so
                visitors in list context get no menu at all. */
-            (standalone || canManage) ? (
+            (standalone || canManage || Boolean(currentUserId)) ? (
               <PostActionsMenu
                 targetType="wall_post"
                 targetId={standalone ? post.id : undefined}
                 reportLabel="Пожаловаться на запись"
                 reportTargetLabel="на запись"
+                subtle={!standalone}
                 triggerTitle="Меню поста"
+                onNotInterested={currentUserId ? () => void handleNotInterested() : undefined}
               >
+                <DropdownMenuItem
+                  onClick={() => navigate(`/votes/wall/${post.id}`)}
+                  className="cursor-pointer hover:bg-primary/15 hover:text-primary focus:bg-primary/15 focus:text-primary transition-colors px-3 py-2"
+                  title="Голоса"
+                >
+                  <VotePairIcon className="h-4 w-4 mr-3" />
+                  Голоса
+                </DropdownMenuItem>
                 {currentUserId === post.user_id && (
                   <DropdownMenuItem
                     onClick={() => onTogglePin(post.id)}
@@ -441,24 +415,42 @@ export const WallPostCard = ({
         </div>
         </MediaAttachmentsProvider>
 
-        <PostCardActions>
-          <LikeButton
+        {standalone && (
+          <PostReactions
             kind="wall"
-            postId={post.id}
+            targetId={post.id}
             currentUserId={currentUserId}
             postAuthorId={post.author_id}
-            initialLikesCount={post.likes_count ?? 0}
-            initialUserLiked={Boolean(post.liked_by_viewer)}
-            isDetailPage={standalone}
+            className="pt-1"
           />
+        )}
+
+        <PostCardActions>
           <ActionButton minimal icon={<MessageCircle className="h-4 w-4" />} label="Комментировать" count={commentsCount} active={commentsOpen} loading={commentsOpen && !commentsReady} onClick={handleToggleComments} />
           <ActionButton minimal icon={<Repeat2 className="h-4 w-4" />} label={isReposted ? "Убрать" : "Репост"} count={repostsCount} active={isReposted} disabled={!currentUserId} loading={isReposting} onClick={handleRepostToggle} />
           <ActionButton minimal icon={<Share2 className="h-4 w-4" />} label={t("share.title")} onClick={handleSharePost} />
-          {currentUserId && (
-            <div className="ml-auto">
-              <FavoriteButton itemType="wall_post" itemId={post.id} />
-            </div>
-          )}
+          {currentUserId && <FavoriteButton itemType="wall_post" itemId={post.id} />}
+          <div className="ml-auto">
+            {(() => {
+              // Newly created / WebSocket wall rows may not carry vote fields
+              // yet — let VoteButtons fetch the authoritative snapshot from
+              // the server (which includes the author's auto-upvote).
+              const hasVoteSnapshot =
+                typeof post.vote_score === "number" || typeof post.my_vote === "number";
+              return (
+                <VoteButtons
+                  kind="wall"
+                  targetId={post.id}
+                  currentUserId={currentUserId}
+                  initialVoteScore={hasVoteSnapshot ? Number(post.vote_score ?? 0) : undefined}
+                  initialMyVote={hasVoteSnapshot ? Number(post.my_vote ?? 0) : undefined}
+                  initialUpvotesCount={typeof post.upvotes_count === "number" ? post.upvotes_count : undefined}
+                  initialDownvotesCount={typeof post.downvotes_count === "number" ? post.downvotes_count : undefined}
+                  size={standalone ? "detail" : "compact"}
+                />
+              );
+            })()}
+          </div>
         </PostCardActions>
 
         {/*
@@ -470,27 +462,20 @@ export const WallPostCard = ({
           + invisible instead of being unmounted — so reopening never refetches
           or flashes the loading skeleton under the comments.
         */}
-        {(commentsMounted || commentsOpen) && (
+        {commentsMounted && (
           <div
             data-wall-no-open="true"
-            className={`grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none ${commentsOpen && commentsReady ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}
+            hidden={!commentsOpen}
+            className={commentsOpen ? "border-t border-border/60 pt-4" : "hidden"}
           >
-            {/* `invisible` when collapsed: 0fr clips visually, but the mounted
-                tree (reply buttons, composer pill…) must not stay focusable
-                while hidden. visibility transitions, flipping only at the end. */}
-            <div
-              ref={commentsRef}
-              className={`min-h-0 overflow-clip transition-[opacity,visibility] duration-300 ease-out motion-reduce:transition-none ${commentsOpen && commentsReady ? "opacity-100" : "invisible opacity-0"}`}
-            >
-              <WallCommentTree
-                postId={post.id}
-                postUserId={post.user_id}
-                currentUserId={currentUserId}
-                currentUsername={currentUsername}
-                onCommentCountChange={(delta) => setCommentsCount((prev) => Math.max(0, prev + delta))}
-                onFirstLoad={handleCommentsReady}
-              />
-            </div>
+            <WallCommentTree
+              postId={post.id}
+              postUserId={post.user_id}
+              currentUserId={currentUserId}
+              currentUsername={currentUsername}
+              onCommentCountChange={(delta) => setCommentsCount((prev) => Math.max(0, prev + delta))}
+              onFirstLoad={handleCommentsReady}
+            />
           </div>
         )}
     </PostCardShell>

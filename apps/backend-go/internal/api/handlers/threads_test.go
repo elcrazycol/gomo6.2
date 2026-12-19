@@ -24,11 +24,10 @@ func TestGetThreads_HidesAvatarForHiddenAuthor(t *testing.T) {
 	c, w := newGETContext("/api/v1/threads", nil)
 
 	rows := sqlmock.NewRows(threadRowColumns).AddRow(
-		"t1", 315, "b1", nil, nil, nil, "author-1", "Thread Title", "Thread content", nil,
+		"t1", 315, "b1", nil, "author-1", "Thread Title", "Thread content", nil,
 		nil, "[]", "[]", "[]", 5, "localhost:8080",
 		time.Now(), time.Now(), false, "alice", 42, "avatar1", false, nil, nil,
-		"general", "General", false, false,
-		nil, nil, nil, false, nil, nil,
+		"general", "General", false, false, 0,
 	)
 
 	mock.ExpectQuery(`SELECT t\.id.*FROM threads t.*ORDER BY t\.updated_at DESC.*LIMIT \$1 OFFSET \$2`).
@@ -65,25 +64,22 @@ func TestGetThreads_Success_NoFilter(t *testing.T) {
 	c, w := newGETContext("/api/v1/threads", nil)
 
 	rows := sqlmock.NewRows([]string{
-		"id", "public_id", "board_id", "channel_id", "section_id", "subsection_id", "user_id", "title", "content", "content_json",
+		"id", "public_id", "board_id", "channel_id", "user_id", "title", "content", "content_json",
 		"image_url", "image_urls", "attachments", "tags", "post_count", "server_domain",
 		"created_at", "updated_at", "is_remote", "username", "user_public_id", "avatar_url", "is_anonymous",
 		"display_name", "nickname_emoji_id",
 		"board_slug", "board_name", "board_is_gomosub", "board_is_rules_board",
-		"section_slug", "section_name", "section_icon", "section_is_nsfw",
-		"subsection_slug", "subsection_name",
+		"views_count",
 	}).AddRow(
-		"t1", 315, "b1", nil, nil, nil, "u1", "Thread Title", "Thread content", nil,
+		"t1", 315, "b1", nil, "u1", "Thread Title", "Thread content", nil,
 		nil, "[]", "[]", "[]", 5, "localhost:8080",
 		time.Now(), time.Now(), false, "testuser", 42, nil, false, nil, nil,
-		"general", "General", false, false,
-		nil, nil, nil, false, nil, nil,
+		"general", "General", false, false, 0,
 	).AddRow(
-		"t2", 316, "b2", nil, nil, nil, "u2", "Another Thread", "More content", nil,
+		"t2", 316, "b2", nil, "u2", "Another Thread", "More content", nil,
 		nil, "[]", "[]", "[]", 3, "localhost:8080",
 		time.Now(), time.Now(), false, "user2", 43, nil, false, nil, nil,
-		"random", "Random", true, false,
-		nil, nil, nil, false, nil, nil,
+		"general", "General", false, false, 0,
 	)
 
 	mock.ExpectQuery(`SELECT t\.id.*FROM threads t.*ORDER BY t\.updated_at DESC.*LIMIT \$1 OFFSET \$2`).
@@ -113,19 +109,17 @@ func TestGetThreads_Success_WithBoardFilter(t *testing.T) {
 	})
 
 	rows := sqlmock.NewRows([]string{
-		"id", "public_id", "board_id", "channel_id", "section_id", "subsection_id", "user_id", "title", "content", "content_json",
+		"id", "public_id", "board_id", "channel_id", "user_id", "title", "content", "content_json",
 		"image_url", "image_urls", "attachments", "tags", "post_count", "server_domain",
 		"created_at", "updated_at", "is_remote", "username", "user_public_id", "avatar_url", "is_anonymous",
 		"display_name", "nickname_emoji_id",
 		"board_slug", "board_name", "board_is_gomosub", "board_is_rules_board",
-		"section_slug", "section_name", "section_icon", "section_is_nsfw",
-		"subsection_slug", "subsection_name",
+		"views_count",
 	}).AddRow(
-		"t1", 315, "b1", nil, nil, nil, "u1", "Thread Title", "Thread content", nil,
+		"t1", 315, "b1", nil, "u1", "Thread Title", "Thread content", nil,
 		nil, "[]", "[]", "[]", 5, "localhost:8080",
 		time.Now(), time.Now(), false, "testuser", 42, nil, false, nil, nil,
-		"general", "General", false, false,
-		nil, nil, nil, false, nil, nil,
+		"general", "General", false, false, 0,
 	)
 
 	mock.ExpectQuery(`SELECT t\.id.*FROM threads t.*WHERE t\.board_id = \$1.*ORDER BY t\.updated_at DESC.*LIMIT \$2 OFFSET \$3`).
@@ -152,13 +146,12 @@ func TestGetThreads_ChannelGatePresentForMembers(t *testing.T) {
 	mock.ExpectQuery(`SELECT t\.id.*FROM threads t.*t\.channel_id IS NULL.*LIMIT \$5 OFFSET \$6`).
 		WithArgs("b1", "viewer", "viewer", "viewer", 50, 0).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "public_id", "board_id", "channel_id", "section_id", "subsection_id", "user_id", "title", "content", "content_json",
+			"id", "public_id", "board_id", "channel_id", "user_id", "title", "content", "content_json",
 			"image_url", "image_urls", "attachments", "tags", "post_count", "server_domain",
 			"created_at", "updated_at", "is_remote", "username", "user_public_id", "avatar_url", "is_anonymous",
 			"display_name", "nickname_emoji_id",
 			"board_slug", "board_name", "board_is_gomosub", "board_is_rules_board",
-			"section_slug", "section_name", "section_icon", "section_is_nsfw",
-			"subsection_slug", "subsection_name",
+			"views_count",
 		}))
 
 	handler.GetThreads(c)
@@ -187,13 +180,12 @@ func TestGetThreads_DBError(t *testing.T) {
 
 // threadRowColumns lists the SELECT columns of the GetThreads query in order.
 var threadRowColumns = []string{
-	"id", "public_id", "board_id", "channel_id", "section_id", "subsection_id", "user_id", "title", "content", "content_json",
+	"id", "public_id", "board_id", "channel_id", "user_id", "title", "content", "content_json",
 	"image_url", "image_urls", "attachments", "tags", "post_count", "server_domain",
 	"created_at", "updated_at", "is_remote", "username", "user_public_id", "avatar_url", "is_anonymous",
 	"display_name", "nickname_emoji_id",
 	"board_slug", "board_name", "board_is_gomosub", "board_is_rules_board",
-	"section_slug", "section_name", "section_icon", "section_is_nsfw",
-	"subsection_slug", "subsection_name",
+	"views_count",
 }
 
 // TestGetThreads_PrivateProfile_NonFriend_GetsEmpty guards the privacy gate in
@@ -237,11 +229,10 @@ func TestGetThreads_PrivateProfile_MutualFriend_SeesThreads(t *testing.T) {
 	expectContentFriends(mock, "privateUser", [2]string{"privateUser", "friend"})
 
 	rows := sqlmock.NewRows(threadRowColumns).AddRow(
-		"t1", 315, "b1", nil, nil, nil, "privateUser", "Thread Title", "Thread content", nil,
+		"t1", 315, "b1", nil, "privateUser", "Thread Title", "Thread content", nil,
 		nil, "[]", "[]", "[]", 5, "localhost:8080",
 		time.Now(), time.Now(), false, "privateuser", 42, nil, false, nil, nil,
-		"general", "General", false, false,
-		nil, nil, nil, false, nil, nil,
+		"general", "General", false, false, 0,
 	)
 
 	// user_id filter ($1) + private-board filter ($2, $3) + channel gate ($4) + LIMIT/OFFSET ($5, $6).
@@ -277,11 +268,10 @@ func TestGetThreads_PublicProfile_AnyViewerSeesThreads(t *testing.T) {
 	expectPrivacyBatch(mock)
 
 	rows := sqlmock.NewRows(threadRowColumns).AddRow(
-		"t1", 315, "b1", nil, nil, nil, "publicUser", "Thread Title", "Thread content", nil,
+		"t1", 315, "b1", nil, "publicUser", "Thread Title", "Thread content", nil,
 		nil, "[]", "[]", "[]", 5, "localhost:8080",
 		time.Now(), time.Now(), false, "publicuser", 42, nil, false, nil, nil,
-		"general", "General", false, false,
-		nil, nil, nil, false, nil, nil,
+		"general", "General", false, false, 0,
 	)
 
 	mock.ExpectQuery(`SELECT t\.id.*FROM threads t.*WHERE t\.user_id = \$1.*ORDER BY t\.updated_at DESC.*LIMIT \$5 OFFSET \$6`).
@@ -314,19 +304,17 @@ func TestGetThread_Success(t *testing.T) {
 	c.Params = []gin.Param{{Key: "id", Value: "550e8400-e29b-41d4-a716-446655440000"}}
 
 	row := sqlmock.NewRows([]string{
-		"id", "public_id", "board_id", "channel_id", "section_id", "subsection_id", "user_id", "title", "content", "content_json",
+		"id", "public_id", "board_id", "channel_id", "user_id", "title", "content", "content_json",
 		"image_url", "image_urls", "attachments", "tags", "post_count", "server_domain",
 		"created_at", "updated_at", "is_remote", "username", "user_public_id", "avatar_url", "is_anonymous",
 		"display_name", "nickname_emoji_id",
 		"board_slug", "board_name", "board_is_gomosub", "board_is_rules_board",
-		"section_slug", "section_name", "section_icon", "section_is_nsfw",
-		"subsection_slug", "subsection_name",
+		"views_count",
 	}).AddRow(
-		"550e8400-e29b-41d4-a716-446655440000", 315, "b1", nil, nil, nil, "u1", "Thread Title", "Content", nil,
+		"550e8400-e29b-41d4-a716-446655440000", 315, "b1", nil, "u1", "Thread Title", "Content", nil,
 		nil, "[]", "[]", "[]", 5, "localhost:8080",
 		time.Now(), time.Now(), false, "testuser", 42, nil, false, nil, nil,
-		"general", "General", false, false,
-		nil, nil, nil, false, nil, nil,
+		"general", "General", false, false, 0,
 	)
 
 	mock.ExpectQuery(`SELECT t\.id.*FROM threads t.*WHERE t\.id = \$1`).
@@ -629,12 +617,18 @@ func TestGetThread_ByPublicID(t *testing.T) {
 	c, w := newGETContext("/api/v1/threads/315", nil)
 	c.Params = []gin.Param{{Key: "id", Value: "315"}}
 
-	row := sqlmock.NewRows(threadRowColumns).AddRow(
-		"550e8400-e29b-41d4-a716-446655440000", 315, "b1", nil, nil, nil, "u1", "Thread Title", "Content", nil,
+	row := sqlmock.NewRows([]string{
+		"id", "public_id", "board_id", "channel_id", "user_id", "title", "content", "content_json",
+		"image_url", "image_urls", "attachments", "tags", "post_count", "server_domain",
+		"created_at", "updated_at", "is_remote", "username", "user_public_id", "avatar_url", "is_anonymous",
+		"display_name", "nickname_emoji_id",
+		"board_slug", "board_name", "board_is_gomosub", "board_is_rules_board",
+		"views_count",
+	}).AddRow(
+		"550e8400-e29b-41d4-a716-446655440000", 315, "b1", nil, "u1", "Thread Title", "Content", nil,
 		nil, "[]", "[]", "[]", 5, "localhost:8080",
 		time.Now(), time.Now(), false, "testuser", 42, nil, false, nil, nil,
-		"general", "General", false, false,
-		nil, nil, nil, false, nil, nil,
+		"general", "General", false, false, 0,
 	)
 
 	mock.ExpectQuery(`SELECT t\.id.*FROM threads t.*WHERE t\.public_id = \$1`).
@@ -671,11 +665,10 @@ func TestGetThreads_PublicIDFilter(t *testing.T) {
 	})
 
 	rows := sqlmock.NewRows(threadRowColumns).AddRow(
-		"550e8400-e29b-41d4-a716-446655440000", 315, "b1", nil, nil, nil, "u1", "Thread Title", "Thread content", nil,
+		"550e8400-e29b-41d4-a716-446655440000", 315, "b1", nil, "u1", "Thread Title", "Thread content", nil,
 		nil, "[]", "[]", "[]", 5, "localhost:8080",
 		time.Now(), time.Now(), false, "testuser", 42, nil, false, nil, nil,
-		"general", "General", false, false,
-		nil, nil, nil, false, nil, nil,
+		"general", "General", false, false, 0,
 	)
 
 	mock.ExpectQuery(`SELECT t\.id.*FROM threads t.*WHERE t\.public_id = \$1.*ORDER BY t\.updated_at DESC.*LIMIT \$2 OFFSET \$3`).
@@ -713,11 +706,10 @@ func TestGetThreads_RedactsAnonymousAuthor(t *testing.T) {
 	c, w := newGETContext("/api/v1/threads", nil)
 
 	rows := sqlmock.NewRows(threadRowColumns).AddRow(
-		"t1", 315, "b1", nil, nil, nil, "author-1", "Thread Title", "Thread content", nil,
+		"t1", 315, "b1", nil, "author-1", "Thread Title", "Thread content", nil,
 		nil, "[]", "[]", "[]", 5, "localhost:8080",
 		time.Now(), time.Now(), false, "alice", 42, "avatar1.png", false, "Alice", "emoji-1",
-		"general", "General", false, false,
-		nil, nil, nil, false, nil, nil,
+		"general", "General", false, false, 0,
 	)
 
 	mock.ExpectQuery(`SELECT t\.id.*FROM threads t.*ORDER BY t\.updated_at DESC.*LIMIT \$1 OFFSET \$2`).

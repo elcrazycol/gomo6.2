@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Palette, Pencil } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ProfileFlairField } from "@/components/profile/ProfileFlair";
+import { ProfilePronounsField } from "@/components/profile/ProfilePronouns";
 import type { MediaAttachment } from "@/components/editor/media/mediaSchema";
 import type { Profile } from "./types";
 
@@ -18,9 +19,11 @@ const AvatarCropper = lazy(() => import("@/components/AvatarCropper").then((m) =
 
 export interface ProfileEditPanelProps {
   isOwnProfile: boolean;
-  /** Edit mode only: opens the profile studio (icon-only, above «О себе»). */
+  /** Edit mode only: opens the profile studio from the block's bottom-right corner. */
   onOpenStudio?: () => void;
   profile: Profile | null;
+  pronouns: string;
+  onPronounsChange: (value: string) => void;
   flair: string;
   onFlairChange: (value: string) => void;
   bioAttachments: MediaAttachment[];
@@ -36,11 +39,13 @@ export interface ProfileEditPanelProps {
   onSaveAndExit?: () => void | Promise<void>;
 }
 
-/** Edit-mode section: flair input, bio editor and the avatar crop dialog. */
+/** Edit-mode section: pronouns, flair input, bio editor and the avatar crop dialog. */
 export function ProfileEditPanel({
   isOwnProfile,
   onOpenStudio,
   profile,
+  pronouns,
+  onPronounsChange,
   flair,
   onFlairChange,
   bioAttachments,
@@ -59,23 +64,7 @@ export function ProfileEditPanel({
   const bioPreview = (bio || "").replace(/\s+/g, " ").trim();
 
   return (
-    <div className="space-y-4">
-      {onOpenStudio && (
-        <div className="flex items-center">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            onClick={onOpenStudio}
-            title={t("profile.studio")}
-            aria-label={t("profile.studio")}
-            className="h-9 w-9 rounded-lg text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
-          >
-            <Palette className="h-4 w-4" />
-          </Button>
-        </div>
-      )}
-      <ProfileFlairField value={flair} onChange={onFlairChange} />
+    <div className="relative space-y-4 pb-14">
       <div>
         <Label>{t("profile.about")}</Label>
         <button
@@ -114,6 +103,22 @@ export function ProfileEditPanel({
           </Suspense>
         )}
       </div>
+      <ProfileFlairField value={flair} onChange={onFlairChange} />
+      <ProfilePronounsField value={pronouns} onChange={onPronounsChange} />
+
+      {onOpenStudio && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={onOpenStudio}
+          title={t("profile.studio")}
+          aria-label={t("profile.studio")}
+          className="absolute bottom-0 right-0 h-12 w-12 rounded-xl border border-border/60 bg-background text-muted-foreground shadow-sm transition-colors hover:bg-muted/50 hover:text-foreground"
+        >
+          <Palette className="h-5 w-5" />
+        </Button>
+      )}
 
       {/* Avatar Crop Dialog */}
       <Dialog open={!!cropImage} onOpenChange={onCropCancel}>

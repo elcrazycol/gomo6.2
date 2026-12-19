@@ -13,6 +13,8 @@ import { SpoilerBlockView } from "@/components/editor/spoiler/SpoilerBlockView";
 import { YouTubeEmbedView } from "@/components/editor/youtube/YouTubeEmbedView";
 import { isYouTubeId } from "@/components/editor/youtube/youtubeSchema";
 import { splitTextMentions } from "@/utils/mentionParser";
+import { useTagsCatalog } from "@/hooks/useTagsCatalog";
+import { normalizeTag } from "@/utils/tags";
 
 interface ProsemirrorNode {
   type: string;
@@ -22,10 +24,47 @@ interface ProsemirrorNode {
   text?: string;
 }
 
+/**
+ * Inline #hashtag read-view: trusted dictionary tags become real links to
+ * /tag/<slug> (accent colour, stopPropagation so a card's open-on-click does
+ * not swallow it); grey/pending or unknown hashtags stay non-clickable and
+ * neutral.
+ */
+const InlineHashtag = ({ text, children }: { text: string; children: React.ReactNode }) => {
+  const catalog = useTagsCatalog();
+  const raw = text.trim().replace(/^#+/, "");
+  const slug = normalizeTag(raw);
+  if (!slug) return <span className="font-semibold text-primary">{children}</span>;
+  const alias = catalog.aliases.find((a) => a.slug === slug || normalizeTag(a.name) === slug);
+  const targetSlug = alias?.target_slug ?? slug;
+  const trusted = catalog.tags.some((t) => t.slug === targetSlug);
+  if (trusted) {
+    return (
+      <a
+        href={`/tag/${encodeURIComponent(targetSlug)}`}
+        onClick={(event) => event.stopPropagation()}
+        title={`Все темы с тегом #${alias?.target_name ?? raw}`}
+        className="cursor-pointer font-semibold text-primary hover:underline"
+      >
+        {children}
+      </a>
+    );
+  }
+  return (
+    <span
+      className="cursor-default font-semibold text-muted-foreground"
+      title="Тег на проверке — станет кликабельным после одобрения"
+    >
+      {children}
+    </span>
+  );
+};
+
 const applyInlineMarks = (
   content: React.ReactNode,
   marks: Array<{ type: string; attrs?: Record<string, unknown> }>,
   isMention: boolean,
+  rawText: string,
 ): { element: React.ReactNode; spoiler: boolean } => {
   let element = content;
   let spoiler = false;
@@ -65,7 +104,7 @@ const applyInlineMarks = (
         spoiler = true;
         break;
       case "hashtag":
-        element = <span className="text-primary font-semibold">{element}</span>;
+        element = isMention ? element : <InlineHashtag text={rawText}>{element}</InlineHashtag>;
         break;
     }
   }
@@ -88,7 +127,7 @@ const renderInline = (node: ProsemirrorNode, key: string): React.ReactNode => {
     ) : (
       segment.text
     );
-    const { element, spoiler } = applyInlineMarks(base, marks, isMention);
+    const { element, spoiler } = applyInlineMarks(base, marks, isMention, segment.text || "");
     if (spoiler) hasSpoiler = true;
     return <React.Fragment key={`${key}-${index}`}>{element}</React.Fragment>;
   });

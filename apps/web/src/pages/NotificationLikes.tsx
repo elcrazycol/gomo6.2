@@ -20,6 +20,7 @@ const NotificationLikes = () => {
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [currentUsername, setCurrentUsername] = useState("");
   const [actor, setActor] = useState<{ username?: string } | null>(null);
+  const [downvoted, setDownvoted] = useState(false);
   const [posts, setPosts] = useState<WallPost[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -52,7 +53,9 @@ const NotificationLikes = () => {
         const notif = notifResp.data as {
           related_user_id?: string | null;
           related_wall_post_ids?: string[] | null;
+          params?: { downvote?: boolean } | null;
         } | null;
+        setDownvoted(notif?.params?.downvote === true);
 
         if (notif?.related_user_id) {
           const p = await loadProfile(notif.related_user_id);
@@ -119,10 +122,12 @@ const NotificationLikes = () => {
         <h1 className="text-lg font-bold">
           {actor?.username
             ? interpolateNotification(
-                t("notif.likedThesePosts", { actor: actor.username }),
+                t(downvoted ? "notif.downvotedThesePosts" : "notif.likedThesePosts", {
+                  actor: actor.username,
+                }),
                 { actor: actor.username }
               )
-            : t("notif.postsTheyLiked")}
+            : t(downvoted ? "notif.postsTheyDownvoted" : "notif.postsTheyLiked")}
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
           {posts.length > 0 ? t("common.posts", { count: posts.length }) : ""}

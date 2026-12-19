@@ -1,7 +1,9 @@
 import { useCallback, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Forward, LayoutGrid } from "lucide-react";
+import { Forward } from "lucide-react";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { toast } from "sonner";
 
 import { ProcessedContent } from "@/components/ProcessedContent";
 import { WallAttachments } from "@/components/WallAttachments";
@@ -9,14 +11,13 @@ import { MediaAttachmentsProvider } from "@/components/editor/media/mediaViewCon
 import { docHasMediaNodes, getDocCover } from "@/components/editor/media/mediaSchema";
 import { isFeatureEnabled } from "@/lib/featureFlags";
 import { ActionButton } from "@/components/WallActionButton";
-import { LikeButton } from "@/components/LikeButton";
+import { VoteButtons } from "@/components/VoteButtons";
 import { ShareSheet } from "@/components/share/ShareSheet";
 import { FavoriteButton } from "@/components/FavoriteButton";
 import {
   PostCardShell,
   PostCardHeader,
   PostCardActions,
-  PostSourceChip,
 } from "@/components/post/PostCardChrome";
 
 import { pauseAllInlineMedia } from "@/utils/mediaPlayback";
@@ -24,6 +25,10 @@ import { needsPostTeaser } from "@/utils/postTeaser";
 import { PostTeaser } from "@/components/wall/PostTeaser";
 import { PostCover } from "@/components/wall/PostCover";
 import { usePostViewTracking } from "@/hooks/usePostViewTracking";
+import { PostActionsMenu } from "@/components/PostActionsMenu";
+import { VotePairIcon } from "@/components/votes/VotePairIcon";
+import { submitNotInterested } from "@/services/feedFeedback";
+import { queueFeedClick } from "@/services/feedEvents";
 import {
   type WallPost,
   normalizeAttachments,
@@ -43,7 +48,7 @@ interface FeedWallPostCardProps {
  * Lightweight wall-post card for the unified feed. Reuses the same rendering
  * primitives as the full WallPostCard (author, processed content, progressive
  * attachments) but stays read-only: no editor, no pin, no repost flow. The
- * like button is live; everything else navigates to the post's own page.
+ * vote control is live; everything else navigates to the post's own page.
  */
 export const FeedWallPostCard = ({
   post,
@@ -73,10 +78,25 @@ export const FeedWallPostCard = ({
 
   const [shareOpen, setShareOpen] = useState(false);
 
+  const handleNotInterested = useCallback(async () => {
+    const ok = await submitNotInterested("wall_post", post.id);
+    if (!ok) {
+      toast.error("Не удалось скрыть запись");
+      return;
+    }
+    toast.success("Скрыто из рекомендаций");
+    window.dispatchEvent(
+      new CustomEvent("feed:not-interested", {
+        detail: { item_type: "wall_post", item_id: post.id },
+      }),
+    );
+  }, [post.id]);
+
   const handleOpenPost = useCallback(() => {
     // The post opens as an overlay over the feed; stop any inline clip that is
     // playing underneath so it does not keep running behind the post page.
     pauseAllInlineMedia();
+    queueFeedClick("wall_post", post.id);
     // Carry the already rendered card to the post page (removes the skeleton
     // flash) and keep the feed mounted underneath via backgroundLocation so the
     // post opens as a draggable overlay over it.
@@ -98,7 +118,24 @@ export const FeedWallPostCard = ({
         isAnonymous={post.author.is_anonymous}
         avatarUrl={post.author.avatar_url}
         createdAt={post.created_at}
-        chips={<PostSourceChip icon={<LayoutGrid className="shrink-0 text-primary" />} label="Стена" />}
+        trailing={
+          currentUserId ? (
+            <PostActionsMenu
+              subtle
+              triggerTitle="Меню поста"
+              onNotInterested={() => void handleNotInterested()}
+            >
+              <DropdownMenuItem
+                onClick={() => navigate(`/votes/wall/${post.id}`)}
+                className="cursor-pointer hover:bg-primary/15 hover:text-primary focus:bg-primary/15 focus:text-primary transition-colors px-3 py-2"
+                title="Голоса"
+              >
+                <VotePairIcon className="h-4 w-4 mr-3" />
+                Голоса
+              </DropdownMenuItem>
+            </PostActionsMenu>
+          ) : undefined
+        }
       />
 
       <MediaAttachmentsProvider
@@ -153,13 +190,14 @@ export const FeedWallPostCard = ({
         />
         {currentUserId && <FavoriteButton itemType="wall_post" itemId={post.id} />}
         <div className="ml-auto">
-          <LikeButton
+          <VoteButtons
             kind="wall"
-            postId={post.id}
+            targetId={post.id}
             currentUserId={currentUserId}
-            postAuthorId={post.author_id}
-            initialLikesCount={post.likes_count ?? 0}
-            initialUserLiked={Boolean(post.liked_by_viewer)}
+            initialVoteScore={Number(post.vote_score ?? 0)}
+            initialMyVote={Number(post.my_vote ?? 0)}
+            initialUpvotesCount={typeof post.upvotes_count === "number" ? post.upvotes_count : undefined}
+            initialDownvotesCount={typeof post.downvotes_count === "number" ? post.downvotes_count : undefined}
           />
         </div>
       </PostCardActions>

@@ -18,6 +18,12 @@ vi.mock("react-router-dom", () => ({
   ),
 }));
 
+vi.mock("@/components/ProfileHoverCard", () => ({
+  ProfileHoverCard: ({ children }: { children: React.ReactNode }) => (
+    <span data-testid="profile-hover-card">{children}</span>
+  ),
+}));
+
 import { MentionLink } from "./MentionLink";
 
 const respond = (rows: unknown[]) =>

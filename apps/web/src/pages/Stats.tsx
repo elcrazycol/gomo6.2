@@ -28,8 +28,6 @@ interface StatsDay {
 
 interface StatsTotals {
   posts: number;
-  threads: number;
-  wall_posts: number;
   comments: number;
   likes_received: number;
   likes_given: number;
@@ -74,15 +72,9 @@ const RANGES: { key: RangeKey; label: string }[] = [
 // daily series, so it is exact where timestamps exist; session time and
 // achievement rewards have no per-day timestamps and are therefore not plotted.
 const GARMA_WEIGHTS: Record<string, number> = {
-  posts: 0.5,
-  threads: 4,
-  wall_posts: 0.5,
-  wall_comments: 0.5,
-  post_likes_received: 2,
-  thread_likes_received: 3,
-  wall_post_likes_received: 2,
-  wall_comment_likes_received: 1,
-  replies: 0.25,
+  posts: 1,
+  comments: 0.5,
+  likes_received: 1,
 };
 
 interface MetricDef {
@@ -94,28 +86,15 @@ interface MetricDef {
 
 const METRICS: MetricDef[] = [
   { key: "garma", label: "Гарма за активность", kinds: Object.keys(GARMA_WEIGHTS), weights: GARMA_WEIGHTS },
-  { key: "posts", label: "Записи (сабы + стена)", kinds: ["threads", "wall_posts"] },
-  { key: "comments", label: "Комментарии", kinds: ["posts", "wall_comments"] },
-  {
-    key: "likes",
-    label: "Лайки полученные",
-    kinds: ["post_likes_received", "thread_likes_received", "wall_post_likes_received", "wall_comment_likes_received"],
-  },
-  { key: "threads", label: "Записи в сабах", kinds: ["threads"] },
-  { key: "postLikes", label: "Лайки постов", kinds: ["post_likes_received"] },
-  { key: "threadLikes", label: "Лайки записей", kinds: ["thread_likes_received"] },
-  { key: "replies", label: "Ответы в моих записях", kinds: ["replies"] },
+  { key: "posts", label: "Посты", kinds: ["posts"] },
+  { key: "comments", label: "Комментарии", kinds: ["comments"] },
+  { key: "likes", label: "Апвоуты полученные", kinds: ["likes_received"] },
 ];
 
 const BREAKDOWN_META: Record<string, { label: string; color: string }> = {
-  post_likes: { label: "Лайки постов", color: "#22c55e" },
-  thread_likes: { label: "Лайки записей", color: "#3b82f6" },
-  threads: { label: "Записи в сабах", color: "#a855f7" },
-  wall_post_likes: { label: "Лайки записей стены", color: "#14b8a6" },
-  wall_comment_likes: { label: "Лайки комментов стены", color: "#06b6d4" },
-  wall_posts: { label: "Записи на стене", color: "#f59e0b" },
+  posts: { label: "Посты", color: "#a855f7" },
   comments: { label: "Комментарии", color: "#f97316" },
-  replies: { label: "Ответы в моих записях", color: "#ef4444" },
+  likes_received: { label: "Апвоуты", color: "#22c55e" },
   session_time: { label: "Время на сайте", color: "#0ea5e9" },
   achievements: { label: "Достижения", color: "#eab308" },
 };
@@ -282,11 +261,11 @@ export default function Stats() {
           </Card>
           <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm text-muted-foreground">Записи</CardTitle>
+              <CardTitle className="text-sm text-muted-foreground">Посты</CardTitle>
             </CardHeader>
             <CardContent className="flex items-center gap-2 text-2xl font-bold">
               <MessageSquare className="h-5 w-5 text-primary" />
-              {totals.threads + totals.wall_posts}
+              {totals.posts}
             </CardContent>
           </Card>
           <Card>
@@ -297,7 +276,7 @@ export default function Stats() {
           </Card>
           <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm text-muted-foreground">Лайков получено</CardTitle>
+              <CardTitle className="text-sm text-muted-foreground">Апвоуты</CardTitle>
             </CardHeader>
             <CardContent className="flex items-center gap-2 text-2xl font-bold">
               <ThumbsUp className="h-5 w-5 text-primary" />

@@ -64,12 +64,6 @@ vi.mock("@/components/ThreadFeed", () => ({
   ),
 }));
 
-vi.mock("@/components/SectionThreads", () => ({
-  SectionThreads: ({ section }: { section: { name: string } }) => (
-    <div data-testid="section-threads">{section.name}</div>
-  ),
-}));
-
 vi.mock("@/components/MyPosts", () => ({
   MyPosts: () => <div data-testid="my-posts">MyPosts</div>,
 }));
@@ -341,23 +335,12 @@ describe("Index", () => {
     });
   });
 
-  it("on a раздел path renders the section and never mounts the feed", async () => {
-    setupLoggedIn();
-    mockParams.current = { sectionSlug: "general" };
-    renderWithProviders(<IndexComponent />);
-
-    await waitFor(() => expect(screen.getByTestId("section-threads")).toHaveTextContent("Общее"));
-    expect(screen.queryByTestId("thread-feed")).not.toBeInTheDocument();
-  });
-
-  it("redirects the legacy ?section= URL to the /c/ path form", async () => {
+  it("redirects the legacy ?section= URL to the unified feed", async () => {
     setupLoggedIn();
     window.history.pushState({}, "", "/?section=humor&sub=memes");
     renderWithProviders(<IndexComponent />);
 
-    await waitFor(() =>
-      expect(mockNavigate).toHaveBeenCalledWith("/c/humor/memes", { replace: true }),
-    );
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/feed", { replace: true }));
   });
 
   it("redirects the legacy ?view= URL to its path", async () => {
@@ -376,24 +359,4 @@ describe("Index", () => {
     await waitFor(() => expect(screen.getByTestId("my-posts")).toBeInTheDocument());
   });
 
-  it("keeps the раздел on screen until the feed reports ready", async () => {
-    setupLoggedIn();
-    mockParams.current = { sectionSlug: "general" };
-    const result = renderWithProviders(<IndexComponent />);
-    await waitFor(() => expect(screen.getByTestId("section-threads")).toBeInTheDocument());
-
-    // Navigate to the feed: it mounts, but stays hidden until it is ready.
-    mockParams.current = {};
-    rerenderWithProviders(result, <IndexComponent />);
-    await waitFor(() => expect(screen.getByTestId("thread-feed")).toBeInTheDocument());
-    expect(screen.getByTestId("thread-feed").parentElement?.className).toContain("hidden");
-    // …so the раздел is still the visible view, not a skeleton.
-    expect(screen.getByTestId("section-threads").closest("div.hidden")).toBeNull();
-
-    fireEvent.click(screen.getByTestId("feed-ready"));
-
-    await waitFor(() =>
-      expect(screen.getByTestId("thread-feed").parentElement?.className).not.toContain("hidden"),
-    );
-  });
 });

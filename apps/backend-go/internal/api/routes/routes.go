@@ -155,6 +155,9 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	threadsHandler.SetRedis(redis)
 	threadsHandler.SetAuthService(authService)
 	threadsHandler.SetSearchIndexer(searchIndexer)
+	tagsHandler := handlers.NewTagsHandler(db)
+	tagsHandler.SetRedis(redis)
+	tagsHandler.SetSearchIndexer(searchIndexer)
 	postsHandler := handlers.NewPostsHandler(db)
 	postsHandler.SetRedis(redis)
 	postsHandler.SetSearchIndexer(searchIndexer)
@@ -252,6 +255,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	searchHandler := handlers.NewSearchHandler(db)
 	searchHandler.SetSearchService(searchService)
 	feedHandler := handlers.NewFeedHandler(db)
+	feedHandler.SetRedis(redis)
 	historyHandler := handlers.NewHistoryHandler(db)
 	favoritesHandler := handlers.NewFavoritesHandler(db)
 	randomHandler := handlers.NewRandomHandler(db, redis)
@@ -529,10 +533,18 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		rest.GET("/profiles/:id", profilesHandler.GetProfile)
 		rest.GET("/boards", boardsHandler.GetBoards)
 		rest.GET("/boards/:id", boardsHandler.GetBoard)
+		rest.GET("/tags", tagsHandler.ListTags)
 		rest.GET("/threads", threadsHandler.GetThreads)
 		rest.GET("/threads/:id", threadsHandler.GetThread)
+		rest.GET("/threads/:id/reactions", rpcHandler.GetThreadReactionDetails)
+		rest.GET("/threads/:id/votes", rpcHandler.GetThreadVoteDetails)
 		rest.GET("/posts", postsHandler.GetPosts)
 		rest.GET("/posts/:id", postsHandler.GetPost)
+		rest.GET("/posts/:id/reactions", rpcHandler.GetPostReactionDetails)
+		rest.GET("/posts/:id/votes", rpcHandler.GetPostVoteDetails)
+		rest.GET("/wall-posts/:id/reactions", rpcHandler.GetWallPostReactionDetails)
+		rest.GET("/wall-posts/:id/votes", rpcHandler.GetWallPostVoteDetails)
+		rest.GET("/wall-comments/:id/votes", rpcHandler.GetWallCommentVoteDetails)
 
 		// Invite info (public — shows board name + status before joining)
 		rest.GET("/invites/:code", boardsHandler.GetInviteInfo)
@@ -577,12 +589,17 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		rest.GET("/gift_catalog", giftsHandler.GetGiftCatalog)
 		// User gifts (public)
 		rest.GET("/user_gifts", giftsHandler.GetUserGifts)
-		// Subscriber / subscription lists of a public profile. Optional auth:
-		// a guest sees them when the owner's privacy allows everyone — the
-		// handler applies the same private-profile / hide-friends gate as the
-		// profile page (and blocks always hide the lists).
-		rest.GET("/friends/subscribers", friendsHandler.GetSubscribers)
-		rest.GET("/friends/subscriptions", friendsHandler.GetSubscriptions)
+		// Follower / following / friends lists and social counters of a public
+		// profile. Optional auth: a guest sees them when the owner's privacy
+		// allows everyone — the handler applies the same per-list audience and
+		// block gates as the profile page.
+		rest.GET("/follows/followers", friendsHandler.GetFollowers)
+		rest.GET("/follows/following", friendsHandler.GetFollowing)
+		rest.GET("/friends", friendsHandler.GetFriends)
+		rest.GET("/friends/counts", friendsHandler.GetSocialCounts)
+		// Deprecated aliases (kept for older cached web clients).
+		rest.GET("/friends/subscribers", friendsHandler.GetFollowers)
+		rest.GET("/friends/subscriptions", friendsHandler.GetFollowing)
 		// Client-side JavaScript error reporting (public, rate-limited)
 		rest.POST("/client-errors", clientErrorsHandler.ReportClientError)
 
@@ -672,22 +689,22 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			// Board backup/import was removed as a feature: it exported every
 			// member's email to the board owner. There is no replacement.
 
-			// Likes
-			protected.POST("/threads/:id/like", likesHandler.LikeThread)
-			protected.DELETE("/threads/:id/like", likesHandler.UnlikeThread)
+			// Likes (thread replies only — threads and wall posts use votes below)
 			protected.POST("/posts/:id/like", likesHandler.LikePost)
 			protected.DELETE("/posts/:id/like", likesHandler.UnlikePost)
 			protected.DELETE("/posts/:id", postsHandler.DeletePost)
-			protected.GET("/threads/:id/likes", likesHandler.GetThreadLikes)
+			// Votes (up/down, Reddit-style) for threads, wall posts and comments
+			protected.PUT("/threads/:id/vote", rpcHandler.SetThreadVote)
+			protected.PUT("/wall-posts/:id/vote", rpcHandler.SetWallPostVote)
+			protected.PUT("/posts/:id/vote", rpcHandler.SetPostVote)
+			protected.PUT("/wall-comments/:id/vote", rpcHandler.SetWallCommentVote)
+			// Reactions (detail pages)
 			protected.PUT("/threads/:id/reaction", rpcHandler.SetThreadReaction)
 			protected.DELETE("/threads/:id/reaction", rpcHandler.DeleteThreadReaction)
-			protected.GET("/threads/:id/reactions", rpcHandler.GetThreadReactionDetails)
 			protected.PUT("/posts/:id/reaction", rpcHandler.SetPostReaction)
 			protected.DELETE("/posts/:id/reaction", rpcHandler.DeletePostReaction)
-			protected.GET("/posts/:id/reactions", rpcHandler.GetPostReactionDetails)
 			protected.PUT("/wall-posts/:id/reaction", rpcHandler.SetWallPostReaction)
 			protected.DELETE("/wall-posts/:id/reaction", rpcHandler.DeleteWallPostReaction)
-			protected.GET("/wall-posts/:id/reactions", rpcHandler.GetWallPostReactionDetails)
 			protected.GET("/user/reaction-settings", rpcHandler.GetReactionSettings)
 			protected.PUT("/user/reaction-settings", rpcHandler.UpdateReactionSettings)
 
@@ -702,6 +719,10 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			protected.GET("/favorites", favoritesHandler.GetFavorites)
 			protected.GET("/favorites/ids", favoritesHandler.GetFavoriteIds)
 			protected.DELETE("/favorites/:itemType/:itemId", favoritesHandler.RemoveFavorite)
+
+			// Feed feedback («не интересно») + profile visits (ranking signals).
+			protected.POST("/feed/feedback", feedHandler.SubmitFeedback)
+			protected.POST("/profiles/:id/view", feedHandler.RecordProfileView)
 
 			// Quests: full-session opens (credited at once) + idempotent claims, self only.
 			protected.POST("/quests/claim", questsHandler.Claim)
@@ -764,6 +785,14 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			protected.DELETE("/moderation/posts/:postId", moderatorOrAdminMiddleware(db), moderationHandler.DeletePost)
 
 			// Dashboard + audit log (helper-readable).
+			// Tag review: admin feed of posts with grey (pending) tags and the
+			// approve / reject / merge actions.
+			protected.GET("/moderation/feed-stats", moderationReadMiddleware(db), feedHandler.GetFeedStats)
+			protected.GET("/moderation/tags/pending", adminOnlyMiddleware(db), tagsHandler.ListPendingTagThreads)
+			protected.POST("/moderation/tags/:id/approve", adminOnlyMiddleware(db), tagsHandler.ApproveTag)
+			protected.POST("/moderation/tags/:id/reject", adminOnlyMiddleware(db), tagsHandler.RejectTag)
+			protected.POST("/moderation/tags/:id/merge", adminOnlyMiddleware(db), tagsHandler.MergeTag)
+
 			protected.GET("/moderation/stats", moderationReadMiddleware(db), moderationHandler.GetStats)
 			protected.GET("/moderation/actions", moderationReadMiddleware(db), moderationHandler.ListActions)
 			// One audit entry in full.
@@ -958,12 +987,24 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 					storyWrite.DELETE("/stories/:id/reaction", storiesHandler.DeleteReaction)
 				}
 
-				// Friends / subscriptions. A follow is one-directional and needs
-				// no approval; a mutual pair is a friendship.
-				protected.POST("/friends/subscribe", friendsHandler.Subscribe)
-				protected.DELETE("/friends/subscribe/:userId", friendsHandler.Unsubscribe)
-				protected.GET("/friends", friendsHandler.GetFriends)
+				// Follows: one-directional, no approval, no privacy access.
+				protected.POST("/follows", friendsHandler.Follow)
+				protected.DELETE("/follows/:userId", friendsHandler.Unfollow)
+				protected.GET("/follows/status/:userId", friendsHandler.GetFollowStatus)
+
+				// Friendships: explicit request → accept/reject/cancel.
+				protected.GET("/friends/requests", friendsHandler.GetFriendRequests)
+				protected.POST("/friends/requests", friendsHandler.SendFriendRequest)
+				protected.POST("/friends/requests/:id/accept", friendsHandler.AcceptFriendRequest)
+				protected.POST("/friends/requests/:id/reject", friendsHandler.RejectFriendRequest)
+				protected.DELETE("/friends/requests/:id", friendsHandler.CancelFriendRequest)
+				protected.DELETE("/friends/:userId", friendsHandler.RemoveFriend)
 				protected.GET("/friends/status/:userId", friendsHandler.GetFriendStatus)
+
+				// Deprecated aliases (kept for 1–2 releases for cached clients):
+				// follow endpoints under the old /friends/subscribe paths.
+				protected.POST("/friends/subscribe", friendsHandler.Follow)
+				protected.DELETE("/friends/subscribe/:userId", friendsHandler.Unfollow)
 
 				// Emoji packs (protected)
 				protected.GET("/my-emoji-packs", emojiPacksHandler.GetMyPacks)
@@ -1003,8 +1044,10 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		rpc.GET("/get_recent_post_likers", rpcHandler.GetRecentPostLikers)
 		rpc.GET("/get_recent_thread_likers", rpcHandler.GetRecentThreadLikers)
 		rpc.GET("/get_post_likes_batch", rpcHandler.GetPostLikesBatch)
-		rpc.GET("/get_thread_likes_batch", rpcHandler.GetThreadLikesBatch)
-		rpc.GET("/get_wall_post_likes_batch", rpcHandler.GetWallPostLikesBatch)
+		rpc.GET("/get_thread_votes_batch", rpcHandler.GetThreadVotesBatch)
+		rpc.GET("/get_wall_post_votes_batch", rpcHandler.GetWallPostVotesBatch)
+		rpc.GET("/get_post_votes_batch", rpcHandler.GetPostVotesBatch)
+		rpc.GET("/get_wall_comment_votes_batch", rpcHandler.GetWallCommentVotesBatch)
 
 		// Emoji resolve (public — guests need to render custom emojis in posts)
 		rpc.POST("/resolve_emojis", emojiPacksHandler.ResolveEmojis)
@@ -1019,6 +1062,10 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		// Wall-post views (public — guests scroll walls too; the handler
 		// dedupes per viewer and gates private walls itself)
 		rpc.POST("/record_wall_views", rpcHandler.RecordWallViews)
+		// Thread views (same public/unique-visitor contract as wall views)
+		rpc.POST("/record_thread_views", rpcHandler.RecordThreadViews)
+		// Feed exposure/click analytics (batched, guests deduped by viewer_key)
+		rpc.POST("/record_feed_events", rpcHandler.RecordFeedEvents)
 
 		// Protected RPC functions
 		protected := rpc.Group("")

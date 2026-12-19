@@ -41,7 +41,7 @@ func TestFetch_FullSummary(t *testing.T) {
 	db, mock := newMockDB(t)
 
 	// Registered six days ago → the road spans exactly those 6 + today = 7 days.
-	mock.ExpectQuery(`SELECT COALESCE\(thread_count, 0\).*FROM users WHERE id = \$1`).
+	mock.ExpectQuery(`SELECT COALESCE\(post_count, 0\).*FROM users WHERE id = \$1`).
 		WithArgs("user-1").
 		WillReturnRows(sqlmock.NewRows([]string{"posts", "comments", "likes", "created_at"}).AddRow(48, 56, 123, day(-6)))
 
@@ -89,7 +89,7 @@ func TestFetch_FullSummary(t *testing.T) {
 func TestFetch_StreakAliveFromYesterday(t *testing.T) {
 	db, mock := newMockDB(t)
 
-	mock.ExpectQuery(`SELECT COALESCE\(thread_count, 0\).*FROM users WHERE id = \$1`).
+	mock.ExpectQuery(`SELECT COALESCE\(post_count, 0\).*FROM users WHERE id = \$1`).
 		WithArgs("user-1").
 		WillReturnRows(sqlmock.NewRows([]string{"posts", "comments", "likes", "created_at"}).AddRow(0, 0, 0, day(-2)))
 
@@ -110,7 +110,7 @@ func TestFetch_StreakAliveFromYesterday(t *testing.T) {
 func TestFetch_BrokenStreak(t *testing.T) {
 	db, mock := newMockDB(t)
 
-	mock.ExpectQuery(`SELECT COALESCE\(thread_count, 0\).*FROM users WHERE id = \$1`).
+	mock.ExpectQuery(`SELECT COALESCE\(post_count, 0\).*FROM users WHERE id = \$1`).
 		WithArgs("user-1").
 		WillReturnRows(sqlmock.NewRows([]string{"posts", "comments", "likes", "created_at"}).AddRow(1, 1, 1, day(-4)))
 
@@ -139,7 +139,7 @@ func TestFetch_BrokenStreak(t *testing.T) {
 func TestFetch_NoVisits(t *testing.T) {
 	db, mock := newMockDB(t)
 
-	mock.ExpectQuery(`SELECT COALESCE\(thread_count, 0\).*FROM users WHERE id = \$1`).
+	mock.ExpectQuery(`SELECT COALESCE\(post_count, 0\).*FROM users WHERE id = \$1`).
 		WithArgs("user-1").
 		WillReturnRows(sqlmock.NewRows([]string{"posts", "comments", "likes", "created_at"}).AddRow(0, 0, 0, day(-3)))
 

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { format, formatDistanceToNow } from "date-fns";
+import { format } from "date-fns";
+import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
 import {
   Ban, Check, ExternalLink, Flag, Gavel, Loader2, ScrollText, UserCog, X,
 } from "lucide-react";
@@ -360,7 +361,7 @@ const ModerationReport = () => {
                       </span>
                       {a.created_at && (
                         <span className="text-xs text-muted-foreground">
-                          {formatDistanceToNow(safeDate(a.created_at), { locale: dateLocale, addSuffix: true })}
+                          {formatShortRelativeTime(safeDate(a.created_at))}
                         </span>
                       )}
                     </div>

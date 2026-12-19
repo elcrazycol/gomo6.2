@@ -549,6 +549,19 @@ func TestBlockUser_InsertsAndIsIdempotent(t *testing.T) {
 	mock.ExpectExec(`INSERT INTO user_blocks`).
 		WithArgs(testUser1, testUser2).
 		WillReturnResult(sqlmock.NewResult(0, 0))
+	// A block breaks every social tie between the pair.
+	mock.ExpectExec(`DELETE FROM subscriptions`).
+		WithArgs(testUser1, testUser2).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`DELETE FROM friendships`).
+		WithArgs(testUser1, testUser2).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`DELETE FROM friend_requests`).
+		WithArgs(testUser1, testUser2).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`DELETE FROM story_close_friends`).
+		WithArgs(testUser1, testUser2).
+		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	handler.BlockUser(c)
 

@@ -3546,7 +3546,7 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
 /* ── Emoji trigger — transparent circle inside the pill (right), sized a bit
    above the 14px text and vertically centered on it via the pill's flex ── */
 
-/* The EmojiPicker trigger is a bare role=button div wrapping the circle; make
+/* The EmojiPanel trigger is a bare role=button div wrapping the circle; make
    it a flex container so the button is truly centered on the pill's text line
    (a block div would baseline-align the inline-flex button a couple px high). */
 .composer-input-pill > div[role="button"] {

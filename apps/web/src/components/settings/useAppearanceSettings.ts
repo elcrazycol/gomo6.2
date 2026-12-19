@@ -26,12 +26,19 @@ import { getTransitionStyle, setTransitionStyle as persistTransitionStyle, type 
 import { getMrRandomCount, setMrRandomCount as persistMrRandomCount } from "@/lib/mrRandom";
 import { getProfileViewMode, setProfileViewMode as persistProfileViewMode, type ProfileViewMode } from "@/lib/profileViewMode";
 import {
+  DEFAULT_NICKNAME_CLICK_BEHAVIOR,
+  getNicknameClickBehavior,
+  setNicknameClickBehavior as persistNicknameClickBehavior,
+  type NicknameClickBehavior,
+} from "@/lib/nicknameClickBehavior";
+import {
   DEFAULT_NAVIGATION_STYLE,
   getNavigationStyle,
   setNavigationStyle as persistNavigationStyle,
   type NavigationStyle,
 } from "@/lib/navigationStyle";
 import { applyCustomFont, getStoredCustomFont, storeCustomFont } from "@/lib/customFont";
+import { getStoriesRailHidden, setStoriesRailHidden as persistStoriesRailHidden } from "@/lib/storiesRailPref";
 
 /**
  * All appearance preferences in one place. Every one of them is a client-side
@@ -48,7 +55,9 @@ export const useAppearanceSettings = (userId?: string | null) => {
   const [transitionStyle, setTransitionStyleState] = useState<TransitionStyle>(getTransitionStyle);
   const [mrRandomCount, setMrRandomCountState] = useState<number>(getMrRandomCount);
   const [profileViewMode, setProfileViewModeState] = useState<ProfileViewMode>(getProfileViewMode);
+  const [nicknameClickBehavior, setNicknameClickBehaviorState] = useState<NicknameClickBehavior>(getNicknameClickBehavior);
   const [navigationStyle, setNavigationStyleState] = useState<NavigationStyle>(getNavigationStyle);
+  const [storiesRailHidden, setStoriesRailHiddenState] = useState<boolean>(getStoriesRailHidden);
 
   const autoplayMode = useAnimatedVideoStore((state) => state.autoplayMode);
   const setAutoplayMode = useAnimatedVideoStore((state) => state.setAutoplayMode);
@@ -136,9 +145,19 @@ export const useAppearanceSettings = (userId?: string | null) => {
     persistProfileViewMode(next);
   }, []);
 
+  const setNicknameClickBehavior = useCallback((next: NicknameClickBehavior) => {
+    setNicknameClickBehaviorState(next);
+    persistNicknameClickBehavior(next);
+  }, []);
+
   const setNavigationStyle = useCallback((next: NavigationStyle) => {
     setNavigationStyleState(next);
     persistNavigationStyle(next);
+  }, []);
+
+  const setStoriesRailHidden = useCallback((next: boolean) => {
+    setStoriesRailHiddenState(next);
+    persistStoriesRailHidden(next);
   }, []);
 
   const setLanguage = useCallback((code: string) => {
@@ -156,10 +175,12 @@ export const useAppearanceSettings = (userId?: string | null) => {
     setTransitionStyle("fade");
     setMrRandomCount(1);
     setProfileViewMode("social");
+    setNicknameClickBehavior(DEFAULT_NICKNAME_CLICK_BEHAVIOR);
     setNavigationStyle(DEFAULT_NAVIGATION_STYLE);
+    setStoriesRailHidden(false);
     setAutoplayMode("always");
     toast.success("Внешний вид сброшен к значениям по умолчанию");
-  }, [setColorTheme, setModePref, setFont, setPublishStyle, setHeaderBehavior, setTransitionStyle, setMrRandomCount, setProfileViewMode, setNavigationStyle, setAutoplayMode]);
+  }, [setColorTheme, setModePref, setFont, setPublishStyle, setHeaderBehavior, setTransitionStyle, setMrRandomCount, setProfileViewMode, setNicknameClickBehavior, setNavigationStyle, setStoriesRailHidden, setAutoplayMode]);
 
   return {
     colorTheme,
@@ -171,7 +192,9 @@ export const useAppearanceSettings = (userId?: string | null) => {
     transitionStyle,
     mrRandomCount,
     profileViewMode,
+    nicknameClickBehavior,
     navigationStyle,
+    storiesRailHidden,
     autoplayMode,
     language,
     setColorTheme,
@@ -183,7 +206,9 @@ export const useAppearanceSettings = (userId?: string | null) => {
     setTransitionStyle,
     setMrRandomCount,
     setProfileViewMode,
+    setNicknameClickBehavior,
     setNavigationStyle,
+    setStoriesRailHidden,
     setAutoplayMode,
     setLanguage,
     resetAppearance,

@@ -105,6 +105,7 @@ func OptionalAuthMiddlewareWithDB(authService *auth.AuthService, db *sql.DB) gin
 		if authHeader := c.GetHeader("Authorization"); authHeader != "" {
 			tokenParts := strings.Fields(authHeader)
 			if len(tokenParts) != 2 || tokenParts[0] != "Bearer" {
+				c.Set("auth_invalid", true)
 				c.Next()
 				return
 			}
@@ -140,6 +141,12 @@ func OptionalAuthMiddlewareWithDB(authService *auth.AuthService, db *sql.DB) gin
 
 		claims, err := authService.ValidateToken(rawToken)
 		if err != nil {
+			// Credentials WERE presented but are expired/invalid (e.g. a token
+			// rotated by a concurrent refresh). Handlers that personalize MUST
+			// not silently downgrade to the anonymous view: they can answer 401
+			// so the client refreshes and retries instead of showing a guest feed
+			// to a logged-in user.
+			c.Set("auth_invalid", true)
 			c.Next()
 			return
 		}

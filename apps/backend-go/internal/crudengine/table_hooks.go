@@ -35,6 +35,20 @@ import (
 
 // ─── Cache invalidation hooks ───────────────────────────────────────────────
 
+// invalidateThreadSubscriptionsCache clears the cached subscription lookups for
+// the touched row (the thread page queries by user_id + thread_id). The result
+// row carries id, user_id and thread_id, so the generic cache patterns clear
+// every cached filter shape without a global table flush.
+func invalidateThreadSubscriptionsCache(h *Engine, _ *gin.Context, result map[string]interface{}) {
+	values := make(map[string]string)
+	for _, key := range []string{"id", "user_id", "thread_id"} {
+		if value, ok := result[key].(string); ok && value != "" {
+			values[key] = value
+		}
+	}
+	cache.InvalidateForTable(h.redis, "thread_subscriptions", values)
+}
+
 // invalidateMyEmojiLists clears the cached /my-emoji-subscriptions and
 // /my-emoji-packs responses. Those handlers embed pack metadata, emoji counts
 // and the full emoji lists, so any emoji-pack write must invalidate them too,

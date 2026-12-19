@@ -2,8 +2,10 @@ import { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Forward, Hash } from "lucide-react";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { toast } from "sonner";
 
-import { LikeButton } from "@/components/LikeButton";
+import { VoteButtons } from "@/components/VoteButtons";
 import { ProcessedContent } from "@/components/ProcessedContent";
 import { WallAttachments } from "@/components/WallAttachments";
 import { MediaAttachmentsProvider } from "@/components/editor/media/mediaViewContext";
@@ -21,7 +23,11 @@ import {
   PostSourceChip,
 } from "@/components/post/PostCardChrome";
 import { renderTags } from "@/components/ThreadCard";
-import { SectionIcon } from "@/components/topic/sectionIcons";
+import { PostActionsMenu } from "@/components/PostActionsMenu";
+import { VotePairIcon } from "@/components/votes/VotePairIcon";
+import { useContentViewTracking } from "@/hooks/usePostViewTracking";
+import { submitNotInterested } from "@/services/feedFeedback";
+import { queueFeedClick } from "@/services/feedEvents";
 import { buildThreadAttachments } from "@/utils/threadAttachments";
 import { pauseAllInlineMedia } from "@/utils/mediaPlayback";
 import type { LightboxItem } from "@/components/Lightbox";
@@ -46,7 +52,8 @@ export interface FeedThread {
   user_id: string | null;
   board_id: string;
   post_count: number;
-  tags?: Record<string, string>;
+  views_count?: number;
+  tags?: Record<string, unknown>;
   profiles: {
     username: string;
     public_id?: number | null;
@@ -79,8 +86,10 @@ interface FeedThreadCardProps {
   currentUserId: string | null;
   currentUsername: string;
   currentUserColor?: string;
-  initialLikesCount?: number;
-  initialUserLiked?: boolean;
+  initialVoteScore?: number;
+  initialMyVote?: number;
+  initialUpvotesCount?: number;
+  initialDownvotesCount?: number;
   onImageClick: (items: LightboxItem[], index: number) => void;
 }
 
@@ -97,12 +106,15 @@ export const FeedThreadCard = ({
   currentUserId,
   currentUsername,
   currentUserColor,
-  initialLikesCount = 0,
-  initialUserLiked = false,
+  initialVoteScore = 0,
+  initialMyVote = 0,
+  initialUpvotesCount,
+  initialDownvotesCount,
   onImageClick,
 }: FeedThreadCardProps) => {
   const navigate = useNavigate();
   const { t } = useTranslation();
+  const viewTrackingRef = useContentViewTracking("thread", thread.id);
   const attachments = useMemo(() => ensureAttachmentIds(buildThreadAttachments(thread)), [thread]);
   // Inline media is the new presentation; legacy threads keep the bottom gallery.
   const hasMediaNodes = useMemo(() => docHasMediaNodes(thread.content_json), [thread.content_json]);
@@ -123,21 +135,30 @@ export const FeedThreadCard = ({
 
   const [shareOpen, setShareOpen] = useState(false);
 
+  const handleNotInterested = useCallback(async () => {
+    const ok = await submitNotInterested("thread", thread.id);
+    if (!ok) {
+      toast.error("Не удалось скрыть запись");
+      return;
+    }
+    toast.success("Скрыто из рекомендаций");
+    window.dispatchEvent(
+      new CustomEvent("feed:not-interested", {
+        detail: { item_type: "thread", item_id: thread.id },
+      }),
+    );
+  }, [thread.id]);
+
   const handleOpenThread = useCallback(() => {
     // Stop any inline clip playing on the feed before leaving for the thread.
     pauseAllInlineMedia();
+    queueFeedClick("thread", thread.id);
     navigate(threadPath);
   }, [navigate, threadPath]);
 
-  // Source marker: a global topic shows its section (· subsection); a g-sub
-  // thread shows a link to its board. Both render through the same chip as
-  // the wall post's "стена".
-  const sourceChip = thread.section ? (
-    <PostSourceChip
-      icon={<SectionIcon name={thread.section.icon} className="shrink-0 text-primary" />}
-      label={thread.subsection ? `${thread.section.name} · ${thread.subsection.name}` : thread.section.name}
-    />
-  ) : boardSlug ? (
+  // Source marker: a g-sub thread shows a link to its board; a global topic has
+  // no container (topics are organised by tags, not sections).
+  const sourceChip = boardSlug ? (
     <PostSourceChip
       to={`${boardPrefix}/${boardSlug}`}
       icon={<Hash className="shrink-0 text-primary" />}
@@ -147,7 +168,7 @@ export const FeedThreadCard = ({
 
   return (
     <>
-    <PostCardShell onOpen={handleOpenThread}>
+    <PostCardShell ref={viewTrackingRef} onOpen={handleOpenThread}>
       <PostCardHeading>
         <PostCardHeader
           userId={thread.user_id}
@@ -159,6 +180,24 @@ export const FeedThreadCard = ({
           avatarUrl={thread.profiles?.avatar_url}
           createdAt={thread.created_at}
           chips={sourceChip}
+          trailing={
+            currentUserId ? (
+              <PostActionsMenu
+                subtle
+                triggerTitle="Меню записи"
+                onNotInterested={() => void handleNotInterested()}
+              >
+                <DropdownMenuItem
+                  onClick={() => navigate(`/votes/thread/${thread.id}`)}
+                  className="cursor-pointer px-3 py-2 hover:bg-primary/15 hover:text-primary focus:bg-primary/15 focus:text-primary"
+                  title="Голоса"
+                >
+                  <VotePairIcon className="mr-3 h-4 w-4" />
+                  Голоса
+                </DropdownMenuItem>
+              </PostActionsMenu>
+            ) : undefined
+          }
         />
 
         <h3 className="break-words text-[17px] font-semibold leading-[1.35] tracking-[-0.01em] [text-wrap:balance] sm:text-[19px]">
@@ -166,7 +205,7 @@ export const FeedThreadCard = ({
         </h3>
 
         {thread.tags && Object.keys(thread.tags).length > 0 &&
-          renderTags(thread.tags, "inline")}
+          renderTags(thread.tags as Record<string, string>, "inline")}
       </PostCardHeading>
 
       <MediaAttachmentsProvider
@@ -215,13 +254,14 @@ export const FeedThreadCard = ({
         />
         {currentUserId && <FavoriteButton itemType="thread" itemId={thread.id} />}
         <div className="ml-auto">
-          <LikeButton
-            postId={thread.id}
+          <VoteButtons
+            targetId={thread.id}
+            kind="thread"
             currentUserId={currentUserId}
-            postAuthorId={thread.user_id}
-            isThread
-            initialLikesCount={initialLikesCount}
-            initialUserLiked={initialUserLiked}
+            initialVoteScore={initialVoteScore}
+            initialMyVote={initialMyVote}
+            initialUpvotesCount={initialUpvotesCount}
+            initialDownvotesCount={initialDownvotesCount}
           />
         </div>
       </PostCardActions>

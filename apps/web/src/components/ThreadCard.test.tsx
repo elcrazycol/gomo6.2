@@ -37,18 +37,19 @@ vi.mock("@/components/UserBadge", () => ({
   ),
 }));
 
-vi.mock("@/components/LikeButton", () => ({
-  LikeButton: ({ initialLikesCount = 0, initialUserLiked = false }: any) => (
+vi.mock("@/components/VoteButtons", () => ({
+  VoteButtons: ({ initialVoteScore = 0, initialMyVote = 0 }: any) => (
     <button
       type="button"
       aria-label="Нравится"
       data-testid="reaction-button"
-      data-count={initialLikesCount}
-      data-liked={initialUserLiked}
+      data-count={initialVoteScore}
+      data-score={initialVoteScore}
+      data-liked={initialMyVote === 1}
       onClick={(event) => event.stopPropagation()}
     >
       <svg aria-hidden="true" />
-      {initialLikesCount > 0 ? initialLikesCount : null}
+      {initialVoteScore !== 0 ? initialVoteScore : null}
     </button>
   ),
 }));
@@ -424,8 +425,8 @@ describe("ThreadCard", () => {
         thread={createMockThread()}
         currentUserId="current-user"
         currentUsername="currentuser"
-        initialLikesCount={42}
-        initialUserLiked={true}
+        initialVoteScore={42}
+        initialMyVote={1}
       />,
     );
 

@@ -1,6 +1,6 @@
 import { Sparkles } from "lucide-react";
 import { storageUrl } from "@/utils/storage";
-import { formatDistanceToNow } from "date-fns";
+import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
 import { useDateLocale } from "@/i18n/dateLocale";
 import { ProfileHoverCard } from "@/components/ProfileHoverCard";
 import { User } from "lucide-react";
@@ -201,7 +201,7 @@ export function GiftDetailPanel({
 
         {/* Date */}
         <p className="text-xs text-muted-foreground pt-1">
-          {formatDistanceToNow(new Date(createdAt), { addSuffix: true, locale: dateLocale })}
+          {formatShortRelativeTime(new Date(createdAt))}
         </p>
 
         {/* Upgrade button */}

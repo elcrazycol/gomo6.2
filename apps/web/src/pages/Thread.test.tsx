@@ -66,16 +66,17 @@ vi.mock("@/utils/storage", () => ({ storageUrl: () => null }));
 vi.mock("@/utils/currentUserMeta", () => ({
   getCurrentUserMeta: () => Promise.resolve({ roles: [], color: "", username: "me", avatarUrl: null }),
 }));
-vi.mock("@/contexts/LikesCacheContext", () => ({
-  LikesCacheProvider: ({ children }: any) => children,
-  useLikesCache: () => ({ getLikeData: vi.fn(), loadLikeData: vi.fn(), updateLikeData: vi.fn(), loadLikeDataBatch: vi.fn() }),
+vi.mock("@/contexts/VotesCacheContext", () => ({
+  VotesCacheProvider: ({ children }: any) => children,
+  useVotesCache: () => ({ getVoteData: vi.fn(), loadVoteData: vi.fn(), updateVoteData: vi.fn(), loadVoteDataBatch: vi.fn(), clearCache: vi.fn() }),
 }));
 vi.mock("@/components/PentagramLoader", () => ({ PentagramLoader: () => <div data-testid="pentagram-loader">Loading...</div> }));
 vi.mock("@/components/ProcessedContent", () => ({
   ProcessedContent: ({ content }: any) => <div data-testid="processed-content">{content}</div>,
 }));
 vi.mock("@/components/UserBadge", () => ({ UserBadge: () => <span data-testid="user-badge" /> }));
-vi.mock("@/components/LikeButton", () => ({ LikeButton: () => null }));
+vi.mock("@/components/VoteButtons", () => ({ VoteButtons: () => null }));
+vi.mock("@/components/PostReactions", () => ({ PostReactions: () => null }));
 vi.mock("@/components/Lightbox", () => ({ Lightbox: () => null }));
 vi.mock("@/components/Poll", () => ({ Poll: () => null }));
 // The menu itself is Radix (needs a portal + menu context); render its children

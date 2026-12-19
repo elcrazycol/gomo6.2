@@ -1862,10 +1862,11 @@ func (h *Hub) SendPresenceSnapshot(client *Client, userID string) {
 				if !isOwner && (cfg.OnlineVisibility == privacy.AudienceFriends || cfg.LastSeenVisibility == privacy.AudienceFriends) {
 					friend = h.areFriends(client.UserID, userID)
 				}
-				if !privacy.Allows(cfg.OnlineVisibility, isOwner, friend, client.UserID == "") {
+				onlineAllowed := privacy.Allows(cfg.OnlineVisibility, isOwner, friend, client.UserID == "")
+				if !onlineAllowed {
 					online = false
 				}
-				if !privacy.Allows(cfg.LastSeenVisibility, isOwner, friend, client.UserID == "") {
+				if !onlineAllowed || !privacy.Allows(cfg.LastSeenVisibility, isOwner, friend, client.UserID == "") {
 					lastSeen = time.Time{}
 				}
 			}
@@ -1992,14 +1993,23 @@ func (h *Hub) broadcastUserStatus(userID, username string, isOnline bool) {
 		messageType = MessageTypeUserOnline
 	}
 
+	payload := map[string]interface{}{
+		"user_id":   userID,
+		"username":  username,
+		"is_online": isOnline,
+		"timestamp": time.Now().Unix(),
+	}
+	if !isOnline {
+		// Carry the real offline timestamp so clients can start the
+		// yellow→orange→red fade from the moment the user went offline.
+		if _, lastSeen := h.GetPresenceStatus(userID); !lastSeen.IsZero() {
+			payload["last_seen"] = lastSeen.Format(time.RFC3339)
+		}
+	}
+
 	event := RealtimeEvent{
-		Type: messageType,
-		Payload: map[string]interface{}{
-			"user_id":   userID,
-			"username":  username,
-			"is_online": isOnline,
-			"timestamp": time.Now().Unix(),
-		},
+		Type:    messageType,
+		Payload: payload,
 	}
 
 	// Publish to Redis for cross-server communication

@@ -16,6 +16,7 @@ export interface Thread {
   image_urls?: string[];
   attachments?: unknown[];
   post_count: number;
+  views_count?: number;
   created_at: string;
   updated_at: string;
   boards?: {

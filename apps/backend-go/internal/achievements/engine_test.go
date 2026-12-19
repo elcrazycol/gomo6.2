@@ -1,6 +1,7 @@
 package achievements
 
 import (
+	"database/sql"
 	"database/sql/driver"
 	"errors"
 	"strings"
@@ -74,30 +75,22 @@ func newEngine(t *testing.T) (*Engine, sqlmock.Sqlmock) {
 	return New(db, testCatalog(t)), mock
 }
 
-func expectCurrentLevel(mock sqlmock.Sqlmock, key string, level int) {
-	rows := sqlmock.NewRows([]string{"current_level"})
-	if level > 0 {
-		rows.AddRow(level)
-	}
-	mock.ExpectQuery("SELECT COALESCE\\(current_level").WithArgs("u1", GroupID(key)).WillReturnRows(rows)
-}
-
-func expectExactUpsert(mock sqlmock.Sqlmock, key string, level, progress int) {
-	mock.ExpectExec("INSERT INTO user_achievements").
+func expectLevelUnlock(mock sqlmock.Sqlmock, key string, level, progress int) {
+	mock.ExpectQuery("INSERT INTO user_achievements").
 		WithArgs("u1", GroupID(key), level, progress, sqlmock.AnyArg()).
-		WillReturnResult(sqlmock.NewResult(1, 1))
+		WillReturnRows(sqlmock.NewRows([]string{"current_level"}).AddRow(level))
 }
 
 // expectCounterReconcile stubs a counter event: a sourceCount query returning
-// the live value, the counter write, a level read and the exact upsert.
+// the live value, the counter write, and — when the value crosses a threshold —
+// the conditional unlock upsert.
 func expectCounterReconcile(mock sqlmock.Sqlmock, fragment, key string, value, level int) {
 	mock.ExpectQuery(fragment).WithArgs("u1").
 		WillReturnRows(sqlmock.NewRows([]string{"v"}).AddRow(value))
 	mock.ExpectExec("INSERT INTO user_achievement_counters").
 		WithArgs("u1", key, value).WillReturnResult(sqlmock.NewResult(1, 1))
-	expectCurrentLevel(mock, key, 0)
 	if level > 0 {
-		expectExactUpsert(mock, key, level, value)
+		expectLevelUnlock(mock, key, level, value)
 	}
 }
 
@@ -113,7 +106,6 @@ func TestHandleEvent_ThreadUnlock(t *testing.T) {
 	// meta: 1 of 2 first steps done → no unlock yet
 	mock.ExpectQuery("FROM user_achievements").WithArgs("u1", sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"v"}).AddRow(1))
-	expectCurrentLevel(mock, "qs_complete", 0)
 
 	e.HandleEvent(Event{UserID: "u1", Type: EventEntryCreated, TargetType: "thread"})
 }
@@ -126,7 +118,6 @@ func TestHandleEvent_WallPostSplit(t *testing.T) {
 	expectCounterReconcile(mock, "author_id", "entries", 1, 1)
 	mock.ExpectQuery("FROM user_achievements").WithArgs("u1", sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"v"}).AddRow(1))
-	expectCurrentLevel(mock, "qs_complete", 0)
 
 	e.HandleEvent(Event{UserID: "u1", Type: EventEntryCreated, TargetType: "wall_post"})
 }
@@ -136,7 +127,7 @@ func TestHandleEvent_WallPostSplit(t *testing.T) {
 func TestHandleEvent_LikeReceivedUnlock(t *testing.T) {
 	e, mock := newEngine(t)
 
-	expectCounterReconcile(mock, "FROM post_likes pl", "likes_received", 42, 1)
+	expectCounterReconcile(mock, "FROM post_votes pv", "likes_received", 42, 1)
 
 	e.HandleEvent(Event{UserID: "u1", Type: EventLikeReceived})
 }
@@ -157,12 +148,11 @@ func TestHandleEvent_UpsertFailureSkipsNotify(t *testing.T) {
 	stub := &stubNotifier{}
 	e.Notifier = stub
 
-	mock.ExpectQuery("FROM post_likes pl").WithArgs("u1").
+	mock.ExpectQuery("FROM post_votes pv").WithArgs("u1").
 		WillReturnRows(sqlmock.NewRows([]string{"v"}).AddRow(42))
 	mock.ExpectExec("INSERT INTO user_achievement_counters").
 		WithArgs("u1", "likes_received", 42).WillReturnResult(sqlmock.NewResult(1, 1))
-	expectCurrentLevel(mock, "likes_received", 0)
-	mock.ExpectExec("INSERT INTO user_achievements").
+	mock.ExpectQuery("INSERT INTO user_achievements").
 		WithArgs("u1", GroupID("likes_received"), 1, 42, sqlmock.AnyArg()).
 		WillReturnError(errors.New("boom"))
 
@@ -182,7 +172,6 @@ func TestHandleEvent_CounterSelfHeals(t *testing.T) {
 	expectCounterReconcile(mock, "FROM threads t WHERE t.user_id", "entries", 5, 1)
 	mock.ExpectQuery("FROM user_achievements").WithArgs("u1", sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"v"}).AddRow(1))
-	expectCurrentLevel(mock, "qs_complete", 0)
 
 	e.HandleEvent(Event{UserID: "u1", Type: EventEntryCreated})
 }
@@ -192,6 +181,8 @@ func TestCounterKeys_ProfileBadgeTriggers(t *testing.T) {
 		ev   Event
 		want []string
 	}{
+		{Event{Type: EventFollowAdded}, []string{"qs_follow", "follows"}},
+		{Event{Type: EventFriendAdded}, []string{"friends_mutual", "b_friends_10"}},
 		{Event{Type: EventSocialGraphChanged}, []string{"b_friends_10", "b_followers_100"}},
 		{Event{Type: EventBadgeGranted}, []string{"b_badge_count"}},
 		{Event{Type: EventEmojiCreated}, []string{"b_emoji_creator"}},
@@ -225,10 +216,55 @@ func TestHandleEvent_MetaUnlock(t *testing.T) {
 	// qs_avatar is not in the test catalog → no queries for it.
 	mock.ExpectQuery("FROM user_achievements").WithArgs("u1", sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"v"}).AddRow(2))
-	expectCurrentLevel(mock, "qs_complete", 0)
-	expectExactUpsert(mock, "qs_complete", 1, 2)
+	expectLevelUnlock(mock, "qs_complete", 1, 2)
 
 	e.HandleEvent(Event{UserID: "u1", Type: EventAvatarUpdated})
+}
+
+// Regression: a milestone already unlocked at the live level must not notify
+// again. The conditional upsert returns ErrNoRows (existing level is not lower)
+// and the engine only advances the stored progress high-water mark.
+func TestHandleEvent_ExistingUnlockDoesNotNotifyAgain(t *testing.T) {
+	e, mock := newEngine(t)
+	stub := &stubNotifier{}
+	e.Notifier = stub
+
+	mock.ExpectQuery("FROM post_votes pv").WithArgs("u1").
+		WillReturnRows(sqlmock.NewRows([]string{"v"}).AddRow(42))
+	mock.ExpectExec("INSERT INTO user_achievement_counters").
+		WithArgs("u1", "likes_received", 42).WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectQuery("INSERT INTO user_achievements").
+		WithArgs("u1", GroupID("likes_received"), 1, 42, sqlmock.AnyArg()).
+		WillReturnError(sql.ErrNoRows)
+	mock.ExpectExec("UPDATE user_achievements").
+		WithArgs("u1", GroupID("likes_received"), 42, sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+
+	e.HandleEvent(Event{UserID: "u1", Type: EventLikeReceived})
+
+	if stub.calls != 0 {
+		t.Errorf("already-unlocked milestone must not notify again, got %d call(s)", stub.calls)
+	}
+}
+
+// Regression: a live counter that drops to zero (e.g. a broken visit streak)
+// must not delete/demote the unlocked row — otherwise the next climb re-crosses
+// the threshold and re-notifies the same «Новая веха».
+func TestHandleEvent_ZeroValueNeverRevokesUnlock(t *testing.T) {
+	e, mock := newEngine(t)
+	stub := &stubNotifier{}
+	e.Notifier = stub
+
+	mock.ExpectQuery("FROM post_votes pv").WithArgs("u1").
+		WillReturnRows(sqlmock.NewRows([]string{"v"}).AddRow(0))
+	mock.ExpectExec("INSERT INTO user_achievement_counters").
+		WithArgs("u1", "likes_received", 0).WillReturnResult(sqlmock.NewResult(1, 1))
+
+	e.HandleEvent(Event{UserID: "u1", Type: EventLikeReceived})
+
+	if stub.calls != 0 {
+		t.Errorf("dropping to zero must not notify, got %d call(s)", stub.calls)
+	}
 }
 
 // ──────────────── sync / recompute ────────────────
@@ -331,7 +367,7 @@ func TestRecomputeUser(t *testing.T) {
 		"qs_first_thread": "FROM threads t WHERE t.user_id",
 		"qs_first_wall":   "FROM profile_wall_posts w WHERE",
 		"entries":         "author_id",
-		"likes_received":  "FROM post_likes pl",
+		"likes_received":  "FROM post_votes pv",
 		"qs_complete":     "FROM user_achievements",
 	}
 	for _, g := range testCatalog(t).Groups() {
@@ -344,9 +380,8 @@ func TestRecomputeUser(t *testing.T) {
 			mock.ExpectExec("INSERT INTO user_achievement_counters").
 				WithArgs("u1", g.Key, values[g.Key]).WillReturnResult(sqlmock.NewResult(1, 1))
 		}
-		expectCurrentLevel(mock, g.Key, 0)
 		if lvl := g.LevelFor(values[g.Key]); lvl > 0 {
-			expectExactUpsert(mock, g.Key, lvl, values[g.Key])
+			expectLevelUnlock(mock, g.Key, lvl, values[g.Key])
 		}
 	}
 

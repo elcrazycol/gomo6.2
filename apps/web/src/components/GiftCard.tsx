@@ -1,6 +1,6 @@
 import { giftImageUrl } from "@/utils/storage";
 import { Gift } from "lucide-react";
-import { formatDistanceToNow } from "date-fns";
+import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
 import { useDateLocale } from "@/i18n/dateLocale";
 import { formatGemsLabel } from "@/utils/formatGemsLabel";
 
@@ -76,7 +76,7 @@ export function GiftCard({ gift, variant = "catalog", onSend }: GiftCardProps) {
         )}
         {variant === "received" && userGift && (
           <p className="text-xs text-muted-foreground mt-0.5">
-            {formatDistanceToNow(new Date(userGift.created_at), { addSuffix: true, locale: dateLocale })}
+            {formatShortRelativeTime(new Date(userGift.created_at))}
           </p>
         )}
         {isCatalog && catalogGift && (

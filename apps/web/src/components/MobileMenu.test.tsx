@@ -23,17 +23,8 @@ vi.mock("@/integrations/api/compat", () => {
     Promise.resolve({ data: null, error: null }).then(cb);
   return { api: { from: vi.fn(() => chain), auth: { signOut: vi.fn() } } };
 });
-vi.mock("@/hooks/useThreadSections", () => ({
-  useThreadSections: () => ({ sections: [], loading: false, error: null, reload: vi.fn() }),
-}));
-vi.mock("@/stores/sidebarTabsStore", () => ({
-  useSidebarTabsStore: (selector: (s: unknown) => unknown) =>
-    selector({ tabs: [], loaded: true, removeTab: vi.fn() }),
-}));
 vi.mock("@/components/MrRandom", () => ({ MrRandom: () => null }));
-vi.mock("@/components/AddTabDialog", () => ({ AddTabDialog: () => null }));
 vi.mock("@/components/HeaderUsername", () => ({ HeaderUsername: () => null }));
-vi.mock("@/components/topic/sectionIcons", () => ({ SectionIcon: () => null }));
 
 type MenuUser = React.ComponentProps<typeof MobileMenu>["user"];
 

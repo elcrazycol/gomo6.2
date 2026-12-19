@@ -31,6 +31,20 @@ describe("BadgeFace", () => {
     expect(container.querySelector("clipPath")).toBeNull();
   });
 
+  it("omits the showcase glow/drop shadow in flat (inline badge) mode", () => {
+    const art = render(
+      <BadgeFace flat trophy={makeTrophy({ customArtUrl: "/art.webp" })} />,
+    );
+    expect(art.container.querySelector("img")).not.toHaveStyle({ filter: expect.stringContaining("drop-shadow") });
+    expect(art.container.querySelector("img")?.getAttribute("style")).toBeNull();
+
+    const vector = render(<BadgeFace flat trophy={makeTrophy()} />);
+    expect(vector.container.querySelector("svg")?.getAttribute("style")).toBeNull();
+
+    const showcase = render(<BadgeFace trophy={makeTrophy()} />);
+    expect(showcase.container.querySelector("svg")?.getAttribute("style")).toContain("drop-shadow");
+  });
+
   it("falls back to the vector icon when no artwork is uploaded", () => {
     const { container } = render(<BadgeFace trophy={makeTrophy()} />);
     expect(container.querySelector("img")).toBeNull();

@@ -87,7 +87,7 @@ describe("utils", () => {
     it("returns relative 'был(а) в сети N назад' for older offline", () => {
       const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
       const result = formatPresence(false, threeDaysAgo);
-      expect(result).toMatch(/^был\(а\) в сети .+ назад$/);
+      expect(result).toMatch(/^был\(а\) в сети \d+[а-я]+$/);
     });
 
     it("keeps the real distance for a genuinely old last-seen", () => {
@@ -95,7 +95,7 @@ describe("utils", () => {
       // month-old last-seen must still read as how long ago it was.
       const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
       const result = formatPresence(false, monthAgo);
-      expect(result).toMatch(/^был\(а\) в сети .+ назад$/);
+      expect(result).toMatch(/^был\(а\) в сети \d+[а-я]+$/);
       expect(result).not.toContain("давно");
     });
 

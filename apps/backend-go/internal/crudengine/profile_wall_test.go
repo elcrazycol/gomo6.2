@@ -49,7 +49,7 @@ func TestHandleProfileWallPostsGet_StrangerOnPrivateWall_GetsEmpty(t *testing.T)
 
 	// Keyset wall list runs two queries (pinned page + unpinned page); both
 	// must carry the privacy predicate so a stranger gets nothing.
-	mock.ExpectQuery(`(?s).*SELECT p\.id.*FROM profile_wall_posts p LEFT JOIN users u.*LEFT JOIN privacy_settings ps.*COALESCE\(ps\.show_profile_wall, true\) = true AND \(COALESCE\(ps\.private_hide_wall, false\) = false.*EXISTS \(SELECT 1 FROM friendships f.*is_pinned = true.*`).
+	mock.ExpectQuery(`(?s).*SELECT p\.id.*FROM profile_wall_posts p LEFT JOIN users u.*LEFT JOIN privacy_settings ps.*wall_visibility.*= 'everyone'.*= 'friends'.*EXISTS \(SELECT 1 FROM friendships f.*is_pinned = true.*`).
 		WithArgs("privateUser", "stranger").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "user_id", "author_id", "title", "content", "created_at", "updated_at", "is_pinned", "pinned_order", "author"}))
 	mock.ExpectQuery(`(?s).*SELECT p\.id.*FROM profile_wall_posts p LEFT JOIN users u.*is_pinned = false.*`).
@@ -489,12 +489,12 @@ func TestEnginePost_ProfileWallPostLike(t *testing.T) {
 		WithArgs("post1").
 		WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow("u1"))
 
-	mock.ExpectQuery(`(?s).*INSERT INTO profile_wall_post_likes.*VALUES.*ON CONFLICT.*DO UPDATE SET user_id = EXCLUDED.user_id.*RETURNING \*`).
+	mock.ExpectQuery(`(?s).*INSERT INTO profile_wall_post_reactions.*VALUES.*ON CONFLICT.*DO UPDATE SET user_id = EXCLUDED.user_id.*RETURNING \*`).
 		WithArgs("post1", "u1").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "post_id", "user_id"}).
 			AddRow("like1", "post1", "u1"))
 
-	c, w := newRequestContext("POST", "/api/v1/profile_wall_post_likes", map[string]string{
+	c, w := newRequestContext("POST", "/api/v1/profile_wall_post_reactions", map[string]string{
 		"post_id": "post1",
 		"user_id": "u1",
 	}, &auth.Claims{UserID: "u1"})
@@ -508,7 +508,7 @@ func TestEnginePost_ProfileWallPostLike(t *testing.T) {
 func TestEnginePost_ProfileWallPostLike_InvalidBody(t *testing.T) {
 	h, mock := setupEngine(t)
 
-	c, w := newRequestContext("POST", "/api/v1/profile_wall_post_likes", "not valid at all", nil)
+	c, w := newRequestContext("POST", "/api/v1/profile_wall_post_reactions", "not valid at all", nil)
 	h.HandleTableRequest(c)
 	_ = mock
 
@@ -578,7 +578,7 @@ func TestEnginePost_ProfileWallPostLike_PostNotFound(t *testing.T) {
 		WithArgs("ghost-post").
 		WillReturnError(sql.ErrNoRows)
 
-	c, w := newRequestContext("POST", "/api/v1/profile_wall_post_likes", map[string]string{
+	c, w := newRequestContext("POST", "/api/v1/profile_wall_post_reactions", map[string]string{
 		"post_id": "ghost-post",
 	}, &auth.Claims{UserID: "u1"})
 	h.HandleTableRequest(c)
@@ -738,12 +738,12 @@ func TestHandleProfileWallPostCommentsGet_DeletedComment_AuthorScrubbed(t *testi
 func TestEngineGet_ProfileWallPostLikes(t *testing.T) {
 	h, mock := setupEngine(t)
 
-	mock.ExpectQuery(`SELECT \* FROM profile_wall_post_likes`).
+	mock.ExpectQuery(`SELECT \* FROM profile_wall_post_reactions`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "post_id", "user_id", "created_at"}).
 			AddRow("l1", "post1", "u1", "2025-01-01T00:00:00Z").
 			AddRow("l2", "post1", "u2", "2025-01-01T00:01:00Z"))
 
-	c, w := newRequestContext("GET", "/api/v1/profile_wall_post_likes", nil, nil)
+	c, w := newRequestContext("GET", "/api/v1/profile_wall_post_reactions", nil, nil)
 	h.HandleTableRequest(c)
 
 	if w.Code != 200 {
@@ -764,10 +764,10 @@ func TestEngineGet_ProfileWallPostLikes(t *testing.T) {
 func TestEngineGet_ProfileWallPostLikes_Empty(t *testing.T) {
 	h, mock := setupEngine(t)
 
-	mock.ExpectQuery(`SELECT \* FROM profile_wall_post_likes`).
+	mock.ExpectQuery(`SELECT \* FROM profile_wall_post_reactions`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "post_id", "user_id", "created_at"}))
 
-	c, w := newRequestContext("GET", "/api/v1/profile_wall_post_likes", nil, nil)
+	c, w := newRequestContext("GET", "/api/v1/profile_wall_post_reactions", nil, nil)
 	h.HandleTableRequest(c)
 
 	if w.Code != 200 {
@@ -778,10 +778,10 @@ func TestEngineGet_ProfileWallPostLikes_Empty(t *testing.T) {
 func TestEngineGet_ProfileWallPostLikes_DBError(t *testing.T) {
 	h, mock := setupEngine(t)
 
-	mock.ExpectQuery(`SELECT \* FROM profile_wall_post_likes`).
+	mock.ExpectQuery(`SELECT \* FROM profile_wall_post_reactions`).
 		WillReturnError(sqlmock.ErrCancelled)
 
-	c, w := newRequestContext("GET", "/api/v1/profile_wall_post_likes", nil, nil)
+	c, w := newRequestContext("GET", "/api/v1/profile_wall_post_reactions", nil, nil)
 	h.HandleTableRequest(c)
 
 	if w.Code != 500 {

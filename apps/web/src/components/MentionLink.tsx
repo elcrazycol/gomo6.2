@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { UserAvatar } from "@/components/UserAvatar";
+import { ProfileHoverCard } from "@/components/ProfileHoverCard";
 import { profileUrl } from "@/utils/entityUrl";
 import { useMentionProfile } from "@/utils/mentionProfiles";
 
@@ -55,14 +56,16 @@ export const MentionLink = ({ username }: MentionLinkProps) => {
       return <span className={linkClass}>{content}</span>;
     }
     return (
-      <Link
-        to={to}
-        className={linkClass}
-        title={`Профиль пользователя @${profile.username}`}
-        data-mention-link={profile.username}
-      >
-        {content}
-      </Link>
+      <ProfileHoverCard userId={profile.id} inline>
+        <Link
+          to={to}
+          className={linkClass}
+          title={`Профиль пользователя @${profile.username}`}
+          data-mention-link={profile.username}
+        >
+          {content}
+        </Link>
+      </ProfileHoverCard>
     );
   }
 

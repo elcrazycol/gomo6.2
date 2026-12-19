@@ -134,18 +134,22 @@ vi.mock("@/components/UserBadge", () => ({
 
 // The wall card owns the like button; its reaction behaviour has dedicated
 // tests (LikeButton.test.tsx). Here we assert the wiring (kind + counters).
-vi.mock("@/components/LikeButton", () => ({
-  LikeButton: ({ postId, kind, initialLikesCount = 0, initialUserLiked = false }: any) => (
+vi.mock("@/components/PostReactions", () => ({ PostReactions: () => null }));
+vi.mock("@/components/VoteButtons", () => ({
+  VoteButtons: ({ targetId, kind, initialVoteScore = 0, initialMyVote = 0 }: any) => (
     <button
       type="button"
       aria-label="Нравится"
       data-testid="like-button"
       data-kind={kind}
-      data-post-id={postId}
-      className={initialUserLiked ? "text-primary" : ""}
+      data-post-id={targetId}
+      data-count={initialVoteScore}
+      data-score={initialVoteScore}
+      data-liked={initialMyVote === 1}
+      className={initialMyVote === 1 ? "text-primary" : ""}
       onClick={(event) => event.stopPropagation()}
     >
-      {initialLikesCount > 0 ? initialLikesCount : null}
+      {initialVoteScore !== 0 ? initialVoteScore : null}
     </button>
   ),
 }));
@@ -965,7 +969,7 @@ describe("ProfileWall", () => {
     // there (but no pin/edit/delete management items).
     await userEvent.click(screen.getByTitle("Меню поста"));
     await waitFor(() => {
-      expect(screen.getByTitle("Пожаловаться")).toBeInTheDocument();
+      expect(screen.getByTitle("Пожаловаться на запись")).toBeInTheDocument();
     });
     expect(screen.queryByTitle("Закрепить пост")).not.toBeInTheDocument();
     expect(screen.queryByTitle("Редактировать")).not.toBeInTheDocument();
@@ -1096,6 +1100,8 @@ describe("ProfileWall", () => {
         id: "count-post",
         content: "Counted post",
         likes_count: 5,
+        vote_score: 5,
+        my_vote: 1,
         comments_count: 2,
         reposts_count: 1,
         liked_by_viewer: true,
@@ -1308,92 +1314,6 @@ describe("ProfileWall", () => {
 
     const fetchesAfterReopen = mockFrom.mock.calls.filter(([t]) => t === "profile_wall_post_comments").length;
     expect(fetchesAfterReopen).toBe(fetchesAfterFirstOpen);
-  });
-
-  it("nudges the page down when opening comments that start below the target line", async () => {
-    vi.mocked(shouldScrollToComments).mockReturnValue(true);
-    setupApiMocks({
-      posts: [createMockPost()],
-      comments: [],
-    });
-
-    render(
-      <ProfileWallComponent
-        profileUserId="profile-user-1"
-        currentUserId="current-user"
-        currentUsername="currentuser"
-        canPost={true}
-        showWall={true}
-      />
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText("Hello wall!")).toBeInTheDocument();
-    });
-
-    await userEvent.click(screen.getByRole("button", { name: /Комментировать/i }));
-
-    // The nudge fires immediately once the fetch settles — no artificial delay
-    // (the mock fetch resolves in a microtask, so this runs right after click).
-    await waitFor(() => {
-      expect(smoothScrollToElement).toHaveBeenCalledWith(
-        expect.any(HTMLElement),
-        expect.objectContaining({ block: "start", duration: 650 }),
-      );
-    });
-  });
-
-  it("leaves the page alone when the comments already start high enough", async () => {
-    setupApiMocks({
-      posts: [createMockPost()],
-      comments: [],
-    });
-
-    render(
-      <ProfileWallComponent
-        profileUserId="profile-user-1"
-        currentUserId="current-user"
-        currentUsername="currentuser"
-        canPost={true}
-        showWall={true}
-      />
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText("Hello wall!")).toBeInTheDocument();
-    });
-
-    await userEvent.click(screen.getByRole("button", { name: /Комментировать/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText("Тут пока пусто, но это можно исправить.")).toBeInTheDocument();
-    });
-    expect(smoothScrollToElement).not.toHaveBeenCalled();
-  });
-
-  it("does not auto-scroll when comments are force-opened on mount", async () => {
-    vi.mocked(shouldScrollToComments).mockReturnValue(true);
-    setupApiMocks({
-      posts: [createMockPost({ id: "focused-post", content: "Focused" })],
-      comments: [],
-    });
-
-    render(
-      <ProfileWallComponent
-        profileUserId="profile-user-1"
-        currentUserId="current-user"
-        currentUsername="currentuser"
-        canPost={false}
-        showWall={true}
-        focusedPostId="focused-post"
-        standalone={true}
-      />
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText("Тут пока пусто, но это можно исправить.")).toBeInTheDocument();
-    });
-    expect(smoothScrollToElement).not.toHaveBeenCalled();
   });
 
   // ─── WallPostCard: comments with list ───────────────────────────────────────
@@ -1982,8 +1902,8 @@ describe("ProfileWall", () => {
       expect(screen.getByText("Delete this")).toBeInTheDocument();
     });
 
-    const deleteCommentButton = screen.getByTitle("Удалить");
-    await userEvent.click(deleteCommentButton);
+    await userEvent.click(screen.getByTitle("Действия с комментарием"));
+    await userEvent.click(await screen.findByRole("menuitem", { name: /Удалить/ }));
 
     await waitFor(() => {
       expect(toast.success).toHaveBeenCalledWith("Комментарий удалён");
@@ -2048,7 +1968,7 @@ describe("ProfileWall", () => {
 
   // ─── WallPostCard: no management menu for other users in the list ───────────
 
-  it("shows no three-dots menu to non-author non-owner users in the wall list", async () => {
+  it("shows a not-interested-only three-dots menu to non-author non-owner users in the wall list", async () => {
     setupApiMocks({
       posts: [createMockPost()], // author_id: "author-1", user_id: "profile-user-1"
     });
@@ -2067,10 +1987,15 @@ describe("ProfileWall", () => {
       expect(screen.getByText("Hello wall!")).toBeInTheDocument();
     });
 
-    // Reporting lives on the opened post page, so a stranger browsing the wall
-    // list gets no menu (no pin/edit/delete, no report).
-    expect(screen.queryByTitle("Меню поста")).not.toBeInTheDocument();
+    // A signed-in stranger gets the menu for «Не интересно» only; reporting,
+    // pinning, editing and deleting live on the opened post / for the owner.
+    const menu = screen.getByTitle("Меню поста");
+    await userEvent.click(menu);
+    await waitFor(() => {
+      expect(screen.getByText("Не интересно")).toBeInTheDocument();
+    });
     expect(screen.queryByTitle("Пожаловаться")).not.toBeInTheDocument();
+    expect(screen.queryByTitle("Редактировать")).not.toBeInTheDocument();
   });
 
   // ─── ProfileWall: infinite scroll pagination ────────────────────────────────

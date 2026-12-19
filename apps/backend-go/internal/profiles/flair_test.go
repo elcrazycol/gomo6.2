@@ -24,6 +24,9 @@ func TestNormalizeFlair(t *testing.T) {
 		{name: "101 runes rejected", in: strings.Repeat("я", 101), wantErr: ErrFlairTooLong},
 		{name: "101 emoji code points rejected", in: strings.Repeat("🔥", 101), wantErr: ErrFlairTooLong},
 		{name: "surrounding spaces do not count toward limit", in: "   " + strings.Repeat("a", 100) + "\n", want: strings.Repeat("a", 100)},
+		{name: "100 custom emoji tokens count as 100 chars", in: strings.Repeat("[e:11111111-1111-1111-1111-111111111111]", 100), want: strings.Repeat("[e:11111111-1111-1111-1111-111111111111]", 100)},
+		{name: "token counts as one char next to text", in: strings.Repeat("я", 99) + "[e:11111111-1111-1111-1111-111111111111]", want: strings.Repeat("я", 99) + "[e:11111111-1111-1111-1111-111111111111]"},
+		{name: "101 custom emoji tokens rejected", in: strings.Repeat("[e:11111111-1111-1111-1111-111111111111]", 101), wantErr: ErrFlairTooLong},
 	}
 
 	for _, tc := range tests {

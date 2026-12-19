@@ -11,7 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { DropsBalance } from "@/components/DropsBalance";
-import { NicknameEmoji } from "@/components/NicknameEmoji";
+import { UserInlineBadges } from "@/components/UserInlineBadges";
 import { UserAvatar } from "@/components/UserAvatar";
 import { storageUrl, giftImageUrl } from "@/utils/storage";
 import { GESTURE_OWNING_SELECTOR } from "@/utils/overlaySwipeGesture";
@@ -496,7 +496,11 @@ export function UserInfoPanel({
                     </span>
                     <span className="user-info-member-name">
                       {member.display_name || member.username}
-                      {member.nickname_emoji_id && <NicknameEmoji emojiId={member.nickname_emoji_id} />}
+                      <UserInlineBadges
+                        userId={member.user_id}
+                        emojiId={member.nickname_emoji_id}
+                        className="contents"
+                      />
                     </span>
                     {member.role === "admin" && <span className="user-info-member-role">admin</span>}
                     {member.is_online && <span className="online-dot" />}

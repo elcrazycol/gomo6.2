@@ -29,7 +29,7 @@ func isUUID(s string) bool { return uuidRe.MatchString(s) }
 
 // historyListQuery unions the viewer's viewed threads and wall posts into one
 // feed-shaped result set ordered by viewed_at. Columns and their order match
-// the scan below (and, for the shared fields, get_user_feed).
+// the scan below (and, for the shared fields, the unified feed).
 const historyListQuery = `
 SELECT * FROM (
   SELECT
@@ -41,21 +41,21 @@ SELECT * FROM (
     t.user_id AS author_id,
     u.username::text, u.public_id, u.display_name::text, u.nickname_emoji_id, COALESCE(u.is_anonymous, false), u.avatar_url,
     t.board_id, b.slug::text, b.name::text, COALESCE(b.is_gomosub, false),
-    t.section_id, ts.slug::text, ts.name::text, ts.icon::text,
-    t.subsection_id, tss.slug::text, tss.name::text,
     NULL::uuid AS wall_user_id,
     NULL::bigint AS user_public_id,
-    t.likes_count::bigint AS likes_count,
+    t.upvotes_count::bigint AS likes_count,
     t.post_count::bigint AS comments_count,
     0::bigint AS reposts_count,
-    EXISTS(SELECT 1 FROM thread_likes tl WHERE tl.thread_id = t.id AND tl.user_id = $1) AS liked_by_viewer,
+    EXISTS(SELECT 1 FROM thread_votes tl WHERE tl.thread_id = t.id AND tl.user_id = $1 AND tl.value = 1) AS liked_by_viewer,
+    (COALESCE(t.upvotes_count, 0) - COALESCE(t.downvotes_count, 0))::bigint AS vote_score,
+    COALESCE((SELECT tv.value FROM thread_votes tv WHERE tv.thread_id = t.id AND tv.user_id = $1), 0)::smallint AS my_vote,
+    COALESCE(t.upvotes_count, 0)::bigint AS upvotes_count,
+    COALESCE(t.downvotes_count, 0)::bigint AS downvotes_count,
     0::bigint AS views_count,
     h.viewed_at
   FROM content_view_history h
   JOIN threads t ON t.id = h.item_id
   LEFT JOIN boards b ON b.id = t.board_id
-  LEFT JOIN thread_sections ts ON ts.id = t.section_id
-  LEFT JOIN thread_subsections tss ON tss.id = t.subsection_id
   LEFT JOIN users u ON u.id = t.user_id
   WHERE h.user_id = $1 AND h.item_type = 'thread'
 
@@ -70,14 +70,16 @@ SELECT * FROM (
     p.author_id,
     u.username::text, u.public_id, u.display_name::text, u.nickname_emoji_id, COALESCE(u.is_anonymous, false), u.avatar_url,
     NULL::uuid, NULL::text, NULL::text, false,
-    NULL::uuid, NULL::text, NULL::text, NULL::text,
-    NULL::uuid, NULL::text, NULL::text,
     p.user_id,
     ow.public_id,
-    p.likes_count::bigint,
+    p.upvotes_count::bigint,
     p.comments_count::bigint,
     p.reposts_count::bigint,
-    EXISTS(SELECT 1 FROM profile_wall_post_likes l WHERE l.post_id = p.id AND l.user_id = $1),
+    EXISTS(SELECT 1 FROM profile_wall_post_votes v WHERE v.post_id = p.id AND v.user_id = $1 AND v.value = 1),
+    (COALESCE(p.upvotes_count, 0) - COALESCE(p.downvotes_count, 0))::bigint,
+    COALESCE((SELECT v.value FROM profile_wall_post_votes v WHERE v.post_id = p.id AND v.user_id = $1), 0)::smallint,
+    COALESCE(p.upvotes_count, 0)::bigint,
+    COALESCE(p.downvotes_count, 0)::bigint,
     p.views_count::bigint,
     h.viewed_at
   FROM content_view_history h
@@ -197,8 +199,6 @@ func (h *HistoryHandler) GetHistory(c *gin.Context) {
 		var authorIsAnonymous bool
 		var boardID, boardSlug, boardName sql.NullString
 		var boardIsGomosub bool
-		var sectionID, sectionSlug, sectionName, sectionIcon sql.NullString
-		var subsectionID, subsectionSlug, subsectionName sql.NullString
 		var wallUserID sql.NullString
 
 		if err := rows.Scan(
@@ -208,11 +208,9 @@ func (h *HistoryHandler) GetHistory(c *gin.Context) {
 			&authorID, &authorUsername, &authorPublicID, &authorDisplayName, &authorNicknameEmojiID,
 			&authorIsAnonymous, &authorAvatarURL,
 			&boardID, &boardSlug, &boardName, &boardIsGomosub,
-			&sectionID, &sectionSlug, &sectionName, &sectionIcon,
-			&subsectionID, &subsectionSlug, &subsectionName,
 			&wallUserID, &it.UserPublicID,
 			&it.LikesCount, &it.CommentsCount, &it.RepostsCount, &it.LikedByViewer,
-			&it.ViewsCount, &viewedAt,
+			&it.VoteScore, &it.MyVote, &it.UpvotesCount, &it.DownvotesCount, &it.ViewsCount, &viewedAt,
 		); err != nil {
 			httpx.ServerError(c, "history row scan failed", err)
 			return
@@ -268,24 +266,6 @@ func (h *HistoryHandler) GetHistory(c *gin.Context) {
 				Slug:      boardSlug.String,
 				Name:      boardName.String,
 				IsGomosub: boardIsGomosub,
-			}
-		}
-		if sectionID.Valid {
-			it.SectionID = &sectionID.String
-			it.Section = &feedSection{
-				ID:     sectionID.String,
-				Slug:   sectionSlug.String,
-				Name:   sectionName.String,
-				Icon:   nullStringPtr(sectionIcon),
-				IsNSFW: false,
-			}
-		}
-		if subsectionID.Valid {
-			it.SubsectionID = &subsectionID.String
-			it.Subsection = &feedSubsection{
-				ID:   subsectionID.String,
-				Slug: subsectionSlug.String,
-				Name: subsectionName.String,
 			}
 		}
 		if wallUserID.Valid {

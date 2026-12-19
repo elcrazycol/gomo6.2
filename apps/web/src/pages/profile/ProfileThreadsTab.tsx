@@ -55,7 +55,7 @@ const normalizeThread = (raw: Record<string, unknown>): ThreadRow =>
  * Only the first page is fetched on open; the next page is pulled when the
  * sentinel nears the viewport (IntersectionObserver), so a long profile never
  * renders (or fetches) everything at once. Each page costs two requests:
- * `/api/v1/threads` (author + post_count included) and the likes batch.
+ * `/api/v1/threads` (author + post_count included) and the votes batch.
  * The header loading bar is the only loading indicator.
  *
  * Mount it with `key={userId}` so a profile switch starts from a clean page.
@@ -69,7 +69,7 @@ export const ProfileThreadsTab = ({
   const { t } = useTranslation();
 
   const [threads, setThreads] = useState<ThreadRow[]>([]);
-  const [likesMap, setLikesMap] = useState<Map<string, { count: number; isLiked: boolean }>>(new Map());
+  const [votesMap, setVotesMap] = useState<Map<string, { voteScore: number; myVote: number; upvotesCount: number; downvotesCount: number }>>(new Map());
   const [loaded, setLoaded] = useState(false);
   const [hasMore, setHasMore] = useState(false);
 
@@ -108,19 +108,24 @@ export const ProfileThreadsTab = ({
         hasMoreRef.current = more;
         setHasMore(more);
 
-        // Likes for this page (best-effort — the cards render without them).
+        // Votes for this page (best-effort — the cards render without them).
         const ids = rows.map((thread) => thread.id).filter(Boolean);
         if (ids.length > 0) {
           try {
-            const likesRes = await fetch(
-              `/api/rpc/get_thread_likes_batch?thread_ids=${ids.join(",")}&user_uuid=${currentUser?.id || ""}`,
-            );
-            const likesJson = await likesRes.json();
-            if (Array.isArray(likesJson.data)) {
-              setLikesMap((prev) => {
+            const params = new URLSearchParams({ thread_ids: ids.join(",") });
+            if (currentUser?.id) params.set("user_uuid", currentUser.id);
+            const votesRes = await fetch(`/api/rpc/get_thread_votes_batch?${params.toString()}`);
+            const votesJson = await votesRes.json();
+            if (Array.isArray(votesJson.data)) {
+              setVotesMap((prev) => {
                 const next = new Map(prev);
-                for (const item of likesJson.data) {
-                  next.set(item.thread_id, { count: item.count, isLiked: item.is_liked });
+                for (const item of votesJson.data) {
+                  next.set(item.thread_id, {
+                    voteScore: Number(item.vote_score ?? 0),
+                    myVote: Number(item.my_vote ?? 0),
+                    upvotesCount: Number(item.upvotes_count ?? 0),
+                    downvotesCount: Number(item.downvotes_count ?? 0),
+                  });
                 }
                 return next;
               });
@@ -189,7 +194,7 @@ export const ProfileThreadsTab = ({
       ) : (
         <PostStream>
           {threads.map((thread) => {
-            const likes = likesMap.get(thread.id);
+            const vote = votesMap.get(thread.id);
             return (
               <ThreadCard
                 key={thread.id}
@@ -198,8 +203,10 @@ export const ProfileThreadsTab = ({
                 currentUsername={currentUsername}
                 currentUserColor={currentUserColor}
                 showPreview={true}
-                initialLikesCount={likes?.count ?? 0}
-                initialUserLiked={likes?.isLiked ?? false}
+                initialVoteScore={vote?.voteScore ?? 0}
+                initialMyVote={vote?.myVote ?? 0}
+                initialUpvotesCount={vote?.upvotesCount}
+                initialDownvotesCount={vote?.downvotesCount}
               />
             );
           })}

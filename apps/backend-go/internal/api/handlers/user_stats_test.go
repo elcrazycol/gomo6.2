@@ -15,7 +15,7 @@ import (
 const statsUID = "550e8400-e29b-41d4-a716-446655440000"
 
 const (
-	headerRe         = `SELECT username,.*COALESCE\(post_count, 0\), COALESCE\(thread_count, 0\),`
+	headerRe         = `SELECT username,.*COALESCE\(post_count, 0\), COALESCE\(comment_count, 0\),`
 	showDetailedRe   = `SELECT COALESCE\(show_detailed_stats, false\) FROM privacy_settings`
 	breakdownRe      = `COALESCE\(FLOOR\(SUM\(total_minutes\)::numeric / 30\), 0\)::int`
 	activityDailyRe  = `SELECT \(created_at AT TIME ZONE 'UTC'\)::date::text, COUNT\(\*\)::int`
@@ -26,9 +26,9 @@ const (
 func expectStatsHeader(mock sqlmock.Sqlmock, username string, garma int64) {
 	mock.ExpectQuery(headerRe).WithArgs(statsUID).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"username", "posts", "threads", "wall_posts", "comments",
+			"username", "posts", "comments",
 			"likes_received", "likes_given", "views_received", "garma", "session_minutes",
-		}).AddRow(username, 85, 51, 10, 20, 82, 61, 777, garma, 300))
+		}).AddRow(username, 61, 20, 82, 61, 777, garma, 300))
 }
 
 func statsFromResponse(t *testing.T, body []byte) userStatsResponse {
@@ -117,8 +117,8 @@ func TestGetUserStats_OwnerGetsEverything(t *testing.T) {
 	expectStatsHeader(mock, "alice", 1002)
 	expectPrivacyBatch(mock) // no row → public defaults; owner → no friend query
 	mock.ExpectQuery(breakdownRe).WithArgs(statsUID).
-		WillReturnRows(sqlmock.NewRows([]string{"t", "wp", "cc", "pl", "tl", "wpl", "wcl", "r", "st", "ag"}).
-			AddRow(51, 10, 20, 40, 30, 5, 3, 7, 12, 100))
+		WillReturnRows(sqlmock.NewRows([]string{"p", "c", "lp", "st", "ag"}).
+			AddRow(51, 20, 40, 12, 100))
 	mock.ExpectQuery(activityDailyRe).WithArgs(statsUID, 30).
 		WillReturnRows(sqlmock.NewRows([]string{"date", "events"}).
 			AddRow("2026-09-29", 7).AddRow("2026-09-30", 3))
@@ -138,13 +138,13 @@ func TestGetUserStats_OwnerGetsEverything(t *testing.T) {
 	if out.Totals == nil || out.Totals.Garma != 1002 || out.Totals.SessionMinutes != 300 {
 		t.Fatalf("unexpected totals: %+v", out.Totals)
 	}
-	if len(out.GarmaBreakdown) != 10 {
-		t.Fatalf("expected 10 breakdown terms, got %d", len(out.GarmaBreakdown))
+	if len(out.GarmaBreakdown) != 5 {
+		t.Fatalf("expected 5 breakdown terms, got %d", len(out.GarmaBreakdown))
 	}
-	// threads: raw 51 × weight 4 = 204
+	// posts: raw 51 × weight 1 = 51
 	for _, e := range out.GarmaBreakdown {
-		if e.Key == "threads" && e.Value != 204 {
-			t.Fatalf("threads term = %v, want 204", e.Value)
+		if e.Key == "posts" && e.Value != 51 {
+			t.Fatalf("posts term = %v, want 51", e.Value)
 		}
 	}
 	if len(out.ActivityDaily) != 2 || out.ActivityDaily[1].Events != 3 {
@@ -193,11 +193,11 @@ func TestGetUserStats_PublicProfileWithDetailed(t *testing.T) {
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows(privacyContentColumns()).
 			AddRow(statsUID, false, false, false, true, "custom", false,
-				[]byte(`{"show_detailed_stats":true,"stats_metrics":{"garma":true,"posts":true,"threads":true,"postLikes":true,"threadLikes":true,"replies":true,"time":true}}`),
+				[]byte(`{"show_detailed_stats":true,"stats_metrics":{"garma":true,"posts":true,"comments":true,"likes":true,"time":true}}`),
 				false, false))
 	mock.ExpectQuery(breakdownRe).WithArgs(statsUID).
-		WillReturnRows(sqlmock.NewRows([]string{"t", "wp", "cc", "pl", "tl", "wpl", "wcl", "r", "st", "ag"}).
-			AddRow(0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+		WillReturnRows(sqlmock.NewRows([]string{"p", "c", "lp", "st", "ag"}).
+			AddRow(0, 0, 0, 0, 0))
 	mock.ExpectQuery(activityDailyRe).WithArgs(statsUID, 30).
 		WillReturnRows(sqlmock.NewRows([]string{"date", "events"}))
 	mock.ExpectQuery(activitySeriesRe).WithArgs(statsUID, sqlmock.AnyArg()).
@@ -212,8 +212,8 @@ func TestGetUserStats_PublicProfileWithDetailed(t *testing.T) {
 	if !out.Detailed {
 		t.Fatalf("expected detailed=true, got %+v", out)
 	}
-	if len(out.GarmaBreakdown) != 10 {
-		t.Fatalf("expected 10 breakdown terms, got %d", len(out.GarmaBreakdown))
+	if len(out.GarmaBreakdown) != 5 {
+		t.Fatalf("expected 5 breakdown terms, got %d", len(out.GarmaBreakdown))
 	}
 }
 

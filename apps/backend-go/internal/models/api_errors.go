@@ -21,6 +21,8 @@ const (
 	ErrEmojiUnavailable   ErrorCode = "emoji_unavailable"
 	ErrVideoProcessing    ErrorCode = "video_processing"
 	ErrFlairTooLong       ErrorCode = "flair_too_long"
+	ErrPronounsTooLong    ErrorCode = "pronouns_too_long"
+	ErrPronounsFormat     ErrorCode = "pronouns_format"
 )
 
 // ErrorResponseWithCode builds a structured error response carrying a stable

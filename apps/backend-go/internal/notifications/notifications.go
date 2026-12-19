@@ -223,14 +223,20 @@ func mergeNotificationGroup(db *sql.DB, n *models.Notification) *models.Notifica
 		existingIDs      models.JSONB
 	)
 
+	incoming := unmarshalNotificationParams(n.Params)
+	downvote := "false"
+	if incoming.Downvote {
+		downvote = "true"
+	}
 	err := db.QueryRow(`
 		SELECT id, group_count, related_wall_post_id, related_wall_post_ids
 		FROM notifications
 		WHERE user_id = $1 AND type = $2 AND related_user_id = $3
+		  AND COALESCE(params->>'downvote', 'false') = $5
 		  AND created_at >= now() - $4 * interval '1 minute'
 		ORDER BY created_at DESC
 		LIMIT 1
-	`, n.UserID, n.Type, *n.RelatedUserID, notificationGroupWindowMinutes).Scan(
+	`, n.UserID, n.Type, *n.RelatedUserID, notificationGroupWindowMinutes, downvote).Scan(
 		&existingID, &existingCount, &existingWallPost, &existingIDs,
 	)
 	if err != nil {
@@ -406,9 +412,13 @@ func jsonNullable(s *string) interface{} {
 // same params. Messages/chat pushes are deliberately out of scope for now.
 
 func pushTitleFor(n *models.Notification) string {
+	params := unmarshalNotificationParams(n.Params)
 	switch n.Type {
 	case "like":
-		return "Новая оценка"
+		if params.Downvote {
+			return "Новый даунвоут"
+		}
+		return "Новый апвоут"
 	case "reply":
 		return "Новый ответ"
 	case "thread_reply":
@@ -416,7 +426,10 @@ func pushTitleFor(n *models.Notification) string {
 	case "wall_post":
 		return "Новая запись на стене"
 	case "wall_post_like":
-		return "Новые оценки"
+		if params.Downvote {
+			return "Новые даунвоуты"
+		}
+		return "Новые апвоуты"
 	case "wall_comment":
 		return "Новый комментарий на стене"
 	case "wall_comment_reply":
@@ -453,10 +466,16 @@ func pushBodyFor(n *models.Notification) string {
 
 	switch n.Type {
 	case "like":
-		if actor != "" {
-			return "@" + actor + " оценил(а) ваш контент"
+		if params.Downvote {
+			if actor != "" {
+				return "@" + actor + " даунвоутнул(а) ваш контент"
+			}
+			return "Ваш контент даунвоутнули"
 		}
-		return "Ваш контент оценили"
+		if actor != "" {
+			return "@" + actor + " апвоутнул(а) ваш контент"
+		}
+		return "Ваш контент апвоутнули"
 	case "reply":
 		if actor != "" {
 			return "@" + actor + " ответил(а) вам"
@@ -473,16 +492,28 @@ func pushBodyFor(n *models.Notification) string {
 		}
 		return "Новая запись на вашей стене"
 	case "wall_post_like":
+		if params.Downvote {
+			if params.Count > 1 {
+				if actor != "" {
+					return "@" + actor + " и другие даунвоутнули ваши записи"
+				}
+				return "Ваши записи даунвоутнули"
+			}
+			if actor != "" {
+				return "@" + actor + " даунвоутнул(а) вашу запись"
+			}
+			return "Вашу запись даунвоутнули"
+		}
 		if params.Count > 1 {
 			if actor != "" {
-				return "@" + actor + " и другие оценили ваши записи"
+				return "@" + actor + " и другие апвоутнули ваши записи"
 			}
-			return "Ваши записи оценили"
+			return "Ваши записи апвоутнули"
 		}
 		if actor != "" {
-			return "@" + actor + " оценил(а) вашу запись"
+			return "@" + actor + " апвоутнул(а) вашу запись"
 		}
-		return "Вашу запись оценили"
+		return "Вашу запись апвоутнули"
 	case "wall_comment":
 		if actor != "" {
 			return "@" + actor + " прокомментировал(а) вашу запись"
@@ -510,7 +541,7 @@ func pushBodyFor(n *models.Notification) string {
 		return "Заявка в друзья принята"
 	case "new_subscriber":
 		if actor != "" {
-			return "@" + actor + " подписался(лась) на вас"
+			return "@" + actor + " подписался на вас"
 		}
 		return "Новый подписчик"
 	case "friend_mutual":

@@ -110,7 +110,7 @@ func TestGetThreadLikesCount_Success(t *testing.T) {
 	h, mock := setupRPCHandler(t)
 
 	threadID := "550e8400-e29b-41d4-a716-446655440000"
-	mock.ExpectQuery(`(?s)SELECT COUNT\(\*\) FROM thread_likes tl LEFT JOIN threads t ON tl\.thread_id = t\.id LEFT JOIN boards b ON t\.board_id = b\.id LEFT JOIN channels ch ON t\.channel_id = ch\.id WHERE tl\.thread_id = \$1 AND \(COALESCE\(b\.visibility, 'public'\) != 'private' AND \(t\.channel_id IS NULL OR COALESCE\(ch\.is_private, false\) = false\)\)`).
+	mock.ExpectQuery(`(?s)SELECT COUNT\(\*\) FROM thread_votes tl LEFT JOIN threads t ON tl\.thread_id = t\.id LEFT JOIN boards b ON t\.board_id = b\.id LEFT JOIN channels ch ON t\.channel_id = ch\.id WHERE tl\.thread_id = \$1 AND tl\.value = 1 AND \(COALESCE\(b\.visibility, 'public'\) != 'private' AND \(t\.channel_id IS NULL OR COALESCE\(ch\.is_private, false\) = false\)\)`).
 		WithArgs(threadID).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(3))
 
@@ -162,7 +162,7 @@ func TestHasUserLikedThread_False(t *testing.T) {
 	threadID := "550e8400-e29b-41d4-a716-446655440000"
 	userID := "660e8400-e29b-41d4-a716-446655440001"
 	// M-1: same visibility gate as HasUserLikedPost.
-	mock.ExpectQuery(`(?s)SELECT EXISTS\(SELECT 1 FROM thread_likes tl LEFT JOIN threads t ON tl\.thread_id = t\.id LEFT JOIN boards b ON t\.board_id = b\.id LEFT JOIN channels ch ON t\.channel_id = ch\.id WHERE tl\.thread_id = \$1 AND tl\.user_id = \$2 AND \(COALESCE\(b\.visibility, 'public'\) != 'private' AND \(t\.channel_id IS NULL OR COALESCE\(ch\.is_private, false\) = false\)\)\)`).
+	mock.ExpectQuery(`(?s)SELECT EXISTS\(SELECT 1 FROM thread_votes tl LEFT JOIN threads t ON tl\.thread_id = t\.id LEFT JOIN boards b ON t\.board_id = b\.id LEFT JOIN channels ch ON t\.channel_id = ch\.id WHERE tl\.thread_id = \$1 AND tl\.user_id = \$2 AND tl\.value = 1 AND \(COALESCE\(b\.visibility, 'public'\) != 'private' AND \(t\.channel_id IS NULL OR COALESCE\(ch\.is_private, false\) = false\)\)\)`).
 		WithArgs(threadID, userID).
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 
@@ -271,7 +271,7 @@ func TestGetUserThreadLikesGivenCount_Success(t *testing.T) {
 	h, mock := setupRPCHandler(t)
 
 	userID := "660e8400-e29b-41d4-a716-446655440001"
-	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM thread_likes WHERE user_id = \$1`).
+	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM thread_votes WHERE user_id = \$1 AND value = 1`).
 		WithArgs(userID).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(4))
 
@@ -290,7 +290,7 @@ func TestGetUserThreadLikesReceivedCount_Success(t *testing.T) {
 
 	userID := "660e8400-e29b-41d4-a716-446655440001"
 	// M-1: same visibility gate as GetUserLikesReceivedCount.
-	mock.ExpectQuery(`(?s).*SELECT COUNT\(\*\) FROM thread_likes tl.*JOIN threads t ON tl\.thread_id = t\.id.*LEFT JOIN boards b.*WHERE t\.user_id = \$1 AND \(COALESCE\(b\.visibility, 'public'\) != 'private'.*`).
+	mock.ExpectQuery(`(?s).*SELECT COUNT\(\*\) FROM thread_votes tl.*JOIN threads t ON tl\.thread_id = t\.id.*LEFT JOIN boards b.*WHERE t\.user_id = \$1 AND tl\.value = 1 AND \(COALESCE\(b\.visibility, 'public'\) != 'private'.*`).
 		WithArgs(userID).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(2))
 
@@ -343,7 +343,7 @@ func TestGetUserThreadLikesReceivedCount_DBError(t *testing.T) {
 	h, mock := setupRPCHandler(t)
 
 	userID := "660e8400-e29b-41d4-a716-446655440001"
-	mock.ExpectQuery(`(?s).*SELECT COUNT\(\*\) FROM thread_likes tl.*JOIN threads t ON tl\.thread_id = t\.id.*WHERE t\.user_id = \$1 AND \(COALESCE\(b\.visibility, 'public'\) != 'private'.*`).
+	mock.ExpectQuery(`(?s).*SELECT COUNT\(\*\) FROM thread_votes tl.*JOIN threads t ON tl\.thread_id = t\.id.*WHERE t\.user_id = \$1 AND tl\.value = 1 AND \(COALESCE\(b\.visibility, 'public'\) != 'private'.*`).
 		WithArgs(userID).
 		WillReturnError(sqlmock.ErrCancelled)
 
@@ -396,7 +396,7 @@ func TestGetRecentThreadLikers_Success(t *testing.T) {
 
 	threadID := "550e8400-e29b-41d4-a716-446655440000"
 	// M-1: same visibility gate as GetRecentPostLikers.
-	mock.ExpectQuery(`(?s).*SELECT u.username, u.id, u.public_id, u.avatar_url, u.nickname_emoji_id, u.is_anonymous.*FROM thread_likes tl.*JOIN users u.*LEFT JOIN boards b.*WHERE tl\.thread_id = \$1 AND \(COALESCE\(b\.visibility, 'public'\) != 'private'.*ORDER BY.*LIMIT \$2`).
+	mock.ExpectQuery(`(?s).*SELECT u.username, u.id, u.public_id, u.avatar_url, u.nickname_emoji_id, u.is_anonymous.*FROM thread_votes tl.*JOIN users u.*LEFT JOIN boards b.*WHERE tl\.thread_id = \$1 AND tl\.value = 1 AND \(COALESCE\(b\.visibility, 'public'\) != 'private'.*ORDER BY.*LIMIT \$2`).
 		WithArgs(threadID, 10).
 		WillReturnRows(sqlmock.NewRows([]string{"username", "id", "public_id", "avatar_url", "nickname_emoji_id", "is_anonymous"}).
 			AddRow("user1", "u1", 42, nil, nil, false))
@@ -449,7 +449,7 @@ func TestGetUserThreadLikesReceivedTimestamps_Success(t *testing.T) {
 	claims := &auth.Claims{UserID: "u1", Username: "testuser", Domain: "localhost:8080"}
 
 	userID := "660e8400-e29b-41d4-a716-446655440001"
-	mock.ExpectQuery(`(?s).*SELECT tl.created_at.*FROM thread_likes tl.*INNER JOIN threads t.*WHERE t.user_id = \$1.*ORDER BY.*ASC`).
+	mock.ExpectQuery(`(?s).*SELECT tl.created_at.*FROM thread_votes tl.*INNER JOIN threads t.*WHERE t.user_id = \$1.*ORDER BY.*ASC`).
 		WithArgs(userID).
 		WillReturnRows(sqlmock.NewRows([]string{"created_at"}).AddRow(time.Now()))
 
@@ -1307,14 +1307,14 @@ func TestCreateThreadRPC_Success(t *testing.T) {
 
 	// INSERT thread + RETURNING
 	mock.ExpectQuery(`(?s).*INSERT INTO threads.*RETURNING.*`).
-		WithArgs(boardID, nil, nil, nil, "u1", "Test Title", "Test Content",
+		WithArgs(boardID, nil, "u1", "Test Title", "Test Content",
 			nil, nil, sqlmock.AnyArg(), sqlmock.AnyArg(), "localhost:8080").
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "board_id", "channel_id", "section_id", "subsection_id", "user_id", "title", "content", "content_json",
+			"id", "board_id", "channel_id", "user_id", "title", "content", "content_json",
 			"image_url", "image_urls", "attachments", "post_count", "server_domain",
 			"created_at", "updated_at", "is_remote",
 		}).AddRow(
-			"thread-1", boardID, nil, nil, nil, "u1", "Test Title", "Test Content", nil,
+			"thread-1", boardID, nil, "u1", "Test Title", "Test Content", nil,
 			nil, nil, nil, 0, "localhost:8080",
 			now, now, false,
 		))
@@ -1420,14 +1420,14 @@ func TestCreateThreadRPC_MediaOnlyNoContent(t *testing.T) {
 
 	mock.ExpectBegin()
 	mock.ExpectQuery(`(?s).*INSERT INTO threads.*RETURNING.*`).
-		WithArgs(boardID, nil, nil, nil, "u1", "Media Only", "",
+		WithArgs(boardID, nil, "u1", "Media Only", "",
 			nil, nil, sqlmock.AnyArg(), sqlmock.AnyArg(), "localhost:8080").
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "board_id", "channel_id", "section_id", "subsection_id", "user_id", "title", "content", "content_json",
+			"id", "board_id", "channel_id", "user_id", "title", "content", "content_json",
 			"image_url", "image_urls", "attachments", "post_count", "server_domain",
 			"created_at", "updated_at", "is_remote",
 		}).AddRow(
-			"thread-media", boardID, nil, nil, nil, "u1", "Media Only", "", nil,
+			"thread-media", boardID, nil, "u1", "Media Only", "", nil,
 			nil, nil, nil, 0, "localhost:8080",
 			now, now, false,
 		))
@@ -1465,14 +1465,14 @@ func TestCreateThreadRPC_NoTitleWithMedia(t *testing.T) {
 
 	mock.ExpectBegin()
 	mock.ExpectQuery(`(?s).*INSERT INTO threads.*RETURNING.*`).
-		WithArgs(boardID, nil, nil, nil, "u1", "", "",
+		WithArgs(boardID, nil, "u1", "", "",
 			nil, nil, sqlmock.AnyArg(), sqlmock.AnyArg(), "localhost:8080").
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "board_id", "channel_id", "section_id", "subsection_id", "user_id", "title", "content", "content_json",
+			"id", "board_id", "channel_id", "user_id", "title", "content", "content_json",
 			"image_url", "image_urls", "attachments", "post_count", "server_domain",
 			"created_at", "updated_at", "is_remote",
 		}).AddRow(
-			"thread-notitle", boardID, nil, nil, nil, "u1", "", "", nil,
+			"thread-notitle", boardID, nil, "u1", "", "", nil,
 			nil, nil, nil, 0, "localhost:8080",
 			now, now, false,
 		))
@@ -1514,14 +1514,14 @@ func TestCreateThreadRPC_SuccessWithPoll(t *testing.T) {
 
 	// INSERT thread + RETURNING
 	mock.ExpectQuery(`(?s).*INSERT INTO threads.*RETURNING.*`).
-		WithArgs(boardID, nil, nil, nil, "u1", "Poll Thread", "Poll content",
+		WithArgs(boardID, nil, "u1", "Poll Thread", "Poll content",
 			nil, nil, sqlmock.AnyArg(), sqlmock.AnyArg(), "localhost:8080").
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "board_id", "channel_id", "section_id", "subsection_id", "user_id", "title", "content", "content_json",
+			"id", "board_id", "channel_id", "user_id", "title", "content", "content_json",
 			"image_url", "image_urls", "attachments", "post_count", "server_domain",
 			"created_at", "updated_at", "is_remote",
 		}).AddRow(
-			"thread-poll", boardID, nil, nil, nil, "u1", "Poll Thread", "Poll content", nil,
+			"thread-poll", boardID, nil, "u1", "Poll Thread", "Poll content", nil,
 			nil, nil, nil, 0, "localhost:8080",
 			now, now, false,
 		))
@@ -1612,14 +1612,14 @@ func TestCreateThreadRPC_MissingFields(t *testing.T) {
 	h, mock := setupRPCHandler(t)
 	claims := &auth.Claims{UserID: "u1", Username: "testuser", Domain: "localhost:8080"}
 
+	// A missing/empty board_id is now a valid global topic (no section needed),
+	// so only the truly missing title/content cases stay 400.
 	tests := []struct {
 		name string
 		body map[string]interface{}
 	}{
-		{"missing board_id", map[string]interface{}{"title": "T", "content": "C"}},
 		{"missing title", map[string]interface{}{"board_id": "550e8400-e29b-41d4-a716-446655440000", "content": "C"}},
 		{"missing content", map[string]interface{}{"board_id": "550e8400-e29b-41d4-a716-446655440000", "title": "T"}},
-		{"empty board_id", map[string]interface{}{"board_id": "", "title": "T", "content": "C"}},
 		{"empty title", map[string]interface{}{"board_id": "550e8400-e29b-41d4-a716-446655440000", "title": "", "content": "C"}},
 		{"empty content", map[string]interface{}{"board_id": "550e8400-e29b-41d4-a716-446655440000", "title": "T", "content": ""}},
 	}
@@ -1689,7 +1689,7 @@ func TestCreateThreadRPC_DBErrorOnInsert(t *testing.T) {
 	mock.ExpectBegin()
 
 	mock.ExpectQuery(`(?s).*INSERT INTO threads.*RETURNING.*`).
-		WithArgs(boardID, nil, nil, nil, "u1", "Test", "Test",
+		WithArgs(boardID, nil, "u1", "Test", "Test",
 			nil, nil, sqlmock.AnyArg(), sqlmock.AnyArg(), "localhost:8080").
 		WillReturnError(sqlmock.ErrCancelled)
 
@@ -1707,35 +1707,24 @@ func TestCreateThreadRPC_DBErrorOnInsert(t *testing.T) {
 	}
 }
 
-// ─── Global topics (раздел / подраздел) ─────────────────────────────────────
+// ─── Global topics (no board, no section) ───────────────────────────────────
 
-func TestCreateThreadRPC_GlobalSection_Success(t *testing.T) {
+func TestCreateThreadRPC_GlobalTopic_Success(t *testing.T) {
 	h, mock := setupRPCHandlerWithSyncStats(t)
 	claims := &auth.Claims{UserID: "u1", Username: "testuser", Domain: "localhost:8080"}
-
-	sectionID := "660e8400-e29b-41d4-a716-446655440000"
-	subsectionID := "770e8400-e29b-41d4-a716-446655440000"
 	now := time.Now()
-
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM thread_sections WHERE id = \$1\)`).
-		WithArgs(sectionID).
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM thread_subsections WHERE id = \$1 AND section_id = \$2\)`).
-		WithArgs(subsectionID, sectionID).
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 
 	mock.ExpectBegin()
 
 	mock.ExpectQuery(`(?s).*INSERT INTO threads.*RETURNING.*`).
-		WithArgs(nil, nil, sectionID, subsectionID, "u1", "Global topic", "Body",
+		WithArgs(nil, nil, "u1", "Global topic", "Body",
 			nil, nil, sqlmock.AnyArg(), sqlmock.AnyArg(), "localhost:8080").
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "board_id", "channel_id", "section_id", "subsection_id", "user_id", "title", "content", "content_json",
+			"id", "board_id", "channel_id", "user_id", "title", "content", "content_json",
 			"image_url", "image_urls", "attachments", "post_count", "server_domain",
 			"created_at", "updated_at", "is_remote",
 		}).AddRow(
-			"thread-global", nil, nil, sectionID, subsectionID, "u1", "Global topic", "Body", nil,
+			"thread-global", nil, nil, "u1", "Global topic", "Body", nil,
 			nil, nil, nil, 0, "localhost:8080",
 			now, now, false,
 		))
@@ -1747,10 +1736,8 @@ func TestCreateThreadRPC_GlobalSection_Success(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	c, w := testutil.NewRPCPostContext(map[string]interface{}{
-		"section_id":    sectionID,
-		"subsection_id": subsectionID,
-		"title":         "Global topic",
-		"content":       "Body",
+		"title":   "Global topic",
+		"content": "Body",
 	}, claims)
 	h.CreateThreadRPC(c)
 
@@ -1767,85 +1754,13 @@ func TestCreateThreadRPC_GlobalSection_Success(t *testing.T) {
 	if err := json.Unmarshal(data, &thread); err != nil {
 		t.Fatalf("response data is not a valid Thread: %v", err)
 	}
-	if thread.SectionID == nil || *thread.SectionID != sectionID {
-		t.Fatalf("expected section_id %q, got %v", sectionID, thread.SectionID)
-	}
-	if thread.SubsectionID == nil || *thread.SubsectionID != subsectionID {
-		t.Fatalf("expected subsection_id %q, got %v", subsectionID, thread.SubsectionID)
-	}
 }
 
-func TestCreateThreadRPC_GlobalSection_BadFormat(t *testing.T) {
+func TestCreateThreadRPC_GlobalTopic_ChannelRejected(t *testing.T) {
 	h, mock := setupRPCHandler(t)
 	claims := &auth.Claims{UserID: "u1", Username: "testuser"}
 
 	c, w := testutil.NewRPCPostContext(map[string]interface{}{
-		"section_id": "not-a-uuid",
-		"title":      "T",
-		"content":    "C",
-	}, claims)
-	h.CreateThreadRPC(c)
-	_ = mock
-
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
-	}
-}
-
-func TestCreateThreadRPC_GlobalSection_NotFound(t *testing.T) {
-	h, mock := setupRPCHandler(t)
-	claims := &auth.Claims{UserID: "u1", Username: "testuser"}
-
-	sectionID := "660e8400-e29b-41d4-a716-446655440000"
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM thread_sections WHERE id = \$1\)`).
-		WithArgs(sectionID).
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
-
-	c, w := testutil.NewRPCPostContext(map[string]interface{}{
-		"section_id": sectionID,
-		"title":      "T",
-		"content":    "C",
-	}, claims)
-	h.CreateThreadRPC(c)
-
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
-	}
-}
-
-func TestCreateThreadRPC_GlobalSection_SubsectionMismatch(t *testing.T) {
-	h, mock := setupRPCHandler(t)
-	claims := &auth.Claims{UserID: "u1", Username: "testuser"}
-
-	sectionID := "660e8400-e29b-41d4-a716-446655440000"
-	subsectionID := "770e8400-e29b-41d4-a716-446655440000"
-
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM thread_sections WHERE id = \$1\)`).
-		WithArgs(sectionID).
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM thread_subsections WHERE id = \$1 AND section_id = \$2\)`).
-		WithArgs(subsectionID, sectionID).
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
-
-	c, w := testutil.NewRPCPostContext(map[string]interface{}{
-		"section_id":    sectionID,
-		"subsection_id": subsectionID,
-		"title":         "T",
-		"content":       "C",
-	}, claims)
-	h.CreateThreadRPC(c)
-
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
-	}
-}
-
-func TestCreateThreadRPC_GlobalSection_ChannelRejected(t *testing.T) {
-	h, mock := setupRPCHandler(t)
-	claims := &auth.Claims{UserID: "u1", Username: "testuser"}
-
-	c, w := testutil.NewRPCPostContext(map[string]interface{}{
-		"section_id": "660e8400-e29b-41d4-a716-446655440000",
 		"channel_id": "880e8400-e29b-41d4-a716-446655440000",
 		"title":      "T",
 		"content":    "C",
@@ -1859,71 +1774,6 @@ func TestCreateThreadRPC_GlobalSection_ChannelRejected(t *testing.T) {
 }
 
 // ─── GetThreadLikesBatch ────────────────────────────────────────────────────
-
-func TestGetThreadLikesBatch_Success(t *testing.T) {
-	h, mock := setupRPCHandler(t)
-
-	t1 := "550e8400-e29b-41d4-a716-446655440000"
-	t2 := "550e8400-e29b-41d4-a716-446655440001"
-
-	// M-1: the batch count must filter private boards/channels for anonymous
-	// callers (invisible threads report count 0).
-	mock.ExpectQuery(`(?s)SELECT tl\.thread_id, COUNT\(\*\) FROM thread_likes tl LEFT JOIN threads t ON tl\.thread_id = t\.id LEFT JOIN boards b ON t\.board_id = b\.id LEFT JOIN channels ch ON t\.channel_id = ch\.id WHERE tl\.thread_id IN \(\$1,\$2\) AND \(COALESCE\(b\.visibility, 'public'\) != 'private'.*GROUP BY tl\.thread_id`).
-		WithArgs(t1, t2).
-		WillReturnRows(sqlmock.NewRows([]string{"thread_id", "count"}).AddRow(t1, 5).AddRow(t2, 2))
-
-	c, w := testutil.NewRPCGETContext(map[string]string{"thread_ids": t1 + "," + t2})
-	h.GetThreadLikesBatch(c)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
-	var resp models.APIResponse
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("failed to parse: %v", err)
-	}
-}
-
-func TestGetThreadLikesBatch_Empty(t *testing.T) {
-	h, mock := setupRPCHandler(t)
-
-	c, w := testutil.NewRPCGETContext(map[string]string{"thread_ids": ""})
-	h.GetThreadLikesBatch(c)
-	_ = mock
-
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d", w.Code)
-	}
-}
-
-func TestGetThreadLikesBatch_WithUser(t *testing.T) {
-	h, mock := setupRPCHandler(t)
-
-	t1 := "550e8400-e29b-41d4-a716-446655440000"
-	t2 := "550e8400-e29b-41d4-a716-446655440001"
-	uid := "660e8400-e29b-41d4-a716-446655440001"
-
-	mock.ExpectQuery(`(?s)SELECT tl\.thread_id, COUNT\(\*\) FROM thread_likes tl LEFT JOIN threads t ON tl\.thread_id = t\.id.*WHERE tl\.thread_id IN \(\$1,\$2\) AND \(COALESCE\(b\.visibility, 'public'\) != 'private'.*GROUP BY tl\.thread_id`).
-		WithArgs(t1, t2, uid, uid).
-		WillReturnRows(sqlmock.NewRows([]string{"thread_id", "count"}).AddRow(t1, 3).AddRow(t2, 0))
-
-	mock.ExpectQuery(`(?s)SELECT tl\.thread_id, tl\.reaction_emoji, tl\.custom_emoji_id::text FROM thread_likes tl LEFT JOIN threads t ON tl\.thread_id = t\.id.*WHERE tl\.user_id = \$1 AND tl\.thread_id IN \(\$2,\$3\) AND \(COALESCE\(b\.visibility, 'public'\) != 'private'.*`).
-		WithArgs(uid, t1, t2, uid, uid).
-		WillReturnRows(sqlmock.NewRows([]string{"thread_id", "reaction_emoji", "custom_emoji_id"}).AddRow(t1, "❤️", nil))
-
-	c, w := testutil.NewRPCGETContext(map[string]string{
-		"thread_ids": t1 + "," + t2,
-		"user_uuid":  uid,
-	})
-	c.Set("claims", &auth.Claims{UserID: uid})
-	h.GetThreadLikesBatch(c)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
-}
-
-// ─── GetPostLikesBatch ───────────────────────────────────────────────────────
 
 func TestGetPostLikesBatch_Success(t *testing.T) {
 	h, mock := setupRPCHandler(t)

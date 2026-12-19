@@ -11,6 +11,7 @@ export interface Profile {
   bio_json?: unknown;
   bio_attachments?: unknown;
   flair?: string | null;
+  pronouns?: string | null;
   is_anonymous: boolean;
   /** Official notification account: no DMs, read-only thread. */
   is_service?: boolean;
@@ -33,6 +34,8 @@ export interface Profile {
   account_number?: number | null;
   is_online?: boolean;
   last_seen?: string | null;
+  /** Presence hidden by privacy (owner sees own dot; others get nothing). */
+  presence_hidden?: boolean;
   /** Raw API column name for the row returned by /profiles. */
   last_seen_at?: string | null;
   /** The owner blocked the viewer: the row is an identity-only shell and the

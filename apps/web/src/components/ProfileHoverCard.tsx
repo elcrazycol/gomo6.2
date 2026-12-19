@@ -4,25 +4,28 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/integrations/api/compat";
 import { CurrencyIcon } from "@/components/CurrencyIcon";
 import { UserAvatar } from "@/components/UserAvatar";
-import { format } from "date-fns";
-import { useDateLocale } from "@/i18n/dateLocale";
-import { safeDate } from "@/utils/safeDate";
 import { getProfileCustomization, parseCssToStyle } from "@/utils/profileCustomization";
 import { profileCacheInvalidateUserId } from "@/utils/profileCacheEvents";
-import { AdminBadge } from "./AdminBadge";
-import { NicknameEmoji } from "./NicknameEmoji";
+import { UserInlineBadges } from "./UserInlineBadges";
 import { processProfileBio } from "@/utils/profileBio";
-import { pluralRu } from "@/utils/pluralRu";
 import { storageUrl } from "@/utils/storage";
-import { OnlineStatus } from "./OnlineStatus";
 import { useUserRealtimeStatus } from "@/hooks/useRealtimeStatus";
 import { formatGemsLabel } from "@/utils/formatGemsLabel";
+import { profileUrl } from "@/utils/entityUrl";
+import { PresenceIndicator } from "@/components/profile/PresenceDot";
+import {
+  NICKNAME_CLICK_BEHAVIOR_EVENT,
+  getNicknameClickBehavior,
+  type NicknameClickBehavior,
+} from "@/lib/nicknameClickBehavior";
 
 interface ProfileHoverCardProps {
   userId: string;
   children: React.ReactNode;
   disabled?: boolean;
   showDrops?: boolean;
+  /** Inline trigger (e.g. @mention inside post text) — keeps the wrapper inline. */
+  inline?: boolean;
 }
 
 // Fetch profile data with caching
@@ -45,14 +48,14 @@ const fetchProfileData = async (userId: string) => {
   };
 };
 
-export const ProfileHoverCard = ({ userId, children, disabled = false, showDrops = false }: ProfileHoverCardProps) => {
-  const dateLocale = useDateLocale();
+export const ProfileHoverCard = ({ userId, children, disabled = false, showDrops = false, inline = false }: ProfileHoverCardProps) => {
   const [showCard, setShowCard] = useState(false);
-  // The card only makes sense with a mouse — on touch devices a tap must open
-  // the profile directly instead of popping up the preview.
+  // Mouse devices open the card on hover. Touch devices open it on the first
+  // tap of the linked username instead of navigating straight to the profile.
   const [canHover, setCanHover] = useState(true);
   const cardRef = useRef<HTMLDivElement>(null);
-  const wrapperRef = useRef<HTMLDivElement>(null);
+  const wrapperRef = useRef<HTMLElement>(null);
+  const [clickBehavior, setClickBehavior] = useState<NicknameClickBehavior>(getNicknameClickBehavior);
   const openTimeoutRef = useRef<ReturnType<typeof setTimeout>>();
   const closeTimeoutRef = useRef<ReturnType<typeof setTimeout>>();
   // Portal position (fixed to viewport) — the card renders into document.body so
@@ -111,7 +114,7 @@ export const ProfileHoverCard = ({ userId, children, disabled = false, showDrops
   });
 
   // Use shared hook for real-time status updates
-  useUserRealtimeStatus(userId);
+  const realtimeStatus = useUserRealtimeStatus(userId);
 
   // Position the card below the trigger, flipping above/left when it would
   // overflow the viewport. The first pass renders the card hidden to measure it.
@@ -173,6 +176,13 @@ export const ProfileHoverCard = ({ userId, children, disabled = false, showDrops
     };
   }, []);
 
+  // Settings → Внешний вид → «Клик по никнейму» is broadcast live.
+  useEffect(() => {
+    const sync = () => setClickBehavior(getNicknameClickBehavior());
+    window.addEventListener(NICKNAME_CLICK_BEHAVIOR_EVENT, sync);
+    return () => window.removeEventListener(NICKNAME_CLICK_BEHAVIOR_EVENT, sync);
+  }, []);
+
   // Only show the hover card on devices with a fine pointer (mouse).
   useEffect(() => {
     if (typeof window.matchMedia !== "function") return;
@@ -195,30 +205,110 @@ export const ProfileHoverCard = ({ userId, children, disabled = false, showDrops
     openTimeoutRef.current = setTimeout(() => setShowCard(true), 200);
   }, [canHover]);
 
-  const handleTriggerMouseLeave = useCallback(() => {
+  const handleTriggerMouseLeave = useCallback((event?: React.PointerEvent) => {
+    if (event && event.pointerType && event.pointerType !== "mouse") return;
+    if (!canHover) return;
     clearTimeout(openTimeoutRef.current);
     closeTimeoutRef.current = setTimeout(() => setShowCard(false), 100);
-  }, []);
+  }, [canHover]);
 
   const handleCardMouseEnter = useCallback(() => {
     clearTimeout(closeTimeoutRef.current);
   }, []);
 
   const handleCardMouseLeave = useCallback(() => {
+    if (!canHover) return;
     clearTimeout(openTimeoutRef.current);
     closeTimeoutRef.current = setTimeout(() => setShowCard(false), 100);
-  }, []);
+  }, [canHover]);
 
-  const childrenWithHover = cloneElement(children as React.ReactElement, disabled ? {} : {
-    onPointerEnter: handleTriggerMouseEnter,
-    onPointerLeave: handleTriggerMouseLeave,
+  // "profile" preference: the nickname link follows normally. "mini": the
+  // first tap opens the mini profile; tapping the same nickname again while
+  // it is already open (double-tap on touch) follows the link to the profile.
+  const handleTriggerClick = useCallback((event: React.MouseEvent) => {
+    if (disabled || clickBehavior === "profile") return false;
+    clearTimeout(openTimeoutRef.current);
+    clearTimeout(closeTimeoutRef.current);
+    if (showCard) {
+      setShowCard(false);
+      return false;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    setShowCard(true);
+    return true;
+  }, [disabled, clickBehavior, showCard]);
+
+  // Tap/click anywhere outside the trigger or the portaled card closes it
+  // (especially important on touch where there is no mouseleave).
+  useEffect(() => {
+    if (!showCard) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (wrapperRef.current?.contains(target)) return;
+      if (cardRef.current?.contains(target)) return;
+      setShowCard(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [showCard]);
+
+  const child = children as React.ReactElement<{
+    onPointerEnter?: React.PointerEventHandler;
+    onPointerLeave?: React.PointerEventHandler;
+    onClick?: React.MouseEventHandler;
+  }>;
+  const childProps = child.props;
+  const childrenWithHover = cloneElement(child, disabled ? {} : {
+    onPointerEnter: (event: React.PointerEvent) => {
+      childProps.onPointerEnter?.(event);
+      handleTriggerMouseEnter(event);
+    },
+    onPointerLeave: (event: React.PointerEvent) => {
+      childProps.onPointerLeave?.(event);
+      handleTriggerMouseLeave(event);
+    },
+    onClick: (event: React.MouseEvent) => {
+      if (handleTriggerClick(event)) return;
+      childProps.onClick?.(event);
+    },
   });
+  const openProfile = useCallback(() => {
+    const profileRecord = data?.profile as Record<string, unknown> | undefined;
+    const publicId =
+      typeof profileRecord?.public_id === "number" ? profileRecord.public_id : null;
+    const href = profileUrl({ id: userId, public_id: publicId });
+    if (!href) return;
+    setShowCard(false);
+    // The app-level listener (AppLayout) turns this into SPA navigation; the
+    // card lives in a portal and may be used outside a Router in tests.
+    window.dispatchEvent(new CustomEvent("navigate-to", { detail: href }));
+  }, [data, userId]);
+
+  const handleCardClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement | null;
+    // Keep nested interactive controls (e.g. the drops/wallet button) working.
+    if (target?.closest("a,button,input,select,textarea")) return;
+    event.stopPropagation();
+    openProfile();
+  };
+
+  const handleCardKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest("a,button,input,select,textarea")) return;
+    event.preventDefault();
+    openProfile();
+  };
+
+  const wrapperClass = inline ? "relative inline" : "relative block";
 
   if (disabled || !showCard || !data) {
     return (
-      <div className="relative">
+      <span ref={wrapperRef} className={wrapperClass}>
         {childrenWithHover}
-      </div>
+      </span>
     );
   }	const { profile, avatarUrl, customization, placeholders } = data;
   const p = profile as Record<string, unknown>;
@@ -234,7 +324,7 @@ export const ProfileHoverCard = ({ userId, children, disabled = false, showDrops
 	const usernameClassName = "font-semibold truncate text-foreground";
 
   return (
-    <div ref={wrapperRef} className="relative">
+    <span ref={wrapperRef} className={wrapperClass}>
       {childrenWithHover}
 
       {/* Hover Card — portaled to document.body, fixed to viewport, above all content */}
@@ -242,10 +332,16 @@ export const ProfileHoverCard = ({ userId, children, disabled = false, showDrops
         createPortal(
           <div
             ref={cardRef}
-            className={`fixed z-50 ${cardPos.visible ? "" : "invisible"}`}
+            data-testid="profile-hover-card"
+            role="link"
+            tabIndex={0}
+            aria-label="Открыть профиль"
+            className={`fixed z-50 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 ${cardPos.visible ? "" : "invisible"}`}
             style={{ top: cardPos.top, left: cardPos.left }}
             onMouseEnter={handleCardMouseEnter}
             onMouseLeave={handleCardMouseLeave}
+            onClick={handleCardClick}
+            onKeyDown={handleCardKeyDown}
           >
             <div className="bg-background/95 backdrop-blur-md border border-border rounded-lg shadow-lg min-w-[280px] max-w-[320px] overflow-hidden">
           {bgUrl && (
@@ -256,8 +352,21 @@ export const ProfileHoverCard = ({ userId, children, disabled = false, showDrops
           )}
           <div className="p-4">
           <div className="flex items-start gap-3">
-            {/* Avatar */}
-            <UserAvatar src={avatarUrl} userId={userId} alt="Avatar" className="w-12 h-12" />
+            {/* Avatar with the same presence dot as the full profile (colour only, no tooltip) */}
+            <span className="relative inline-flex shrink-0">
+              <UserAvatar src={avatarUrl} userId={userId} alt="Avatar" className="w-12 h-12" />
+              <PresenceIndicator
+                isOnline={realtimeStatus?.is_online ?? Boolean(p.is_online)}
+                lastSeen={
+                  realtimeStatus?.last_seen ??
+                  (p.last_seen as string | null | undefined) ??
+                  (p.last_seen_at as string | null | undefined) ??
+                  null
+                }
+                visible={!p.presence_hidden}
+                className="absolute -bottom-0.5 -right-0.5"
+              />
+            </span>
 
             {/* User Info */}
             <div className="flex-1 min-w-0">
@@ -265,21 +374,15 @@ export const ProfileHoverCard = ({ userId, children, disabled = false, showDrops
                 <span className={usernameClassName} style={usernameStyle}>
                   {(p.display_name as string)?.trim() || (p.username as string)}
                 </span>
-                {p.nickname_emoji_id && <NicknameEmoji emojiId={p.nickname_emoji_id as string} />}
-                <AdminBadge userId={userId} />
+                <UserInlineBadges
+                  userId={userId}
+                  emojiId={p.nickname_emoji_id as string | undefined}
+                  className="contents"
+                />
               </div>
               <div className="text-sm text-muted-foreground">
                 @{p.username as string}
               </div>
-              <div className="text-sm text-muted-foreground">
-                ID: {p.id ? String(p.id).slice(0, 8) : 'N/A'} {p.account_number ? `(${p.account_number})` : ''}
-              </div>
-              <OnlineStatus
-                userId={userId}
-                isOnline={p.is_online as boolean}
-                lastSeen={p.last_seen as string | null}
-                className="mt-1"
-              />
               {showDrops && dropsData && (
                 <button
                   type="button"
@@ -292,65 +395,15 @@ export const ProfileHoverCard = ({ userId, children, disabled = false, showDrops
                   <span>{dropsData.gems} {formatGemsLabel(dropsData.gems)}</span>
                 </button>
               )}
-              {(() => {
-                // Use custom placeholders if set, otherwise use default
-                if (placeholders?.use_custom && placeholders?.custom_placeholder) {
-                  return (
-                    <div className="text-xs text-muted-foreground/70 mt-1">
-                      {processProfileBio(placeholders.custom_placeholder as string)}
-                    </div>
-                  );
-                }
-
-                // Use preset placeholders if set
-                const placeholder1 = (placeholders?.placeholder_1 as string) || 'bio';
-                const placeholder2 = (placeholders?.placeholder_2 as string) || 'created_at';
-                const placeholder3 = (placeholders?.placeholder_3 as string) || 'post_count';
-
-                const renderPlaceholder = (value: string) => {
-                  switch (value) {
-                    case 'bio':
-                      return p.bio ? processProfileBio(p.bio as string) : null;
-                    case 'created_at':
-                      return p.created_at ? format(safeDate(p.created_at as string), "dd.MM.yyyy", { locale: dateLocale }) : null;
-                    case 'post_count': {
-                      // Unified «записи» = записи сабов + записи стены (ключ сохранён
-                      // для обратной совместимости с user_placeholders).
-                      const records = Number(p.thread_count || 0) + Number(p.wall_post_count || 0);
-                      return pluralRu(records, 'запись', 'записи', 'записей');
-                    }
-                    case 'comment_count':
-                      return p.comment_count != null ? pluralRu(Number(p.comment_count), 'комментарий', 'комментария', 'комментариев') : null;
-                    case 'thread_count':
-                      return p.thread_count != null ? `${p.thread_count} ${p.thread_count === 1 ? 'запись' : (p.thread_count as number) < 5 ? 'записи' : 'записей'}` : null;
-                    case 'account_number':
-                      return p.account_number ? `#${p.account_number}` : null;
-                    case 'id':
-                      return p.id ? String(p.id).slice(0, 8) : null;
-                    default:
-                      return null;
-                  }
-                };
-
-                const parts: React.ReactNode[] = [];
-                const values = [placeholder1, placeholder2, placeholder3];
-                
-                values.forEach((value, index) => {
-                  const rendered = renderPlaceholder(value);
-                  if (rendered) {
-                    if (parts.length > 0) {
-                      parts.push(<span key={`sep-${index}`}> | </span>);
-                    }
-                    parts.push(<span key={value}>{rendered}</span>);
-                  }
-                });
-
-                return parts.length > 0 ? (
-                  <div className="text-xs text-muted-foreground/70 mt-1 flex items-center gap-1 flex-wrap">
-                    {parts}
-                  </div>
-                ) : null;
-              })()}
+              {placeholders?.use_custom && placeholders?.custom_placeholder ? (
+                <div className="text-xs text-muted-foreground/70 mt-1">
+                  {processProfileBio(placeholders.custom_placeholder as string)}
+                </div>
+              ) : p.bio ? (
+                <div className="text-xs text-muted-foreground/70 mt-1">
+                  {processProfileBio(p.bio as string)}
+                </div>
+              ) : null}
             </div>
           </div>
           </div>
@@ -358,6 +411,6 @@ export const ProfileHoverCard = ({ userId, children, disabled = false, showDrops
           </div>,
           document.body,
         )}
-    </div>
+    </span>
   );
 };

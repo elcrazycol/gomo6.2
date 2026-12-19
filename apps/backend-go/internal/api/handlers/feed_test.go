@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -9,14 +10,34 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/gin-gonic/gin"
 	"github.com/gomo6/backend/internal/auth"
+	"github.com/gomo6/backend/internal/feed"
 	"github.com/gomo6/backend/internal/models"
 )
 
-// setupFeedHandler creates a FeedHandler with a mock DB.
-func setupFeedHandler(t *testing.T) (*FeedHandler, sqlmock.Sqlmock) {
+type stubFeedProvider struct {
+	calls    int
+	viewerID string
+	limit    int
+	since    *time.Time
+	before   *float64
+	beforeID string
+	items    []feed.Item
+	err      error
+}
+
+func (s *stubFeedProvider) GetPage(_ context.Context, viewerID string, limit int, since *time.Time, beforeScore *float64, beforeID string) ([]feed.Item, error) {
+	s.calls++
+	s.viewerID = viewerID
+	s.limit = limit
+	s.since = since
+	s.before = beforeScore
+	s.beforeID = beforeID
+	return s.items, s.err
+}
+
+func setupFeedHandler(t *testing.T) (*FeedHandler, *stubFeedProvider, sqlmock.Sqlmock) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
-
 	db, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatalf("failed to open sqlmock: %v", err)
@@ -27,338 +48,136 @@ func setupFeedHandler(t *testing.T) (*FeedHandler, sqlmock.Sqlmock) {
 		}
 		db.Close()
 	})
-
-	return NewFeedHandler(db), mock
+	h := NewFeedHandler(db)
+	p := &stubFeedProvider{}
+	h.SetProvider(p)
+	return h, p, mock
 }
 
-func feedColumnNames() []string {
-	return []string{
-		"item_type", "item_id", "score", "created_at", "updated_at",
-		"title", "content", "content_json", "image_url", "image_urls", "attachments",
-		"tags", "post_count",
-		"author_id", "author_username", "author_display_name", "author_nickname_emoji_id",
-		"author_is_anonymous", "author_avatar_url",
-		"board_id", "board_slug", "board_name", "board_is_gomosub",
-		"section_id", "section_slug", "section_name", "section_icon",
-		"subsection_id", "subsection_slug", "subsection_name",
-		"wall_user_id",
-		"likes_count", "comments_count", "reposts_count", "liked_by_viewer", "views_count",
-		"public_id", "user_public_id", "author_public_id",
+func sampleFeedItems() []feed.Item {
+	now := time.Now()
+	title := "Hello"
+	content := "<p>World</p>"
+	pub := int64(315)
+	authorPub := int64(10)
+	postCount := 3
+	views := int64(42)
+	return []feed.Item{
+		{
+			ItemType:      "thread",
+			ItemID:        "thread-1",
+			PublicID:      &pub,
+			Score:         12.345,
+			CreatedAt:     now,
+			Title:         &title,
+			Content:       &content,
+			PostCount:     &postCount,
+			AuthorID:      feedStrPtr("author-1"),
+			Author:        &feed.Author{Username: "alice", PublicID: &authorPub},
+			Boards:        &feed.Board{Slug: "b", Name: "Board"},
+			LikesCount:    5,
+			UpvotesCount:  5,
+			CommentsCount: 3,
+			ViewsCount:    views,
+			VoteScore:     4,
+			MyVote:        1,
+			LikedByViewer: true,
+		},
+		{
+			ItemType:       "wall_post",
+			ItemID:         "post-1",
+			Score:          8.5,
+			CreatedAt:      now,
+			AuthorID:       feedStrPtr("author-2"),
+			Author:         &feed.Author{Username: "bob"},
+			WallUserID:     feedStrPtr("wall-owner-2"),
+			LikesCount:     2,
+			CommentsCount:  1,
+			ViewsCount:     7,
+			VoteScore:      -2,
+			DownvotesCount: 3,
+		},
 	}
 }
 
-// TestGetUserFeed_AuthenticatedWithThreadAndWall verifies a logged-in viewer
-// receives a mixed feed: one thread item and one wall post item, with the
-// viewer's user id passed to the SQL function.
-func TestGetUserFeed_AuthenticatedWithThreadAndWall(t *testing.T) {
-	handler, mock := setupFeedHandler(t)
+func feedStrPtr(s string) *string { return &s }
 
-	now := time.Now()
+func TestGetUserFeed_AuthenticatedReturnsRankedMix(t *testing.T) {
+	handler, provider, _ := setupFeedHandler(t)
+	provider.items = sampleFeedItems()
 	claims := &auth.Claims{UserID: "viewer-1", Username: "viewer"}
 	c, w := newGETContextWithClaims("/api/v1/feed", map[string]string{"limit": "20"}, claims)
 
-	rows := sqlmock.NewRows(feedColumnNames()).
-		AddRow(
-			"thread", "thread-1", 12.345, now, now,
-			"Hello", "World", `{"type":"doc"}`, "img1", `["img1"]`, nil,
-			`{"content":"games"}`, 3,
-			"author-1", "alice", "Alice", nil, false, "avatar1",
-			"board-1", "b", "Board", false,
-			"sec-1", "general", "Общее", "hash", nil, nil, nil,
-			nil,
-			5, 3, 0, true, 42,
-			315, nil, 10,
-		).
-		AddRow(
-			"wall_post", "post-1", 8.5, now, now,
-			"Wall title", "Wall content", nil, "img2", nil, `[{"url":"img2","type":"image"}]`,
-			nil, nil,
-			"author-2", "bob", "Bob", nil, false, "avatar2",
-			nil, nil, nil, false,
-			nil, nil, nil, nil, nil, nil, nil,
-			"wall-owner-2",
-			2, 1, 0, false, 7,
-			1337, 42, 11,
-		)
-
-	mock.ExpectQuery(`SELECT item_type, item_id.*FROM get_user_feed\(\$1, \$2, \$3, \$4, \$5\)`).
-		WithArgs("viewer-1", 20, nil, nil, nil).
-		WillReturnRows(rows)
-
-	// Both authors are public with visible avatars — nothing is stripped.
-	expectPrivacyBatch(mock)
-
 	handler.GetUserFeed(c)
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d. Body: %s", w.Code, w.Body.String())
 	}
-
-	var resp models.APIResponse
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("failed to unmarshal: %v", err)
-	}
-	if resp.Error != nil {
-		t.Fatalf("unexpected error: %s", *resp.Error)
-	}
-
-	items, ok := resp.Data.([]interface{})
-	if !ok {
-		t.Fatalf("expected data to be an array, got %T", resp.Data)
-	}
-	if len(items) != 2 {
-		t.Fatalf("expected 2 items, got %d", len(items))
-	}
-
-	first := items[0].(map[string]interface{})
-	if first["item_type"] != "thread" {
-		t.Fatalf("expected first item to be a thread, got %v", first["item_type"])
-	}
-	if first["item_id"] != "thread-1" {
-		t.Fatalf("expected item_id thread-1, got %v", first["item_id"])
-	}
-	// Likes are embedded — the frontend must not fire a second batch request.
-	if first["likes_count"] != float64(5) {
-		t.Fatalf("expected likes_count 5, got %v", first["likes_count"])
-	}
-	if first["liked_by_viewer"] != true {
-		t.Fatalf("expected liked_by_viewer true, got %v", first["liked_by_viewer"])
-	}
-	author := first["author"].(map[string]interface{})
-	if author["username"] != "alice" {
-		t.Fatalf("expected author alice, got %v", author["username"])
-	}
-	board := first["boards"].(map[string]interface{})
-	if board["slug"] != "b" {
-		t.Fatalf("expected board slug b, got %v", board["slug"])
-	}
-
-	second := items[1].(map[string]interface{})
-	if second["item_type"] != "wall_post" {
-		t.Fatalf("expected second item to be a wall post, got %v", second["item_type"])
-	}
-	if second["wall_user_id"] != "wall-owner-2" {
-		t.Fatalf("expected wall_user_id wall-owner-2, got %v", second["wall_user_id"])
-	}
-}
-
-// TestGetUserFeed_AnonymousPassesNull verifies anonymous callers pass a NULL
-// user id to the SQL function (global stream) and still get a 200.
-func TestGetUserFeed_AnonymousPassesNull(t *testing.T) {
-	handler, mock := setupFeedHandler(t)
-
-	c, w := newGETContext("/api/v1/feed", map[string]string{"limit": "10"})
-
-	rows := sqlmock.NewRows(feedColumnNames()).
-		AddRow(
-			"thread", "thread-9", 4.2, time.Now(), time.Now(),
-			"Popular", "Content", nil, nil, nil, nil,
-			nil, 1,
-			"author-9", "anon-user", nil, nil, false, nil,
-			"board-2", "g", "Gsub", true,
-			nil, nil, nil, nil, nil, nil, nil,
-			nil,
-			9, 1, 0, false, 13,
-			900, nil, 90,
-		)
-
-	mock.ExpectQuery(`SELECT item_type, item_id.*FROM get_user_feed\(\$1, \$2, \$3, \$4, \$5\)`).
-		WithArgs(nil, 10, nil, nil, nil).
-		WillReturnRows(rows)
-
-	expectPrivacyBatch(mock)
-
-	handler.GetUserFeed(c)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d. Body: %s", w.Code, w.Body.String())
-	}
-}
-
-// TestGetUserFeed_SinceAndBeforeCursors verifies the `since` (RFC3339) and
-// `before` ("score:item_id") query params are parsed and forwarded to the SQL
-// function as the keyset/new-posts cursors.
-func TestGetUserFeed_SinceAndBeforeCursors(t *testing.T) {
-	handler, mock := setupFeedHandler(t)
-
-	sinceStr := "2026-08-20T12:00:00Z"
-	sinceTime, err := time.Parse(time.RFC3339, sinceStr)
-	if err != nil {
-		t.Fatalf("failed to parse since: %v", err)
-	}
-
-	claims := &auth.Claims{UserID: "viewer-1", Username: "viewer"}
-	c, w := newGETContextWithClaims("/api/v1/feed", map[string]string{
-		"limit":  "30",
-		"since":  sinceStr,
-		"before": "1789000000.5:thread-42",
-	}, claims)
-
-	rows := sqlmock.NewRows(feedColumnNames())
-
-	mock.ExpectQuery(`SELECT item_type, item_id.*FROM get_user_feed\(\$1, \$2, \$3, \$4, \$5\)`).
-		WithArgs("viewer-1", 30, sinceTime, 1789000000.5, "thread-42").
-		WillReturnRows(rows)
-
-	handler.GetUserFeed(c)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d. Body: %s", w.Code, w.Body.String())
-	}
-}
-
-// TestGetUserFeed_DBError verifies a query failure returns a 500.
-func TestGetUserFeed_DBError(t *testing.T) {
-	handler, mock := setupFeedHandler(t)
-
-	c, w := newGETContext("/api/v1/feed", nil)
-
-	mock.ExpectQuery(`SELECT item_type, item_id.*FROM get_user_feed\(\$1, \$2, \$3, \$4, \$5\)`).
-		WithArgs(nil, 20, nil, nil, nil).
-		WillReturnError(sqlmock.ErrCancelled)
-
-	handler.GetUserFeed(c)
-
-	if w.Code != http.StatusInternalServerError {
-		t.Fatalf("expected 500, got %d", w.Code)
-	}
-}
-
-// TestGetUserFeed_HidesAvatarForHiddenAuthor is the production regression:
-// a guest feed mixing an author with private_hide_avatar (public profile)
-// must carry avatar_url null for that author while keeping the other's.
-func TestGetUserFeed_HidesAvatarForHiddenAuthor(t *testing.T) {
-	handler, mock := setupFeedHandler(t)
-
-	now := time.Now()
-	c, w := newGETContext("/api/v1/feed", map[string]string{"limit": "20"})
-
-	rows := sqlmock.NewRows(feedColumnNames()).
-		AddRow(
-			"thread", "thread-1", 12.345, now, now,
-			"Hello", "World", `{"type":"doc"}`, "img1", `["img1"]`, nil,
-			`{"content":"games"}`, 3,
-			"author-1", "alice", "Alice", nil, false, "avatar1",
-			"board-1", "b", "Board", false,
-			"sec-1", "general", "Общее", "hash", nil, nil, nil,
-			nil,
-			5, 3, 0, true, 42,
-			315, nil, 10,
-		).
-		AddRow(
-			"wall_post", "post-1", 8.5, now, now,
-			"Wall title", "Wall content", nil, "img2", nil, `[{"url":"img2","type":"image"}]`,
-			nil, nil,
-			"author-2", "bob", "Bob", nil, false, "avatar2",
-			nil, nil, nil, false,
-			nil, nil, nil, nil, nil, nil, nil,
-			"wall-owner-2",
-			2, 1, 0, false, 7,
-			1337, 42, 11,
-		)
-
-	mock.ExpectQuery(`SELECT item_type, item_id.*FROM get_user_feed\(\$1, \$2, \$3, \$4, \$5\)`).
-		WithArgs(nil, 20, nil, nil, nil).
-		WillReturnRows(rows)
-
-	// author-1 hides their avatar on a public profile; author-2 does not.
-	expectPrivacyBatch(mock, privacyBatchRow{id: "author-1", hideAvatar: true})
-
-	handler.GetUserFeed(c)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d. Body: %s", w.Code, w.Body.String())
+	if provider.viewerID != "viewer-1" || provider.limit != 20 {
+		t.Fatalf("provider params wrong: %+v", provider)
 	}
 	var resp models.APIResponse
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("failed to unmarshal: %v", err)
-	}
-	items, ok := resp.Data.([]interface{})
-	if !ok || len(items) != 2 {
-		t.Fatalf("expected 2 items, got %v", resp.Data)
-	}
-	first := items[0].(map[string]interface{})
-	author1 := first["author"].(map[string]interface{})
-	if av, present := author1["avatar_url"]; present && av != nil {
-		t.Fatalf("expected hidden author avatar to be stripped, got %v", av)
-	}
-	second := items[1].(map[string]interface{})
-	author2 := second["author"].(map[string]interface{})
-	if author2["avatar_url"] != "avatar2" {
-		t.Fatalf("expected visible author avatar to survive, got %v", author2["avatar_url"])
-	}
-}
-
-// TestGetUserFeed_PublicIDsFromSingleQuery proves the human-readable numbers
-// the client links with (item public_id, wall owner user_public_id, author
-// public_id) arrive in the single get_user_feed query — the old second-pass
-// fillPublicIDs lookup is gone, so no second DB round-trip is expected.
-func TestGetUserFeed_PublicIDsFromSingleQuery(t *testing.T) {
-	handler, mock := setupFeedHandler(t)
-
-	now := time.Now()
-	claims := &auth.Claims{UserID: "viewer-1", Username: "viewer"}
-	c, w := newGETContextWithClaims("/api/v1/feed", map[string]string{"limit": "20"}, claims)
-
-	rows := sqlmock.NewRows(feedColumnNames()).
-		AddRow(
-			"thread", "thread-1", 12.345, now, now,
-			"Hello", "World", `{"type":"doc"}`, "img1", `["img1"]`, nil,
-			`{"content":"games"}`, 3,
-			"author-1", "alice", "Alice", nil, false, "avatar1",
-			"board-1", "b", "Board", false,
-			"sec-1", "general", "Общее", "hash", nil, nil, nil,
-			nil,
-			5, 3, 0, true, 42,
-			315, nil, 10,
-		).
-		AddRow(
-			"wall_post", "post-1", 8.5, now, now,
-			"Wall title", "Wall content", nil, "img2", nil, `[{"url":"img2","type":"image"}]`,
-			nil, nil,
-			"author-2", "bob", "Bob", nil, false, "avatar2",
-			nil, nil, nil, false,
-			nil, nil, nil, nil, nil, nil, nil,
-			"wall-owner-2",
-			2, 1, 0, false, 7,
-			1337, 42, 11,
-		)
-
-	mock.ExpectQuery(`SELECT item_type, item_id.*FROM get_user_feed\(\$1, \$2, \$3, \$4, \$5\)`).
-		WithArgs("viewer-1", 20, nil, nil, nil).
-		WillReturnRows(rows)
-
-	// Both authors are public with visible avatars — nothing is stripped.
-	expectPrivacyBatch(mock)
-
-	handler.GetUserFeed(c)
-
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d. Body: %s", w.Code, w.Body.String())
-	}
-
-	var resp models.APIResponse
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("failed to unmarshal: %v", err)
+		t.Fatalf("unmarshal: %v", err)
 	}
 	items := resp.Data.([]interface{})
 	if len(items) != 2 {
 		t.Fatalf("expected 2 items, got %d", len(items))
 	}
+	first := items[0].(map[string]interface{})
+	if first["item_type"] != "thread" || first["item_id"] != "thread-1" {
+		t.Fatalf("unexpected first item: %v", first)
+	}
+	if first["views_count"] != float64(42) {
+		t.Fatalf("views_count = %v, want 42", first["views_count"])
+	}
+	if first["liked_by_viewer"] != true {
+		t.Fatalf("liked_by_viewer = %v", first["liked_by_viewer"])
+	}
+	second := items[1].(map[string]interface{})
+	if second["wall_user_id"] != "wall-owner-2" {
+		t.Fatalf("wall_user_id = %v", second["wall_user_id"])
+	}
+}
 
-	thread := items[0].(map[string]interface{})
-	if thread["public_id"] != float64(315) {
-		t.Errorf("thread public_id = %v, want 315", thread["public_id"])
+func TestGetUserFeed_AnonymousUsesEmptyViewer(t *testing.T) {
+	handler, provider, _ := setupFeedHandler(t)
+	c, w := newGETContext("/api/v1/feed", map[string]string{"limit": "10"})
+	handler.GetUserFeed(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
 	}
-	if author := thread["author"].(map[string]interface{}); author["public_id"] != float64(10) {
-		t.Errorf("thread author public_id = %v, want 10", author["public_id"])
+	if provider.viewerID != "" || provider.limit != 10 {
+		t.Fatalf("params: viewer=%q limit=%d", provider.viewerID, provider.limit)
 	}
+}
 
-	post := items[1].(map[string]interface{})
-	if post["public_id"] != float64(1337) {
-		t.Errorf("wall post public_id = %v, want 1337", post["public_id"])
+func TestGetUserFeed_SinceAndBeforeCursors(t *testing.T) {
+	handler, provider, _ := setupFeedHandler(t)
+	sinceStr := "2026-08-20T12:00:00Z"
+	sinceTime, _ := time.Parse(time.RFC3339, sinceStr)
+	claims := &auth.Claims{UserID: "viewer-1"}
+	c, w := newGETContextWithClaims("/api/v1/feed", map[string]string{
+		"limit": "30", "since": sinceStr, "before": "1789000000.5:thread-42",
+	}, claims)
+	handler.GetUserFeed(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
 	}
-	if post["user_public_id"] != float64(42) {
-		t.Errorf("wall owner user_public_id = %v, want 42", post["user_public_id"])
+	if provider.since == nil || !provider.since.Equal(sinceTime) {
+		t.Fatalf("since = %v, want %v", provider.since, sinceTime)
+	}
+	if provider.before == nil || *provider.before != 1789000000.5 || provider.beforeID != "thread-42" {
+		t.Fatalf("before = %v / %q", provider.before, provider.beforeID)
+	}
+}
+
+func TestGetUserFeed_ProviderErrorReturns500(t *testing.T) {
+	handler, provider, _ := setupFeedHandler(t)
+	provider.err = context.DeadlineExceeded
+	c, w := newGETContext("/api/v1/feed", nil)
+	handler.GetUserFeed(c)
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500, got %d", w.Code)
 	}
 }

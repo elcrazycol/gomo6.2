@@ -122,6 +122,25 @@ func (n *AchievementNotifier) NotifyAwardGranted(userID, awardKey, actor, title 
 	})
 }
 
+// alreadyNotified guards against replaying the same milestone notification
+// when an old user_achievements row was missing/demoted before the engine was
+// made monotonic: the unlock itself is still allowed to self-heal, but the bell
+// must not show a second «Новая веха» for the same group+level.
+func (n *AchievementNotifier) alreadyNotified(userID, notifType, groupKey string, level int) bool {
+	if n == nil || n.db == nil || userID == "" || groupKey == "" {
+		return false
+	}
+	var exists bool
+	err := n.db.QueryRow(`
+SELECT EXISTS (
+  SELECT 1 FROM notifications
+  WHERE user_id = $1 AND type = $2
+    AND params->>'group_key' = $3
+    AND COALESCE(params->>'level', '') = $4
+)`, userID, notifType, groupKey, strconv.Itoa(level)).Scan(&exists)
+	return err == nil && exists
+}
+
 // NotifyMilestone writes a notification when a milestone level rises.
 // Profile badges get the rich WPD-style "badge_granted" card from @autoguy;
 // legacy quest milestones keep the compact "achievement_unlock" notification.
@@ -130,6 +149,9 @@ func (n *AchievementNotifier) NotifyMilestone(userID string, g *achievements.Gro
 		return
 	}
 	if g.ProfileBadge {
+		if n.alreadyNotified(userID, "badge_granted", g.Key, newLevel) {
+			return
+		}
 		_, _, imageURL, _ := n.badgeDetails(g.Key, newLevel)
 		_, _ = n.svc.CreateNotification(notifications.CreateParams{
 			RecipientID: userID,
@@ -148,10 +170,17 @@ func (n *AchievementNotifier) NotifyMilestone(userID string, g *achievements.Gro
 		})
 		return
 	}
+	if n.alreadyNotified(userID, "achievement_unlock", g.Key, newLevel) {
+		return
+	}
+	// Legacy quest milestones are system-assigned too: show them from the
+	// real AutoGuy account (avatar + profile link), never a bare trophy icon.
 	_, _ = n.svc.CreateNotification(notifications.CreateParams{
 		RecipientID: userID,
 		Type:        "achievement_unlock",
+		ActorID:     n.actorID(AutoBadgeUsername),
 		Params: &models.NotificationParams{
+			Actor:    AutoBadgeActor,
 			GroupKey: g.Key,
 			Level:    newLevel,
 		},

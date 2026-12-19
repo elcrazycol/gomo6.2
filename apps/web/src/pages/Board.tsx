@@ -13,7 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Drawer, DrawerContent, DrawerHandle, DrawerTitle } from "@/components/ui/drawer";
 import { toast } from "sonner";
-import { formatDistanceToNow } from "date-fns";
+import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
 import { useDateLocale } from "@/i18n/dateLocale";
 import { useTranslation } from "react-i18next";
 import { safeDate } from "@/utils/safeDate";
@@ -29,7 +29,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ThreadFeedSkeleton } from "@/components/skeletons/ContentSkeletons";
 import { renderPreviewContent } from "@/utils/emojiUtils.tsx";
 import { renderTags } from "@/components/ThreadCard";
-import { LikeButton } from "@/components/LikeButton";
+import { VoteButtons } from "@/components/VoteButtons";
 import { GomoThreadCard } from "@/components/GomoThreadCard";
 import { PostStream } from "@/components/post/PostCardChrome";
 import { Lightbox, type LightboxItem } from "@/components/Lightbox";
@@ -1011,7 +1011,7 @@ const Board = () => {
   };
 
   const rulesUpdatedLabel = board?.rules_updated_at
-    ? formatDistanceToNow(safeDate(board.rules_updated_at), { addSuffix: true, locale: dateLocale })
+    ? formatShortRelativeTime(safeDate(board.rules_updated_at))
     : null;
 
   const handleAcceptRules = async () => {
@@ -2033,10 +2033,7 @@ const Board = () => {
                           className="text-sm"
                         />
                         <span>
-                          {formatDistanceToNow(safeDate(thread.created_at), {
-                            locale: dateLocale,
-                            addSuffix: true,
-                          })}
+                          {formatShortRelativeTime(safeDate(thread.created_at))}
                         </span>
                       </div>
                       <div className="h-px bg-border/35" />
@@ -2094,11 +2091,10 @@ const Board = () => {
 
                       <div className="h-px bg-border/35 mt-1" />
                       <div className="pt-2 flex items-center justify-between text-sm text-muted-foreground">
-                        <LikeButton
-                          postId={thread.id}
+                        <VoteButtons
+                          targetId={thread.id}
+                          kind="thread"
                           currentUserId={user?.id ?? null}
-                          postAuthorId={thread.user_id}
-                          isThread={true}
                         />
                         <Button
                           size="sm"
@@ -2143,10 +2139,7 @@ const Board = () => {
                           className="text-sm"
                         />
                         <span className="text-xs text-muted-foreground">
-                          {formatDistanceToNow(safeDate(thread.created_at), {
-                            locale: dateLocale,
-                            addSuffix: true,
-                          })}
+                          {formatShortRelativeTime(safeDate(thread.created_at))}
                         </span>
                       </div>
 
@@ -2237,10 +2230,7 @@ const Board = () => {
 
                         <div className="flex items-center gap-2 mb-2">
                           <span className="text-sm text-muted-foreground">
-                            {formatDistanceToNow(safeDate(thread.created_at), {
-                              locale: dateLocale,
-                              addSuffix: true,
-                            })}
+                            {formatShortRelativeTime(safeDate(thread.created_at))}
                           </span>
                           <div className="flex-1">
                             {renderTags(thread.tags as Record<string, string>, 'inline')}

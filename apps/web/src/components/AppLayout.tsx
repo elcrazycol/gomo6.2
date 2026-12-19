@@ -38,7 +38,6 @@ import { useProfileRealtimeInvalidation } from "@/hooks/useProfileRealtimeInvali
 import { getHeaderBehavior, HEADER_BEHAVIOR_EVENT, type HeaderBehavior } from "@/lib/headerBehavior";
 import { getNavigationStyle, NAVIGATION_STYLE_EVENT, type NavigationStyle } from "@/lib/navigationStyle";
 import { useFavoritesStore } from "@/stores/favoritesStore";
-import { useSidebarTabsStore } from "@/stores/sidebarTabsStore";
 
 interface AppLayoutProps {
   children: React.ReactNode;
@@ -1108,10 +1107,8 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
   useEffect(() => {
     if (user?.id) {
       void useFavoritesStore.getState().load();
-      void useSidebarTabsStore.getState().load();
     } else {
       useFavoritesStore.getState().reset();
-      useSidebarTabsStore.getState().reset();
     }
   }, [user?.id]);
 

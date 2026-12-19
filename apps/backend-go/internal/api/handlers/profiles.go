@@ -3,6 +3,7 @@ package handlers
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -161,7 +162,8 @@ func (h *ProfilesHandler) GetProfiles(c *gin.Context) {
 		       COALESCE(pc.background_url, '') AS background_url,
 		       COALESCE(pc.background_variant, 'banner') AS background_variant,
 		       COALESCE(pc.theme_enabled, false) AS theme_enabled,
-		       COALESCE(pc.theme_tokens, '{}') AS theme_tokens
+		       COALESCE(pc.theme_tokens, '{}') AS theme_tokens,
+		       u.pronouns
 		FROM users u
 		LEFT JOIN profile_customization pc ON pc.user_id = u.id
 	`
@@ -307,6 +309,7 @@ func (h *ProfilesHandler) GetProfiles(c *gin.Context) {
 			&profile.BackgroundVariant,
 			&profile.ThemeEnabled,
 			&themeTokensJSON,
+			&profile.Pronouns,
 		)
 		if err != nil {
 			httpx.ServerError(c, "handler error", err)
@@ -412,7 +415,8 @@ func (h *ProfilesHandler) GetProfile(c *gin.Context) {
 	       COALESCE(pc.background_url, '') AS background_url,
 	       COALESCE(pc.background_variant, 'banner') AS background_variant,
 	       COALESCE(pc.theme_enabled, false) AS theme_enabled,
-	       COALESCE(pc.theme_tokens, '{}') AS theme_tokens
+	       COALESCE(pc.theme_tokens, '{}') AS theme_tokens,
+	       u.pronouns
 		FROM users u
 		LEFT JOIN profile_customization pc ON pc.user_id = u.id
 		WHERE u.` + param.Column + ` = $1
@@ -433,6 +437,7 @@ func (h *ProfilesHandler) GetProfile(c *gin.Context) {
 		&profile.BackgroundVariant,
 		&profile.ThemeEnabled,
 		&themeTokensJSON,
+		&profile.Pronouns,
 	)
 
 	if err != nil {
@@ -555,6 +560,7 @@ func (h *ProfilesHandler) UpdateProfile(c *gin.Context) {
 		NicknameEmojiID *string          `json:"nickname_emoji_id"`
 		Username        *string          `json:"username"`
 		IsAnonymous     *bool            `json:"is_anonymous"`
+		Pronouns        *string          `json:"pronouns"`
 	}
 
 	if err := c.ShouldBindJSON(&updates); err != nil {
@@ -728,6 +734,29 @@ func (h *ProfilesHandler) UpdateProfile(c *gin.Context) {
 		argIndex++
 	}
 
+	if updates.Pronouns != nil {
+		normalized, err := profilepkg.NormalizePronouns(*updates.Pronouns)
+		if err != nil {
+			code := models.ErrPronounsFormat
+			if errors.Is(err, profilepkg.ErrPronounsTooLong) {
+				code = models.ErrPronounsTooLong
+			}
+			c.JSON(http.StatusBadRequest, models.ErrorResponseWithCode(
+				code,
+				err.Error(),
+				map[string]interface{}{"max": profilepkg.MaxPronounsLength},
+			))
+			return
+		}
+		if normalized == "" {
+			query += ", pronouns = NULL"
+		} else {
+			query += ", pronouns = $" + strconv.Itoa(argIndex)
+			args = append(args, normalized)
+			argIndex++
+		}
+	}
+
 	query += " WHERE id = $" + strconv.Itoa(argIndex)
 	args = append(args, id)
 
@@ -798,6 +827,7 @@ func anonymizeUser(p *models.User) {
 	p.BioJSON = nil
 	p.BioAttachments = nil
 	p.Flair = nil
+	p.Pronouns = nil
 	p.PublicID = nil
 	p.CreatedAt = time.Time{}
 	p.Garma = nil
@@ -811,6 +841,7 @@ func anonymizeUser(p *models.User) {
 	p.ViewsReceivedCount = nil
 	p.IsOnline = false
 	p.LastSeen = nil
+	p.PresenceHidden = true
 	p.IsAnonymous = true
 }
 
@@ -844,6 +875,7 @@ func applyProfileVisibility(p *models.User, vis privacy.ProfileVisibility, viewe
 	}
 	if !vis.AllowsFor(cfg.FlairVisibility, viewerID, p.ID) {
 		p.Flair = nil
+		p.Pronouns = nil
 	}
 	if !vis.AllowsFor(cfg.CountersVisibility, viewerID, p.ID) {
 		p.Garma = nil
@@ -862,10 +894,14 @@ func applyProfileVisibility(p *models.User, vis privacy.ProfileVisibility, viewe
 	if !vis.AllowsFor(cfg.PublicIDVisibility, viewerID, p.ID) {
 		p.PublicID = nil
 	}
-	if !vis.AllowsFor(cfg.OnlineVisibility, viewerID, p.ID) {
+	onlineAllowed := vis.AllowsFor(cfg.OnlineVisibility, viewerID, p.ID)
+	if !onlineAllowed {
 		p.IsOnline = false
+		p.PresenceHidden = true
 	}
-	if !vis.AllowsFor(cfg.LastSeenVisibility, viewerID, p.ID) {
+	// Hiding the online status also withholds last_seen from that viewer, so
+	// the offline timestamp cannot be pulled out as a side channel.
+	if !onlineAllowed || !vis.AllowsFor(cfg.LastSeenVisibility, viewerID, p.ID) {
 		p.LastSeen = nil
 	}
 

@@ -11,8 +11,8 @@ vi.mock("@/contexts/EmojiDataContext", () => ({
   EmojiDataProvider: ({ children }: { children: unknown }) => children,
 }));
 
-vi.mock("@/components/EmojiPicker", () => ({
-  EmojiPicker: ({ children }: { children: unknown }) => children,
+vi.mock("@/components/emoji/EmojiPanel", () => ({
+  EmojiPanel: ({ children }: { children: unknown }) => children,
 }));
 
 vi.mock("@/utils/mediaUpload", async (importOriginal) => {

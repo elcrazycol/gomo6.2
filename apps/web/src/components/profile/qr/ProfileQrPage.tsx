@@ -23,7 +23,7 @@ import {
 
 // The picker carries the whole emoji catalogue; it must never ride along in the
 // profile bundle. Loaded the first time the smile button is used.
-const EmojiPicker = lazy(() => import("@/components/EmojiPicker").then((m) => ({ default: m.EmojiPicker })));
+const EmojiPanel = lazy(() => import("@/components/emoji/EmojiPanel").then((m) => ({ default: m.EmojiPanel })));
 
 export interface ProfileQrPageProps {
   profile: QrProfileLike;
@@ -347,8 +347,9 @@ export function ProfileQrPage({ profile, design, canEdit, onDesignChange, onClos
             </button>
 
             <Suspense fallback={<span className={PILL_BUTTON}><Smile className="h-5 w-5" /></span>}>
-              <EmojiPicker
+              <EmojiPanel
                 closeOnSelect
+                title={t("profile.qrEmoji")}
                 triggerRef={emojiTriggerRef}
                 triggerClassName="inline-flex"
                 triggerAriaLabel={t("profile.qrEmoji")}
@@ -369,7 +370,7 @@ export function ProfileQrPage({ profile, design, canEdit, onDesignChange, onClos
                     <Smile className="h-5 w-5" />
                   )}
                 </button>
-              </EmojiPicker>
+              </EmojiPanel>
             </Suspense>
 
             {design.emojiId && (
