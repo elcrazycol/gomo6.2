@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.50.0](https://github.com/elcrazycol/gomo6.2/compare/v2.49.0...v2.50.0) (2026-12-19)
+
+
+### Features
+
+* **votes:** голоса, редизайн комментариев, единая статистика и уведомления ([#628](https://github.com/elcrazycol/gomo6.2/issues/628)) ([dacec1d](https://github.com/elcrazycol/gomo6.2/commit/dacec1d979a715cb813b96387df1c94bc31643cf))
+
 ## [2.49.0](https://github.com/elcrazycol/gomo6.2/compare/v2.48.0...v2.49.0) (2026-12-17)
 
 
