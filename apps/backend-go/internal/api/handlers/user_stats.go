@@ -387,9 +387,10 @@ func (h *ProfilesHandler) applyStatsMetricVisibility(resp *userStatsResponse, me
 	for _, entry := range resp.GarmaBreakdown {
 		if key, ok := metricFor[entry.Key]; ok {
 			visible := on(key)
-			if key == "comments" {
+			switch key {
+			case "comments":
 				visible = commentsOn
-			} else if key == "likes" {
+			case "likes":
 				visible = likesOn
 			}
 			if !visible {
@@ -408,9 +409,10 @@ func (h *ProfilesHandler) applyStatsMetricVisibility(resp *userStatsResponse, me
 		visible := true
 		if known {
 			visible = on(key)
-			if key == "comments" {
+			switch key {
+			case "comments":
 				visible = commentsOn
-			} else if key == "likes" {
+			case "likes":
 				visible = likesOn
 			}
 		}

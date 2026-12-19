@@ -171,11 +171,12 @@ func (s *Service) loadViewerProfile(ctx context.Context, viewerID string, now ti
 			if rows.Scan(&authorID, &value, &at, &threadID) != nil {
 				continue
 			}
-			if value == 1 {
+			switch value {
+			case 1:
 				w := decay(1.5, at, now, 30*24)
 				addAuthor(authorID, 1.5, at, 30*24)
 				threadInterest[threadID] += w
-			} else if value == -1 {
+			case -1:
 				addAuthor(authorID, -3.0, at, 14*24)
 			}
 		}
@@ -194,9 +195,10 @@ func (s *Service) loadViewerProfile(ctx context.Context, viewerID string, now ti
 			if rows.Scan(&authorID, &value, &at) != nil {
 				continue
 			}
-			if value == 1 {
+			switch value {
+			case 1:
 				addAuthor(authorID, 1.5, at, 30*24)
-			} else if value == -1 {
+			case -1:
 				addAuthor(authorID, -3.0, at, 14*24)
 			}
 		}
