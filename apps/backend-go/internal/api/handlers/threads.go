@@ -3,12 +3,14 @@ package handlers
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gomo6/backend/internal/httpx"
+	"github.com/gomo6/backend/internal/mediaurl"
 	"github.com/gomo6/backend/internal/privacy"
 
 	"github.com/gin-gonic/gin"
@@ -833,8 +835,13 @@ func (h *ThreadsHandler) UpdateThread(c *gin.Context) {
 	}
 	userClaims := claims.(*auth.Claims)
 
-	var ownerID sql.NullString
-	err = h.db.QueryRow(`SELECT user_id FROM threads WHERE id = $1`, id.String()).Scan(&ownerID)
+	var ownerID, boardID, imageURL sql.NullString
+	var title, content string
+	var contentJSON, imageURLsRaw, attachmentsRaw []byte
+	err = h.db.QueryRow(`
+		SELECT user_id, title, content, content_json, image_url, image_urls, attachments, board_id
+		FROM threads WHERE id = $1
+	`, id.String()).Scan(&ownerID, &title, &content, &contentJSON, &imageURL, &imageURLsRaw, &attachmentsRaw, &boardID)
 	if err == sql.ErrNoRows {
 		c.JSON(http.StatusNotFound, models.ErrorResponse("Thread not found"))
 		return
@@ -849,41 +856,178 @@ func (h *ThreadsHandler) UpdateThread(c *gin.Context) {
 	}
 
 	var req struct {
-		Content     string           `json:"content"`
-		ContentJSON *json.RawMessage `json:"content_json"`
+		Title       *string         `json:"title"`
+		Content     *string         `json:"content"`
+		ContentJSON json.RawMessage `json:"content_json"`
+		ImageURLs   json.RawMessage `json:"image_urls"`
+		Attachments json.RawMessage `json:"attachments"`
+		Tags        json.RawMessage `json:"tags"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
 		return
 	}
 
-	var cj interface{}
-	if req.ContentJSON != nil && len(*req.ContentJSON) > 0 {
-		cj = []byte(*req.ContentJSON)
+	if req.Title != nil {
+		title = strings.TrimSpace(*req.Title)
+	}
+	if req.Content != nil {
+		content = strings.TrimSpace(*req.Content)
 	}
 
+	// content_json: omitted keeps the stored document; explicit null clears it.
+	if len(req.ContentJSON) > 0 {
+		if string(req.ContentJSON) == "null" {
+			contentJSON = nil
+		} else {
+			contentJSON = []byte(req.ContentJSON)
+		}
+	}
+
+	var imageURLs models.JSONB
+	if len(imageURLsRaw) > 0 {
+		_ = json.Unmarshal(imageURLsRaw, &imageURLs)
+	}
+
+	var attachments models.JSONB
+	if len(attachmentsRaw) > 0 {
+		_ = json.Unmarshal(attachmentsRaw, &attachments)
+	}
+
+	if len(req.ImageURLs) > 0 {
+		var urls []string
+		if string(req.ImageURLs) != "null" {
+			if err := json.Unmarshal(req.ImageURLs, &urls); err != nil {
+				c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid image_urls"))
+				return
+			}
+		}
+		if err := mediaurl.ValidateStrings(urls...); err != nil {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
+			return
+		}
+		imageURLs = make(models.JSONB, 0, len(urls))
+		for _, u := range urls {
+			imageURLs = append(imageURLs, u)
+		}
+		if len(urls) > 0 {
+			imageURL = sql.NullString{String: urls[0], Valid: true}
+		} else {
+			imageURL = sql.NullString{}
+		}
+	}
+
+	if len(req.Attachments) > 0 {
+		var parsed models.JSONB
+		if string(req.Attachments) != "null" {
+			if err := json.Unmarshal(req.Attachments, &parsed); err != nil {
+				c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid attachments"))
+				return
+			}
+		}
+		if err := mediaurl.ValidateAttachments([]interface{}(parsed)); err != nil {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
+			return
+		}
+		attachments = parsed
+	}
+
+	hasMedia := len(imageURLs) > 0 || len(attachments) > 0
+	if content == "" && !hasMedia {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("content (or media) is required"))
+		return
+	}
+	if title == "" && !hasMedia {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("title is required (or attach media)"))
+		return
+	}
+
+	var cj interface{}
+	if len(contentJSON) > 0 {
+		cj = []byte(contentJSON)
+	}
+	var imageURLArg interface{}
+	if imageURL.Valid {
+		imageURLArg = imageURL.String
+	}
+	var imageURLsArg interface{}
+	if len(imageURLs) > 0 {
+		imageURLsArg = imageURLs
+	}
+	var attachmentsArg interface{}
+	if len(attachments) > 0 {
+		attachmentsArg = attachments
+	}
+
+	tx, err := h.db.BeginTx(c.Request.Context(), nil)
+	if err != nil {
+		httpx.ServerError(c, "handler error", err)
+		return
+	}
+	defer tx.Rollback()
+
 	q := `
-		UPDATE threads SET content = $1, content_json = $2, updated_at = NOW()
-		WHERE id = $3
+		UPDATE threads SET title = $1, content = $2, content_json = $3,
+		       image_url = $4, image_urls = $5, attachments = $6, updated_at = NOW()
+		WHERE id = $7
 		RETURNING id, board_id, user_id, title, content, content_json, image_url, image_urls, post_count, server_domain, created_at, updated_at, is_remote
 	`
 	var thread models.Thread
 	var retJSON []byte
-	err = h.db.QueryRow(q, req.Content, cj, id.String()).Scan(
-		&thread.ID, &thread.BoardID, &thread.UserID, &thread.Title, &thread.Content, &retJSON,
+	var retBoardID sql.NullString
+	err = tx.QueryRow(q, title, content, cj, imageURLArg, imageURLsArg, attachmentsArg, id.String()).Scan(
+		&thread.ID, &retBoardID, &thread.UserID, &thread.Title, &thread.Content, &retJSON,
 		&thread.ImageURL, &thread.ImageURLs, &thread.PostCount, &thread.ServerDomain,
 		&thread.CreatedAt, &thread.UpdatedAt, &thread.IsRemote,
 	)
+	if err != nil {
+		httpx.ServerError(c, "handler error", err)
+		return
+	}
+	if retBoardID.Valid {
+		thread.BoardID = retBoardID.String
+	}
 	if len(retJSON) > 0 {
 		thread.ContentJSON = json.RawMessage(retJSON)
 	}
-	if err != nil {
+
+	if len(req.Tags) > 0 {
+		var rawTags []string
+		if string(req.Tags) != "null" {
+			if err := json.Unmarshal(req.Tags, &rawTags); err != nil {
+				c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid tags"))
+				return
+			}
+		}
+		if _, err := tx.Exec(`DELETE FROM thread_tags WHERE thread_id = $1`, thread.ID); err != nil {
+			httpx.ServerError(c, "handler error", err)
+			return
+		}
+		if _, err := tagging.AttachTx(tx, thread.ID, userClaims.UserID, rawTags); err != nil {
+			httpx.ServerError(c, "handler error", err)
+			return
+		}
+		if err := tagging.RefreshSingleThreadCache(tx, thread.ID); err != nil {
+			httpx.ServerError(c, "handler error", err)
+			return
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
 		httpx.ServerError(c, "handler error", err)
 		return
 	}
 
 	if h.redis != nil {
-		cache.InvalidateCacheForThread(h.redis, thread.ID)
+		if boardID.Valid && boardID.String != "" {
+			cache.InvalidateCacheForThreadInBoard(h.redis, thread.ID, boardID.String)
+		} else {
+			cache.InvalidateCacheForThread(h.redis, thread.ID)
+		}
+		cache.InvalidateCacheForFeed(h.redis)
+		if ownerID.Valid && ownerID.String != "" {
+			cache.InvalidateByPattern(h.redis, fmt.Sprintf("data:/api/v1/threads*user_id=eq.%s*", ownerID.String))
+		}
 	}
 
 	// Title/content changed — refresh the search document.
