@@ -634,7 +634,7 @@ const en: LocaleResources = {
   presence: {
     online: "Online",
     offline: "Offline",
-    lastSeen: "Last seen {{time}}",
+    lastSeen: "{{time}}",
   },
   notifTypes: {
     pushTitle: "Push notifications",

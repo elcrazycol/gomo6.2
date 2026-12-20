@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, params?: Record<string, string>) =>
-      key === "presence.lastSeen" ? `Был(а) в сети ${params?.time}` : key,
+      key === "presence.lastSeen" ? `${params?.time}` : key,
     i18n: { language: "ru" },
   }),
 }));
@@ -43,7 +43,7 @@ describe("PresenceDot", () => {
     const lastSeen = new Date(Date.now() - 5 * 60 * 1000).toISOString();
     render(<PresenceDot isOnline={false} lastSeen={lastSeen} />);
     const dot = screen.getByTestId("presence-dot");
-    expect(dot).toHaveAttribute("aria-label", expect.stringContaining("Был(а) в сети"));
+    expect(dot).toHaveAttribute("aria-label", expect.stringMatching(/\d+ мин назад|сейчас/));
 
     fireEvent.pointerEnter(dot, { pointerType: "mouse" });
     expect(dot).toHaveAttribute("aria-expanded", "true");

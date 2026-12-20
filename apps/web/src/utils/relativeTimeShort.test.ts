@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { formatShortRelativeTime } from "./relativeTimeShort";
+import { formatRelativeAgo, formatShortRelativeTime } from "./relativeTimeShort";
 
 const NOW = new Date("2026-09-26T12:00:00Z");
 
@@ -59,5 +59,29 @@ describe("formatShortRelativeTime", () => {
 
   it("returns an empty string for an unparseable date", () => {
     expect(formatShortRelativeTime("not a date", "ru")).toBe("");
+  });
+});
+
+describe("formatRelativeAgo", () => {
+  it("returns time + unit + 'назад' in Russian", () => {
+    expect(formatRelativeAgo(ago(30 * SECOND), "ru")).toBe("сейчас");
+    expect(formatRelativeAgo(ago(5 * MINUTE), "ru")).toBe("5 мин назад");
+    expect(formatRelativeAgo(ago(HOUR), "ru")).toBe("1 ч назад");
+    expect(formatRelativeAgo(ago(2 * DAY), "ru")).toBe("2 дн назад");
+    expect(formatRelativeAgo(ago(10 * DAY), "ru")).toBe("1 нед назад");
+    expect(formatRelativeAgo(ago(MONTH), "ru")).toBe("1 мес назад");
+    expect(formatRelativeAgo(ago(2 * YEAR), "ru")).toBe("2 г назад");
+  });
+
+  it("returns English words for English", () => {
+    expect(formatRelativeAgo(ago(30 * SECOND), "en")).toBe("now");
+    expect(formatRelativeAgo(ago(5 * MINUTE), "en")).toBe("5 min ago");
+    expect(formatRelativeAgo(ago(2 * DAY), "en")).toBe("2 day ago");
+    expect(formatRelativeAgo(ago(MONTH), "en")).toBe("1 mo ago");
+  });
+
+  it("falls back to Russian and handles invalid dates", () => {
+    expect(formatRelativeAgo(ago(5 * MINUTE))).toBe("5 мин назад");
+    expect(formatRelativeAgo("not a date", "ru")).toBe("");
   });
 });
