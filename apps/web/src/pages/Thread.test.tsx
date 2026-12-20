@@ -97,13 +97,26 @@ vi.mock("@/components/ui/dropdown-menu", async (importOriginal) => {
     ),
   };
 });
-vi.mock("@/components/GomoRichEditor", () => ({
-  GomoRichEditor: ({ legacyContent, onChange }: any) => (
-    <textarea
-      data-testid="thread-edit-input"
-      defaultValue={legacyContent || ""}
-      onChange={(e) => onChange?.({ json: null, text: e.target.value })}
-    />
+vi.mock("@/components/EditThreadComposer", () => ({
+  EditThreadComposer: ({ initialTitle, onSubmit, onClose }: any) => (
+    <div data-testid="edit-thread-composer" data-title={initialTitle}>
+      <button
+        type="button"
+        onClick={async () => {
+          const ok = await onSubmit({
+            title: "Edited title",
+            json: { type: "doc", content: [] },
+            text: "Edited body #meme",
+            attachments: [],
+            cover: null,
+            tags: ["meme"],
+          });
+          if (ok) onClose();
+        }}
+      >
+        Submit edit
+      </button>
+    </div>
   ),
 }));
 const mockWallAttachments = vi.fn();
@@ -339,6 +352,44 @@ describe("Thread", () => {
     });
     // The edit handler lives behind PostActionsMenu (mocked) — the card itself renders.
     expect(screen.getByText("Test Thread")).toBeInTheDocument();
+  });
+
+  it("opens the full editor and saves title, body, media and tags", async () => {
+    useThread.mockReturnValue({
+      data: mockThread({ user_id: "user-1", title: "Old title" }),
+      isLoading: false,
+    } as any);
+    useThreadSubscription.mockReturnValue({ data: false } as any);
+    mockFetch.mockImplementation((url: string, init?: RequestInit) => {
+      if (String(url).startsWith("/api/v1/threads/thread-1") && init?.method === "PUT") {
+        return Promise.resolve({ ok: true, json: async () => ({ data: {} }) });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ data: [] }) });
+    });
+
+    renderWithProviders(<ThreadComponent />);
+    const editItem = await screen.findByRole("button", { name: "Изменить запись" });
+    await clickAndSettle(editItem);
+
+    const composer = await screen.findByTestId("edit-thread-composer");
+    expect(composer).toHaveAttribute("data-title", "Old title");
+    await clickAndSettle(screen.getByRole("button", { name: "Submit edit" }));
+
+    const putCall = mockFetch.mock.calls.find(
+      ([url, init]) => String(url).startsWith("/api/v1/threads/thread-1") && (init as RequestInit)?.method === "PUT",
+    );
+    expect(putCall).toBeTruthy();
+    const body = JSON.parse(String((putCall![1] as RequestInit).body));
+    expect(body).toMatchObject({
+      title: "Edited title",
+      content: "Edited body #meme",
+      content_json: { type: "doc", content: [] },
+      image_urls: [],
+      attachments: null,
+      tags: ["meme"],
+    });
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Пост изменен"));
+    await waitFor(() => expect(screen.queryByTestId("edit-thread-composer")).not.toBeInTheDocument());
   });
 
   // ─── «Закрепить в профиле» (issue #518) ────────────────────────────────────
