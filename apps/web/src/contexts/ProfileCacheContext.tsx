@@ -10,6 +10,7 @@ interface ProfileData {
   /** Canonical user id (uuid) the row was resolved to. */
   id?: string;
   username: string;
+  displayName?: string | null;
   customization: unknown;
   isAdmin: boolean;
   avatarUrl?: string;
@@ -36,6 +37,7 @@ const EMPTY_PROFILE: ProfileData = {
 const toProfileData = (summary: ProfileSummary): ProfileData => ({
   id: summary.id,
   username: summary.username ?? '',
+  displayName: summary.display_name ?? null,
   customization: summary.customization ?? null,
   isAdmin: Boolean(summary.is_admin),
   avatarUrl: summary.avatar_url || undefined,

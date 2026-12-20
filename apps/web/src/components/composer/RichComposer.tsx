@@ -32,7 +32,7 @@ import { toast } from "sonner";
 import { EmojiPanel, type EmojiKeyboardTransitionInfo } from "@/components/emoji/EmojiPanel";
 import { GomoRichEditor, Toolbar, type GomoRichEditorHandle } from "@/components/GomoRichEditor";
 import { PublishButton } from "@/components/PublishButton";
-import { getPublishButtonStyle } from "@/lib/publishButtonStyle";
+import { usePublishButtonStyle } from "@/lib/publishButtonStyle";
 import { Lightbox, type LightboxItem } from "@/components/Lightbox";
 import { Expand, Loader2, Minimize2, Paperclip, Smile, X } from "lucide-react";
 
@@ -833,7 +833,7 @@ export const RichComposer = ({
   }, [closing, finishClose, isDesktop, reduceMotion, sheetY]);
   const [isDragging, setIsDragging] = useState(false);
   const [lightbox, setLightbox] = useState<{ items: LightboxItem[]; index: number; startInEditMode: boolean } | null>(null);
-  const [publishButtonStyle] = useState(getPublishButtonStyle);
+  const publishButtonStyle = usePublishButtonStyle();
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState("");
   const [linkLoading, setLinkLoading] = useState(false);

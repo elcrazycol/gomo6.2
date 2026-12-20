@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
-import { Loader2, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PublishButton } from "@/components/PublishButton";
+import { usePublishButtonStyle } from "@/lib/publishButtonStyle";
 
 interface CommentComposerProps {
   placeholder?: string;
@@ -28,6 +29,7 @@ export const CommentComposer = ({
 }: CommentComposerProps) => {
   const [text, setText] = useState(initialText);
   const [busy, setBusy] = useState(false);
+  const publishButtonStyle = usePublishButtonStyle();
 
   const submit = async () => {
     const value = text.trim();
@@ -65,15 +67,13 @@ export const CommentComposer = ({
             Отмена
           </Button>
         )}
-        <Button
-          type="button"
-          size="sm"
-          onClick={() => void submit()}
+        <PublishButton
+          style={publishButtonStyle}
+          creating={busy}
           disabled={busy || !text.trim()}
-        >
-          {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-          {submitLabel}
-        </Button>
+          onClick={() => void submit()}
+          label={submitLabel}
+        />
       </div>
     </div>
   );

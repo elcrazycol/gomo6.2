@@ -173,18 +173,14 @@ export function SessionsSettings({ withHeader = true }: { withHeader?: boolean }
       {sessions.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("settings.noActiveSessions")}</p>
       ) : (
-        <div className="space-y-3">
+        <div className="divide-y divide-border border-y border-border">
           {sessions.map((session) => (
             <div
               key={session.id}
-              className={`flex items-center justify-between gap-3 p-3 rounded-lg border transition-colors ${
-                session.is_current
-                  ? "border-primary/30 bg-primary/5"
-                  : "border-border bg-background/50 hover:border-border/80"
-              }`}
+              className="flex items-center justify-between gap-3 py-3"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <div className="text-muted-foreground shrink-0">
+                <div className="shrink-0 text-muted-foreground">
                   {getDeviceIcon(session)}
                 </div>
                 <div className="min-w-0">

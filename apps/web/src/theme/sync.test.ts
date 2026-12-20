@@ -21,26 +21,26 @@ describe("appearance sync", () => {
   });
 
   it("reads the local appearance in server shape", () => {
-    localStorage.setItem("color-theme", "slate");
+    localStorage.setItem("color-theme", "catppuccin");
     localStorage.setItem("theme-mode", "dark");
     const state = readLocalAppearance();
-    expect(state.theme_id).toBe("slate");
+    expect(state.theme_id).toBe("catppuccin");
     expect(state.theme_mode).toBe("dark");
     expect(Array.isArray(state.favorite_theme_ids)).toBe(true);
   });
 
   it("applies server appearance locally", () => {
     const server: ServerAppearance = {
-      theme_id: "paper",
+      theme_id: "solarized",
       theme_mode: "light",
       custom_font: "",
-      favorite_theme_ids: ["slate", "ash", "nonsense"],
+      favorite_theme_ids: ["catppuccin", "nord", "nonsense"],
     };
     applyServerAppearance(server);
-    expect(getStoredPrefs().theme).toBe("paper");
+    expect(getStoredPrefs().theme).toBe("solarized");
     expect(getStoredPrefs().mode).toBe("light");
     // Unknown ids are dropped by the favourites sanitizer.
-    expect(getFavorites()).toEqual(["slate", "ash"]);
+    expect(getFavorites()).toEqual(["catppuccin", "nord"]);
   });
 
   it("returns null when the server has no row", async () => {
@@ -49,7 +49,7 @@ describe("appearance sync", () => {
   });
 
   it("pushes local state when the server is empty (migration)", async () => {
-    localStorage.setItem("color-theme", "mint");
+    localStorage.setItem("color-theme", "everforest");
     localStorage.setItem("theme-mode", "dark");
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       if (!init || init.method !== "PUT") return jsonResponse(null);
@@ -62,23 +62,23 @@ describe("appearance sync", () => {
     const putCall = fetchMock.mock.calls.find(([, init]) => (init as RequestInit)?.method === "PUT");
     expect(putCall, "PUT was sent").toBeTruthy();
     const body = JSON.parse((putCall![1] as RequestInit).body as string);
-    expect(body.theme_id).toBe("mint");
+    expect(body.theme_id).toBe("everforest");
   });
 
   it("pulls server state when a row exists", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => jsonResponse({
-        theme_id: "slate",
+        theme_id: "catppuccin",
         theme_mode: "dark",
         custom_font: "",
-        favorite_theme_ids: ["ash"],
+        favorite_theme_ids: ["nord"],
       })),
     );
 
     await syncAppearanceWithServer();
 
-    expect(getStoredPrefs().theme).toBe("slate");
-    expect(getFavorites()).toEqual(["ash"]);
+    expect(getStoredPrefs().theme).toBe("catppuccin");
+    expect(getFavorites()).toEqual(["nord"]);
   });
 });

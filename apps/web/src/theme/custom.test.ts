@@ -87,9 +87,9 @@ describe("theme collections", () => {
 
   it("toggles favourites", () => {
     expect(getFavorites()).toEqual([]);
-    toggleFavorite("ash");
-    expect(getFavorites()).toEqual(["ash"]);
-    toggleFavorite("ash");
+    toggleFavorite("nord");
+    expect(getFavorites()).toEqual(["nord"]);
+    toggleFavorite("nord");
     expect(getFavorites()).toEqual([]);
   });
 });

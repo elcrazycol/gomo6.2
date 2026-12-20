@@ -14,7 +14,6 @@ vi.mock("@/components/settings/AppearanceSection", () => ({
   resolveAppearanceSubView: () => "themes",
 }));
 vi.mock("@/components/settings/SecuritySection", () => ({ SecuritySection: () => <div>SECURITY</div> }));
-vi.mock("@/components/settings/ProfileSection", () => ({ ProfileSection: () => <div>PROFILE</div> }));
 vi.mock("@/components/settings/IntegrationsSection", () => ({ IntegrationsSection: () => <div>INTEGRATIONS</div> }));
 vi.mock("@/components/settings/LivePreview", () => ({ LivePreview: () => <div>LIVE-PREVIEW</div> }));
 vi.mock("@/components/NotificationsSettings", () => ({ default: () => <div>NOTIFICATIONS</div> }));
@@ -48,7 +47,7 @@ describe("Settings shell", () => {
       expect(screen.getByText("SECURITY")).toBeInTheDocument();
     });
 
-    for (const label of ["Профиль", "Внешний вид", "Уведомления", "Приватность", "Безопасность", "Интеграции"]) {
+    for (const label of ["Внешний вид", "Уведомления", "Приватность", "Безопасность", "Интеграции"]) {
       expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
     }
   });
@@ -79,9 +78,8 @@ describe("Settings shell", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /Приватность/ })).toBeInTheDocument();
     });
-    // The hub lists sections with their descriptions, it does not open one.
+    // The hub is a flat divider-separated list of sections, it does not open one.
     expect(screen.queryByText("SECURITY")).not.toBeInTheDocument();
-    expect(screen.getByText("Кто видит ваш профиль и данные")).toBeInTheDocument();
   });
 
   it("drills into a section on a narrow window with a back link", async () => {

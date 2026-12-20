@@ -37,7 +37,7 @@ export const LivePreview = ({ publishStyle, headerBehavior, className }: LivePre
         </p>
 
         {/* App header — shows the chosen scroll behaviour. */}
-        <div className="relative h-9 overflow-hidden rounded-xl border border-border/60 bg-background/70">
+        <div className="relative h-9 overflow-hidden rounded-lg border border-border bg-transparent">
           <div
             className={cn(
               "absolute inset-x-0 top-0 flex h-9 items-center gap-2 px-3 transition-all duration-500",

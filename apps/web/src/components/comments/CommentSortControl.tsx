@@ -24,7 +24,7 @@ export const CommentSortControl = ({ value, onChange }: CommentSortControlProps)
   <Select value={value} onValueChange={(next) => onChange(next as CommentSort)}>
     <SelectTrigger
       aria-label="Сортировка комментариев"
-      className="h-7 w-auto gap-1.5 rounded-full border-border/60 bg-background/60 px-2.5 text-[11px] font-medium text-muted-foreground hover:text-foreground focus:ring-1 focus:ring-primary/30"
+      className="h-7 w-auto gap-1.5 rounded-[2px] border-0 bg-foreground/[0.035] px-2 text-[11px] font-medium text-muted-foreground shadow-none hover:bg-foreground/[0.06] hover:text-foreground focus:outline-none focus:ring-0 focus-visible:ring-1 focus-visible:ring-ring/30 [&>svg]:h-3.5 [&>svg]:w-3.5 [&>svg]:opacity-40"
     >
       <SelectValue />
     </SelectTrigger>

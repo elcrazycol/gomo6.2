@@ -1,6 +1,6 @@
 import { useId, type KeyboardEvent, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
-import { Check, ChevronRight } from "lucide-react";
+import { Check } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { springFor } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -31,38 +31,38 @@ interface SettingGroupProps {
   children: ReactNode;
 }
 
-export const SettingGroup = ({ id, title, description, action, divided = true, className, children }: SettingGroupProps) => (
-  <section
-    id={id}
-    className={cn(
-      "scroll-mt-28 overflow-hidden rounded-2xl border border-border/60 bg-card/60",
-      "shadow-[0_1px_2px_oklch(var(--foreground)/0.04),0_16px_40px_-24px_oklch(var(--foreground)/0.22)] backdrop-blur-xl",
-      className,
-    )}
-  >
+export const SettingGroup = ({ id, title, description, action, className, children }: SettingGroupProps) => (
+  <section id={id} className={cn("scroll-mt-28", className)}>
     {(title || action) && (
-      <header className="flex items-start justify-between gap-3 border-b border-border/50 px-4 py-3 sm:px-5">
+      <header className="mb-2 flex items-end justify-between gap-3 px-1">
         <div className="min-w-0">
-          {title && <h2 className="text-sm font-semibold tracking-tight">{title}</h2>}
-          {description && <p className="mt-0.5 text-xs leading-snug text-muted-foreground">{description}</p>}
+          {title && (
+            <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">{title}</h2>
+          )}
+          {description && <p className="mt-1 text-xs leading-snug text-muted-foreground">{description}</p>}
         </div>
         {action && <div className="shrink-0">{action}</div>}
       </header>
     )}
-    <div className={cn(divided && "divide-y divide-border/50")}>{children}</div>
+    <div className="divide-y divide-border border-y border-border">{children}</div>
   </section>
 );
 
 /* ── SettingBlock ────────────────────────────────────────────────────────── */
 
 /** Chrome for a titled block inside a `divided={false}` group: separator + padding. */
-export const SETTING_BLOCK_CHROME = "border-t border-border/50 first:border-t-0";
+export const SETTING_BLOCK_CHROME = "";
+
+/** Flat, borderless dropdown trigger: the value sits right next to the chevron. */
+export const SETTING_SELECT_TRIGGER =
+  "h-7 w-auto justify-end gap-1.5 rounded-none border-0 bg-transparent px-0 py-0 text-right text-sm font-medium shadow-none ring-offset-0 focus:outline-none focus:ring-0 focus-visible:ring-2 focus-visible:ring-ring/60 [&>span]:line-clamp-1 [&>svg]:h-4 [&>svg]:w-4 [&>svg]:shrink-0 [&>svg]:opacity-50";
 
 interface SettingBlockProps {
   id?: string;
   title?: string;
   description?: string;
   icon?: LucideIcon;
+  action?: ReactNode;
   className?: string;
   children: ReactNode;
 }
@@ -72,15 +72,18 @@ interface SettingBlockProps {
  * heading above a grid of `OptionCard`s or a custom control instead of the
  * one-row-one-control `SettingRow` shape.
  */
-export const SettingBlock = ({ id, title, description, icon: Icon, className, children }: SettingBlockProps) => (
-  <div id={id} className={cn(SETTING_BLOCK_CHROME, "scroll-mt-28 px-4 py-4 sm:px-5", className)}>
+export const SettingBlock = ({ id, title, description, icon: Icon, action, className, children }: SettingBlockProps) => (
+  <div id={id} className={cn("scroll-mt-28 px-1 py-3", className)}>
     {(title || description) && (
-      <div className="mb-3 flex items-center gap-2">
-        {Icon && <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />}
-        <div>
-          {title && <h3 className="text-sm font-semibold">{title}</h3>}
-          {description && <p className="mt-0.5 text-xs leading-snug text-muted-foreground">{description}</p>}
+      <div className="mb-2.5 flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-2">
+          {Icon && <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />}
+          <div className="min-w-0">
+            {title && <h3 className="text-sm font-semibold">{title}</h3>}
+            {description && <p className="mt-0.5 text-xs leading-snug text-muted-foreground">{description}</p>}
+          </div>
         </div>
+        {action && <div className="shrink-0">{action}</div>}
       </div>
     )}
     {children}
@@ -105,24 +108,17 @@ interface SettingRowProps {
 export const SettingRow = ({ id, icon: Icon, title, description, children, onClick, disabled, className }: SettingRowProps) => {
   const body = (
     <>
-      {Icon && (
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary ring-1 ring-inset ring-primary/15 transition-colors group-hover/row:bg-primary/15">
-          <Icon className="h-4 w-4" />
-        </span>
-      )}
+      {Icon && <Icon className="h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover/row:text-foreground" />}
       <span className="min-w-0 flex-1">
         <span className="block text-sm font-medium leading-snug">{title}</span>
         {description && <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">{description}</span>}
       </span>
       {children && <span className="flex shrink-0 items-center gap-2">{children}</span>}
-      {onClick && (
-        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover/row:translate-x-0.5" />
-      )}
     </>
   );
 
-  const base = "group/row flex w-full items-center gap-3.5 px-4 py-3.5 text-left sm:px-5";
-  const interactive = "cursor-pointer transition-colors hover:bg-foreground/[0.035]";
+  const base = "group/row flex w-full items-center gap-3 px-1 py-2.5 text-left";
+  const interactive = "cursor-pointer transition-colors hover:bg-foreground/[0.03]";
 
   if (onClick) {
     return (
@@ -187,7 +183,7 @@ export const Segmented = <T extends string | number>({
       role="radiogroup"
       aria-label={ariaLabel}
       onKeyDown={onKeyDown}
-      className={cn("inline-flex items-center gap-0.5 rounded-full border border-border/60 bg-foreground/[0.04] p-0.5", className)}
+      className={cn("inline-flex items-center gap-0.5 rounded-lg border border-border p-0.5", className)}
     >
       {options.map((option) => {
         const active = option.value === value;
@@ -203,7 +199,7 @@ export const Segmented = <T extends string | number>({
             onClick={() => onChange(option.value)}
             className={cn(
               // The thumb is absolutely positioned within each button.
-              "relative inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium",
+              "relative inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium",
               "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
               active ? "text-primary-foreground" : "text-muted-foreground hover:text-foreground",
             )}
@@ -213,7 +209,7 @@ export const Segmented = <T extends string | number>({
                 aria-hidden="true"
                 layoutId={thumbId}
                 transition={springFor("snappy", reduceMotion)}
-                className="absolute inset-0 rounded-full bg-primary shadow-sm"
+                className="absolute inset-0 rounded-md bg-primary"
               />
             )}
             {Icon && <Icon className="relative h-3.5 w-3.5 shrink-0" />}
@@ -265,11 +261,11 @@ export const OptionCard = ({ selected, title, description, onClick, children, ac
       }
     }}
     className={cn(
-      "group/card relative cursor-pointer overflow-hidden rounded-2xl border p-3 text-left outline-none transition-all duration-200",
+      "group/card relative cursor-pointer overflow-hidden rounded-lg border p-3 text-left outline-none transition-colors",
       "focus-visible:ring-2 focus-visible:ring-ring/60",
       selected
-        ? "border-primary/60 bg-primary/[0.06] ring-1 ring-primary/25"
-        : "border-border/60 bg-background/40 hover:-translate-y-0.5 hover:border-primary/30 hover:bg-foreground/[0.03] hover:shadow-md",
+        ? "border-primary bg-primary/[0.05]"
+        : "border-border hover:border-primary/40 hover:bg-foreground/[0.03]",
       className,
     )}
   >

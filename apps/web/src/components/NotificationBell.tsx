@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Bell } from "lucide-react";
 import { useNotificationStore } from "@/stores/notificationStore";
@@ -71,6 +71,7 @@ const SeenNotification = ({
 export const NotificationBell = ({ userId }: { userId: string }) => {
   const { t } = useTranslation();
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   // On the notifications page itself the preview is pointless — hovering the
   // bell there used to pop the mini panel over the very list it duplicates.
   const onNotificationsPage = pathname.startsWith("/notify");
@@ -166,8 +167,12 @@ export const NotificationBell = ({ userId }: { userId: string }) => {
         badge={<UnreadBadge count={unreadCount} />}
         onClick={() => {
           if (onNotificationsPage) return;
-          if (canHover) setShowCard(true);
-          else setShowCard((open) => !open);
+          if (canHover) {
+            setShowCard(false);
+            navigate("/notify");
+          } else {
+            setShowCard((open) => !open);
+          }
         }}
       >
         <Bell className="h-4 w-4" />

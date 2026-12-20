@@ -116,7 +116,7 @@ describe("Notify", () => {
     mockStore.isLoading = true;
     render(<Notify />);
 
-    await waitFor(() => expect(screen.getByText("Все")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Уведомления")).toBeInTheDocument());
     // No placeholder rows and no «нет уведомлений» flash: the list area simply
     // stays empty until real data (or a genuine empty result) arrives.
     expect(document.querySelector(".animate-pulse")).toBeNull();

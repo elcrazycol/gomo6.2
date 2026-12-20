@@ -56,11 +56,11 @@ const rgb = (r: number, g: number, b: number): Oklch => {
 export const SEMANTIC_TOKENS: Record<string, { light: Oklch; dark: Oklch }> = {
   "--destructive": { light: rgb(0.86, 0.15, 0.15), dark: rgb(0.7, 0.19, 0.2) },
   "--destructive-foreground": { light: { L: 1, C: 0, H: 0 }, dark: { L: 1, C: 0, H: 0 } },
-  "--success": { light: rgb(0.22, 0.55, 0.32), dark: rgb(0.72, 0.19, 0.55) },
+  "--success": { light: rgb(0.22, 0.55, 0.32), dark: rgb(0.35, 0.72, 0.5) },
   "--success-foreground": { light: { L: 1, C: 0, H: 0 }, dark: { L: 0.18, C: 0, H: 0 } },
   "--warning": { light: rgb(0.95, 0.65, 0.1), dark: rgb(0.85, 0.68, 0.15) },
   "--warning-foreground": { light: { L: 0.2, C: 0, H: 0 }, dark: { L: 0.2, C: 0, H: 0 } },
-  "--info": { light: rgb(0.2, 0.45, 0.85), dark: rgb(0.75, 0.62, 0.95) },
+  "--info": { light: rgb(0.2, 0.45, 0.85), dark: rgb(0.58, 0.74, 0.96) },
   "--info-foreground": { light: { L: 1, C: 0, H: 0 }, dark: { L: 0.18, C: 0, H: 0 } },
 };
 

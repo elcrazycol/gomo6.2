@@ -1,269 +1,414 @@
 /**
  * Theme compiler.
  *
- * Turns the catalogue below into:
+ * Turns the hand-curated catalogue below into:
  *   - src/theme/registry.data.ts  (OKLCH token map + metadata)
  *   - src/theme/theme.css         (tokens + character as [data-theme] rules)
  *
- * The derivation and AA-tuning live in src/theme/derive.ts, shared with the
- * in-app theme constructor — a theme built in the app and one shipped here are
- * produced by the exact same maths.
+ * Every built-in theme is a real palette (hex values taken from the upstream
+ * project it is named after), converted to OKLCH and passed through the same
+ * WCAG AA tuner the in-app theme constructor uses (src/theme/derive.ts).
  *
  * Run: cd apps/web && npx vite-node scripts/gen-theme-registry.mts
  */
-import { themeTokenMap, THEME_IDS, type ColorTheme } from "./legacy-theme-hsl";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { hslToOklch, parseOklch, wcagContrast, type Oklch } from "../src/theme/color";
-import {
-  AA_PAIRS,
-  deriveSeedTokens,
-  finalizeTokens,
-  withSemantic,
-  type SeedStyle,
-  type SeedTone,
-} from "../src/theme/derive";
+import { parseOklch, rgbToOklch, wcagContrast, type Oklch } from "../src/theme/color";
+import { AA_PAIRS, finalizeTokens, withSemantic } from "../src/theme/derive";
 
 /* ── Theme catalogue ─────────────────────────────────────────────────────── */
 
 type Group = "calm" | "pastel" | "neutral" | "vivid" | "mineral" | "neon" | "retro" | "a11y" | "dark";
 type Mode = "light" | "dark";
-type FontKind = "sans" | "serif" | "mono" | "rounded";
-type Texture = "none" | "scanlines" | "grid" | "dots";
 
-interface Character {
-  radius: string;
-  font?: FontKind;
-  texture?: Texture;
+interface Palette {
+  bg: string;
+  card: string;
+  fg: string;
+  mutedFg: string;
+  primary: string;
+  primaryFg: string;
+  secondary: string;
+  muted: string;
+  accent: string;
+  border: string;
+  boardHeader: string;
+  boardHeaderFg: string;
+  quote?: string;
+  link?: string;
 }
 
-/* ── Surface / material profiles ─────────────────────────────────────────── */
-
-/**
- * A theme's "material": how panels, cards and the header are painted. This is
- * what makes themes feel different beyond hue — glass blurs, flat/outlined stay
- * opaque, neon glows, paper grains, contrast hardens.
- */
-type SurfaceProfile = "glass" | "flat" | "outlined" | "elevated" | "neon" | "paper" | "terminal" | "contrast" | "mineral";
-
-interface Surface {
-  blur: string;
-  saturate: string;
-  /** Panel background alpha (1 = opaque). */
-  alpha: string;
-  /** How much of the card colour is kept vs. mixed with the background. */
-  tint: string;
-  borderWidth: string;
-  borderAlpha: string;
-  shadow: string;
-  glow: string;
-  /** 1 = keep the header's noise grain, 0 = none. */
-  grain: string;
-  /** Header sheen/streak layers (glass) or none (flat materials). */
-  sheen: string;
-}
-
-const GLASS_SHEEN =
-  "radial-gradient(130% 190% at 14% -55%, hsl(0 0% 100% / 0.18), transparent 58%), linear-gradient(103deg, transparent 38%, hsl(0 0% 100% / 0.06) 49%, transparent 61%), linear-gradient(to bottom, hsl(0 0% 100% / 0.05), hsl(0 0% 0% / 0.06))";
-
-const SURFACE_PRESETS: Record<SurfaceProfile, Surface> = {
-  glass: {
-    blur: "16px", saturate: "160%", alpha: "0.72", tint: "55%",
-    borderWidth: "1px", borderAlpha: "0.7",
-    shadow: "0 1px 2px rgb(0 0 0 / 0.08)", glow: "none", grain: "1", sheen: GLASS_SHEEN,
-  },
-  flat: {
-    blur: "0px", saturate: "100%", alpha: "1", tint: "100%",
-    borderWidth: "1px", borderAlpha: "0.9",
-    shadow: "none", glow: "none", grain: "0", sheen: "none",
-  },
-  outlined: {
-    blur: "0px", saturate: "100%", alpha: "1", tint: "100%",
-    borderWidth: "1px", borderAlpha: "1",
-    shadow: "none", glow: "none", grain: "0", sheen: "none",
-  },
-  elevated: {
-    blur: "0px", saturate: "100%", alpha: "1", tint: "100%",
-    borderWidth: "1px", borderAlpha: "0.6",
-    shadow: "0 12px 32px -16px rgb(0 0 0 / 0.45)", glow: "none", grain: "0", sheen: "none",
-  },
-  neon: {
-    blur: "0px", saturate: "100%", alpha: "1", tint: "100%",
-    borderWidth: "1px", borderAlpha: "0.8",
-    shadow: "none", glow: "0 0 18px oklch(var(--primary) / 0.45)", grain: "0", sheen: "none",
-  },
-  paper: {
-    blur: "0px", saturate: "100%", alpha: "1", tint: "100%",
-    borderWidth: "1px", borderAlpha: "1",
-    shadow: "none", glow: "none", grain: "1", sheen: "linear-gradient(to bottom, oklch(var(--card) / 0.5), transparent)",
-  },
-  terminal: {
-    blur: "0px", saturate: "100%", alpha: "1", tint: "100%",
-    borderWidth: "1px", borderAlpha: "0.9",
-    shadow: "none", glow: "0 0 14px oklch(var(--primary) / 0.35)", grain: "0", sheen: "none",
-  },
-  contrast: {
-    blur: "0px", saturate: "100%", alpha: "1", tint: "100%",
-    borderWidth: "2px", borderAlpha: "1",
-    shadow: "none", glow: "none", grain: "0", sheen: "none",
-  },
-  mineral: {
-    blur: "0px", saturate: "100%", alpha: "1", tint: "96%",
-    borderWidth: "1px", borderAlpha: "0.8",
-    shadow: "0 12px 30px -14px rgb(0 0 0 / 0.4)", glow: "none", grain: "0",
-    sheen: "linear-gradient(120deg, oklch(var(--card) / 0.7), transparent 45%)",
-  },
-};
-
-const SURFACE_BY_THEME: Record<string, SurfaceProfile> = {
-  // Neutral / minimal — flat and outlined, no glass at all.
-  ash: "flat",
-  mint: "flat",
-  slate: "outlined",
-  // Materials.
-  glass: "glass",
-  obsidian: "mineral",
-  terminal: "terminal",
-  synthwave: "neon",
-  paper: "paper",
-  contrast: "contrast",
-  contrastLight: "contrast",
-  // Colour.
-  pink: "glass",
-  lavender: "glass",
-  // Community ports.
-  catppuccin: "glass",
-  dracula: "neon",
-  gruvbox: "outlined",
-  nord: "flat",
-  "tokyoNight": "mineral",
-  "rosePine": "glass",
-  everforest: "flat",
-  "oneDark": "flat",
-};
-
-const DEFAULT_SURFACE_PROFILE: SurfaceProfile = "glass";
-
-/**
- * Curated cull: themes removed to keep the set unique. Kept here (not deleted
- * from the catalogue) so the decision is visible in one place; flip an id out
- * of this set to bring a theme back.
- */
-const REMOVED_THEME_IDS = new Set<string>([
-  "blue", "blood", "pumpkin", "glitch", "acid", "void",
-  "sage", "sky", "fog", "blush", "peach",
-  "quartz", "jade", "ink", "espresso",
-  // Second cull (2026-10): near-duplicate neutrals (linen/sand/charcoal vs
-  // ash/slate) and legacy one-offs superseded by community themes
-  // (graphite → oneDark/tokyoNight, volcanic → gruvbox, cannabis → everforest).
-  "graphite", "volcanic", "cannabis",
-  "linen", "sand", "charcoal",
-]);
-
-/** Page background layers (fixed). Themes may add a gradient or pattern. */
-const BG_IMAGE_BY_THEME: Record<string, string> = {
-  glass:
-    "radial-gradient(60% 55% at 12% 0%, oklch(var(--primary) / 0.28), transparent 60%), radial-gradient(55% 50% at 88% 8%, oklch(var(--accent) / 0.24), transparent 55%), radial-gradient(70% 60% at 50% 110%, oklch(var(--secondary) / 0.2), transparent 60%)",
-  lavender:
-    "radial-gradient(70% 55% at 15% 0%, oklch(var(--primary) / 0.18), transparent 60%), radial-gradient(60% 50% at 90% 10%, oklch(var(--accent) / 0.16), transparent 55%)",
-  pink: "radial-gradient(70% 55% at 80% 0%, oklch(var(--primary) / 0.14), transparent 62%)",
-  catppuccin:
-    "radial-gradient(70% 55% at 15% 0%, oklch(var(--primary) / 0.16), transparent 60%), radial-gradient(60% 50% at 90% 10%, oklch(var(--accent) / 0.14), transparent 55%)",
-  dracula: "radial-gradient(70% 55% at 50% 0%, oklch(var(--primary) / 0.14), transparent 62%)",
-  "tokyoNight": "radial-gradient(75% 60% at 50% 0%, oklch(var(--primary) / 0.16), transparent 60%)",
-  "rosePine": "radial-gradient(70% 55% at 80% 0%, oklch(var(--primary) / 0.12), transparent 62%)",
-  synthwave:
-    "linear-gradient(oklch(var(--primary) / 0.08) 1px, transparent 1px), linear-gradient(90deg, oklch(var(--primary) / 0.08) 1px, transparent 1px)",
-  paper:
-    "radial-gradient(120% 90% at 20% 0%, oklch(var(--card) / 0.6), transparent 55%), radial-gradient(100% 80% at 100% 100%, oklch(var(--muted) / 0.5), transparent 50%)",
-  obsidian:
-    "radial-gradient(90% 70% at 85% 0%, oklch(var(--primary) / 0.12), transparent 55%)",
-};
-const BG_SIZE_BY_THEME: Record<string, string> = { synthwave: "28px 28px" };
-const BG_REPEAT_BY_THEME: Record<string, string> = { synthwave: "repeat" };
-
-
-const DEFAULT_ID: ColorTheme = "graphite";
-
-interface LegacyMeta extends Character {
-  group: Group;
-  nameKey: string;
-}
-
-const LEGACY_META: Record<ColorTheme, LegacyMeta> = {
-  graphite: { group: "calm", nameKey: "themeGraphite", radius: "0.25rem" },
-  blue: { group: "calm", nameKey: "themeBlue", radius: "0.25rem" },
-  lavender: { group: "calm", nameKey: "themeLavender", radius: "1rem", font: "rounded" },
-  mint: { group: "calm", nameKey: "themeMint", radius: "0.75rem" },
-  volcanic: { group: "calm", nameKey: "themeVolcanic", radius: "0.125rem", texture: "dots" },
-  cannabis: { group: "vivid", nameKey: "themeCannabis", radius: "0.5rem" },
-  pink: { group: "vivid", nameKey: "themePink", radius: "1rem", font: "rounded" },
-  pumpkin: { group: "vivid", nameKey: "themePumpkin", radius: "0.5rem" },
-  blood: { group: "vivid", nameKey: "themeBlood", radius: "0.125rem" },
-  glitch: { group: "neon", nameKey: "themeGlitch", radius: "0", font: "mono", texture: "scanlines" },
-  acid: { group: "neon", nameKey: "themeAcid", radius: "0", font: "mono", texture: "grid" },
-  void: { group: "dark", nameKey: "themeVoid", radius: "0.125rem" },
-};
-
-interface SeedTheme extends Character {
+interface CatalogueTheme {
   id: string;
   group: Group;
   nameKey: string;
-  seed: Oklch;
-  style: SeedStyle;
-  tone?: SeedTone;
-  modes: Mode[];
+  radius: string;
+  /** Contrast themes keep their status colours monochrome. */
+  monoSemantic?: boolean;
+  palettes: Partial<Record<Mode, Palette>>;
 }
 
-const SEED_THEMES: SeedTheme[] = [
-  // Material
-  { id: "glass", group: "calm", nameKey: "themeGlass", seed: { L: 0.62, C: 0.13, H: 275 }, style: "soft", modes: ["light", "dark"], radius: "1rem" },
-  // Community ports — widely loved palettes tuned to the seed engine
-  // (light flavour first, dark second, like the upstreams ship them).
-  { id: "catppuccin", group: "calm", nameKey: "themeCatppuccin", seed: { L: 0.62, C: 0.15, H: 292 }, style: "soft", modes: ["light", "dark"], radius: "1rem", font: "rounded" },
-  { id: "dracula", group: "neon", nameKey: "themeDracula", seed: { L: 0.6, C: 0.2, H: 290 }, style: "soft", tone: "lifted", modes: ["dark"], radius: "0.5rem" },
-  { id: "gruvbox", group: "retro", nameKey: "themeGruvbox", seed: { L: 0.62, C: 0.13, H: 62 }, style: "soft", tone: "lifted", modes: ["light", "dark"], radius: "0.125rem" },
-  { id: "nord", group: "neutral", nameKey: "themeNord", seed: { L: 0.6, C: 0.05, H: 215 }, style: "soft", tone: "lifted", modes: ["light", "dark"], radius: "0.25rem" },
-  { id: "tokyoNight", group: "mineral", nameKey: "themeTokyoNight", seed: { L: 0.62, C: 0.16, H: 264 }, style: "soft", modes: ["dark"], radius: "0.5rem" },
-  { id: "rosePine", group: "calm", nameKey: "themeRosePine", seed: { L: 0.6, C: 0.08, H: 350 }, style: "soft", tone: "paper", modes: ["light", "dark"], radius: "0.75rem" },
-  { id: "everforest", group: "calm", nameKey: "themeEverforest", seed: { L: 0.62, C: 0.12, H: 126 }, style: "soft", tone: "lifted", modes: ["light", "dark"], radius: "0.25rem" },
-  { id: "oneDark", group: "neutral", nameKey: "themeOneDark", seed: { L: 0.6, C: 0.12, H: 248 }, style: "soft", tone: "lifted", modes: ["dark"], radius: "0.25rem" },
-  // Pastel
-  { id: "blush", group: "pastel", nameKey: "themeBlush", seed: { L: 0.72, C: 0.11, H: 355 }, style: "pastel", modes: ["light", "dark"], radius: "1.25rem", font: "rounded" },
-  { id: "sage", group: "pastel", nameKey: "themeSage", seed: { L: 0.72, C: 0.09, H: 150 }, style: "pastel", modes: ["light", "dark"], radius: "1.25rem", font: "rounded" },
-  { id: "sky", group: "pastel", nameKey: "themeSky", seed: { L: 0.72, C: 0.1, H: 235 }, style: "pastel", modes: ["light", "dark"], radius: "1.25rem", font: "rounded" },
-  { id: "peach", group: "pastel", nameKey: "themePeach", seed: { L: 0.76, C: 0.12, H: 55 }, style: "pastel", modes: ["light", "dark"], radius: "1.25rem", font: "rounded" },
-  // Neutral tonal (paper-like minimalism, different depth/temperature)
-  { id: "linen", group: "neutral", nameKey: "themeLinen", seed: { L: 0.55, C: 0.02, H: 80 }, style: "soft", tone: "paper", modes: ["light"], radius: "0.125rem" },
-  { id: "ash", group: "neutral", nameKey: "themeAsh", seed: { L: 0.6, C: 0, H: 0 }, style: "soft", tone: "default", modes: ["light", "dark"], radius: "0.25rem" },
-  { id: "fog", group: "neutral", nameKey: "themeFog", seed: { L: 0.62, C: 0.015, H: 245 }, style: "soft", tone: "default", modes: ["light", "dark"], radius: "0.25rem" },
-  { id: "sand", group: "neutral", nameKey: "themeSand", seed: { L: 0.7, C: 0.03, H: 75 }, style: "soft", tone: "soft", modes: ["light", "dark"], radius: "0.25rem" },
-  { id: "slate", group: "neutral", nameKey: "themeSlate", seed: { L: 0.6, C: 0.012, H: 255 }, style: "soft", tone: "default", modes: ["light", "dark"], radius: "0.25rem" },
-  { id: "charcoal", group: "neutral", nameKey: "themeCharcoal", seed: { L: 0.6, C: 0, H: 0 }, style: "soft", tone: "deep", modes: ["dark"], radius: "0.125rem" },
-  { id: "ink", group: "neutral", nameKey: "themeInk", seed: { L: 0.6, C: 0.03, H: 265 }, style: "soft", tone: "deep", modes: ["dark"], radius: "0.25rem" },
-  { id: "espresso", group: "neutral", nameKey: "themeEspresso", seed: { L: 0.6, C: 0.03, H: 45 }, style: "soft", tone: "deep", modes: ["dark"], radius: "0.125rem" },
-  // Minerals
-  { id: "obsidian", group: "mineral", nameKey: "themeObsidian", seed: { L: 0.66, C: 0.15, H: 45 }, style: "soft", modes: ["light", "dark"], radius: "0.125rem", texture: "dots" },
-  { id: "quartz", group: "mineral", nameKey: "themeQuartz", seed: { L: 0.7, C: 0.05, H: 70 }, style: "soft", modes: ["light", "dark"], radius: "0.5rem" },
-  { id: "jade", group: "mineral", nameKey: "themeJade", seed: { L: 0.6, C: 0.11, H: 165 }, style: "soft", modes: ["light", "dark"], radius: "0.25rem" },
-  // Neon
-  { id: "synthwave", group: "neon", nameKey: "themeSynthwave", seed: { L: 0.62, C: 0.24, H: 325 }, style: "soft", modes: ["light", "dark"], radius: "0.25rem", texture: "grid" },
-  // Retro
-  { id: "terminal", group: "retro", nameKey: "themeTerminal", seed: { L: 0.72, C: 0.19, H: 135 }, style: "soft", modes: ["dark"], radius: "0", font: "mono", texture: "scanlines" },
-  { id: "paper", group: "retro", nameKey: "themePaper", seed: { L: 0.45, C: 0.09, H: 65 }, style: "soft", modes: ["light"], radius: "0.125rem", font: "serif" },
-  // Accessibility
-  { id: "contrast", group: "a11y", nameKey: "themeContrast", seed: { L: 0.5, C: 0, H: 0 }, style: "mono", modes: ["dark"], radius: "0" },
-  { id: "contrastLight", group: "a11y", nameKey: "themeContrastLight", seed: { L: 0.5, C: 0, H: 0 }, style: "mono", modes: ["light"], radius: "0" },
+const CATALOGUE: CatalogueTheme[] = [
+  {
+    id: "noctis",
+    group: "mineral",
+    nameKey: "themeNoctis",
+    radius: "0.25rem",
+    palettes: {
+      light: {
+        bg: "#f2f1f8", card: "#edecf8", fg: "#0c006b", mutedFg: "#75718e",
+        primary: "#7060eb", primaryFg: "#f2f1f8",
+        secondary: "#e2dff6", muted: "#edecf8", accent: "#dedbf5", border: "#d4d0f1",
+        boardHeader: "#e2dff6", boardHeaderFg: "#0c006b", quote: "#7060eb", link: "#0094f0",
+      },
+      dark: {
+        bg: "#322a2d", card: "#2c2528", fg: "#cbbec2", mutedFg: "#bbaab0",
+        primary: "#007f99", primaryFg: "#edebff",
+        secondary: "#413036", muted: "#2c2528", accent: "#413036", border: "#412a32",
+        boardHeader: "#2c2528", boardHeaderFg: "#cbbec2", quote: "#f18eb0", link: "#49ace9",
+      },
+    },
+  },
+  {
+    id: "nord",
+    group: "neutral",
+    nameKey: "themeNord",
+    radius: "0.25rem",
+    palettes: {
+      light: {
+        bg: "#eceff4", card: "#e5e9f0", fg: "#2e3440", mutedFg: "#4c566a",
+        primary: "#5e81ac", primaryFg: "#eceff4",
+        secondary: "#d8dee9", muted: "#e5e9f0", accent: "#d8dee9", border: "#b8c2d3",
+        boardHeader: "#3b4252", boardHeaderFg: "#eceff4", link: "#5e81ac",
+      },
+      dark: {
+        bg: "#2e3440", card: "#3b4252", fg: "#eceff4", mutedFg: "#c2cddd",
+        primary: "#88c0d0", primaryFg: "#2e3440",
+        secondary: "#434c5e", muted: "#3b4252", accent: "#434c5e", border: "#4c566a",
+        boardHeader: "#3b4252", boardHeaderFg: "#eceff4", link: "#8fbcbb",
+      },
+    },
+  },
+  {
+    id: "catppuccin",
+    group: "calm",
+    nameKey: "themeCatppuccin",
+    radius: "0.5rem",
+    palettes: {
+      light: {
+        bg: "#eff1f5", card: "#e6e9ef", fg: "#4c4f69", mutedFg: "#6c6f85",
+        primary: "#8839ef", primaryFg: "#ffffff",
+        secondary: "#ccd0da", muted: "#e6e9ef", accent: "#dce0e8", border: "#bcc0cc",
+        boardHeader: "#7287fd", boardHeaderFg: "#ffffff", link: "#1e66f5",
+      },
+      dark: {
+        bg: "#1e1e2e", card: "#181825", fg: "#cdd6f4", mutedFg: "#a6adc8",
+        primary: "#cba6f7", primaryFg: "#11111b",
+        secondary: "#313244", muted: "#181825", accent: "#45475a", border: "#45475a",
+        boardHeader: "#313244", boardHeaderFg: "#cdd6f4", link: "#89b4fa",
+      },
+    },
+  },
+  {
+    id: "everforest",
+    group: "calm",
+    nameKey: "themeEverforest",
+    radius: "0.25rem",
+    palettes: {
+      light: {
+        bg: "#fffbef", card: "#f7f2e2", fg: "#5c6a72", mutedFg: "#76857b",
+        primary: "#8da101", primaryFg: "#fffbef",
+        secondary: "#efebd4", muted: "#f4f0d9", accent: "#e6e2cc", border: "#d8d3bd",
+        boardHeader: "#5c6a72", boardHeaderFg: "#fffbef", link: "#3a94c5",
+      },
+      dark: {
+        bg: "#2d353b", card: "#343f44", fg: "#d3c6aa", mutedFg: "#9da9a0",
+        primary: "#a7c080", primaryFg: "#232a2e",
+        secondary: "#3d484d", muted: "#343f44", accent: "#3d484d", border: "#475258",
+        boardHeader: "#232a2e", boardHeaderFg: "#d3c6aa", link: "#7fbbb3",
+      },
+    },
+  },
+  {
+    id: "gruvbox",
+    group: "retro",
+    nameKey: "themeGruvbox",
+    radius: "0.125rem",
+    palettes: {
+      light: {
+        bg: "#fbf1c7", card: "#f2e5bc", fg: "#3c3836", mutedFg: "#7c6f64",
+        primary: "#af3a03", primaryFg: "#fbf1c7",
+        secondary: "#ebdbb2", muted: "#f2e5bc", accent: "#ebdbb2", border: "#d5c4a1",
+        boardHeader: "#7c6f64", boardHeaderFg: "#fbf1c7", link: "#076678",
+      },
+      dark: {
+        bg: "#282828", card: "#32302f", fg: "#ebdbb2", mutedFg: "#bdae93",
+        primary: "#fabd2f", primaryFg: "#282828",
+        secondary: "#3c3836", muted: "#32302f", accent: "#504945", border: "#504945",
+        boardHeader: "#3c3836", boardHeaderFg: "#ebdbb2", link: "#83a598",
+      },
+    },
+  },
+  {
+    id: "dracula",
+    group: "neon",
+    nameKey: "themeDracula",
+    radius: "0.5rem",
+    palettes: {
+      dark: {
+        bg: "#282a36", card: "#21222c", fg: "#f8f8f2", mutedFg: "#9aa3c0",
+        primary: "#bd93f9", primaryFg: "#1e1f29",
+        secondary: "#44475a", muted: "#343746", accent: "#44475a", border: "#44475a",
+        boardHeader: "#44475a", boardHeaderFg: "#f8f8f2", link: "#8be9fd",
+      },
+    },
+  },
+  {
+    id: "tokyoNight",
+    group: "mineral",
+    nameKey: "themeTokyoNight",
+    radius: "0.5rem",
+    palettes: {
+      light: {
+          bg: "#e1e2e7", card: "#d0d5e3", fg: "#3760bf", mutedFg: "#6172b0",
+          primary: "#2e7de9", primaryFg: "#ffffff",
+          secondary: "#d0d5e3", muted: "#d0d5e3", accent: "#c4c8da", border: "#b8bfd6",
+          boardHeader: "#2e7de9", boardHeaderFg: "#ffffff", quote: "#9854f1", link: "#2e7de9",
+        },
+      dark: {
+        bg: "#1a1b26", card: "#1f2335", fg: "#c0caf5", mutedFg: "#9aa5ce",
+        primary: "#7aa2f7", primaryFg: "#16161e",
+        secondary: "#292e42", muted: "#1f2335", accent: "#292e42", border: "#292e42",
+        boardHeader: "#292e42", boardHeaderFg: "#c0caf5", link: "#7dcfff",
+      },
+    },
+  },
+  {
+    id: "oneDark",
+    group: "neutral",
+    nameKey: "themeOneDark",
+    radius: "0.25rem",
+    palettes: {
+      dark: {
+        bg: "#282c34", card: "#2c313a", fg: "#c8cfdb", mutedFg: "#939aa8",
+        primary: "#61afef", primaryFg: "#1e2127",
+        secondary: "#353b45", muted: "#2c313a", accent: "#353b45", border: "#3e4451",
+        boardHeader: "#21252b", boardHeaderFg: "#c8cfdb", link: "#61afef",
+      },
+    },
+  },
+  {
+    id: "solarized",
+    group: "calm",
+    nameKey: "themeSolarized",
+    radius: "0.25rem",
+    palettes: {
+      light: {
+        bg: "#fdf6e3", card: "#eee8d5", fg: "#657b83", mutedFg: "#586e75",
+        primary: "#268bd2", primaryFg: "#002b36",
+        secondary: "#eee8d5", muted: "#eee8d5", accent: "#e6dfc8", border: "#d3cbb7",
+        boardHeader: "#268bd2", boardHeaderFg: "#fdf6e3", quote: "#2aa198", link: "#268bd2",
+      },
+      dark: {
+        bg: "#002b36", card: "#073642", fg: "#b4c2c2", mutedFg: "#93a1a1",
+        primary: "#268bd2", primaryFg: "#002b36",
+        secondary: "#073642", muted: "#073642", accent: "#0d4350", border: "#0f4a58",
+        boardHeader: "#073642", boardHeaderFg: "#93a1a1", quote: "#2aa198", link: "#268bd2",
+      },
+    },
+  },
+  {
+    id: "flexoki",
+    group: "neutral",
+    nameKey: "themeFlexoki",
+    radius: "0.25rem",
+    palettes: {
+      light: {
+        bg: "#fffcf0", card: "#f2f0e5", fg: "#100f0f", mutedFg: "#6f6e69",
+        primary: "#205ea6", primaryFg: "#fffcf0",
+        secondary: "#e6e4d9", muted: "#f2f0e5", accent: "#dad8ce", border: "#cecdc3",
+        boardHeader: "#100f0f", boardHeaderFg: "#fffcf0", quote: "#bc5215", link: "#205ea6",
+      },
+      dark: {
+        bg: "#100f0f", card: "#1c1b1a", fg: "#cecdc3", mutedFg: "#878580",
+        primary: "#4385be", primaryFg: "#100f0f",
+        secondary: "#282726", muted: "#1c1b1a", accent: "#343331", border: "#343331",
+        boardHeader: "#1c1b1a", boardHeaderFg: "#cecdc3", quote: "#da702c", link: "#4385be",
+      },
+    },
+  },
+  {
+    id: "kanagawa",
+    group: "mineral",
+    nameKey: "themeKanagawa",
+    radius: "0.25rem",
+    palettes: {
+      light: {
+        bg: "#f2ecbc", card: "#e5ddb0", fg: "#545464", mutedFg: "#716e61",
+        primary: "#4d699b", primaryFg: "#f2ecbc",
+        secondary: "#e7dba0", muted: "#e7dba0", accent: "#dcd5ac", border: "#c9bf9f",
+        boardHeader: "#545464", boardHeaderFg: "#f2ecbc", quote: "#624c83", link: "#4d699b",
+      },
+      dark: {
+        bg: "#1f1f28", card: "#16161d", fg: "#dcd7ba", mutedFg: "#c8c093",
+        primary: "#7e9cd8", primaryFg: "#1f1f28",
+        secondary: "#2a2a37", muted: "#16161d", accent: "#2a2a37", border: "#363646",
+        boardHeader: "#16161d", boardHeaderFg: "#dcd7ba", quote: "#957fb8", link: "#7fb4ca",
+      },
+    },
+  },
+  {
+    id: "ayu",
+    group: "calm",
+    nameKey: "themeAyu",
+    radius: "0.25rem",
+    palettes: {
+      light: {
+        bg: "#fafafa", card: "#f3f4f5", fg: "#5c6166", mutedFg: "#828b99",
+        primary: "#ff9940", primaryFg: "#1f1f1f",
+        secondary: "#eff0f1", muted: "#f3f4f5", accent: "#e7e8e9", border: "#d9dadb",
+        boardHeader: "#5c6166", boardHeaderFg: "#fafafa", quote: "#fa8d3e", link: "#399ee6",
+      },
+      dark: {
+        bg: "#0a0e14", card: "#0d1017", fg: "#b3b1ad", mutedFg: "#828a93",
+        primary: "#e6b450", primaryFg: "#0a0e14",
+        secondary: "#131721", muted: "#0d1017", accent: "#1b222c", border: "#1f2732",
+        boardHeader: "#0d1017", boardHeaderFg: "#b3b1ad", quote: "#e6b450", link: "#39bae6",
+      },
+    },
+  },
+  {
+    id: "oneLight",
+    group: "neutral",
+    nameKey: "themeOneLight",
+    radius: "0.25rem",
+    palettes: {
+      light: {
+        bg: "#fafafa", card: "#f0f0f1", fg: "#383a42", mutedFg: "#696c77",
+        primary: "#4078f2", primaryFg: "#ffffff",
+        secondary: "#e5e5e6", muted: "#f0f0f1", accent: "#e5e5e6", border: "#d3d3d3",
+        boardHeader: "#383a42", boardHeaderFg: "#fafafa", quote: "#4078f2", link: "#4078f2",
+      },
+    },
+  },
+  {
+    id: "github",
+    group: "neutral",
+    nameKey: "themeGithub",
+    radius: "0.25rem",
+    palettes: {
+      light: {
+        bg: "#ffffff", card: "#f6f8fa", fg: "#1f2328", mutedFg: "#656d76",
+        primary: "#0969da", primaryFg: "#ffffff",
+        secondary: "#eff1f3", muted: "#f6f8fa", accent: "#eaeef2", border: "#d0d7de",
+        boardHeader: "#0969da", boardHeaderFg: "#ffffff", quote: "#0969da", link: "#0969da",
+      },
+      dark: {
+        bg: "#22272e", card: "#2d333b", fg: "#adbac7", mutedFg: "#8b949e",
+        primary: "#539bf5", primaryFg: "#0d1117",
+        secondary: "#373e47", muted: "#2d333b", accent: "#373e47", border: "#444c56",
+        boardHeader: "#2d333b", boardHeaderFg: "#adbac7", quote: "#539bf5", link: "#539bf5",
+      },
+    },
+  },
+  {
+    id: "monokaiPro",
+    group: "vivid",
+    nameKey: "themeMonokaiPro",
+    radius: "0.25rem",
+    palettes: {
+      light: {
+        bg: "#faf4f2", card: "#ede7e5", fg: "#29242a", mutedFg: "#706b6e",
+        primary: "#e14775", primaryFg: "#faf4f2",
+        secondary: "#ede7e5", muted: "#ede7e5", accent: "#e0dad9", border: "#d3cdcc",
+        boardHeader: "#29242a", boardHeaderFg: "#faf4f2", quote: "#cc7a0a", link: "#1c8ca8",
+      },
+      dark: {
+        bg: "#2d2a2e", card: "#221f22", fg: "#fcfcfa", mutedFg: "#939293",
+        primary: "#ff6188", primaryFg: "#221f22",
+        secondary: "#403e41", muted: "#221f22", accent: "#403e41", border: "#403e41",
+        boardHeader: "#221f22", boardHeaderFg: "#fcfcfa", quote: "#ffd866", link: "#78dce8",
+      },
+    },
+  },
+  {
+    id: "contrast",
+    group: "a11y",
+    nameKey: "themeContrast",
+    radius: "0",
+    monoSemantic: true,
+    palettes: {
+      light: {
+        bg: "#ffffff", card: "#ffffff", fg: "#000000", mutedFg: "#1a1a1a",
+        primary: "#000000", primaryFg: "#ffffff",
+        secondary: "#e6e6e6", muted: "#f2f2f2", accent: "#e6e6e6", border: "#000000",
+        boardHeader: "#000000", boardHeaderFg: "#ffffff",
+      },
+      dark: {
+        bg: "#000000", card: "#000000", fg: "#ffffff", mutedFg: "#e6e6e6",
+        primary: "#ffffff", primaryFg: "#000000",
+        secondary: "#1a1a1a", muted: "#0f0f0f", accent: "#1a1a1a", border: "#ffffff",
+        boardHeader: "#000000", boardHeaderFg: "#ffffff",
+      },
+    },
+  },
+  {
+    id: "modusVivendi",
+    group: "a11y",
+    nameKey: "themeModusVivendi",
+    radius: "0",
+    palettes: {
+      dark: {
+        bg: "#000000", card: "#1e1e1e", fg: "#ffffff", mutedFg: "#989898",
+        primary: "#2fafff", primaryFg: "#000000",
+        secondary: "#303030", muted: "#1e1e1e", accent: "#303030", border: "#646464",
+        boardHeader: "#1e1e1e", boardHeaderFg: "#ffffff", quote: "#00d3d0", link: "#2fafff",
+      },
+    },
+  },
 ];
+
+const DEFAULT_THEME_ID = "nord";
+const CONTRAST_IDS = new Set(["contrast"]);
 
 /* ── Build ───────────────────────────────────────────────────────────────── */
 
-const parseHslString = (value: string): Oklch => {
-  const m = value.match(/^\s*([\d.]+)\s+([\d.]+)%\s+([\d.]+)%\s*$/);
-  if (!m) throw new Error(`bad hsl: ${value}`);
-  return hslToOklch(Number(m[1]), Number(m[2]), Number(m[3]));
+const hex = (value: string): Oklch => {
+  const raw = value.replace("#", "");
+  return rgbToOklch({
+    r: parseInt(raw.slice(0, 2), 16),
+    g: parseInt(raw.slice(2, 4), 16),
+    b: parseInt(raw.slice(4, 6), 16),
+  });
 };
+
+const tokensFromPalette = (p: Palette): Record<string, Oklch> => ({
+  "--background": hex(p.bg),
+  "--foreground": hex(p.fg),
+  "--card": hex(p.card),
+  "--card-foreground": hex(p.fg),
+  "--popover": hex(p.card),
+  "--popover-foreground": hex(p.fg),
+  "--primary": hex(p.primary),
+  "--primary-foreground": hex(p.primaryFg),
+  "--secondary": hex(p.secondary),
+  "--secondary-foreground": hex(p.fg),
+  "--muted": hex(p.muted),
+  "--muted-foreground": hex(p.mutedFg),
+  "--accent": hex(p.accent),
+  "--accent-foreground": hex(p.fg),
+  "--border": hex(p.border),
+  "--input": hex(p.border),
+  "--ring": hex(p.primary),
+  "--board-header": hex(p.boardHeader),
+  "--board-header-foreground": hex(p.boardHeaderFg),
+  "--thread-hover": hex(p.accent),
+  "--post-header": hex(p.card),
+  "--quote-text": hex(p.quote ?? p.primary),
+  "--link-text": hex(p.link ?? p.primary),
+  "--link": hex(p.link ?? p.primary),
+});
 
 const adjustments: string[] = [];
 const failures: string[] = [];
@@ -273,19 +418,24 @@ interface EmittedTheme {
   group: Group;
   nameKey: string;
   radius: string;
-  font?: FontKind;
-  texture?: Texture;
-  /** mode → finalized token strings (and raw Oklch for the :root default). */
   modes: Partial<Record<Mode, Record<string, string>>>;
-  raw: Partial<Record<Mode, Record<string, Oklch>>>;
 }
 
 const compile = (
   id: string,
   raw: Record<string, Oklch>,
   mode: Mode,
-): { strings: Record<string, string>; raw: Record<string, Oklch> } => {
+  monoSemantic = false,
+): Record<string, string> => {
   const withSem = withSemantic(raw, mode);
+  if (monoSemantic) {
+    const primary = withSem["--primary"];
+    const primaryFg = withSem["--primary-foreground"];
+    for (const key of ["--destructive", "--success", "--warning", "--info"]) {
+      withSem[key] = primary;
+      withSem[`${key}-foreground`] = primaryFg;
+    }
+  }
   const strings = finalizeTokens(withSem, (note) => adjustments.push(`${id}/${mode} ${note}`));
   for (const [textKey, surfaceKey] of AA_PAIRS) {
     const a = parseOklch(strings[textKey]);
@@ -294,37 +444,20 @@ const compile = (
       failures.push(`${id}/${mode} ${textKey} on ${surfaceKey} = ${wcagContrast(a, b).toFixed(2)}`);
     }
   }
-  return { strings, raw: withSem };
+  return strings;
 };
 
-const emitted: EmittedTheme[] = [];
-
-for (const id of THEME_IDS) {
-  const entry = themeTokenMap[id];
-  const theme: EmittedTheme = { id, ...LEGACY_META[id], modes: {}, raw: {} };
+const emitted: EmittedTheme[] = CATALOGUE.map((theme) => {
+  const modes: Partial<Record<Mode, Record<string, string>>> = {};
   for (const mode of ["light", "dark"] as const) {
-    const raw: Record<string, Oklch> = {};
-    for (const [key, value] of Object.entries(entry[mode])) raw[key] = parseHslString(value);
-    const { strings, raw: finalRaw } = compile(id, raw, mode);
-    theme.modes[mode] = strings;
-    theme.raw[mode] = finalRaw;
+    const palette = theme.palettes[mode];
+    if (!palette) continue;
+    modes[mode] = compile(theme.id, tokensFromPalette(palette), mode, theme.monoSemantic);
   }
-  emitted.push(theme);
-}
-
-for (const seed of SEED_THEMES) {
-  const theme: EmittedTheme = { id: seed.id, group: seed.group, nameKey: seed.nameKey, radius: seed.radius, font: seed.font, texture: seed.texture, modes: {}, raw: {} };
-  for (const mode of seed.modes) {
-    const { strings, raw } = compile(seed.id, deriveSeedTokens(seed.seed, mode, seed.style, seed.tone), mode);
-    theme.modes[mode] = strings;
-    theme.raw[mode] = raw;
-  }
-  emitted.push(theme);
-}
+  return { id: theme.id, group: theme.group, nameKey: theme.nameKey, radius: theme.radius, modes };
+}).sort((a, b) => a.id.localeCompare(b.id));
 
 /* ── Emit ────────────────────────────────────────────────────────────────── */
-
-const kept = emitted.filter((theme) => !REMOVED_THEME_IDS.has(theme.id));
 
 const out: string[] = [];
 const css: string[] = [];
@@ -351,7 +484,7 @@ const tokenBlock = (selector: string, tokens: Record<string, string>) => {
   return parts.join("\n");
 };
 
-for (const theme of kept) {
+for (const theme of emitted) {
   out.push(`  ${JSON.stringify(theme.id)}: {`);
   for (const mode of ["light", "dark"] as const) {
     if (!theme.modes[mode]) continue;
@@ -374,63 +507,37 @@ out.push('  texture?: "none" | "scanlines" | "grid" | "dots";');
 out.push("}");
 out.push("");
 out.push("export const THEME_META: Record<string, ThemeMeta> = {");
-for (const theme of kept) {
+for (const theme of emitted) {
   const parts = [`group: ${JSON.stringify(theme.group)}`, `nameKey: ${JSON.stringify(theme.nameKey)}`, `radius: ${JSON.stringify(theme.radius)}`];
-  if (theme.font) parts.push(`font: ${JSON.stringify(theme.font)}`);
-  if (theme.texture) parts.push(`texture: ${JSON.stringify(theme.texture)}`);
   out.push(`  ${JSON.stringify(theme.id)}: { ${parts.join(", ")} },`);
 }
 out.push("};");
 
-// ── Character: radius / font / texture, keyed on data-theme ───────────────
-const FONT_STACKS: Record<FontKind, string> = {
-  sans: 'system-ui, -apple-system, "Segoe UI", sans-serif',
-  serif: 'ui-serif, Georgia, Cambria, "Times New Roman", serif',
-  mono: 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace',
-  rounded: 'ui-rounded, "SF Pro Rounded", "Segoe UI", system-ui, sans-serif',
-};
-const TEXTURES: Record<Exclude<Texture, "none">, string> = {
-  scanlines: "repeating-linear-gradient(to bottom, rgb(0 0 0 / 0.16) 0 1px, transparent 1px 3px)",
-  grid: "linear-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255 / 0.05) 1px, transparent 1px)",
-  dots: "radial-gradient(rgb(255 255 255 / 0.07) 1px, transparent 1px)",
-};
-
-for (const theme of kept) {
-  const surface = SURFACE_PRESETS[SURFACE_BY_THEME[theme.id] ?? DEFAULT_SURFACE_PROFILE];
+// ── Character: flat surfaces for every theme; contrast gets heavier borders ─
+for (const theme of emitted) {
+  const contrast = CONTRAST_IDS.has(theme.id);
   css.push(`[data-theme="${theme.id}"] {`);
   css.push(`  --radius: ${theme.radius};`);
-  css.push(`  --surface-blur: ${surface.blur};`);
-  css.push(`  --surface-saturate: ${surface.saturate};`);
-  css.push(`  --surface-alpha: ${surface.alpha};`);
-  css.push(`  --surface-tint: ${surface.tint};`);
-  css.push(`  --surface-border-width: ${surface.borderWidth};`);
-  css.push(`  --surface-border-alpha: ${surface.borderAlpha};`);
-  css.push(`  --surface-shadow: ${[surface.glow, surface.shadow].filter((s) => s && s !== "none").join(", ") || "none"};`);
-  css.push(`  --surface-grain: ${surface.grain};`);
-  css.push(`  --surface-sheen: ${surface.sheen};`);
-  css.push(`  --bg-image: ${BG_IMAGE_BY_THEME[theme.id] ?? "none"};`);
-  css.push(`  --bg-size: ${BG_SIZE_BY_THEME[theme.id] ?? "cover"};`);
-  css.push(`  --bg-repeat: ${BG_REPEAT_BY_THEME[theme.id] ?? "no-repeat"};`);
+  css.push(`  --surface-blur: 0px;`);
+  css.push(`  --surface-saturate: 100%;`);
+  css.push(`  --surface-alpha: 1;`);
+  css.push(`  --surface-tint: 100%;`);
+  css.push(`  --surface-border-width: ${contrast ? "2px" : "1px"};`);
+  css.push(`  --surface-border-alpha: 1;`);
+  css.push(`  --surface-shadow: none;`);
+  css.push(`  --surface-grain: 0;`);
+  css.push(`  --surface-sheen: none;`);
+  css.push(`  --bg-image: none;`);
+  css.push(`  --bg-size: cover;`);
+  css.push(`  --bg-repeat: no-repeat;`);
   css.push("}");
-  if (theme.font) css.push(`[data-theme="${theme.id}"] body { font-family: ${FONT_STACKS[theme.font]}; }`);
-  if (theme.texture && theme.texture !== "none") {
-    css.push(`html[data-theme="${theme.id}"]::after {`);
-    css.push('  content: "";');
-    css.push("  position: fixed;");
-    css.push("  inset: 0;");
-    css.push("  z-index: 1;");
-    css.push("  pointer-events: none;");
-    css.push("  opacity: 0.5;");
-    css.push(`  background-image: ${TEXTURES[theme.texture]};`);
-    if (theme.texture === "grid") css.push("  background-size: 22px 22px;");
-    if (theme.texture === "dots") css.push("  background-size: 14px 14px;");
-    css.push("}");
-  }
   css.push("");
 }
 
-// Default (:root) = graphite light, so a page without attributes still renders.
-css.unshift(tokenBlock(":root", emitted.find((t) => t.id === DEFAULT_ID)?.modes.light ?? {}), "");
+// Default (:root) = the default theme's light mode, so a page without
+// attributes still renders.
+const defaultTheme = emitted.find((t) => t.id === DEFAULT_THEME_ID);
+css.unshift(tokenBlock(":root", defaultTheme?.modes.light ?? {}), "");
 css.unshift("/* Fallback before the pre-boot script sets data-theme/data-mode. */");
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -440,9 +547,8 @@ mkdirSync(dirname(registryPath), { recursive: true });
 writeFileSync(registryPath, out.join("\n") + "\n");
 writeFileSync(cssPath, css.join("\n") + "\n");
 
-process.stderr.write(`\nThemes: ${kept.length} (legacy ${THEME_IDS.length}, new ${SEED_THEMES.length})\n`);
+process.stderr.write(`\nThemes: ${emitted.length}\n`);
 process.stderr.write(`AA adjustments: ${adjustments.length}\n`);
 process.stderr.write(`Failures below AA: ${failures.length}\n`);
 for (const line of failures) process.stderr.write(`  ${line}\n`);
 process.stderr.write(`\nWrote:\n  ${registryPath}\n  ${cssPath}\n`);
-

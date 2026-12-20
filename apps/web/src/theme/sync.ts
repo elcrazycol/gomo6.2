@@ -5,7 +5,6 @@
  */
 import { APPEARANCE_CHANGED_EVENT, applyTheme, getStoredPrefs, setStoredPrefs, type ThemeModePref } from "./apply";
 import { THEME_COLLECTIONS_EVENT, getFavorites, setFavorites } from "./preferences";
-import { FONT_CHANGED_EVENT, getStoredCustomFont, storeCustomFont } from "@/lib/customFont";
 import { apiClient } from "@/integrations/api/client";
 
 export interface ServerAppearance {
@@ -26,7 +25,7 @@ export const readLocalAppearance = (): ServerAppearance => {
   return {
     theme_id: prefs.theme,
     theme_mode: prefs.mode,
-    custom_font: getStoredCustomFont(),
+    custom_font: "",
     favorite_theme_ids: getFavorites(),
   };
 };
@@ -40,7 +39,6 @@ export const applyServerAppearance = (state: ServerAppearance): void => {
     });
     applyTheme(updated.theme, updated.mode);
   }
-  if (typeof state.custom_font === "string") storeCustomFont(state.custom_font);
   if (Array.isArray(state.favorite_theme_ids)) setFavorites(state.favorite_theme_ids);
 };
 
@@ -96,11 +94,9 @@ export const startAppearanceAutoPush = (delayMs = 800): (() => void) => {
   };
   window.addEventListener(APPEARANCE_CHANGED_EVENT, schedule);
   window.addEventListener(THEME_COLLECTIONS_EVENT, schedule);
-  window.addEventListener(FONT_CHANGED_EVENT, schedule);
   return () => {
     if (timer) window.clearTimeout(timer);
     window.removeEventListener(APPEARANCE_CHANGED_EVENT, schedule);
     window.removeEventListener(THEME_COLLECTIONS_EVENT, schedule);
-    window.removeEventListener(FONT_CHANGED_EVENT, schedule);
   };
 };

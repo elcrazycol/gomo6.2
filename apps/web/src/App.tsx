@@ -22,7 +22,6 @@ import { StoryViewer } from "@/components/stories/StoryViewer";
 import { ThemeSync } from "@/components/ThemeSync";
 import { QuestUnlockOverlay } from "@/components/QuestUnlockOverlay";
 import { applyTheme, getStoredPrefs, syncSharedAppearanceCookies, watchSystemMode } from "@/theme";
-import { applyCustomFont, getStoredCustomFont } from "@/lib/customFont";
 import { MotionGate } from "@/hooks/MotionGate";
 // Registers the per-route data preloaders (intent prefetch).
 import "@/routes/data";
@@ -205,10 +204,6 @@ const App = () => {
     // across tabs and follows the OS scheme when the preference is "system".
     const { theme, mode } = getStoredPrefs();
     applyTheme(theme, mode);
-
-    // Apply saved custom font
-    const savedFont = getStoredCustomFont();
-    if (savedFont) applyCustomFont(savedFont);
 
     const reapply = () => {
       const prefs = getStoredPrefs();

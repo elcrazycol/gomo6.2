@@ -133,7 +133,7 @@ export function interpolateNotification(text: string, params: NotificationParams
 }
 
 /** Resolve a milestone's display name from the catalog i18n keys, or null. */
-function milestoneName(t: TFunction, params: NotificationParams): string | null {
+export function milestoneName(t: TFunction, params: NotificationParams): string | null {
   const groupKey = params.group_key;
   if (!groupKey) return null;
   // Tenure is the one dynamic series: its name is the term on the site.
@@ -146,6 +146,17 @@ function milestoneName(t: TFunction, params: NotificationParams): string | null 
   }
   const level = params.level ?? 1;
   const i18nKey = `achievements.${groupKey}.${level}.name`;
+  const value = t(i18nKey);
+  return value === i18nKey ? null : value;
+}
+
+/** Resolve what the user had to do to unlock a milestone, or null. */
+export function milestoneDescription(t: TFunction, params: NotificationParams): string | null {
+  const groupKey = params.group_key;
+  if (!groupKey) return null;
+  if (groupKey === "tenure") return milestoneName(t, params);
+  const level = params.level ?? 1;
+  const i18nKey = `achievements.${groupKey}.${level}.description`;
   const value = t(i18nKey);
   return value === i18nKey ? null : value;
 }
@@ -233,9 +244,8 @@ export function notificationTitle(notif: Notification, t: TFunction, actorName?:
         values = { actor: params.actor, gift: params.gift_name };
         break;
       case "achievement_unlock": {
-        const name = milestoneName(t, params);
-        key = name ? "notif.achievementUnlock" : "notif.achievementUnlockGeneric";
-        values = { name: name ?? "" };
+        key = "notif.achievementUnlock";
+        values = { actor: params.actor || "AutoGuy" };
         break;
       }
       case "award_granted": {

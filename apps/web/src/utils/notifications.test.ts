@@ -185,7 +185,7 @@ describe("notificationTitle", () => {
       type: "achievement_unlock",
       params: { group_key: "entries", level: 2 },
     };
-    expect(notificationTitle(n, t)).toBe("Новая веха: Писатель");
+    expect(notificationTitle(n, t)).toBe("@AutoGuy сообщает вам о выполнении следующего квеста:");
   });
 
   it("formats the dynamic tenure milestone name", () => {
@@ -194,7 +194,7 @@ describe("notificationTitle", () => {
       type: "achievement_unlock",
       params: { group_key: "tenure", level: 3 },
     };
-    expect(notificationTitle(n, t)).toBe("Новая веха: 2 года на g6");
+    expect(notificationTitle(n, t)).toBe("@AutoGuy сообщает вам о выполнении следующего квеста:");
   });
 
   it("falls back to a generic milestone title for unknown groups", () => {
@@ -203,7 +203,7 @@ describe("notificationTitle", () => {
       type: "achievement_unlock",
       params: { group_key: "mystery", level: 1 },
     };
-    expect(notificationTitle(n, t)).toBe("Открыта новая веха");
+    expect(notificationTitle(n, t)).toBe("@AutoGuy сообщает вам о выполнении следующего квеста:");
   });
 
   it("names a granted award and a revoked award", () => {

@@ -1,20 +1,17 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
-import { motion } from "motion/react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { api } from "@/integrations/api/compat";
 import { PentagramLoader } from "@/components/PentagramLoader";
 import { AppearanceSection, resolveAppearanceSubView } from "@/components/settings/AppearanceSection";
 import { SecuritySection } from "@/components/settings/SecuritySection";
-import { ProfileSection } from "@/components/settings/ProfileSection";
 import { IntegrationsSection } from "@/components/settings/IntegrationsSection";
 import NotificationsSettings from "@/components/NotificationsSettings";
 import { LivePreview } from "@/components/settings/LivePreview";
 import { useAppearanceSettings } from "@/components/settings/useAppearanceSettings";
-import { SETTINGS_SECTIONS, getSettingsSection, SettingsSearch, type SearchEntry } from "@/components/settings/SettingsNav";
+import { SETTINGS_SECTIONS, getSettingsSection, SettingsLanguageRow, SettingsSearch, type SearchEntry } from "@/components/settings/SettingsNav";
 import { handleNavArrowKeys } from "@/components/settings/navKeyboard";
-import { SPATIAL_OFFSET, whisperRowVariants, EASE_OUT_EXPO, SPRING } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 /**
@@ -87,13 +84,11 @@ const Settings = () => {
   const showPreview = mode === "wide";
 
   const [userId, setUserId] = useState<string | null>(null);
-  const [userPublicId, setUserPublicId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     void api.auth.getUser().then(({ data }) => {
       setUserId(data.user?.id ?? null);
-      setUserPublicId(data.user?.public_id ?? null);
       setLoading(false);
     });
   }, []);
@@ -147,37 +142,23 @@ const Settings = () => {
       <main className="mx-auto w-full max-w-2xl px-4 py-6">
         <SettingsSearch className="mb-4" onNavigate={goToEntry} />
 
-        {/* Rows arrive with the app-wide whisper entrance: a breath of lift,
-            ~25ms stagger. Self-driven per row (no inherited variant tree), so
-            a re-render mid-cascade can't strand them at opacity 0; with the
-            motion-off switch framer collapses it to an instant show. */}
-        <div className="space-y-2.5" onKeyDown={handleNavArrowKeys}>
-          {SETTINGS_SECTIONS.map((item, index) => {
+        <div className="divide-y divide-border border-y border-border" onKeyDown={handleNavArrowKeys}>
+          {SETTINGS_SECTIONS.map((item) => {
             const Icon = item.icon;
             return (
-              <motion.button
+              <button
                 key={item.id}
                 type="button"
                 data-nav-item
-                initial="hidden"
-                animate="show"
-                variants={whisperRowVariants(index)}
                 onClick={() => navigate(`${sectionPath(item.id)}${location.search}`)}
-                className="group flex w-full items-center gap-3.5 rounded-2xl border border-border/60 bg-card/60 px-4 py-4 text-left backdrop-blur-xl transition-colors hover:bg-foreground/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                className="group flex w-full items-center gap-3 px-1 py-2.5 text-left text-sm font-medium transition-colors hover:bg-foreground/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
               >
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary ring-1 ring-inset ring-primary/15">
-                  <Icon className="h-5 w-5" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-2 text-sm font-semibold">
-                    {t(item.labelKey)}
-                  </span>
-                  <span className="mt-0.5 block text-xs text-muted-foreground">{t(item.descriptionKey)}</span>
-                </span>
-                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
-              </motion.button>
+                <Icon className="h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
+                <span className="min-w-0 flex-1 truncate">{t(item.labelKey)}</span>
+              </button>
             );
           })}
+          <SettingsLanguageRow value={appearance.language} onChange={appearance.setLanguage} />
         </div>
       </main>
     );
@@ -214,7 +195,7 @@ const Settings = () => {
         {!isMobile && (
           <nav className="sticky top-24 self-start">
             <SettingsSearch className="mb-4" onNavigate={goToEntry} />
-            <div className="space-y-1" onKeyDown={handleNavArrowKeys}>
+            <div className="border-l border-border" onKeyDown={handleNavArrowKeys}>
               {SETTINGS_SECTIONS.map((item) => {
                 const Icon = item.icon;
                 const active = activeSection?.id === item.id;
@@ -225,11 +206,11 @@ const Settings = () => {
                     data-nav-item
                     onClick={() => navigate(`${sectionPath(item.id)}${location.search}`)}
                     className={cn(
-                      "group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition-all",
+                      "group -ml-px flex w-[calc(100%+1px)] items-center gap-3 border-l px-3 py-2.5 text-left text-sm transition-colors",
                       "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
                       active
-                        ? "bg-primary/10 font-medium text-primary shadow-[inset_0_0_0_1px_oklch(var(--primary)/0.2)]"
-                        : "text-foreground/75 hover:bg-foreground/[0.04] hover:text-foreground",
+                        ? "border-primary font-medium text-foreground"
+                        : "border-transparent text-muted-foreground hover:text-foreground",
                     )}
                   >
                     <Icon className={cn("h-4 w-4 shrink-0", active ? "text-primary" : "text-muted-foreground")} />
@@ -238,6 +219,9 @@ const Settings = () => {
                 );
               })}
             </div>
+            <div className="mt-4 border-y border-border">
+              <SettingsLanguageRow value={appearance.language} onChange={appearance.setLanguage} />
+            </div>
           </nav>
         )}
 
@@ -245,16 +229,7 @@ const Settings = () => {
             small lift matching the page motion language. Self-driven with
             initial/animate so it always plays; when the user's motion-off
             switch or the OS asks, framer collapses it to an instant show. */}
-        <motion.div
-          key={activeSection?.id ?? "hub"}
-          className="min-w-0"
-          initial={{ opacity: 0, y: SPATIAL_OFFSET.tab / 2 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{
-            ...SPRING.soft,
-            opacity: { duration: 0.16, ease: EASE_OUT_EXPO },
-          }}
-        >
+        <div key={activeSection?.id ?? "hub"} className="min-w-0">
           {isMobile && activeSection && <h1 className="mb-4 text-xl font-bold">{t(activeSection.labelKey)}</h1>}
 
           {activeSection?.id === "appearance" ? (
@@ -272,14 +247,12 @@ const Settings = () => {
             />
           ) : activeSection?.id === "security" ? (
             <SecuritySection userId={userId} />
-          ) : activeSection?.id === "profile" ? (
-            <ProfileSection userId={userId} userPublicId={userPublicId} />
           ) : activeSection?.id === "notifications" ? (
             <NotificationsSettings />
           ) : activeSection?.id === "integrations" ? (
             <IntegrationsSection userId={userId} />
           ) : null}
-        </motion.div>
+        </div>
 
         {/* Live preview — appearance on wide screens only */}
         {showPreview && activeSection?.id === "appearance" && (
