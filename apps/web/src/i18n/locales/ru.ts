@@ -652,7 +652,7 @@ const ru: LocaleResources = {
   presence: {
     online: "В сети",
     offline: "Не в сети",
-    lastSeen: "Был(а) в сети {{time}}",
+    lastSeen: "{{time}}",
   },
   notifTypes: {
     pushTitle: "Push-уведомления",
