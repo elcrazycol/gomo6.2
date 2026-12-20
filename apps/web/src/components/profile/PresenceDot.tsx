@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatRelativeAgo } from "@/utils/relativeTimeShort";
-import { useDateLocale } from "@/i18n/dateLocale";
 import { safeDate } from "@/utils/safeDate";
 import { cn } from "@/lib/utils";
 
@@ -105,7 +104,6 @@ export function PresenceDot({
   className,
 }: PresenceDotProps) {
   const { t } = useTranslation();
-  const dateLocale = useDateLocale();
   const now = usePresenceClock(isOnline, lastSeen);
   const [hovered, setHovered] = useState(false);
   const [pinned, setPinned] = useState(false);
