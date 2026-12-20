@@ -91,20 +91,65 @@ describe("MobileMenu", () => {
     expect(screen.queryByText("вкладка")).not.toBeInTheDocument();
   });
 
-  it("opens the side menu with a swipe from the right edge", async () => {
+  const touchEvent = (type: "touchstart" | "touchmove" | "touchend" | "touchcancel", x?: number, y = 200) => {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    if (x !== undefined) {
+      Object.defineProperty(event, "touches", { value: type === "touchend" || type === "touchcancel" ? [] : [{ clientX: x, clientY: y }] });
+    }
+    return event;
+  };
+
+  it("follows the finger while swiping the side menu in from the right edge", async () => {
     defineWindowWidth(390);
     renderMenu({ id: "user-1" } as MenuUser);
 
-    const start = new Event("touchstart", { bubbles: true, cancelable: true });
-    Object.defineProperty(start, "touches", { value: [{ clientX: 378, clientY: 200 }] });
-    const move = new Event("touchmove", { bubbles: true, cancelable: true });
-    Object.defineProperty(move, "touches", { value: [{ clientX: 300, clientY: 205 }] });
-
     act(() => {
-      window.dispatchEvent(start);
-      window.dispatchEvent(move);
+      window.dispatchEvent(touchEvent("touchstart", 378));
+      window.dispatchEvent(touchEvent("touchmove", 330));
     });
 
-    await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
+    const dialog = await screen.findByRole("dialog");
+    // 390 * 0.78 = 304.2px wide; dragging 48px leaves the panel at 256.2px.
+    expect(parseFloat(dialog.style.transform.replace("translate3d(", ""))).toBeCloseTo(304.2 - 48, 1);
+
+    act(() => {
+      window.dispatchEvent(touchEvent("touchmove", 270));
+    });
+    expect(parseFloat(dialog.style.transform.replace("translate3d(", ""))).toBeCloseTo(304.2 - 108, 1);
+
+    act(() => {
+      window.dispatchEvent(touchEvent("touchend"));
+    });
+    await waitFor(() => expect(dialog.style.transform).toBe("translate3d(0px, 0, 0)"));
+    expect(screen.getByText("Лента")).toBeInTheDocument();
+  });
+
+  it("snaps back when the swipe does not pass the threshold", async () => {
+    defineWindowWidth(390);
+    renderMenu({ id: "user-1" } as MenuUser);
+
+    act(() => {
+      window.dispatchEvent(touchEvent("touchstart", 378));
+      window.dispatchEvent(touchEvent("touchmove", 350));
+    });
+    const dialog = await screen.findByRole("dialog");
+    act(() => {
+      window.dispatchEvent(touchEvent("touchend"));
+    });
+
+    // No committed open — the role is dropped after the close settle timer.
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument(), { timeout: 1000 });
+    expect(dialog.style.transform).toBe("");
+  });
+
+  it("does not open on a vertical scroll from the edge", async () => {
+    defineWindowWidth(390);
+    renderMenu({ id: "user-1" } as MenuUser);
+
+    act(() => {
+      window.dispatchEvent(touchEvent("touchstart", 378, 200));
+      window.dispatchEvent(touchEvent("touchmove", 376, 240));
+    });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

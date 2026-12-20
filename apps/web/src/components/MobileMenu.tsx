@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { useState, useEffect, useRef, useCallback, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useLocation } from "react-router-dom";
 import { NavigationLink } from "@/components/NavigationLink";
@@ -14,11 +15,9 @@ import {
   Users,
   Plus,
   Bookmark,
-  ChevronRight,
   FileText,
   History,
   Home,
-  X,
   Settings,
   MessageCircle,
   UsersRound,
@@ -64,6 +63,17 @@ const unreadCountSelector = (state: ReturnType<typeof useMessengerStore.getState
 export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: MobileMenuProps) => {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  // Modern side drawer: live drag state + the short settle animation after a
+  // swipe is released. `open` remains the committed/open state used by menu
+  // rows and data loading.
+  const [dragging, setDragging] = useState(false);
+  const [settling, setSettling] = useState(false);
+  const active = open || dragging || settling;
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const overlayRef = useRef<HTMLDivElement | null>(null);
+  const settleTimerRef = useRef<number | null>(null);
+  const openRef = useRef(false);
+  const draggingRef = useRef(false);
   const [username, setUsername] = useState<string>("");
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [joinedSubs, setJoinedSubs] = useState<GomoSubItem[]>([]);
@@ -97,12 +107,132 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
     location.pathname.startsWith("/g/");
   const chatsActive = location.pathname.startsWith("/messages");
 
+  // ── Modern drawer animation / gesture helpers ──────────────────────────
+  const DRAWER_MS = 260;
+  const DRAWER_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
+  const OVERLAY_OPACITY = 0.8;
+  const EDGE_PX = 44;
+  const SWIPE_START_PX = 8;
+
+  const drawerWidth = useCallback(() => {
+    const rect = panelRef.current?.getBoundingClientRect();
+    if (rect && rect.width > 0) return rect.width;
+    const viewport = typeof window !== "undefined" ? window.innerWidth : 390;
+    return Math.min(viewport * 0.78, 320);
+  }, []);
+
+  const writeDrawer = useCallback((offset: number, progress: number, animate: boolean) => {
+    const clamped = Math.max(0, Math.min(1, progress));
+    const panel = panelRef.current;
+    const overlay = overlayRef.current;
+    if (panel) {
+      panel.style.transition = animate ? `transform ${DRAWER_MS}ms ${DRAWER_EASE}` : "none";
+      panel.style.transform = `translate3d(${offset}px, 0, 0)`;
+      panel.style.visibility = "visible";
+      panel.style.pointerEvents = "auto";
+    }
+    if (overlay) {
+      overlay.style.transition = animate ? `opacity ${DRAWER_MS}ms ${DRAWER_EASE}` : "none";
+      overlay.style.opacity = String(clamped * OVERLAY_OPACITY);
+      overlay.style.visibility = "visible";
+      overlay.style.pointerEvents = clamped > 0.001 ? "auto" : "none";
+    }
+  }, []);
+
+  const resetDrawer = useCallback(() => {
+    const panel = panelRef.current;
+    const overlay = overlayRef.current;
+    for (const el of [panel, overlay]) {
+      if (!el) continue;
+      for (const prop of ["transition", "transform", "opacity", "visibility", "pointerEvents"]) {
+        el.style.removeProperty(prop.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`));
+      }
+    }
+  }, []);
+
+  const clearSettleTimer = useCallback(() => {
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = null;
+    }
+  }, []);
+
+  const setDraggingState = useCallback((value: boolean) => {
+    draggingRef.current = value;
+    setDragging(value);
+  }, []);
+
+  const scheduleDrawerReset = useCallback(() => {
+    clearSettleTimer();
+    settleTimerRef.current = window.setTimeout(() => {
+      setSettling(false);
+      resetDrawer();
+      settleTimerRef.current = null;
+    }, DRAWER_MS);
+  }, [clearSettleTimer, resetDrawer]);
+
+  const openMenu = useCallback(() => {
+    if (!isModern) {
+      setOpen(true);
+      return;
+    }
+    clearSettleTimer();
+    setSettling(false);
+    setDraggingState(false);
+    const width = drawerWidth();
+    writeDrawer(width, 0, false);
+    // Commit the hidden starting transform before enabling the transition so
+    // the panel slides in from the edge even on the very first open.
+    const panel = panelRef.current;
+    if (panel) void panel.offsetWidth;
+    writeDrawer(0, 1, true);
+    openRef.current = true;
+    setOpen(true);
+  }, [clearSettleTimer, drawerWidth, isModern, setDraggingState, writeDrawer]);
+
+  const closeMenu = useCallback(() => {
+    if (!isModern) {
+      openRef.current = false;
+      setOpen(false);
+      return;
+    }
+    if (!openRef.current && !draggingRef.current) return;
+    clearSettleTimer();
+    openRef.current = false;
+    setOpen(false);
+    setDraggingState(false);
+    setSettling(true);
+    writeDrawer(drawerWidth(), 0, true);
+    scheduleDrawerReset();
+  }, [clearSettleTimer, drawerWidth, isModern, scheduleDrawerReset, setDraggingState, writeDrawer]);
+
+  const commitOpenFromDrag = useCallback(() => {
+    clearSettleTimer();
+    setDraggingState(false);
+    setSettling(false);
+    openRef.current = true;
+    setOpen(true);
+    writeDrawer(0, 1, true);
+  }, [clearSettleTimer, setDraggingState, writeDrawer]);
+
+  const cancelOpenDrag = useCallback(() => {
+    setDraggingState(false);
+    setSettling(true);
+    writeDrawer(drawerWidth(), 0, true);
+    scheduleDrawerReset();
+  }, [drawerWidth, scheduleDrawerReset, setDraggingState, writeDrawer]);
+
+  const cancelCloseDrag = useCallback(() => {
+    setDraggingState(false);
+    writeDrawer(0, 1, true);
+  }, [setDraggingState, writeDrawer]);
+
   const go = (to: string, state?: Record<string, unknown>) => {
     // Menu rows navigate programmatically (no link intent): warm first so
     // the instant swap lands on cache instead of a cold fetch.
     warmRouteIntent(to);
     navigate(to, state ? { state } : undefined);
-    setOpen(false);
+    closeMenu();
   };
 
   const { data: dropsData } = useQuery({
@@ -164,72 +294,220 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
     loadSubSections();
   }, [user?.id, open]);
 
-  // New navigation: swipe from the right edge of the screen to the left opens
-  // the side menu. Touch events are bound to the window so it works on every
-  // page; the gesture only starts in the narrow edge strip and cancels as soon
-  // as the finger moves vertically (normal scrolling stays untouched).
+  // Side drawer gesture: pull from the right edge and the panel tracks the
+  // finger 1:1 (offset updates directly on the DOM, no React render per move).
+  // Releasing past ~25% of the panel width or with a leftward flick commits
+  // it open; releasing short snaps it back. Swiping the open drawer right
+  // follows the finger back out. Vertical moves cancel so page scrolling is
+  // untouched.
   useEffect(() => {
-    if (!isModern || open || typeof window === "undefined") return;
+    if (!isModern || typeof window === "undefined") return;
 
-    const EDGE_PX = 28;
-    const OPEN_PX = 52;
-    let startX = 0;
-    let startY = 0;
-    let tracking = false;
+    type Gesture = {
+      mode: "edge" | "open" | "close-pending" | "close";
+      width: number;
+      startX: number;
+      startY: number;
+      offset: number;
+      lastX: number;
+      lastT: number;
+      velocity: number;
+    };
+    let gesture: Gesture | null = null;
+    const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
 
     const onTouchStart = (event: TouchEvent) => {
       if (event.touches.length !== 1) {
-        tracking = false;
+        gesture = null;
         return;
       }
       const touch = event.touches[0];
-      startX = touch.clientX;
-      startY = touch.clientY;
-      tracking = touch.clientX >= window.innerWidth - EDGE_PX;
+      if (openRef.current) {
+        const width = drawerWidth();
+        const left = window.innerWidth - width;
+        if (touch.clientX >= left && touch.clientX <= window.innerWidth) {
+          gesture = {
+            mode: "close-pending",
+            width,
+            startX: touch.clientX,
+            startY: touch.clientY,
+            offset: 0,
+            lastX: touch.clientX,
+            lastT: now(),
+            velocity: 0,
+          };
+        } else {
+          gesture = null;
+        }
+        return;
+      }
+      if (touch.clientX >= window.innerWidth - EDGE_PX) {
+        gesture = {
+          mode: "edge",
+          width: Math.min(window.innerWidth * 0.78, 320),
+          startX: touch.clientX,
+          startY: touch.clientY,
+          offset: 0,
+          lastX: touch.clientX,
+          lastT: now(),
+          velocity: 0,
+        };
+      } else {
+        gesture = null;
+      }
     };
 
     const onTouchMove = (event: TouchEvent) => {
-      if (!tracking || event.touches.length !== 1) return;
+      if (!gesture) return;
+      if (event.touches.length !== 1) {
+        gesture = null;
+        return;
+      }
       const touch = event.touches[0];
-      const dx = startX - touch.clientX;
-      const dy = Math.abs(touch.clientY - startY);
+      const dxLeft = gesture.startX - touch.clientX;
+      const dxRight = touch.clientX - gesture.startX;
+      const dy = touch.clientY - gesture.startY;
+      const absDy = Math.abs(dy);
 
-      if (dx <= 0) return;
-      if (dx < 10) {
-        // Give vertical scrolling a chance before deciding it is a swipe.
-        if (dy > 14) tracking = false;
+      if (gesture.mode === "edge") {
+        if (Math.abs(dxLeft) < SWIPE_START_PX && absDy < SWIPE_START_PX) return;
+        if (dxLeft < SWIPE_START_PX || absDy > dxLeft * 1.25) {
+          gesture = null;
+          return;
+        }
+        clearSettleTimer();
+        setSettling(false);
+        const width = drawerWidth();
+        gesture.mode = "open";
+        gesture.width = width;
+        const offset = Math.max(0, Math.min(width, width - dxLeft));
+        gesture.offset = offset;
+        gesture.lastX = touch.clientX;
+        gesture.lastT = now();
+        if (event.cancelable) event.preventDefault();
+        setDraggingState(true);
+        writeDrawer(offset, 1 - offset / width, false);
         return;
       }
-      if (dy > 28 && dy > dx * 1.35) {
-        tracking = false;
+
+      if (gesture.mode === "open") {
+        if (event.cancelable) event.preventDefault();
+        const width = gesture.width;
+        const offset = Math.max(0, Math.min(width, width - dxLeft));
+        const dt = now() - gesture.lastT;
+        if (dt >= 1) gesture.velocity = (gesture.lastX - touch.clientX) / dt;
+        gesture.lastX = touch.clientX;
+        gesture.lastT = now();
+        gesture.offset = offset;
+        writeDrawer(offset, 1 - offset / width, false);
         return;
       }
-      if (dy > dx * 1.2) return;
 
-      // Suppress the browser's own edge-swipe gesture while we own this drag.
-      if (event.cancelable) event.preventDefault();
-      if (dx >= OPEN_PX) {
-        tracking = false;
-        setOpen(true);
+      if (gesture.mode === "close-pending") {
+        if (Math.abs(dxRight) < SWIPE_START_PX && absDy < SWIPE_START_PX) return;
+        if (dxRight < SWIPE_START_PX || absDy > dxRight * 1.25) {
+          gesture = null;
+          return;
+        }
+        gesture.mode = "close";
+        setDraggingState(true);
+      }
+
+      if (gesture.mode === "close") {
+        if (event.cancelable) event.preventDefault();
+        const width = gesture.width;
+        const offset = Math.max(0, Math.min(width, dxRight));
+        const dt = now() - gesture.lastT;
+        if (dt >= 1) gesture.velocity = (touch.clientX - gesture.lastX) / dt;
+        gesture.lastX = touch.clientX;
+        gesture.lastT = now();
+        gesture.offset = offset;
+        writeDrawer(offset, 1 - offset / width, false);
       }
     };
 
-    const stopTracking = () => {
-      tracking = false;
+    const settle = () => {
+      const g = gesture;
+      gesture = null;
+      if (!g) return;
+      if (g.mode === "open") {
+        const progress = 1 - g.offset / g.width;
+        const shouldOpen =
+          progress >= 0.25 ||
+          (g.velocity > 0.35 && g.offset < g.width * 0.94) ||
+          g.offset <= 1;
+        if (shouldOpen) commitOpenFromDrag();
+        else cancelOpenDrag();
+        return;
+      }
+      if (g.mode === "close") {
+        const shouldClose =
+          g.offset >= g.width * 0.25 ||
+          (g.velocity > 0.35 && g.offset > 1) ||
+          g.offset >= g.width - 1;
+        if (shouldClose) closeMenu();
+        else cancelCloseDrag();
+      }
+    };
+
+    const cancel = () => {
+      const g = gesture;
+      gesture = null;
+      if (!g) return;
+      if (g.mode === "open") cancelOpenDrag();
+      else if (g.mode === "close") cancelCloseDrag();
     };
 
     window.addEventListener("touchstart", onTouchStart, { passive: true });
     window.addEventListener("touchmove", onTouchMove, { passive: false });
-    window.addEventListener("touchend", stopTracking, { passive: true });
-    window.addEventListener("touchcancel", stopTracking, { passive: true });
+    window.addEventListener("touchend", settle, { passive: true });
+    window.addEventListener("touchcancel", cancel, { passive: true });
 
     return () => {
       window.removeEventListener("touchstart", onTouchStart);
       window.removeEventListener("touchmove", onTouchMove);
-      window.removeEventListener("touchend", stopTracking);
-      window.removeEventListener("touchcancel", stopTracking);
+      window.removeEventListener("touchend", settle);
+      window.removeEventListener("touchcancel", cancel);
     };
-  }, [isModern, open]);
+  }, [
+    cancelCloseDrag,
+    cancelOpenDrag,
+    clearSettleTimer,
+    closeMenu,
+    commitOpenFromDrag,
+    drawerWidth,
+    isModern,
+    setDraggingState,
+    writeDrawer,
+  ]);
+
+  // Escape closes the modern drawer; body scroll is locked while it is open
+  // or being dragged.
+  useEffect(() => {
+    if (!isModern || !active) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeMenu();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [active, closeMenu, isModern]);
+
+  useEffect(() => {
+    if (!isModern || !(open || dragging)) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [dragging, isModern, open]);
+
+  useEffect(
+    () => () => {
+      clearSettleTimer();
+      resetDrawer();
+    },
+    [clearSettleTimer, resetDrawer],
+  );
 
   useEffect(
     () => () => {
@@ -251,7 +529,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
   const handleLogout = async () => {
     await api.auth.signOut();
     toast.success(t('auth.logoutSuccess'));
-    setOpen(false);
+    closeMenu();
   };
 
   const primaryItems = [
@@ -326,44 +604,17 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
     );
   };
 
-  return (
+  const menuContent = (
     <>
-      <HeaderIconButton
-        label={t('nav.menu')}
-        testId="mobile-menu-trigger"
-        // Logged in: mobile-only (desktop shows the username in the header).
-        // Guest: shown at every size — this menu holds the only login entry.
-        className={user ? "lg:hidden" : ""}
-        onClick={() => setOpen(true)}
-      >
-        <Menu className="h-5 w-5" />
-      </HeaderIconButton>
-
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent
-          side="right"
-          hideClose={isModern}
-          style={isModern ? ({
-            "--surface-alpha": 1,
-            "--surface-blur": "0px",
-            "--surface-saturate": "100%",
-          } as CSSProperties) : undefined}
-          className={cn(
-            "p-0 flex flex-col",
-            isModern
-              ? "w-[min(78vw,320px)] sm:max-w-[320px] shadow-none border-border/60"
-              : "w-[300px] sm:w-[340px]",
-          )}
-        >
-          {isModern ? (
-            // Keep an accessible title for the dialog without the old sticky
-            // «Меню» header bar — the account card starts at the very top.
-            <SheetTitle className="sr-only">{t('nav.menu')}</SheetTitle>
-          ) : (
-            <SheetHeader className="px-4 pt-4 pb-3 border-b border-border bg-background/95 backdrop-blur sticky top-0 z-10">
-              <SheetTitle className="text-left">{t('nav.menu')}</SheetTitle>
-            </SheetHeader>
-          )}
+      {isModern ? (
+        // Accessible title for the custom dialog; the account card starts at
+        // the very top without the old sticky header bar.
+        <h2 id="mobile-menu-title" className="sr-only">{t('nav.menu')}</h2>
+      ) : (
+        <SheetHeader className="px-4 pt-4 pb-3 border-b border-border bg-background/95 backdrop-blur sticky top-0 z-10">
+          <SheetTitle className="text-left">{t('nav.menu')}</SheetTitle>
+        </SheetHeader>
+      )}
 
           <div
             onScroll={isModern ? handleMenuScroll : undefined}
@@ -377,7 +628,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
             {user ? (
               <NavigationLink
                 to={profileUrl(user)}
-                onClick={() => setOpen(false)}
+                onClick={() => closeMenu()}
                 className="block"
               >
                 {isModern ? (
@@ -555,7 +806,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                     <NavigationLink
                       key={sub.id}
                       to={`/g/${sub.slug}`}
-                      onClick={() => setOpen(false)}
+                      onClick={() => closeMenu()}
                       className="flex items-center gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-foreground/[0.04]"
                     >
                       <Hash className="h-[18px] w-[18px] shrink-0 text-muted-foreground/75" strokeWidth={1.6} />
@@ -577,7 +828,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                     <NavigationLink
                       key={sub.id}
                       to={`/g/${sub.slug}`}
-                      onClick={() => setOpen(false)}
+                      onClick={() => closeMenu()}
                       className="block rounded-md border border-border px-3 py-2 text-sm hover:bg-muted/40 transition-colors"
                     >
                       <div className="font-medium text-primary">g/{sub.slug}</div>
@@ -640,7 +891,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
             ) : (
               <>
                 {/* Настройки — на мобилке живут в бургер-панели, из хедера */}
-                <NavigationLink to="/settings" onClick={() => setOpen(false)} className="block">
+                <NavigationLink to="/settings" onClick={() => closeMenu()} className="block">
                   <Button variant="ghost" className="w-full justify-start relative group hover:translate-x-0.5 transition-transform duration-200 !hover:bg-primary/10 !hover:text-primary">
                     <Settings className="w-4 h-4 mr-2" />
                     {t('nav.settings')}
@@ -649,7 +900,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
 
                 {/* Gems */}
                 {dropsData && (
-                  <NavigationLink to="/wallet" onClick={() => setOpen(false)} className="block">
+                  <NavigationLink to="/wallet" onClick={() => closeMenu()} className="block">
                     <Button variant="ghost" className="w-full justify-start relative group hover:translate-x-0.5 transition-transform duration-200 !hover:bg-primary/10 !hover:text-primary">
                       <CurrencyIcon kind="gems" className="w-4 h-4 mr-2" />
                       {t('nav.gems')}
@@ -663,7 +914,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
 
                 {/* Moderation */}
                 {isModerator && (
-                  <NavigationLink to="/moderation" onClick={() => setOpen(false)} className="block">
+                  <NavigationLink to="/moderation" onClick={() => closeMenu()} className="block">
                     <Button variant="ghost" className="w-full justify-start relative group hover:translate-x-0.5 transition-transform duration-200 !hover:bg-primary/10 !hover:text-primary">
                       <Hammer className="w-4 h-4 mr-2" />
                       {t('nav.moderation')}
@@ -686,9 +937,67 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
               </Button>
             </div>
           )}
-        </SheetContent>
-      </Sheet>
+    </>
+  );
 
+  return (
+    <>
+      <HeaderIconButton
+        label={t('nav.menu')}
+        testId="mobile-menu-trigger"
+        // Logged in: mobile-only (desktop shows the username in the header).
+        // Guest: shown at every size — this menu holds the only login entry.
+        className={user ? "lg:hidden" : ""}
+        onClick={openMenu}
+      >
+        <Menu className="h-5 w-5" />
+      </HeaderIconButton>
+
+      {isModern ? (
+        typeof document !== "undefined"
+          ? createPortal(
+              <>
+                <div
+                  ref={overlayRef}
+                  aria-hidden="true"
+                  onClick={closeMenu}
+                  className="invisible fixed inset-0 z-50 bg-black/80 opacity-0 pointer-events-none"
+                />
+                <div
+                  ref={panelRef}
+                  role={active ? "dialog" : undefined}
+                  aria-modal={active ? true : undefined}
+                  aria-hidden={!active}
+                  aria-labelledby="mobile-menu-title"
+                  style={{
+                    "--surface-alpha": 1,
+                    "--surface-blur": "0px",
+                    "--surface-saturate": "100%",
+                    touchAction: "pan-y",
+                  } as CSSProperties}
+                  className={cn(
+                    "surface-panel invisible fixed inset-y-0 right-0 z-50 flex h-full w-[min(78vw,320px)] max-w-[320px] translate-x-full flex-col overflow-hidden border-l border-border/60 p-0 shadow-none pointer-events-none",
+                    active && "visible pointer-events-auto",
+                  )}
+                >
+                  {active && menuContent}
+                </div>
+              </>,
+              document.body,
+            )
+          : null
+      ) : (
+        <Sheet open={open} onOpenChange={(next) => (next ? openMenu() : closeMenu())}>
+          <SheetContent
+            side="right"
+            className="p-0 flex flex-col w-[300px] sm:w-[340px]"
+          >
+            {menuContent}
+          </SheetContent>
+        </Sheet>
+      )}
     </>
   );
 };
+
+export default MobileMenu;
