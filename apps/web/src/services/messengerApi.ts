@@ -213,6 +213,22 @@ export const messengerApi = {
     });
   },
 
+  async forwardMessages(
+    targetConversationId: string,
+    sourceConversationId: string,
+    messageIds: string[],
+    clientIds?: string[],
+  ): Promise<MessageView[]> {
+    return req<MessageView[]>(`/conversations/${targetConversationId}/messages/forward`, {
+      method: "POST",
+      body: JSON.stringify({
+        source_conversation_id: sourceConversationId,
+        message_ids: messageIds,
+        ...(clientIds && clientIds.length > 0 ? { client_ids: clientIds } : {}),
+      }),
+    });
+  },
+
   async editMessage(conversationId: string, messageId: string, content: string): Promise<{ updated: boolean }> {
     return req(`/conversations/${conversationId}/messages/${messageId}`, {
       method: "PUT",

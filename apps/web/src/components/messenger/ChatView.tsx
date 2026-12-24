@@ -29,6 +29,7 @@ import { NotesOrganizeDialog } from "./NotesOrganizeDialog";
 import { NotesPinnedBanner } from "./NotesPinnedBanner";
 import { ChatTopbar } from "./ChatTopbar";
 import { ChatSelectionBar } from "./ChatSelectionBar";
+import { ForwardPickerDialog } from "./ForwardPickerDialog";
 import { PinnedMessagesBar } from "./PinnedMessagesBar";
 import { ChatSearchHeader, ChatSearchResults, useChatSearch } from "./ChatSearch";
 import { messengerApi } from "@/services/messengerApi";
@@ -94,6 +95,7 @@ export const ChatView = memo(function ChatView({
   const failPendingMessage = useMessengerStore((s) => s.failPendingMessage);
   const editMessage = useMessengerStore((s) => s.editMessage);
   const deleteMessage = useMessengerStore((s) => s.deleteMessage);
+  const forwardMessages = useMessengerStore((s) => s.forwardMessages);
   const togglePin = useMessengerStore((s) => s.togglePin);
   const toggleReaction = useMessengerStore((s) => s.toggleReaction);
   const markVoiceListened = useMessengerStore((s) => s.markVoiceListened);
@@ -211,6 +213,7 @@ export const ChatView = memo(function ChatView({
   // selection toolbar and makes a tap toggle a message's check circle.
   const [selectedMessageIds, setSelectedMessageIds] = useState<Set<string>>(() => new Set());
   const [confirmDeleteSelected, setConfirmDeleteSelected] = useState(false);
+  const [forwardMessageIds, setForwardMessageIds] = useState<string[] | null>(null);
   const selectionMode = selectedMessageIds.size > 0;
   const selectedMessages = useMemo(
     () => messages.filter((m) => selectedMessageIds.has(m.id) && !m.is_deleted && !m.deleting),
@@ -256,11 +259,46 @@ export const ChatView = memo(function ChatView({
     ids.forEach((id) => { void deleteMessage(id); });
   }, [deleteMessage, selectedMessageIds]);
 
+  const handleForwardSingle = useCallback((messageId: string) => {
+    if (!messageId) return;
+    setForwardMessageIds([messageId]);
+  }, []);
+
+  const handleForwardSend = useCallback(async (targetConversationIds: string[]) => {
+    const sourceId = conversation?.id;
+    const ids = forwardMessageIds ?? [];
+    if (!sourceId || ids.length === 0 || targetConversationIds.length === 0) return;
+
+    const settled = await Promise.allSettled(
+      targetConversationIds.map((targetId) => forwardMessages(sourceId, targetId, ids)),
+    );
+    const failures = settled.filter((result): result is PromiseRejectedResult => result.status === "rejected");
+    const successCount = settled.length - failures.length;
+
+    if (successCount > 0) {
+      setForwardMessageIds(null);
+      if (selectionMode) clearSelection();
+      const end = successCount === 1 ? "" : successCount < 5 ? "а" : "ов";
+      toast.success(
+        targetConversationIds.length === 1
+          ? "Сообщение переслано"
+          : `Переслано в ${successCount} чат${end}`,
+      );
+    }
+    if (failures.length > 0) {
+      const reason = failures[0].reason;
+      const message = reason instanceof Error && reason.message ? reason.message : "Не удалось переслать";
+      toast.error(message);
+      if (successCount === 0) throw reason instanceof Error ? reason : new Error(message);
+    }
+  }, [clearSelection, conversation?.id, forwardMessageIds, forwardMessages, selectionMode]);
+
   // Leaving a conversation or hiding the selection must not leak the toolbar
   // into the next chat.
   useEffect(() => {
     setSelectedMessageIds(new Set());
     setConfirmDeleteSelected(false);
+    setForwardMessageIds(null);
   }, [activeConversationId]);
 
   // Selection takes over the header row; an open in-chat search panel would
@@ -1065,6 +1103,7 @@ export const ChatView = memo(function ChatView({
             onJumpToMessage={handleJumpToMessage}
             onBotCallback={handleBotCallback}
             onBotSwitchInline={handleBotSwitchInline}
+            onForward={conversation.is_notes || conversation.encryption_mode === "e2e" ? undefined : handleForwardSingle}
             quotedMessage={quoted}
             peerReadAt={peerReceipt?.read_at ?? null}
             selectionMode={selectionMode}
@@ -1090,6 +1129,7 @@ export const ChatView = memo(function ChatView({
       handleJumpToMessage,
       handleBotCallback,
       handleBotSwitchInline,
+      handleForwardSingle,
       toggleReaction,
       markVoiceListened,
       selectionMode,
@@ -1139,8 +1179,10 @@ export const ChatView = memo(function ChatView({
           <ChatSelectionBar
             count={selectedMessageIds.size}
             canDelete={canDeleteSelected}
+            canForward={!conversation.is_notes && conversation.encryption_mode !== "e2e"}
             onClose={clearSelection}
             onCopy={handleCopySelected}
+            onForward={() => setForwardMessageIds(selectedMessages.map((message) => message.id))}
             onDelete={() => setConfirmDeleteSelected(true)}
           />
         ) : searchOpen ? (
@@ -1411,6 +1453,14 @@ export const ChatView = memo(function ChatView({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* Forward picker — multi-select chats, then forward every selected
+          message into each of them. */}
+      <ForwardPickerDialog
+        open={Boolean(forwardMessageIds)}
+        onClose={() => setForwardMessageIds(null)}
+        onSend={handleForwardSend}
+      />
 
       {/* Drag & drop attach overlay */}
       {isDraggingFiles && (

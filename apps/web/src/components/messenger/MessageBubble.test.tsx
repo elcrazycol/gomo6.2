@@ -1040,6 +1040,20 @@ describe("MessageBubble", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
   });
 
+  it("offers Переслать in the action menu and opens the forward flow", async () => {
+    const onForward = vi.fn();
+    renderInChat(
+      <MessageBubble
+        message={createMessage()}
+        {...defaultProps}
+        onForward={onForward}
+      />,
+    );
+    fireEvent.contextMenu(screen.getByText("Hello, world!"));
+    fireEvent.click(await screen.findByText("Переслать"));
+    expect(onForward).toHaveBeenCalledWith("msg-1");
+  });
+
   it("closes the open menu on a tap on another message without opening a second one", async () => {
     const { container } = renderInChat(
       <>

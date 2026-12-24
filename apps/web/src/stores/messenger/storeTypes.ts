@@ -83,6 +83,13 @@ export type MessengerStore = {
   failPendingMessage: (conversationId: string, clientId: string) => void;
   /** Retries every queued message of the signed-in account, oldest first. */
   flushOutbox: () => Promise<void>;
+  /** Forwards `messageIds` from one conversation into target conversations.
+   * Resolves with the forwarded copies created in the target. */
+  forwardMessages: (
+    sourceConversationId: string,
+    targetConversationId: string,
+    messageIds: string[],
+  ) => Promise<MessageView[]>;
   editMessage: (messageId: string, content: string) => Promise<void>;
   deleteMessage: (messageId: string) => Promise<void>;
   /** Drops a row whose delete exit has finished (see `core/deleteAnimation`). */

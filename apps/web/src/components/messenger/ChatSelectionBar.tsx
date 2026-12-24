@@ -1,10 +1,12 @@
-import { Copy, Trash2, X } from "lucide-react";
+import { Copy, Forward, Trash2, X } from "lucide-react";
 
 interface Props {
   count: number;
   canDelete: boolean;
+  canForward: boolean;
   onClose: () => void;
   onCopy: () => void;
+  onForward: () => void;
   onDelete: () => void;
 }
 
@@ -14,7 +16,7 @@ interface Props {
  * same height/position, so the list does not shift when entering/leaving
  * selection mode.
  */
-export function ChatSelectionBar({ count, canDelete, onClose, onCopy, onDelete }: Props) {
+export function ChatSelectionBar({ count, canDelete, canForward, onClose, onCopy, onForward, onDelete }: Props) {
   return (
     <div className="chat-selection-bar" role="toolbar" aria-label="Выбранные сообщения">
       <button
@@ -38,6 +40,16 @@ export function ChatSelectionBar({ count, canDelete, onClose, onCopy, onDelete }
           title="Копировать"
         >
           <Copy size={17} />
+        </button>
+        <button
+          type="button"
+          className="chat-selection-btn"
+          onClick={onForward}
+          disabled={!canForward}
+          aria-label="Переслать выбранные сообщения"
+          title={canForward ? "Переслать" : "Пересылка из зашифрованных чатов пока недоступна"}
+        >
+          <Forward size={17} />
         </button>
         <button
           type="button"

@@ -1707,3 +1707,75 @@
   .msp-tile { transition: none; }
   .attachment-progress-fill { transition: none; }
 }
+
+/* ── Forward picker ──────────────────────────────────────────────────────── */
+.forward-dialog {
+  width: min(420px, calc(100vw - 20px));
+}
+
+.forward-row {
+  position: relative;
+}
+
+.forward-row.is-selected {
+  background: oklch(var(--primary) / 0.1);
+}
+
+.forward-row-copy,
+.forward-row .new-chat-row-copy {
+  flex: 1 1 auto;
+}
+
+.forward-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
+  margin-left: auto;
+  border: 1.5px solid oklch(var(--border));
+  border-radius: 50%;
+  color: transparent;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.forward-check.is-selected {
+  border-color: oklch(var(--primary));
+  background: oklch(var(--primary));
+  color: oklch(var(--primary-foreground));
+}
+
+.forward-footer {
+  padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid oklch(var(--border) / 0.6);
+}
+
+.forward-send-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 42px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: oklch(var(--primary));
+  color: oklch(var(--primary-foreground));
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: opacity 0.15s ease, transform 0.12s ease;
+}
+
+.forward-send-btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.forward-send-btn:disabled {
+  background: oklch(var(--muted));
+  color: oklch(var(--muted-foreground));
+  cursor: default;
+}

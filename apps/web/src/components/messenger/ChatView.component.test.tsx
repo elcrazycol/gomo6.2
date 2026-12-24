@@ -1,4 +1,4 @@
-import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { ChatView } from "./ChatView";
 import { __resetDraftsForTests, readDraft } from "./core/drafts";
@@ -36,6 +36,7 @@ const { mockStore } = vi.hoisted(() => {
       failPendingMessage: vi.fn(),
       editMessage: vi.fn().mockResolvedValue(undefined),
       deleteMessage: vi.fn().mockResolvedValue(undefined),
+      forwardMessages: vi.fn().mockResolvedValue([]),
       togglePin: vi.fn().mockResolvedValue(undefined),
       toggleNotesPin: vi.fn().mockResolvedValue(undefined),
       setConversationBlockedByMe: vi.fn(),
@@ -598,6 +599,23 @@ describe("ChatView", () => {
       fireEvent.click(screen.getByRole("button", { name: "Удалить" }));
       await waitFor(() => expect(mockStore.deleteMessage).toHaveBeenCalledWith("m2"));
       expect(screen.queryByText(/Выбрано/)).not.toBeInTheDocument();
+    });
+
+    it("forwards selected messages to the chosen chat from the selection toolbar", async () => {
+      mockStore.forwardMessages.mockResolvedValue([
+        { id: "fwd-1", conversation_id: "conv-1", sender_user_id: "me-1", content: "Первое", is_deleted: false, sent_at: new Date().toISOString(), client_id: "fc" },
+      ]);
+      render(<ChatView {...defaultProps} />);
+      fireEvent.click(screen.getAllByText("longpress")[0]);
+      fireEvent.click(screen.getByRole("button", { name: "Переслать выбранные сообщения" }));
+
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.click(within(dialog).getByRole("button", { name: /alice/i }));
+      fireEvent.click(within(dialog).getByRole("button", { name: /Переслать \(1\)/ }));
+
+      await waitFor(() => {
+        expect(mockStore.forwardMessages).toHaveBeenCalledWith("conv-1", "conv-1", ["m1"]);
+      });
     });
 
     it("disables bulk delete when a selected message belongs to someone else", () => {

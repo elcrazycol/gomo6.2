@@ -1511,6 +1511,54 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
     }
   },
 
+  // ── Forward messages ──────────────────────────────────────────────────
+  forwardMessages: async (sourceConversationId: string, targetConversationId: string, messageIds: string[]) => {
+    if (!sourceConversationId || !targetConversationId || messageIds.length === 0) return [];
+    const stamp = Date.now().toString(36);
+    const clientIds = messageIds.map((_, index) => `f${stamp}_${index}_${Math.random().toString(36).slice(2, 8)}`);
+    const forwarded = await messengerApi.forwardMessages(
+      targetConversationId,
+      sourceConversationId,
+      messageIds,
+      clientIds,
+    );
+    if (forwarded.length === 0) return [];
+
+    set((s) => {
+      if (s.selectedConversationId !== targetConversationId) return s;
+      let messages = s.messages;
+      for (const message of forwarded) {
+        if (
+          messages.some((m) => m.id === message.id || (message.client_id && m.client_id === message.client_id))
+        ) continue;
+        messages = appendMessages(messages, [message]);
+      }
+      if (messages === s.messages) return s;
+      rememberLatestEventId(targetConversationId, messages);
+      cacheCurrentMessages(s.me?.id ?? null, targetConversationId, messages);
+      return { messages };
+    });
+
+    // Keep the chat-list preview authoritative even when the target chat is a
+    // background one (the WS event normally does this; this covers WS-down).
+    const last = forwarded[forwarded.length - 1];
+    if (last && get().selectedConversationId !== targetConversationId) {
+      const preview = last.content.trim()
+        ? messengerPlainPreview(last.content, 80)
+        : attachmentPreviewText(last.attachments ?? []);
+      get().updateConversationFromWs(
+        targetConversationId,
+        {
+          last_message_at: last.sent_at,
+          last_message_sender_id: last.sender_user_id,
+          last_message_preview: preview,
+        },
+        false,
+      );
+    }
+    return forwarded;
+  },
+
   // ── Edit message ──────────────────────────────────────────────────────
   editMessage: async (messageId: string, content: string) => {
     const { selectedConversationId } = get();

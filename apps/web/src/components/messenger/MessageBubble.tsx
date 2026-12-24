@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "motion/react";
 import { useDrag } from "@use-gesture/react";
-import { Pencil, Trash2, Pin, PinOff, RefreshCw, CornerDownRight, Reply, Copy, Folder, Tag, Tags, CheckCheck, Check, Clock, ExternalLink } from "lucide-react";
+import { Pencil, Trash2, Pin, PinOff, RefreshCw, CornerDownRight, Reply, Copy, Forward, Folder, Tag, Tags, CheckCheck, Check, Clock, ExternalLink } from "lucide-react";
 import { SPRING, springFor } from "@/lib/motion";
 import { runDeleteExit } from "./core/deleteAnimation";
 
@@ -149,6 +149,8 @@ interface Props {
   onBotCallback?: (messageId: string, data: string) => void;
   /** Bot inline-keyboard switch_inline_query button pressed. */
   onBotSwitchInline?: (botUsername: string, query: string) => void;
+  /** Opens the forward picker for this message. */
+  onForward?: (messageId: string) => void;
   /** Selection mode: rows show check circles and taps toggle selection. */
   selectionMode?: boolean;
   isSelected?: boolean;
@@ -180,6 +182,7 @@ export const MessageBubble = memo(function MessageBubble({
   voiceUnheard = false,
   onBotCallback,
   onBotSwitchInline,
+  onForward,
   selectionMode = false,
   isSelected = false,
   onToggleSelect,
@@ -1053,6 +1056,11 @@ export const MessageBubble = memo(function MessageBubble({
             <button type="button" role="menuitem" className="msg-action-item" onClick={() => { dismissMenu({ animate: true }); onReply(message); }}>
               <Reply size={15} /><span>Ответить</span>
             </button>
+            {onForward && (
+              <button type="button" role="menuitem" className="msg-action-item" onClick={() => { dismissMenu({ animate: true }); onForward(message.id); }}>
+                <Forward size={15} /><span>Переслать</span>
+              </button>
+            )}
             <button type="button" role="menuitem" className="msg-action-item" onClick={() => { dismissMenu({ animate: true }); onCopy(message.content); }}>
               <Copy size={15} /><span>Копировать</span>
             </button>
