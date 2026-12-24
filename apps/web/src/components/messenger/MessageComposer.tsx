@@ -365,7 +365,10 @@ export const MessageComposer = memo(function MessageComposer({
     return () => clearTimeout(timer);
   }, [inlineMatch, onInlineQuery]);
   const inlineMenuOpen = Boolean(inlineMatch && inlineState && inlineState.key === inlineMatch.key);
-  const inlineResults = inlineMenuOpen ? inlineState!.results : [];
+  const inlineResults = useMemo(
+    () => (inlineMenuOpen && inlineState ? inlineState.results : []),
+    [inlineMenuOpen, inlineState],
+  );
   const [inlineIndex, setInlineIndex] = useState(0);
   useEffect(() => {
     setInlineIndex(0);
