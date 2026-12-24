@@ -441,3 +441,22 @@
 .bot-reply-keyboard-restore:hover {
   background: oklch(var(--card));
 }
+
+/* With an inline keyboard the timestamp sits below the buttons in normal flow
+   (not absolutely over the last button), and the bubble keeps bottom padding. */
+.message-bubble.has-inline-keyboard {
+  padding-bottom: 8px;
+}
+
+.message-bubble.has-inline-keyboard .message-meta {
+  position: static;
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 5px;
+  padding: 0;
+  opacity: 0.72;
+}
+
+.message-bubble.has-inline-keyboard .message-meta::before {
+  display: none;
+}

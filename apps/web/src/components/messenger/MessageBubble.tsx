@@ -616,9 +616,13 @@ export const MessageBubble = memo(function MessageBubble({
   // measurement does not apply, and the card reserves its own meta space, so
   // skip the whole inline-meta path for it.
   const isShareMessage = message.type === "share" || (message.content?.startsWith("__SHARE__") ?? false);
+  const botMarkup = replyMarkupOf(message);
+  const inlineKeyboard = botMarkup?.inline_keyboard ?? null;
+  const hasInlineKeyboard = Boolean(inlineKeyboard && inlineKeyboard.length > 0);
   const canUseInlineMeta = !isVoiceBubble
     && !isMediaBubble
     && !isShareMessage
+    && !hasInlineKeyboard
     && !message.attachments?.length
     && message.localStatus !== "failed";
 
@@ -629,9 +633,6 @@ export const MessageBubble = memo(function MessageBubble({
   // never run under the pill, and nothing is measured: no forced reflow
   // (`offsetWidth`), no Range.getClientRects, no per-bubble ResizeObserver and
   // no second layout pass after mount.
-  const botMarkup = replyMarkupOf(message);
-  const inlineKeyboard = botMarkup?.inline_keyboard ?? null;
-
   const metaChildren = (
     <>
       {/* Telegram's media-unread dot: an incoming voice note nobody has
@@ -696,7 +697,7 @@ export const MessageBubble = memo(function MessageBubble({
             in the overlay below. */}
         <div
           ref={messageBubbleRef}
-          className={`message-bubble${isMine ? " is-mine" : ""}${isVoiceBubble ? " is-voice-bubble" : ""}${isPinned ? " is-pinned" : ""}${message.localStatus === "failed" ? " is-stuck" : ""}${isMediaBubble ? " is-media-bubble" : ""}${isMediaBubble && (message.attachments?.length ?? 0) > 1 ? " is-media-album" : ""}${isMediaBubble && message.content.trim() ? " has-caption" : ""}${isShareMessage ? " is-share-bubble" : ""}${menuOpen ? " is-menu-hidden" : ""}`}
+          className={`message-bubble${isMine ? " is-mine" : ""}${isVoiceBubble ? " is-voice-bubble" : ""}${isPinned ? " is-pinned" : ""}${message.localStatus === "failed" ? " is-stuck" : ""}${isMediaBubble ? " is-media-bubble" : ""}${isMediaBubble && (message.attachments?.length ?? 0) > 1 ? " is-media-album" : ""}${isMediaBubble && message.content.trim() ? " has-caption" : ""}${isShareMessage ? " is-share-bubble" : ""}${hasInlineKeyboard ? " has-inline-keyboard" : ""}${menuOpen ? " is-menu-hidden" : ""}`}
           data-message-id={message.id}
           onContextMenu={(e) => { e.preventDefault(); openMenu(); }}
         >
