@@ -443,7 +443,7 @@ describe("ChatView", () => {
 
       mockConnection.status = "offline";
       render(<ChatView {...defaultProps} />);
-      expect(screen.getByText("Нет сети")).toBeInTheDocument();
+      expect(screen.getByText("Нет соединения")).toBeInTheDocument();
       mockConnection.status = "connected";
     });
 

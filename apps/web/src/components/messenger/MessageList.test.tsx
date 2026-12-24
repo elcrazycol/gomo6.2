@@ -1241,6 +1241,21 @@ describe("MessageList — read line", () => {
     expect(messageId).toBe("a29");
   });
 
+  it("skips an optimistic temp message and marks the newest persisted one", async () => {
+    setStore({
+      messages: [
+        ...longList(30, "a"),
+        makeMessage("temp_c1", { sender_user_id: "me", localStatus: "sending", client_id: "c1" }),
+      ],
+    });
+
+    await mountList();
+    await settle();
+
+    const [, messageId] = h.queueMarkRead.mock.calls[0] as [string, string];
+    expect(messageId).toBe("a29");
+  });
+
   it("marks up to the newest message that intersects the viewport", async () => {
     setStore({ messages: longList(60) });
 

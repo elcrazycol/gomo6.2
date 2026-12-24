@@ -27,9 +27,13 @@ function computeStatus(): MessengerConnectionStatus {
   const socketState = (wsService as { connectionState?: string }).connectionState;
   if (socketState !== undefined) {
     // Explicit transport state: only the authenticated live socket counts as
-    // connected; connecting / authenticating / reconnecting all read as
-    // "connecting" to the UI.
+    // connected. A single in-flight dial reads as "connecting"; repeated
+    // failures (blocked WS / dead proxy) become "offline" so the UI doesn't
+    // sit on «Соединение…» forever while REST polling keeps the chat alive.
     if (socketState === "connected") return "connected";
+    if (socketState === "failed" || socketState === "closed") return "offline";
+    const attempts = (wsService as { connectionAttempts?: number }).connectionAttempts ?? 0;
+    if (socketState === "reconnecting" && attempts >= 2) return "offline";
   } else if (wsService.connected) {
     // Older/mocked transport without the explicit state field.
     return "connected";

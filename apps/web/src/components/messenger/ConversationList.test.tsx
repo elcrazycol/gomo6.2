@@ -104,6 +104,20 @@ describe("ConversationList", () => {
     });
   });
 
+  describe("search", () => {
+    it("filters groups with a null other_username without crashing", async () => {
+      mockStore.conversations = [
+        mockConversation({ id: "group-1", is_group: true, group_name: "Ведьмы", other_username: null }),
+        mockConversation({ id: "dm-1", other_username: "alice" }),
+      ];
+      render(<ConversationList />);
+      const search = screen.getByRole("searchbox", { name: "Поиск диалогов" });
+      await userEvent.type(search, "ведь");
+      expect(screen.getByText("Ведьмы")).toBeInTheDocument();
+      expect(screen.queryByText("alice")).not.toBeInTheDocument();
+    });
+  });
+
   describe("connection state", () => {
     it("shows no banner and no pill while the socket is live", () => {
       mockConnection.status = "connected";
@@ -122,7 +136,7 @@ describe("ConversationList", () => {
     it("distinguishes a missing network from a reconnecting socket", () => {
       mockConnection.status = "offline";
       render(<ConversationList />);
-      expect(screen.getByRole("status")).toHaveTextContent("Нет сети");
+      expect(screen.getByRole("status")).toHaveTextContent("Нет соединения");
     });
   });
 

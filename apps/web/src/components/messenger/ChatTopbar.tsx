@@ -158,7 +158,7 @@ export function ChatTopbar({
               {connection !== "connected" && !conversation.is_notes ? (
                 <span className={`presence-connection is-${connection}`}>
                   <span className="presence-connection-dot" aria-hidden="true" />
-                  {connection === "offline" ? "Нет сети" : "Соединение…"}
+                  {connection === "offline" ? "Нет соединения" : "Соединение…"}
                 </span>
               ) : conversation.is_notes
                 ? "Шифрование на устройстве"
