@@ -4,12 +4,14 @@ export {
   BotApiError,
   MessageContext,
   DeletedMessageContext,
+  CallbackContext,
 } from "./Bot.js";
 export type {
   BotOptions,
   MessageContextOptions,
   MessageHandler,
   DeletedHandler,
+  CallbackHandler,
   UpdateHandler,
   ErrorHandler,
   PollingOptions,
@@ -34,6 +36,13 @@ export type {
   DeleteWebhookParams,
   WebhookInfo,
   BotUpdateType,
+  InlineKeyboardButton,
+  ReplyKeyboardButton,
+  InlineKeyboardMarkup,
+  ReplyKeyboardMarkup,
+  ReplyMarkup,
+  CallbackQuery,
+  AnswerCallbackQueryParams,
 } from "./types/bot.js";
 export type {
   BotConfig,

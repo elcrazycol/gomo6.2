@@ -29,6 +29,7 @@ export interface Message {
   type?: string;
   reply_to_message_id?: string;
   edited_at?: string;
+  reply_markup?: ReplyMarkup;
 }
 
 export interface MessageDeleted {
@@ -37,12 +38,43 @@ export interface MessageDeleted {
   chat: Chat;
 }
 
+export interface InlineKeyboardButton {
+  text: string;
+  callback_data?: string;
+  url?: string;
+}
+
+export interface ReplyKeyboardButton {
+  text: string;
+}
+
+export interface InlineKeyboardMarkup {
+  inline_keyboard: InlineKeyboardButton[][];
+}
+
+export interface ReplyKeyboardMarkup {
+  reply_keyboard?: ReplyKeyboardButton[][];
+  resize_keyboard?: boolean;
+  one_time_keyboard?: boolean;
+  remove_keyboard?: boolean;
+}
+
+export type ReplyMarkup = InlineKeyboardMarkup | ReplyKeyboardMarkup;
+
+export interface CallbackQuery {
+  id: string;
+  from: User;
+  message?: Message;
+  chat_instance: string;
+  data?: string;
+}
+
 export interface Update {
   update_id: number;
   message?: Message;
   edited_message?: Message;
   message_deleted?: MessageDeleted;
-  callback_query?: unknown;
+  callback_query?: CallbackQuery;
   [key: string]: unknown;
 }
 
@@ -59,6 +91,7 @@ export interface SendMessageParams {
   parse_mode?: "HTML";
   reply_to_message_id?: string;
   client_id?: string;
+  reply_markup?: ReplyMarkup;
 }
 
 export interface EditMessageTextParams {
@@ -110,8 +143,14 @@ export interface BotCommand {
   takes_args?: boolean;
 }
 
+export interface AnswerCallbackQueryParams {
+  callback_query_id: string;
+  text?: string;
+  show_alert?: boolean;
+}
+
 export interface SetMyCommandsParams {
   commands: BotCommand[];
 }
 
-export type BotUpdateType = "message" | "edited_message" | "message_deleted" | "my_chat_member";
+export type BotUpdateType = "message" | "edited_message" | "message_deleted" | "my_chat_member" | "callback_query";

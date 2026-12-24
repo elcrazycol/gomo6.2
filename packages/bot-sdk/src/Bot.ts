@@ -1,10 +1,13 @@
 import type {
+  AnswerCallbackQueryParams,
   BotCommand,
   BotUser,
+  CallbackQuery,
   Chat,
   DeleteMessageParams,
   DeleteWebhookParams,
   EditMessageTextParams,
+  ReplyMarkup,
   GetChatParams,
   GetUpdatesParams,
   Message,
@@ -40,6 +43,7 @@ export interface MessageContextOptions {
   parse_mode?: "HTML";
   reply_to_message_id?: string;
   client_id?: string;
+  reply_markup?: ReplyMarkup;
 }
 
 export class MessageContext {
@@ -89,6 +93,7 @@ export class MessageContext {
       parse_mode: options.parse_mode,
       reply_to_message_id: options.reply_to_message_id ?? this.message.message_id,
       client_id: options.client_id,
+      reply_markup: options.reply_markup,
     });
   }
 
@@ -99,6 +104,7 @@ export class MessageContext {
       parse_mode: options.parse_mode,
       reply_to_message_id: options.reply_to_message_id,
       client_id: options.client_id,
+      reply_markup: options.reply_markup,
     });
   }
 
@@ -144,8 +150,63 @@ export class DeletedMessageContext {
   }
 }
 
+export class CallbackContext {
+  readonly update: Update;
+  readonly callbackQuery: CallbackQuery;
+  readonly bot: Bot;
+
+  constructor(bot: Bot, update: Update, callbackQuery: CallbackQuery) {
+    this.bot = bot;
+    this.update = update;
+    this.callbackQuery = callbackQuery;
+  }
+
+  get id(): string {
+    return this.callbackQuery.id;
+  }
+
+  get data(): string {
+    return this.callbackQuery.data ?? "";
+  }
+
+  get chatId(): string {
+    return this.callbackQuery.message?.chat.id ?? this.callbackQuery.chat_instance;
+  }
+
+  get from(): User {
+    return this.callbackQuery.from;
+  }
+
+  /** Shows a toast (or alert with show_alert: true) to the user who tapped. */
+  async answer(text?: string, options: { show_alert?: boolean } = {}): Promise<true> {
+    return this.bot.answerCallbackQuery({
+      callback_query_id: this.callbackQuery.id,
+      text,
+      show_alert: options.show_alert,
+    });
+  }
+
+  async edit(text: string, parseMode?: "HTML"): Promise<Message> {
+    const message = this.callbackQuery.message;
+    if (!message) throw new Error("callback_query has no message to edit");
+    return this.bot.editMessageText({
+      chat_id: message.chat.id,
+      message_id: message.message_id,
+      text,
+      parse_mode: parseMode,
+    });
+  }
+
+  async delete(): Promise<true> {
+    const message = this.callbackQuery.message;
+    if (!message) throw new Error("callback_query has no message to delete");
+    return this.bot.deleteMessage({ chat_id: message.chat.id, message_id: message.message_id });
+  }
+}
+
 export type MessageHandler = (ctx: MessageContext) => void | Promise<void>;
 export type DeletedHandler = (ctx: DeletedMessageContext) => void | Promise<void>;
+export type CallbackHandler = (ctx: CallbackContext) => void | Promise<void>;
 export type UpdateHandler = (update: Update) => void | Promise<void>;
 export type ErrorHandler = (error: Error) => void | Promise<void>;
 
@@ -182,6 +243,7 @@ export class Bot {
   private readonly messageHandlers = new Set<MessageHandler>();
   private readonly editedHandlers = new Set<MessageHandler>();
   private readonly deletedHandlers = new Set<DeletedHandler>();
+  private readonly callbackHandlers = new Set<CallbackHandler>();
   private readonly updateHandlers = new Set<UpdateHandler>();
   private readonly errorHandlers = new Set<ErrorHandler>();
   private readonly commandHandlers = new Map<string, Set<MessageHandler>>();
@@ -261,6 +323,10 @@ export class Bot {
     return this.call<Chat>("getChat", { ...params });
   }
 
+  answerCallbackQuery(params: AnswerCallbackQueryParams): Promise<true> {
+    return this.call<true>("answerCallbackQuery", { ...params });
+  }
+
   setMyCommands(params: SetMyCommandsParams): Promise<true> {
     return this.call<true>("setMyCommands", { ...params });
   }
@@ -276,9 +342,10 @@ export class Bot {
   on(event: "message", handler: MessageHandler): this;
   on(event: "edited_message", handler: MessageHandler): this;
   on(event: "message_deleted", handler: DeletedHandler): this;
+  on(event: "callback_query", handler: CallbackHandler): this;
   on(event: "update", handler: UpdateHandler): this;
   on(event: "error", handler: ErrorHandler): this;
-  on(event: string, handler: MessageHandler | DeletedHandler | UpdateHandler | ErrorHandler): this {
+  on(event: string, handler: MessageHandler | DeletedHandler | CallbackHandler | UpdateHandler | ErrorHandler): this {
     switch (event) {
       case "message":
         this.messageHandlers.add(handler as MessageHandler);
@@ -288,6 +355,9 @@ export class Bot {
         break;
       case "message_deleted":
         this.deletedHandlers.add(handler as DeletedHandler);
+        break;
+      case "callback_query":
+        this.callbackHandlers.add(handler as CallbackHandler);
         break;
       case "update":
         this.updateHandlers.add(handler as UpdateHandler);
@@ -339,6 +409,9 @@ export class Bot {
     } else if (update.message_deleted) {
       const ctx = new DeletedMessageContext(this, update, update.message_deleted);
       for (const handler of this.deletedHandlers) await safeRun(() => handler(ctx));
+    } else if (update.callback_query) {
+      const ctx = new CallbackContext(this, update, update.callback_query);
+      for (const handler of this.callbackHandlers) await safeRun(() => handler(ctx));
     }
   }
 

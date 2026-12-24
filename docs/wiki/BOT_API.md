@@ -35,6 +35,7 @@ Authorization: Bearer gomo6_bot_<token>
 | `setMyCommands` | `commands: [{command, description}]` (до 100) — меню команд |
 | `getMyCommands` | Текущее меню команд |
 | `deleteMyCommands` | Очистить меню команд |
+| `answerCallbackQuery` | `callback_query_id`, `text?`, `show_alert?` — ответ на нажатие inline-кнопки |
 
 `chat_id` — id личного диалога (`conversation_id`). Боты работают только в
 1:1-чатах; создать диалог с пользователем первым бот не может — пользователь
@@ -88,6 +89,30 @@ await bot.setMyCommands({
   ],
 });
 ```
+
+## Кнопки и callback
+
+`sendMessage` принимает `reply_markup`:
+
+```json
+{
+  "inline_keyboard": [[
+    { "text": "Нажми", "callback_data": "ping" },
+    { "text": "Сайт", "url": "https://example.com" }
+  ]]
+}
+```
+
+Нажатие `callback_data` создаёт боту update `callback_query` (`id`, `from`,
+`message`, `data`). Бот отвечает `answerCallbackQuery` — пользователь видит
+toast/alert в реальном времени. Reply-клавиатура:
+
+```json
+{ "reply_keyboard": [[{ "text": "Да" }, { "text": "Нет" }]], "resize_keyboard": true }
+```
+
+Она показывается над композером; нажатие отправляет текст кнопки обычным
+сообщением. Убрать — `{ "remove_keyboard": true }`.
 
 ## Форматирование
 
