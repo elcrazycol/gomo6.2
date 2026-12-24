@@ -48,8 +48,18 @@ token_hash_of() {
 existing_hash="$(docker compose exec -T -e PGPASSWORD="$POSTGRES_PASSWORD" postgres \
   psql -U gomo6 -d gomo6 -tAc "SELECT COALESCE(token_hash, '') FROM bots WHERE username = 'witchhutbot' LIMIT 1" 2>/dev/null | tr -d '[:space:]')"
 
+reindex_bots() {
+  if [ "${SKIP_REINDEX:-0}" = "1" ]; then return 0; fi
+  if docker compose run --rm --no-deps -T backend ./reindex >/dev/null 2>&1; then
+    ok "search index rebuilt (witchhutbot is searchable)"
+  else
+    warn "could not run ./reindex now — run 'docker compose run --rm -T backend ./reindex' after backend is up"
+  fi
+}
+
 if [ -n "${WITCHHUT_BOT_TOKEN:-}" ] && [ -n "$existing_hash" ] && [ "$(token_hash_of "$WITCHHUT_BOT_TOKEN")" = "$existing_hash" ]; then
   ok "@witchhutbot already exists and WITCHHUT_BOT_TOKEN in $ENV_FILE is current"
+  reindex_bots
   exit 0
 fi
 
@@ -92,4 +102,5 @@ grep -v '^WITCHHUT_BOT_TOKEN=' "$ENV_FILE" > "$TMP" || true
 printf 'WITCHHUT_BOT_TOKEN=%s\n' "$TOKEN" >> "$TMP"
 mv "$TMP" "$ENV_FILE"
 ok "WITCHHUT_BOT_TOKEN written to $ENV_FILE"
+reindex_bots
 printf '\nToken (shown once): %s\n' "$TOKEN"
