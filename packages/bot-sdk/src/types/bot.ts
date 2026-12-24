@@ -42,6 +42,8 @@ export interface InlineKeyboardButton {
   text: string;
   callback_data?: string;
   url?: string;
+  switch_inline_query?: string;
+  switch_inline_query_current_chat?: string;
 }
 
 export interface ReplyKeyboardButton {

@@ -113,6 +113,10 @@ await bot.setMyCommands({
 }
 ```
 
+Кнопки поддерживают `callback_data`, `url`, `switch_inline_query` и
+`switch_inline_query_current_chat` (вставка `@bot запрос` в композер текущего
+чата; в 1:1-режиме оба варианта работают как текущий чат).
+
 Нажатие `callback_data` создаёт боту update `callback_query` (`id`, `from`,
 `message`, `data`). Бот отвечает `answerCallbackQuery` — пользователь видит
 toast/alert в реальном времени. Reply-клавиатура:
