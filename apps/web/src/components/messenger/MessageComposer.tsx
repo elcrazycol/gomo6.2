@@ -318,7 +318,7 @@ export const MessageComposer = memo(function MessageComposer({
   // ── Inline mode (@botusername query) ─────────────────────────────────────
   const inlineMatch = useMemo(() => {
     if (!onInlineQuery || isEditing) return null;
-    const match = draft.match(/(?:^|\s)@([A-Za-z0-9_]{1,32}_bot)(?:\s+([\s\S]*))?$/);
+    const match = draft.match(/(?:^|\s)@([A-Za-z0-9_]{1,32}bot)(?:\s+([\s\S]*))?$/);
     if (!match) return null;
     const query = (match[2] ?? "").trim();
     return { username: match[1], query, key: `${match[1]}:${query}` };

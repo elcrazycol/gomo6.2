@@ -306,7 +306,7 @@ export const ChatView = memo(function ChatView({
     setBotCommands([]);
     const conv = conversation;
     if (!conv || conv.is_group || conv.is_notes) return;
-    if (!conv.other_username?.endsWith("_bot")) return;
+    if (!conv.other_username?.endsWith("bot")) return;
     if (typeof messengerApi.getConversationBot !== "function") return;
     let cancelled = false;
     void messengerApi.getConversationBot(conv.id)
