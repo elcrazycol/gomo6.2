@@ -189,6 +189,11 @@ export interface DeleteMessageParams {
   message_id: string;
 }
 
+export interface DeleteMessagesParams {
+  chat_id: string;
+  message_ids: string[];
+}
+
 export interface SendChatActionParams {
   chat_id: string;
   action: "typing";

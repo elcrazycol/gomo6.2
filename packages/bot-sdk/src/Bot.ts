@@ -8,6 +8,7 @@ import type {
   InlineQuery,
   InlineQueryResult,
   DeleteMessageParams,
+  DeleteMessagesParams,
   ForwardMessageParams,
   CopyMessageParams,
   DeleteWebhookParams,
@@ -442,6 +443,10 @@ export class Bot {
 
   deleteMessage(params: DeleteMessageParams): Promise<true> {
     return this.call<true>("deleteMessage", { ...params });
+  }
+
+  deleteMessages(params: DeleteMessagesParams): Promise<true> {
+    return this.call<true>("deleteMessages", { ...params });
   }
 
   sendChatAction(params: SendChatActionParams): Promise<true> {

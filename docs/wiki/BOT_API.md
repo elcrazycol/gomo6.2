@@ -36,6 +36,7 @@ Authorization: Bearer gomo6_bot_<token>
 | `editMessageText` | `chat_id`, `message_id`, `text`, `parse_mode?`, `reply_markup?` |
 | `editMessageReplyMarkup` | `chat_id`, `message_id`, `reply_markup?` (пустой/без поля — убрать клавиатуру) |
 | `deleteMessage` | `chat_id`, `message_id` |
+| `deleteMessages` | `chat_id`, `message_ids[]` (1..100, сообщения бота) |
 | `sendChatAction` | `chat_id`, `action: "typing"` |
 | `getChat` | `chat_id` → приватный чат и собеседник |
 | `setMyCommands` | `commands: [{command, description}]` (до 100) — меню команд |

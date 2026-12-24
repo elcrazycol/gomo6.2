@@ -39,6 +39,7 @@ export type {
   CopyMessageParams,
   EditMessageReplyMarkupParams,
   DeleteMessageParams,
+  DeleteMessagesParams,
   SendChatActionParams,
   GetChatParams,
   SetWebhookParams,
