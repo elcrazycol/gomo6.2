@@ -12,6 +12,8 @@ export type ProfileSummary = {
 export type BotCommand = {
   command: string;
   description: string;
+  /** True: insert "/command " and wait for arguments. False: send immediately. */
+  takes_args?: boolean;
 };
 
 export type ConversationBotInfo = {

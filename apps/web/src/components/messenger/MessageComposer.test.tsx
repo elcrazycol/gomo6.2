@@ -1063,7 +1063,15 @@ describe("MessageComposer", () => {
 });
 
 describe("bot command suggestions", () => {
-  function Controlled({ initial, commands }: { initial: string; commands: { command: string; description: string }[] }) {
+  function Controlled({
+    initial,
+    commands,
+    onSendCommand,
+  }: {
+    initial: string;
+    commands: { command: string; description: string; takes_args?: boolean }[];
+    onSendCommand?: (command: string) => void;
+  }) {
     const [draft, setDraft] = useState(initial);
     return (
       <>
@@ -1075,6 +1083,7 @@ describe("bot command suggestions", () => {
           onSend={vi.fn()}
           composerRef={{ current: null }}
           botCommands={commands}
+          onSendCommand={onSendCommand}
         />
       </>
     );
@@ -1082,7 +1091,7 @@ describe("bot command suggestions", () => {
 
   const commands = [
     { command: "start", description: "Начать" },
-    { command: "help", description: "Помощь" },
+    { command: "help", description: "Помощь", takes_args: true },
     { command: "stats", description: "Статистика" },
   ];
 
@@ -1104,6 +1113,15 @@ describe("bot command suggestions", () => {
     first.unmount();
 
     render(<Controlled initial="/help " commands={commands} />);
+    expect(screen.queryByRole("listbox", { name: "Команды бота" })).not.toBeInTheDocument();
+  });
+
+  it("sends a no-args command immediately instead of inserting a space", async () => {
+    const onSendCommand = vi.fn();
+    render(<Controlled initial="/" commands={commands} onSendCommand={onSendCommand} />);
+    fireEvent.click(screen.getByRole("option", { name: /\/start/ }));
+    await waitFor(() => expect(onSendCommand).toHaveBeenCalledWith("start"));
+    expect(screen.getByTestId("draft-value").textContent).toBe("");
     expect(screen.queryByRole("listbox", { name: "Команды бота" })).not.toBeInTheDocument();
   });
 

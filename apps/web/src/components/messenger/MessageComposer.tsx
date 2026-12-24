@@ -68,6 +68,8 @@ interface Props {
   onAttachFiles?: (files: File[]) => void;
   /** Slash-command menu of a bot chat (shown while the draft is "/query"). */
   botCommands?: BotCommand[];
+  /** Send a no-args command immediately from the command menu. */
+  onSendCommand?: (command: string) => void;
   placeholder?: string;
 }
 
@@ -128,6 +130,7 @@ export const MessageComposer = memo(function MessageComposer({
   uploadingFiles = [],
   onAttachFiles,
   botCommands,
+  onSendCommand,
   placeholder,
 }: Props) {
   const editorRef = useRef<GomoRichEditorHandle>(null);
@@ -250,33 +253,6 @@ export const MessageComposer = memo(function MessageComposer({
     setCommandIndex(0);
   }, [botCommandQuery]);
 
-  const applyBotCommand = useCallback((command: string) => {
-    const next = `/${command} `;
-    lastEditorDraftRef.current = next;
-    setDraft(next);
-    setEditorResetKey((key) => key + 1);
-    requestAnimationFrame(() => editorRef.current?.focus());
-  }, [setDraft]);
-
-  const handleCommandKeyDownCapture = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (commandSuggestions.length === 0) return;
-    const last = commandSuggestions.length - 1;
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      event.stopPropagation();
-      setCommandIndex((index) => (index >= last ? 0 : index + 1));
-    } else if (event.key === "ArrowUp") {
-      event.preventDefault();
-      event.stopPropagation();
-      setCommandIndex((index) => (index <= 0 ? last : index - 1));
-    } else if (event.key === "Enter" || event.key === "Tab") {
-      event.preventDefault();
-      event.stopPropagation();
-      const chosen = commandSuggestions[Math.min(commandIndex, last)];
-      if (chosen) applyBotCommand(chosen.command);
-    }
-  }, [applyBotCommand, commandIndex, commandSuggestions]);
-
   // ── Editor re-seeding ──────────────────────────────────────────────────────
   // Editing starts → load the message content. Draft cleared externally
   // (send / cancel edit) → wipe the editor. Both bump the reset key.
@@ -320,6 +296,44 @@ export const MessageComposer = memo(function MessageComposer({
   useEffect(() => () => {
     if (typingTimer.current) clearTimeout(typingTimer.current);
   }, []);
+
+  const applyBotCommand = useCallback((cmd: BotCommand) => {
+    if (!cmd.takes_args && onSendCommand) {
+      // A command without arguments is sent at once — no extra tap.
+      stopTyping();
+      editorRef.current?.clear();
+      hapticSuccess();
+      onSendCommand(cmd.command);
+      return;
+    }
+    // Commands that expect arguments (or no sender callback) fill "/cmd "
+    // and keep the editor focused for the user's text.
+    const next = `/${cmd.command} `;
+    lastEditorDraftRef.current = next;
+    setDraft(next);
+    setEditorResetKey((key) => key + 1);
+    requestAnimationFrame(() => editorRef.current?.focus());
+  }, [setDraft, onSendCommand, stopTyping]);
+
+  const handleCommandKeyDownCapture = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (commandSuggestions.length === 0) return;
+    const last = commandSuggestions.length - 1;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      event.stopPropagation();
+      setCommandIndex((index) => (index >= last ? 0 : index + 1));
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      event.stopPropagation();
+      setCommandIndex((index) => (index <= 0 ? last : index - 1));
+    } else if (event.key === "Enter" || event.key === "Tab") {
+      event.preventDefault();
+      event.stopPropagation();
+      const chosen = commandSuggestions[Math.min(commandIndex, last)];
+      if (chosen) applyBotCommand(chosen);
+    }
+  }, [applyBotCommand, commandIndex, commandSuggestions]);
+
 
   const handleEditorChange = useCallback(
     ({ json, text }: { json: unknown; text: string }) => {
@@ -1074,7 +1088,7 @@ useEffect(() => {
               aria-selected={index === Math.min(commandIndex, commandSuggestions.length - 1)}
               className={`composer-command-item${index === Math.min(commandIndex, commandSuggestions.length - 1) ? " is-active" : ""}`}
               onMouseDown={(event) => event.preventDefault()}
-              onClick={() => applyBotCommand(cmd.command)}
+              onClick={() => applyBotCommand(cmd)}
             >
               <span className="composer-command-name">/{cmd.command}</span>
               <span className="composer-command-desc">{cmd.description}</span>

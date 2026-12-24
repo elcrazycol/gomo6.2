@@ -700,6 +700,20 @@ export const ChatView = memo(function ChatView({
     if (sentId) setReplyToMessage(null);
   }, [sendMessage, replyToMessage]);
 
+  const handleSendCommand = useCallback((command: string) => {
+    if (!conversation) return;
+    const text = `/${command.replace(/^\/+/, "")}`;
+    if (sendLockRef.current) return;
+    sendLockRef.current = true;
+    window.setTimeout(() => { sendLockRef.current = false; }, 250);
+    const replyTo = replyToMessage?.id ?? undefined;
+    setDraft("");
+    setReplyToMessage(null);
+    requestAnimationFrame(() => messageListRef.current?.scrollToBottom());
+    const clientId = `c${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    void Promise.resolve(sendMessage(text, clientId, replyTo)).catch(() => "");
+  }, [conversation, replyToMessage, setDraft, sendMessage]);
+
   const handleSend = useCallback(() => {
     if (isMessengerTextEmpty(draft)) return;
     if (sendLockRef.current) return;
@@ -1074,6 +1088,7 @@ export const ChatView = memo(function ChatView({
         onCancelReply={handleCancelReply}
         onAttachFiles={handleAttachFiles}
         botCommands={botCommands}
+        onSendCommand={handleSendCommand}
         placeholder={conversation.is_notes ? "Запиши мысль..." : undefined}
       />
       )}
