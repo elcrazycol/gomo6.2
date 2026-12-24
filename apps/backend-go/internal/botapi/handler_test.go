@@ -209,15 +209,15 @@ func TestSetAndGetMyCommands(t *testing.T) {
 	defer db.Close()
 
 	mock.ExpectExec(`UPDATE bots SET commands = \$2::jsonb WHERE id = \$1`).
-		WithArgs("bot-1", `[{"command":"start","description":"Start"}]`).
+		WithArgs("bot-1", `[{"command":"start","description":"Start","takes_args":false},{"command":"echo","description":"Echo","takes_args":true}]`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery(`SELECT COALESCE\(commands, '\[\]'::jsonb\) FROM bots WHERE id = \$1`).
 		WithArgs("bot-1").
-		WillReturnRows(sqlmock.NewRows([]string{"commands"}).AddRow([]byte(`[{"command":"start","description":"Start"}]`)))
+		WillReturnRows(sqlmock.NewRows([]string{"commands"}).AddRow([]byte(`[{"command":"start","description":"Start","takes_args":false},{"command":"echo","description":"Echo","takes_args":true}]`)))
 
 	h := NewHandler(bots.NewService(db, nil), &fakeBridge{})
 	c, w := newTestContext("setMyCommands", map[string]any{
-		"commands": []any{map[string]any{"command": "/start", "description": "Start"}},
+		"commands": []any{map[string]any{"command": "/start", "description": "Start"}, map[string]any{"command": "echo", "description": "Echo", "takes_args": true}},
 	})
 	h.Handle(c)
 	if w.Code != http.StatusOK || decode(t, w)["ok"] != true {
@@ -230,7 +230,7 @@ func TestSetAndGetMyCommands(t *testing.T) {
 		t.Fatalf("getMyCommands status=%d body=%s", w2.Code, w2.Body.String())
 	}
 	res := decode(t, w2)["result"].([]any)
-	if len(res) != 1 || res[0].(map[string]any)["command"] != "start" {
+	if len(res) != 2 || res[0].(map[string]any)["command"] != "start" || res[1].(map[string]any)["takes_args"] != true {
 		t.Fatalf("unexpected commands: %#v", res)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {

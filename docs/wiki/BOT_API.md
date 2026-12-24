@@ -70,7 +70,9 @@ backoff, ошибки видны в `getWebhookInfo`. URL обязан быть 
 ## Команды
 
 `setMyCommands` сохраняет меню; мессенджер показывает его пользователю при вводе
-`/` в чате с ботом (стрелки/Enter/Tab или клик подставляют `/command `).
+`/` в чате с ботом. `takes_args: false` (по умолчанию) — клик сразу отправляет
+`/command`; `takes_args: true` — подставляет `/command ` и ждёт аргументы
+(стрелки/Enter/Tab работают так же).
 Входящие сообщения с командой содержат entity:
 
 ```json
@@ -82,6 +84,7 @@ await bot.setMyCommands({
   commands: [
     { command: "start", description: "Начать" },
     { command: "help", description: "Помощь" },
+    { command: "echo", description: "Повторить текст", takes_args: true },
   ],
 });
 ```

@@ -160,12 +160,12 @@ func TestSetMyCommandsValidationAndStore(t *testing.T) {
 	}
 
 	mock.ExpectExec(`UPDATE bots SET commands = \$2::jsonb WHERE id = \$1`).
-		WithArgs(testBotID, `[{"command":"start","description":"Start"},{"command":"help","description":"Help"}]`).
+		WithArgs(testBotID, `[{"command":"start","description":"Start","takes_args":false},{"command":"help","description":"Help","takes_args":true}]`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	err := svc.SetMyCommands(context.Background(), testBotID, []BotCommand{
 		{Command: "/START", Description: "Start"},
 		{Command: "start", Description: "Duplicate is skipped"},
-		{Command: "help", Description: " Help "},
+		{Command: "help", Description: " Help ", TakesArgs: true},
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -176,7 +176,7 @@ func TestGetAndDeleteMyCommands(t *testing.T) {
 	svc, mock := newTestService(t)
 	mock.ExpectQuery(`SELECT COALESCE\(commands, '\[\]'::jsonb\) FROM bots WHERE id = \$1`).
 		WithArgs(testBotID).
-		WillReturnRows(sqlmock.NewRows([]string{"commands"}).AddRow([]byte(`[{"command":"start","description":"Start"}]`)))
+		WillReturnRows(sqlmock.NewRows([]string{"commands"}).AddRow([]byte(`[{"command":"start","description":"Start","takes_args":false}]`)))
 	cmds, err := svc.GetMyCommands(context.Background(), testBotID)
 	if err != nil || len(cmds) != 1 || cmds[0].Command != "start" {
 		t.Fatalf("cmds=%#v err=%v", cmds, err)

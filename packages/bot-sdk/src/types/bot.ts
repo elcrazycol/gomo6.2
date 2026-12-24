@@ -106,6 +106,8 @@ export interface WebhookInfo {
 export interface BotCommand {
   command: string;
   description: string;
+  /** True: insert "/command " for arguments. False/omitted: send immediately. */
+  takes_args?: boolean;
 }
 
 export interface SetMyCommandsParams {

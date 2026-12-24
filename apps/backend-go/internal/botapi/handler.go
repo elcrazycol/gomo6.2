@@ -219,7 +219,8 @@ func commandsParam(p map[string]any) []bots.BotCommand {
 		}
 		cmd, _ := obj["command"].(string)
 		desc, _ := obj["description"].(string)
-		out = append(out, bots.BotCommand{Command: cmd, Description: desc})
+		takesArgs := boolParam(obj, "takes_args")
+		out = append(out, bots.BotCommand{Command: cmd, Description: desc, TakesArgs: takesArgs})
 	}
 	return out
 }

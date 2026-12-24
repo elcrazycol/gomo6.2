@@ -54,6 +54,9 @@ type Bot struct {
 type BotCommand struct {
 	Command     string `json:"command"`
 	Description string `json:"description"`
+	// TakesArgs marks commands that need user input after "/command ".
+	// False (default) means clicking the command in the menu sends it at once.
+	TakesArgs bool `json:"takes_args"`
 }
 
 var botCommandRe = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
@@ -372,7 +375,7 @@ func (s *Service) SetMyCommands(ctx context.Context, botID string, commands []Bo
 			continue
 		}
 		seen[cmd] = true
-		clean = append(clean, BotCommand{Command: cmd, Description: desc})
+		clean = append(clean, BotCommand{Command: cmd, Description: desc, TakesArgs: raw.TakesArgs})
 	}
 	body, err := json.Marshal(clean)
 	if err != nil {
