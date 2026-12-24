@@ -10,6 +10,7 @@ import type {
   DeleteMessageParams,
   DeleteWebhookParams,
   EditMessageTextParams,
+  EditMessageReplyMarkupParams,
   ReplyMarkup,
   GetChatParams,
   GetUpdatesParams,
@@ -221,11 +222,12 @@ export class CallbackContext {
   }
 
   /** Shows a toast (or alert with show_alert: true) to the user who tapped. */
-  async answer(text?: string, options: { show_alert?: boolean } = {}): Promise<true> {
+  async answer(text?: string, options: { show_alert?: boolean; url?: string } = {}): Promise<true> {
     return this.bot.answerCallbackQuery({
       callback_query_id: this.callbackQuery.id,
       text,
       show_alert: options.show_alert,
+      url: options.url,
     });
   }
 

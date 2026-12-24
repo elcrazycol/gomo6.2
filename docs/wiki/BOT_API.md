@@ -39,7 +39,7 @@ Authorization: Bearer gomo6_bot_<token>
 | `setMyCommands` | `commands: [{command, description}]` (до 100) — меню команд |
 | `getMyCommands` | Текущее меню команд |
 | `deleteMyCommands` | Очистить меню команд |
-| `answerCallbackQuery` | `callback_query_id`, `text?`, `show_alert?` — ответ на нажатие inline-кнопки |
+| `answerCallbackQuery` | `callback_query_id`, `text?`, `show_alert?`, `url?` — ответ на нажатие inline-кнопки |
 | `answerInlineQuery` | `inline_query_id`, `results[]`, `cache_time?`, `is_personal?`, `next_offset?` — ответ на `@bot запрос` |
 
 `chat_id` — id личного диалога (`conversation_id`). Боты работают только в
