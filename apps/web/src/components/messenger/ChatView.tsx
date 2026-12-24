@@ -754,6 +754,13 @@ export const ChatView = memo(function ChatView({
     });
   }, [conversation]);
 
+  const handleBotSwitchInline = useCallback((botUsername: string, query: string) => {
+    const username = botUsername.replace(/^@/, "").trim();
+    if (!username) return;
+    applyDraft(query ? `@${username} ${query}` : `@${username} `);
+    requestAnimationFrame(() => composerRef.current?.focus());
+  }, [applyDraft, composerRef]);
+
   const handleInlineQuery = useCallback(async (username: string, query: string, offset = "") => {
     return messengerApi.inlineQuery(username, query, offset);
   }, []);
@@ -948,6 +955,7 @@ export const ChatView = memo(function ChatView({
             onCopy={handleCopy}
             onJumpToMessage={handleJumpToMessage}
             onBotCallback={handleBotCallback}
+            onBotSwitchInline={handleBotSwitchInline}
             quotedMessage={quoted}
             peerReadAt={peerReceipt?.read_at ?? null}
           />

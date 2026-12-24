@@ -122,6 +122,8 @@ interface Props {
   voiceUnheard?: boolean;
   /** Bot inline-keyboard callback button pressed. */
   onBotCallback?: (messageId: string, data: string) => void;
+  /** Bot inline-keyboard switch_inline_query button pressed. */
+  onBotSwitchInline?: (botUsername: string, query: string) => void;
 }
 
 export const MessageBubble = memo(function MessageBubble({
@@ -147,6 +149,7 @@ export const MessageBubble = memo(function MessageBubble({
   onVoiceListen,
   voiceUnheard = false,
   onBotCallback,
+  onBotSwitchInline,
 }: Props) {
   // Framer springs collapse to instant transitions when the reader asked for
   // reduced motion (the panel/bar poses below go through `springFor`).
@@ -812,6 +815,24 @@ export const MessageBubble = memo(function MessageBubble({
                 <div key={rowIndex} className="msg-inline-keyboard-row">
                   {row.map((button, buttonIndex) => {
                     const className = "msg-inline-keyboard-button";
+                    const switchQuery = button.switch_inline_query_current_chat !== undefined
+                      ? button.switch_inline_query_current_chat
+                      : button.switch_inline_query;
+                    if (switchQuery !== undefined) {
+                      return (
+                        <button
+                          key={`${rowIndex}-${buttonIndex}`}
+                          type="button"
+                          className={className}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onBotSwitchInline?.(message.sender_username || "", switchQuery);
+                          }}
+                        >
+                          {button.text}
+                        </button>
+                      );
+                    }
                     if (button.url) {
                       return (
                         <a
