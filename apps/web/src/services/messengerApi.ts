@@ -253,12 +253,26 @@ export const messengerApi = {
     });
   },
 
-  // ── Pin ───────────────────────────────────────────────────────────────
-  async togglePin(conversationId: string, messageId: string): Promise<{ pinned_message_id: string | null }> {
+  // ── Pins ──────────────────────────────────────────────────────────────
+  async togglePin(conversationId: string, messageId: string): Promise<{
+    pinned: boolean;
+    pinned_message_id: string | null;
+    pinned_message_ids: string[];
+  }> {
     return req(`/conversations/${conversationId}/pin`, {
       method: "POST",
       body: JSON.stringify({ message_id: messageId }),
     });
+  },
+
+  async getPinnedMessages(conversationId: string): Promise<MessageView[]> {
+    return req<MessageView[]>(`/conversations/${conversationId}/pins`);
+  },
+
+  // ── Search ────────────────────────────────────────────────────────────
+  async searchMessages(conversationId: string, query: string, limit = 50): Promise<MessageView[]> {
+    const params = new URLSearchParams({ q: query, limit: String(limit) });
+    return req<MessageView[]>(`/conversations/${conversationId}/messages/search?${params.toString()}`);
   },
 
   // ── Unread count ──────────────────────────────────────────────────────

@@ -1,6 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { createPortal } from "react-dom";
-import { SendHorizontal, X, Pencil, CornerDownRight, Paperclip, Image as ImageIcon, FileText, Smile, Camera, ChevronRight } from "lucide-react";
+import { SendHorizontal, Pencil, Paperclip, Smile } from "lucide-react";
 import { GomoRichEditor, type GomoRichEditorHandle } from "@/components/GomoRichEditor";
 import {
   EmojiPanel,
@@ -22,11 +21,11 @@ import {
   messengerTextToProsemirror,
   messengerTextToPlain,
   isMessengerTextEmpty,
-  messengerPlainPreview,
 } from "./messengerRichTextUtils";
 import type { Attachment, MessageView, UploadingFile } from "./types";
 import { VoiceRecorder } from "./VoiceRecorder";
-import { formatFileSize, getAttachmentIcon } from "./core/display";
+import { ComposerBanners } from "./ComposerBanners";
+import { ComposerAttachSheet } from "./ComposerAttachSheet";
 
 const MAX_LENGTH = 4000;
 const TYPING_DEBOUNCE_MS = 1000;
@@ -1002,152 +1001,6 @@ useEffect(() => {
     </button>
   );
 
-  // Banners shared by the inline composer.
-  const composerBanners = (
-    <>
-      {replyToMessage && (
-        <div className="composer-reply-banner">
-          <CornerDownRight size={14} style={{ color: "oklch(var(--primary))", flexShrink: 0 }} />
-          <span className="reply-label">{replySenderLabel}</span>
-          <span className="reply-text">
-            {messengerPlainPreview(replyToMessage.content, 120)}
-          </span>
-          {/* The ✕ must NOT steal focus from the editor: the browser's mousedown
-              default would blur it (dismissing the iOS keyboard) and leave a
-              focus ring. preventDefault cancels that; the click still fires and
-              the editor is re-focused synchronously in the same gesture. */}
-          <button
-            type="button"
-            className="composer-reply-cancel"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              onCancelReply?.();
-              editorRef.current?.focus();
-            }}
-            aria-label="Отменить ответ"
-          >
-            <X size={14} />
-          </button>
-        </div>
-      )}
-      {isEditing && (
-        <div className="composer-edit-banner">
-          <Pencil size={13} />
-          <span>Редактирование</span>
-          <button
-            type="button"
-            className="composer-edit-cancel"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              onCancelEdit?.();
-              editorRef.current?.focus();
-            }}
-            aria-label="Отменить"
-          >
-            <X size={14} />
-          </button>
-        </div>
-      )}
-
-      {/* Uploading files progress */}
-      {uploadingFiles.length > 0 && (
-        <div className="composer-attachments-preview">
-          {uploadingFiles.map((file) => (
-            <div key={file.id} className="composer-uploading-chip">
-              <span className="composer-attachment-icon">{getAttachmentIcon(file.type)}</span>
-              <span className="composer-uploading-info">
-                <span className="composer-attachment-name">{file.name}</span>
-                <span className="composer-uploading-bar">
-                  <span className="composer-uploading-bar-fill" style={{ width: `${file.percent}%` }} />
-                </span>
-              </span>
-              <span className="composer-uploading-pct">{file.percent}%</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Pending attachments preview */}
-      {pendingAttachments.length > 0 && (
-        <div className="composer-attachments-preview">
-          {pendingAttachments.map((att, i) => (
-            <div key={i} className="composer-attachment-chip">
-              <span className="composer-attachment-icon">{getAttachmentIcon(att.type)}</span>
-              <span className="composer-attachment-name">{att.name}</span>
-              <span className="composer-attachment-size">{formatFileSize(att.size)}</span>
-              <button
-                type="button"
-                className="composer-attachment-remove"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => handleRemoveAttachment(i)}
-                aria-label="Удалить"
-              >
-                <X size={12} />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-    </>
-  );
-
-  // Touch attach sheet — occupies the keyboard's slot (same swap machinery as
-  // the emoji panel). The native picker only opens after an explicit source
-  // choice; the editor stays blurred and the composer lifted, so nothing in the
-  // flow depends on iOS.
-  const attachSheet = ((swap.open && activeSheet === "attach") || attachClosing) &&
-    createPortal(
-      <div
-        className={`composer-attach-sheet${attachClosing ? " is-closing" : ""}`}
-        data-testid="attach-sheet"
-        style={{ height: swap.height || 300 }}
-      >
-        <button
-          type="button"
-          className="composer-attach-backdrop"
-          aria-label="Закрыть меню"
-          onClick={handleSheetClose}
-        />
-        <div className="composer-attach-panel">
-          <div className="composer-attach-head">
-            <span className="composer-attach-heading">Отправить</span>
-            {/* The camera is the rare path: a small chip, not a full tile. */}
-            <button type="button" className="composer-attach-camera" onClick={() => handleAttachOption("camera")}>
-              <Camera size={14} />
-              <span>Камера</span>
-            </button>
-          </div>
-          {/* The 80% path gets the big tile: one tap opens the phone's own grid
-              with photos AND videos in it. */}
-          <button
-            type="button"
-            className="composer-attach-action is-primary"
-            onClick={() => handleAttachOption("gallery")}
-          >
-            <span className="composer-attach-icon"><ImageIcon size={20} /></span>
-            <span className="composer-attach-copy">
-              <span className="composer-attach-title">Фото и видео</span>
-              <span className="composer-attach-hint">Из галереи</span>
-            </span>
-            <ChevronRight size={16} className="composer-attach-chevron" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="composer-attach-action"
-            onClick={() => handleAttachOption("file")}
-          >
-            <span className="composer-attach-icon"><FileText size={20} /></span>
-            <span className="composer-attach-copy">
-              <span className="composer-attach-title">Файл</span>
-              <span className="composer-attach-hint">Документ, архив или аудио</span>
-            </span>
-            <ChevronRight size={16} className="composer-attach-chevron" aria-hidden="true" />
-          </button>
-        </div>
-      </div>,
-      document.body,
-    );
-
   return (
     // The mousedown guard is not an interaction — it only cancels the
     // browser's default focus move on the chrome (see handleComposerMouseDown).
@@ -1157,7 +1010,17 @@ useEffect(() => {
       onMouseDown={handleComposerMouseDown}
       className={`composer${isSending ? " is-sending" : ""}${swap.open || emojiOpen ? " is-sheet-open" : ""}`}
     >
-      {composerBanners}
+      <ComposerBanners
+        replyToMessage={replyToMessage}
+        replySenderLabel={replySenderLabel}
+        onCancelReply={onCancelReply}
+        isEditing={isEditing}
+        onCancelEdit={onCancelEdit}
+        uploadingFiles={uploadingFiles}
+        pendingAttachments={pendingAttachments}
+        onRemoveAttachment={handleRemoveAttachment}
+        onFocusEditor={() => editorRef.current?.focus()}
+      />
 
       <div className="composer-row">
         {/* Left of the input: the paperclip only. */}
@@ -1208,7 +1071,13 @@ useEffect(() => {
         </div>
       </div>
 
-      {attachSheet}
+      <ComposerAttachSheet
+        open={swap.open && activeSheet === "attach"}
+        closing={attachClosing}
+        height={swap.height || 300}
+        onClose={handleSheetClose}
+        onOption={handleAttachOption}
+      />
     </div>
   );
 });

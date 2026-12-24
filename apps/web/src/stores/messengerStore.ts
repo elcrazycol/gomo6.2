@@ -5,11 +5,47 @@ import type {
   ConversationView,
   MessageView,
   ReactionUser,
-  TypingUser,
   ReceiptRow,
 } from "@/components/messenger/types";
 import { applyReaction, noteReactionUsed, replaceChips } from "@/components/messenger/reactions";
 import { messengerApi } from "@/services/messengerApi";
+export { __resetRecentMessagesForTests } from "./messenger/recentChats";
+import {
+  clearRecentChats,
+  evictRecentConversation,
+  hasAttemptedPrefetch,
+  markPrefetchAttempted,
+  readRecentMessages,
+  rememberRecentMessages,
+} from "./messenger/recentChats";
+import {
+  forgetFavoriteNoteId,
+  readFavoriteNoteId,
+  readPinnedNoteIds,
+  rememberFavoriteNoteId,
+  setNotePinnedLocally,
+  syncNotesPinIndex,
+  writePinnedNoteIds,
+} from "./messenger/notesIndex";
+import {
+  consumeCancelledSend,
+  deletedJournal,
+  isMessageDeleted,
+  hasCancelledSend,
+  markSendCancelled,
+  rememberDeletedMessage,
+  withoutDeletedMessages,
+} from "./messenger/deletedJournal";
+export {
+  __resetDeletedMessageJournalForTests,
+  isMessageDeleted,
+  isSendCancelled,
+  useDeletedMessagesVersion,
+} from "./messenger/deletedJournal";
+import { clearEventCursors, getLatestEventId, rememberLatestEventId } from "./messenger/eventCursor";
+import { serializeSend } from "./messenger/sendQueue";
+import type { MessengerStore } from "./messenger/storeTypes";
+export type { MessengerStore, ReactionEvent } from "./messenger/storeTypes";
 import { eventManager } from "@/services/eventManager";
 import { deleteCachedMessages, loadCachedMessages, saveCachedMessages } from "@/utils/messengerCache";
 import { decryptNote, decryptNotesMeta, encryptNote, encryptNotesMeta, NOTES_LOCKED } from "@/utils/notesCrypto";
@@ -39,15 +75,6 @@ import {
   type OutboxEntry,
 } from "@/components/messenger/core/outbox";
 
-/** The realtime delta a peer's reaction arrives as. */
-export type ReactionEvent = {
-  message_id: string;
-  conversation_id?: string;
-  emoji: string;
-  user_id: string;
-  username: string;
-  action: "add" | "remove";
-};
 
 let messageLoadGeneration = 0;
 let loadMoreRequestGeneration = 0;
@@ -67,180 +94,10 @@ export function __resetConversationCacheForTests(): void {
   conversationsLoadedAt = 0;
 }
 
-// ─── Recent chats (in-memory LRU) ───────────────────────────────────────────
-// Telegram opens a chat with the messages already on screen. IndexedDB alone
-// cannot do that: even a warm read is asynchronous, so the first frame would
-// paint a skeleton. This small LRU keeps the last few opened chats' *decrypted*
-// message arrays in memory, so switching back to a recent chat is synchronous —
-// zero frames of skeleton, no flicker. The network refresh still runs and stays
-// authoritative; the LRU is only the first paint.
-const RECENT_CHAT_LIMIT = 5;
-const recentMessages = new Map<string, MessageView[]>();
-// A chat whose cache was already read once does not need another IndexedDB
-// round trip on every hover. Opening the chat fills the LRU itself.
-const prefetchAttempted = new Set<string>();
-
-function recentKey(ownerId: string | null, conversationId: string): string {
-  return `${ownerId ?? "anon"}:${conversationId}`;
-}
-
-function rememberRecentMessages(ownerId: string | null, conversationId: string, messages: MessageView[]): void {
-  if (!ownerId || !conversationId || messages.length === 0) return;
-  const key = recentKey(ownerId, conversationId);
-  // Re-insert to refresh LRU order.
-  recentMessages.delete(key);
-  recentMessages.set(key, messages);
-  while (recentMessages.size > RECENT_CHAT_LIMIT) {
-    const oldest = recentMessages.keys().next().value;
-    if (oldest === undefined) break;
-    recentMessages.delete(oldest);
-  }
-}
-
-function readRecentMessages(ownerId: string | null, conversationId: string): MessageView[] | null {
-  if (!ownerId || !conversationId) return null;
-  const key = recentKey(ownerId, conversationId);
-  const hit = recentMessages.get(key);
-  if (!hit) return null;
-  // A read is a use: refresh position so the oldest *unused* chat is evicted.
-  recentMessages.delete(key);
-  recentMessages.set(key, hit);
-  return hit;
-}
-
-/** Test-only reset for the in-memory recent-chat LRU. */
-export function __resetRecentMessagesForTests(): void {
-  recentMessages.clear();
-  prefetchAttempted.clear();
-}
-
-// ─── Notes indices (device-local) ───────────────────────────────────────────
-// Notes organization is client-side E2E: the server only sees an opaque blob and
-// cannot answer "which notes are pinned". The device keeps its own small id
-// indices, so the pinned strip is rehydrated with ONE bounded by-ids request
-// instead of walking the entire history page by page.
-const NOTES_PINS_KEY = "gomo6:notes-pins:v1";
-const FAVORITE_NOTES_KEY = "gomo6:favorite-notes:v1";
-
-function readPinnedNoteIds(conversationId: string): string[] {
-  try {
-    const raw = localStorage.getItem(NOTES_PINS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as Record<string, string[]>;
-    const ids = parsed?.[conversationId];
-    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-function writePinnedNoteIds(conversationId: string, ids: string[]): void {
-  try {
-    const raw = localStorage.getItem(NOTES_PINS_KEY);
-    const parsed = raw ? (JSON.parse(raw) as Record<string, string[]>) : {};
-    if (ids.length > 0) parsed[conversationId] = ids;
-    else delete parsed[conversationId];
-    localStorage.setItem(NOTES_PINS_KEY, JSON.stringify(parsed));
-  } catch {
-    // Storage may be unavailable (private mode): the pin still works in-session.
-  }
-}
-
-function setNotePinnedLocally(conversationId: string, messageId: string, pinned: boolean): void {
-  const ids = readPinnedNoteIds(conversationId);
-  const next = pinned
-    ? (ids.includes(messageId) ? ids : [...ids, messageId])
-    : ids.filter((id) => id !== messageId);
-  if (next.length !== ids.length || pinned) writePinnedNoteIds(conversationId, next);
-}
-
-/** Folds a decrypted page into the pin index: the page's meta is authoritative
- *  for the notes it contains (a pin toggled on another device is picked up). */
-function syncNotesPinIndex(conversationId: string, messages: MessageView[]): void {
-  if (messages.length === 0) return;
-  const ids = new Set(readPinnedNoteIds(conversationId));
-  let changed = false;
-  for (const message of messages) {
-    if (message.is_deleted) continue;
-    if (message.notesPinned && !ids.has(message.id)) {
-      ids.add(message.id);
-      changed = true;
-    } else if (!message.notesPinned && ids.delete(message.id)) {
-      changed = true;
-    }
-  }
-  if (changed) writePinnedNoteIds(conversationId, [...ids]);
-}
-
-// A favorite's content is hashed rather than stored: the index maps the hash to
-// the note id, so unfavoriting never needs to scan (or decrypt) the history.
-function favoriteContentKey(content: string): string {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < content.length; index += 1) {
-    hash ^= content.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return `${content.length}:${(hash >>> 0).toString(36)}`;
-}
-
-function rememberFavoriteNoteId(content: string, messageId: string): void {
-  try {
-    const raw = localStorage.getItem(FAVORITE_NOTES_KEY);
-    const parsed = raw ? (JSON.parse(raw) as Record<string, string>) : {};
-    parsed[favoriteContentKey(content)] = messageId;
-    localStorage.setItem(FAVORITE_NOTES_KEY, JSON.stringify(parsed));
-  } catch {
-    // Best-effort: the fallback path is the in-memory recent chat.
-  }
-}
-
-function readFavoriteNoteId(content: string): string | null {
-  try {
-    const raw = localStorage.getItem(FAVORITE_NOTES_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Record<string, string>;
-    return parsed[favoriteContentKey(content)] ?? null;
-  } catch {
-    return null;
-  }
-}
-
-function forgetFavoriteNoteId(content: string): void {
-  try {
-    const raw = localStorage.getItem(FAVORITE_NOTES_KEY);
-    if (!raw) return;
-    const parsed = JSON.parse(raw) as Record<string, string>;
-    delete parsed[favoriteContentKey(content)];
-    localStorage.setItem(FAVORITE_NOTES_KEY, JSON.stringify(parsed));
-  } catch {
-    // Best-effort.
-  }
-}
 /** The outbox retry loop (one timer, one in-flight flush). */
 let outboxTimer: ReturnType<typeof setTimeout> | null = null;
 let outboxFlushing = false;
 let outboxListenersAttached = false;
-/**
- * One delivery at a time per chat. The composer no longer waits for a message
- * to be acknowledged (Telegram does not either), so a burst of sends would
- * otherwise reach the server out of order and land shuffled.
- */
-const sendChains = new Map<string, Promise<unknown>>();
-
-function serializeSend<T>(conversationId: string, task: () => Promise<T>): Promise<T> {
-  const previous = sendChains.get(conversationId) ?? Promise.resolve();
-  const next = previous.then(task, task);
-  sendChains.set(
-    conversationId,
-    next.then(
-      () => undefined,
-      () => undefined,
-    ),
-  );
-  return next;
-}
-const latestEventIds = new Map<string, string>();
-
 // ── Buffered older pages ─────────────────────────────────────────────────────
 // Older pages are fetched ahead of the reader but are only written into
 // `messages` at a quiet moment (see flushPendingOlderMessages). Inserting a
@@ -251,118 +108,9 @@ const pendingOlderPages = new Map<string, MessageView[]>();
 /** Cap on the buffered runway (~two pages). */
 const MAX_PENDING_OLDER_MESSAGES = 100;
 
-function maxEventId(a: string, b: string): string {
-  const left = a.replace(/^0+(?=\d)/, "");
-  const right = b.replace(/^0+(?=\d)/, "");
-  if (left.length !== right.length) return left.length > right.length ? left : right;
-  return left >= right ? left : right;
-}
-
-function rememberLatestEventId(conversationId: string, messages: MessageView[]): void {
-  const eventIds = messages
-    .map((message) => message.event_id)
-    .filter((id): id is string => typeof id === "string" && /^\d+$/.test(id));
-  if (eventIds.length > 0) {
-    latestEventIds.set(conversationId, eventIds.reduce(maxEventId));
-  }
-}
-
 function persistMessages(ownerId: string | null, conversationId: string, messages: MessageView[]): void {
   if (!ownerId) return;
   void saveCachedMessages(ownerId, conversationId, messages);
-}
-
-// ─── Deleted-message journal (device-local) ─────────────────────────────────
-// A deleted message must not survive anywhere the device can read from. The
-// server keeps only a contentless tombstone (its id is the sync marker), so a
-// cached copy in the LRU / IndexedDB would resurrect the message — a warm chat
-// would paint it for a frame, and an offline open would keep it for good. The
-// journal remembers the ids this device has seen deleted and filters every
-// list read, so the message is gone even before the authoritative page lands.
-const DELETED_MESSAGES_KEY = "gomo6:deleted-messages:v1";
-/** Bounded: ids are UUIDs, and the server never returns them again anyway. */
-const DELETED_MESSAGES_LIMIT = 500;
-
-let deletedMessageIds: Set<string> | null = null;
-
-/**
- * The journal itself is not reactive (it is read from caches on hot paths), so
- * a component that must react to an erasure—the reply banner pointing at a
- * message that just vanished—subscribes to this tick instead.
- */
-const useDeletedJournal = create<{ version: number }>(() => ({ version: 0 }));
-
-/** Bumps every time this device learns about another deleted message. */
-export function useDeletedMessagesVersion(): number {
-  return useDeletedJournal((s) => s.version);
-}
-
-function deletedJournal(): Set<string> {
-  if (deletedMessageIds) return deletedMessageIds;
-  deletedMessageIds = new Set<string>();
-  try {
-    const raw = localStorage.getItem(DELETED_MESSAGES_KEY);
-    const parsed = raw ? (JSON.parse(raw) as unknown) : null;
-    if (Array.isArray(parsed)) {
-      for (const id of parsed) if (typeof id === "string") deletedMessageIds.add(id);
-    }
-  } catch {
-    // Storage may be unavailable (private mode): the journal still works in-session.
-  }
-  return deletedMessageIds;
-}
-
-function rememberDeletedMessage(messageId: string): void {
-  const journal = deletedJournal();
-  if (journal.has(messageId)) return;
-  journal.add(messageId);
-  // Subscribers (the reply banner, the editor) drop the target in this frame.
-  useDeletedJournal.setState((s) => ({ version: s.version + 1 }));
-  try {
-    // Keep the newest ids: Set iteration order is insertion order.
-    const ids = [...journal];
-    const kept = ids.slice(Math.max(0, ids.length - DELETED_MESSAGES_LIMIT));
-    if (kept.length !== ids.length) {
-      deletedMessageIds = new Set(kept);
-      localStorage.setItem(DELETED_MESSAGES_KEY, JSON.stringify(kept));
-    } else {
-      localStorage.setItem(DELETED_MESSAGES_KEY, JSON.stringify(ids));
-    }
-  } catch {
-    // A failed persist only costs a resurrected frame after a reload.
-  }
-}
-
-/** Drops messages this device knows are deleted (see the journal above). */
-function withoutDeletedMessages(messages: MessageView[]): MessageView[] {
-  if (messages.length === 0) return messages;
-  const journal = deletedJournal();
-  const kept = messages.filter((message) => !message.is_deleted && !journal.has(message.id));
-  return kept.length === messages.length ? messages : kept;
-}
-
-/** True when this device knows the message was deleted (see the journal above). */
-export function isMessageDeleted(messageId: string): boolean {
-  return deletedJournal().has(messageId);
-}
-
-/**
- * Client ids the reader deleted while their send was still in flight. The
- * server may still have created the row, so the send response must delete it
- * instead of re-adding a bubble (and the realtime echo of it is ignored).
- */
-const cancelledSends = new Set<string>();
-
-/** True when the reader deleted this pending message before its send landed. */
-export function isSendCancelled(clientId: string): boolean {
-  return cancelledSends.has(clientId);
-}
-
-/** Test-only reset for the deleted-message journal. */
-export function __resetDeletedMessageJournalForTests(): void {
-  deletedMessageIds = new Set<string>();
-  cancelledSends.clear();
-  useDeletedJournal.setState({ version: 0 });
 }
 
 /**
@@ -418,15 +166,19 @@ function markMessageDeleting(conversationId: string, messageId: string): void {
     // The cache is written from the survivors: a reload must never replay the
     // exit of a message the server no longer has.
     cacheCurrentMessages(s.me?.id ?? null, conversationId, survivors);
+    const pinnedMessages = s.pinnedMessages.filter((m) => m.id !== messageId);
     return {
       messages,
       pinnedNotes: s.pinnedNotes.filter((m) => m.id !== messageId),
+      pinnedMessages,
       conversations: s.conversations.map((c) =>
         c.id === conversationId
           ? {
               ...c,
               ...previewAfterRemoval(survivors),
-              pinned_message_id: c.pinned_message_id === messageId ? null : c.pinned_message_id,
+              pinned_message_id: c.pinned_message_id === messageId
+                ? (pinnedMessages[0]?.id ?? null)
+                : c.pinned_message_id,
             }
           : c,
       ),
@@ -800,15 +552,14 @@ export function  destroyMessenger(): void {
   // Clear all typing timers
   for (const timer of typingTimers.values()) clearTimeout(timer);
   typingTimers.clear();
-  latestEventIds.clear();
+  clearEventCursors();
   localReadThrough.clear();
   pendingOlderPages.clear();
   // A pending exit belongs to a row that is about to be unmounted with the rest.
   for (const { timer } of deleteExits.values()) clearTimeout(timer);
   deleteExits.clear();
   // Decrypted message arrays must never outlive the session.
-  recentMessages.clear();
-  prefetchAttempted.clear();
+  clearRecentChats();
 }
 
 export function queueMarkDelivered(conversationId: string, messageId: string, sentAt?: string): void {
@@ -904,132 +655,6 @@ if (typeof window !== "undefined") {
 
 // ─── Store shape ────────────────────────────────────────────────────────────
 
-type MessengerStore = {
-  // ── Data ──────────────────────────────────────────────────────────────
-  me: { id: string; username: string } | null;
-  conversations: ConversationView[];
-  selectedConversationId: string | null;
-  openingUnreadCount: number;
-  messages: MessageView[];
-  /** Pinned notes that are beyond the loaded page, hydrated by id. The pinned
-   *  strip renders these plus the pinned items already in `messages`. */
-  pinnedNotes: MessageView[];
-  receipts: Map<string, ReceiptRow[]>; // conversation_id → receipts
-  typingUsers: Record<string, TypingUser>; // user_id → typing info
-  onlineUsers: Set<string>;
-
-  // ── UI state ──────────────────────────────────────────────────────────
-  isInitialLoading: boolean;
-  isMessagesLoading: boolean;
-  isLoadingMore: boolean;
-  hasMoreMessages: boolean;
-  isSending: boolean;
-  error: string | null;
-
-  // ── Computed helpers ──────────────────────────────────────────────────
-  selectedConversation: () => ConversationView | null;
-  totalUnread: () => number;
-
-  // ── Actions (API) ─────────────────────────────────────────────────────
-  init: () => Promise<void>;
-  loadConversations: (opts?: { force?: boolean }) => Promise<ConversationView[]>;
-  ensureConversation: (conversationId: string) => Promise<void>;
-  loadMessages: (conversationId: string) => Promise<void>;
-  /** Warms the in-memory LRU for a chat the user is about to open (hover/focus
-   *  on a conversation row). Reads IndexedDB, decrypts opaque payloads and
-   *  stops there — no network request until the chat is actually opened. */
-  prefetchConversation: (conversationId: string) => Promise<void>;
-  syncMessages: (conversationId: string) => Promise<void>;
-  /** Fetches the previous page. With `{ postpone: true }` the page is buffered
-   *  instead of inserted — the caller decides when it is safe to show it. */
-  loadMoreMessages: (conversationId: string, options?: { postpone?: boolean }) => Promise<void>;
-  /** Inserts a buffered page. Call only while the scroller is at rest. */
-  flushPendingOlderMessages: (conversationId: string) => boolean;
-  /** Sends a message. When `conversationId` is omitted the currently open
-   *  conversation is used; the explicit override lets the share sheet send
-   *  into a chat without opening the messenger. */
-  sendMessage: (content: string, clientId: string, parentMessageId?: string, attachments?: Attachment[], conversationId?: string) => Promise<string>;
-  /**
-   * Inserts a local-only bubble before its files are uploaded (the staged-send
-   * flow). No network and no outbox yet: the bubble carries local preview URLs
-   * and per-file progress, and `sendMessage` takes over once the uploads end.
-   */
-  insertPendingMessage: (params: {
-    conversationId: string;
-    clientId: string;
-    content: string;
-    attachments: Attachment[];
-    parentMessageId?: string;
-  }) => void;
-  /** Updates one attachment's byte progress in the optimistic bubble. */
-  updateAttachmentProgress: (conversationId: string, clientId: string, index: number, percent: number) => void;
-  /** Turns the optimistic bubble into the failed state (tap-to-retry). */
-  failPendingMessage: (conversationId: string, clientId: string) => void;
-  /** Retries every queued message of the signed-in account, oldest first. */
-  flushOutbox: () => Promise<void>;
-  editMessage: (messageId: string, content: string) => Promise<void>;
-  deleteMessage: (messageId: string) => Promise<void>;
-  /** Drops a row whose delete exit has finished (see `core/deleteAnimation`). */
-  finalizeDeletedMessage: (conversationId: string, messageId: string) => void;
-  markRead: (messageId: string) => Promise<void>;
-  markDelivered: (messageId: string) => Promise<void>;
-  createConversation: (userId: string) => Promise<string | null>;
-  ensureNotesConversation: () => Promise<string | null>;
-  togglePin: (messageId: string) => Promise<void>;
-  /** Toggles my reaction on a message: optimistic chips, then the server's list. */
-  toggleReaction: (messageId: string, emoji: string) => Promise<void>;
-  /** Folds a peer's reaction delta from the realtime hub into the open chat. */
-  applyReactionEvent: (event: ReactionEvent) => void;
-  /** The reader played an incoming voice note: drops its "unheard" dot. */
-  markVoiceListened: (messageId: string) => Promise<void>;
-  /** A peer played a note (realtime): the sender's dot disappears too. */
-  applyVoiceListenedEvent: (event: { message_id: string; user_id: string }) => void;
-  /** Updates a note's encrypted metadata (pin/folder/tags) and syncs it. */
-  setNotesMeta: (messageId: string, meta: NotesMeta) => Promise<void>;
-  /** Flips the pin flag of a note. */
-  toggleNotesPin: (messageId: string) => Promise<void>;
-  /** Rehydrates the notes pinned strip (ids beyond the loaded page). */
-  loadPinnedNotes: (conversationId: string) => Promise<void>;
-  /** Mirrors a favorited post/thread into the notes chat as a note. Best-effort
-   *  (issue #509); returns the note id, or null on failure. Never disturbs the
-   *  currently open chat and never depends on `me` being loaded. */
-  createFavoriteNote: (content: string, meta: NotesMeta) => Promise<string | null>;
-  /** Removes the note mirroring an unfavorited item, matched by its decrypted
-   *  content. Best-effort; never creates a notes chat just to delete. */
-  deleteFavoriteNote: (content: string) => Promise<void>;
-  loadReceipts: (conversationId: string) => Promise<void>;
-  /** Applies a realtime read_receipt event in O(1) without a GET /receipts round-trip. */
-  applyReadReceiptEvent: (event: { conversation_id: string; user_id: string; message_id: string; read_at?: string }) => void;
-  /** Applies a realtime delivery_receipt event in O(1) without a GET /receipts round-trip. */
-  applyDeliveryReceiptEvent: (event: { conversation_id: string; user_id: string; message_id: string; delivered_at?: string }) => void;
-
-  /** Applies a realtime conversation_updated event (encryption switch or a
-   *  deleted/edited last message changing the chat-list preview). */
-  applyConversationUpdatedEvent: (event: { conversation_id: string; encryption_mode?: string; preview_changed?: boolean }) => void;
-
-  // ── Actions (local) ───────────────────────────────────────────────────
-  selectConversation: (id: string | null) => void;
-  setError: (error: string | null) => void;
-  addMessage: (message: MessageView) => void;
-  updateMessage: (id: string, updates: Partial<MessageView>) => void;
-  removeMessage: (id: string) => void;
-  setTyping: (userId: string, username: string, isTyping: boolean) => void;
-  /** Live presence for a 1:1 conversation partner: updates onlineUsers and
-   * patches the matching conversation's other_is_online / other_last_seen_at
-   * so the sidebar dot and the chat header react instantly. */
-  setUserPresence: (userId: string, online: boolean, lastSeen?: string | null) => void;
-  updateConversationFromWs: (convId: string, updates: Partial<ConversationView>, incrementUnread?: boolean) => void;
-  /** Optimistic local mute state for a conversation (server is updated by the
-   *  caller through messengerApi.setMuted). */
-  setConversationMuted: (conversationId: string, muted: boolean) => void;
-  /** Optimistic block flag: flips the composer to the unblock panel (or back)
-   *  the moment the block API answers, without waiting for a list refetch. */
-  setConversationBlockedByMe: (conversationId: string, blocked: boolean) => void;
-  /** The peer blocked me: an open chat empties itself, its local cache and
-   *  its outbox are dropped. Local only — the server already stopped serving
-   *  the history. */
-  applyPeerBlocked: (conversationId: string) => void;
-};
 
 // ─── Store implementation ───────────────────────────────────────────────────
 
@@ -1040,6 +665,7 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
   openingUnreadCount: 0,
   messages: [],
   pinnedNotes: [],
+  pinnedMessages: [],
   receipts: new Map(),
   typingUsers: {},
   onlineUsers: new Set(),
@@ -1250,9 +876,8 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
     const ownerId = get().me?.id ?? null;
     if (!ownerId) return;
     if (readRecentMessages(ownerId, conversationId)) return;
-    const key = recentKey(ownerId, conversationId);
-    if (prefetchAttempted.has(key)) return;
-    prefetchAttempted.add(key);
+    if (hasAttemptedPrefetch(ownerId, conversationId)) return;
+    markPrefetchAttempted(ownerId, conversationId);
     try {
       const cached = await loadCachedMessages(ownerId, conversationId);
       if (!cached?.length) return;
@@ -1267,7 +892,7 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
   // ── Reconnect delta sync ──────────────────────────────────────────────
   syncMessages: async (conversationId: string) => {
     const ownerId = get().me?.id ?? null;
-    const sinceEventId = latestEventIds.get(conversationId);
+    const sinceEventId = getLatestEventId(conversationId);
     try {
       const raw = await messengerApi.getMessages(conversationId, undefined, sinceEventId);
       const deltaNotes = await decryptNotesMessages(conversationId, raw);
@@ -1583,7 +1208,7 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
           parentMessageId,
           attachments,
         );
-        if (cancelledSends.delete(clientId)) {
+        if (consumeCancelledSend(clientId)) {
           // The reader deleted the bubble while this request was in flight: the
           // server created the row anyway, so it goes too. No state update — the
           // message must not flash back into the chat or the list preview.
@@ -1730,7 +1355,7 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
             entry.parentMessageId,
             entry.attachments.length > 0 ? entry.attachments : undefined,
           );
-          if (cancelledSends.delete(entry.clientId)) {
+          if (consumeCancelledSend(entry.clientId)) {
             // Deleted while this retry was in flight: drop the row the server
             // just created and never materialize the bubble.
             await discardSentMessage(entry.conversationId, msg.id, entry.key);
@@ -1902,7 +1527,7 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       if (me) void deleteOutbox(outboxKey(me.id, local.conversation_id, local.client_id));
       // The request may already be on the wire: the send response will delete
       // the row the server just created instead of showing it again.
-      cancelledSends.add(local.client_id);
+      markSendCancelled(local.client_id);
       set((s) => ({ messages: s.messages.filter((m) => m.id !== messageId) }));
       return;
     }
@@ -1968,6 +1593,7 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
           cancelDeleteFinalize(messageId);
           restore();
         }
+        void get().loadPinnedMessages(conversationId);
       }
       set({ error: "Не удалось удалить сообщение" });
     }
@@ -2037,17 +1663,74 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
 
   // ── Toggle pin ────────────────────────────────────────────────────────
   togglePin: async (messageId: string) => {
-    const { selectedConversationId } = get();
+    const { selectedConversationId, messages, pinnedMessages } = get();
     if (!selectedConversationId) return;
+    const target = messages.find((m) => m.id === messageId)
+      ?? pinnedMessages.find((m) => m.id === messageId)
+      ?? null;
+    // Optimistic strip: the tap answers in the same frame; the server response
+    // then carries the authoritative ordered ids.
+    const wasPinned = pinnedMessages.some((m) => m.id === messageId);
+    const optimistic = wasPinned
+      ? pinnedMessages.filter((m) => m.id !== messageId)
+      : (target ? [target, ...pinnedMessages.filter((m) => m.id !== messageId)] : pinnedMessages);
+    set((s) => ({
+      pinnedMessages: optimistic,
+      conversations: s.conversations.map((c) =>
+        c.id === selectedConversationId
+          ? { ...c, pinned_message_id: optimistic[0]?.id ?? null }
+          : c,
+      ),
+    }));
     try {
       const resp = await messengerApi.togglePin(selectedConversationId, messageId);
+      if (get().selectedConversationId !== selectedConversationId) return;
       set((s) => ({
         conversations: s.conversations.map((c) =>
           c.id === selectedConversationId ? { ...c, pinned_message_id: resp.pinned_message_id ?? null } : c,
         ),
       }));
+      if (resp.pinned_message_ids) {
+        const ids = new Set(resp.pinned_message_ids);
+        // Drop unpinned locally, then let the authoritative fetch restore any
+        // pinned message outside the loaded window (or edited text).
+        set((s) => ({ pinnedMessages: s.pinnedMessages.filter((m) => ids.has(m.id)) }));
+      }
+      await get().loadPinnedMessages(selectedConversationId);
     } catch {
-      set({ error: "Не удалось закрепить сообщение" });
+      // Roll back the optimistic state.
+      set((s) => ({
+        pinnedMessages,
+        conversations: s.conversations.map((c) =>
+          c.id === selectedConversationId
+            ? { ...c, pinned_message_id: pinnedMessages[0]?.id ?? null }
+            : c,
+        ),
+        error: "Не удалось закрепить сообщение",
+      }));
+    }
+  },
+
+  loadPinnedMessages: async (conversationId) => {
+    if (!conversationId) return;
+    const conv = get().conversations.find((c) => c.id === conversationId);
+    // Notes keep their own encrypted, device-local pin index.
+    if (conv?.is_notes) {
+      if (get().selectedConversationId === conversationId) set({ pinnedMessages: [] });
+      return;
+    }
+    try {
+      const pins = await messengerApi.getPinnedMessages(conversationId);
+      if (get().selectedConversationId !== conversationId) return;
+      const visible = pins.filter((m) => !m.is_deleted && !isMessageDeleted(m.id));
+      set((s) => ({
+        pinnedMessages: visible,
+        conversations: s.conversations.map((c) =>
+          c.id === conversationId ? { ...c, pinned_message_id: visible[0]?.id ?? null } : c,
+        ),
+      }));
+    } catch {
+      // Keep whatever strip state we already have; pins are non-critical.
     }
   },
 
@@ -2484,6 +2167,7 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       openingUnreadCount,
       messages: warm ?? [],
       pinnedNotes: [],
+      pinnedMessages: [],
       hasMoreMessages: true,
       isLoadingMore: false,
       isMessagesLoading: !warm && !!id,
@@ -2492,6 +2176,8 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       ),
     });
     if (id) {
+      const conv = get().conversations.find((c) => c.id === id);
+      if (!conv?.is_notes) void get().loadPinnedMessages(id);
       get().loadMessages(id);
       get().loadReceipts(id);
     }
@@ -2503,7 +2189,7 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
     // A deleted message must never come back: not from a stale cache, not from
     // an echo that was already in flight when the reader deleted it.
     if (message.is_deleted || deletedJournal().has(message.id)) return;
-    if (message.client_id && cancelledSends.has(message.client_id)) return;
+    if (message.client_id && hasCancelledSend(message.client_id)) return;
     const apply = (finalMessage: MessageView) => {
       set((s) => {
         // Dedup
@@ -2556,8 +2242,11 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       set((s) => {
         const messages = s.messages.map((m) => (m.id === id ? { ...m, ...finalUpdates } : m));
         const changed = messages.some((m, index) => m !== s.messages[index]);
+        const pinnedMessages = s.pinnedMessages.some((m) => m.id === id)
+          ? s.pinnedMessages.map((m) => (m.id === id ? { ...m, ...finalUpdates } : m))
+          : s.pinnedMessages;
         if (changed && s.selectedConversationId) cacheCurrentMessages(s.me?.id ?? null, s.selectedConversationId, messages);
-        return { messages };
+        return { messages, pinnedMessages };
       });
     };
     const content = updates.content;
@@ -2632,8 +2321,11 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       return;
     }
     // Not the open chat: the server's `preview_changed` refresh owns the list
-    // line; only the pinned strip needs an immediate answer.
-    set((s) => ({ pinnedNotes: s.pinnedNotes.filter((m) => m.id !== id) }));
+    // line; only the pinned strips need an immediate answer.
+    set((s) => ({
+      pinnedNotes: s.pinnedNotes.filter((m) => m.id !== id),
+      pinnedMessages: s.pinnedMessages.filter((m) => m.id !== id),
+    }));
   },
 
   setTyping: (userId, username, isTyping) => {
@@ -2721,7 +2413,7 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
     // Local traces go too: the in-memory LRU, the IndexedDB page and any
     // queued sends for this chat. The peer's content must not survive in a
     // cache the blocked viewer can still open.
-    recentMessages.delete(recentKey(ownerId || null, conversationId));
+    evictRecentConversation(ownerId || null, conversationId);
     void deleteCachedMessages(ownerId, conversationId);
     if (ownerId) {
       void listOutbox(ownerId).then((entries) => {
@@ -2732,7 +2424,7 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
     }
     set((s) =>
       s.selectedConversationId === conversationId
-        ? { messages: [], hasMoreMessages: false, pinnedNotes: [] }
+        ? { messages: [], hasMoreMessages: false, pinnedNotes: [], pinnedMessages: [] }
         : s,
     );
   },

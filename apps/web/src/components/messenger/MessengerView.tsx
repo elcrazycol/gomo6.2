@@ -15,6 +15,7 @@ import { ChatView } from "./ChatView";
 import type { GomoRichEditorHandle } from "@/components/GomoRichEditor";
 import { SPRING } from "@/lib/motion";
 import "./messenger.css";
+import "./chatFeatures.css";
 
 const SIDEBAR_DEFAULT_WIDTH = 320;
 const SIDEBAR_MIN_WIDTH = 220;

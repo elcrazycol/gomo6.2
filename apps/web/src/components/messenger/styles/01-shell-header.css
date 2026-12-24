@@ -1,0 +1,1265 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   Messenger — Modern VK/Facebook-style chat
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── Layout ── */
+
+/* The messenger page is a fixed-height app surface: the document must never
+   scroll the whole messenger as a block. <main> is capped at the viewport
+   height on /messages, so the app fills the space left under the fixed
+   header (contentPad) — regardless of the audio player overlay or header
+   state — and the page itself never scrolls. */
+main.is-messenger-page {
+  flex: 0 0 auto;
+  /* The messenger page is exactly one viewport tall. On engines that resize
+     the layout viewport with the keyboard (Android: interactive-widget=
+     resizes-content) this box shrinks WITH the keyboard, natively and in the
+     same frame; on iOS it stays put and the chat panel's `bottom` carries the
+     inset (see .chat-panel in the ≤980px block). */
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+}
+
+.messenger-app {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid oklch(var(--border));
+  border-radius: var(--radius);
+  background: oklch(var(--background));
+  /* Page entrance: opacity only. No transform on the shell — any ancestor
+     transform temporarily becomes a containing block for fixed elements
+     (hover-card portals, the floating date) and this surface scrolls itself;
+     a bare fade reads as the page arriving without risking the scroll system. */
+  animation: messenger-arrive 0.25s ease-out both;
+}
+
+@keyframes messenger-arrive {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .messenger-app {
+    animation: none;
+  }
+}
+
+.messenger-shell {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.sidebar-panel {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0;
+  min-height: 0;
+  background: oklch(var(--card));
+  border-right: 1px solid oklch(var(--border));
+}
+
+.sidebar-depth-scrim {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  background: rgb(0 0 0 / 0.28);
+  pointer-events: none;
+}
+
+.sidebar-resizer {
+  position: absolute;
+  z-index: 5;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  top: 0;
+  right: -5px;
+  bottom: 0;
+  width: 10px;
+  cursor: col-resize;
+  background: transparent;
+  transition: background-color 0.15s ease;
+}
+
+.sidebar-resizer::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  width: 2px;
+  height: 44px;
+  border-radius: 999px;
+  background: oklch(var(--border));
+  transform: translateY(-50%);
+  transition: height 0.15s ease, background-color 0.15s ease;
+}
+
+.sidebar-resizer:hover,
+.sidebar-resizer:focus-visible {
+  background: oklch(var(--primary) / 0.08);
+  outline: none;
+}
+
+.sidebar-resizer:hover::after,
+.sidebar-resizer:focus-visible::after {
+  height: 72px;
+  background: oklch(var(--primary));
+}
+
+.sidebar-panel.is-collapsed .sidebar-resizer::after {
+  height: 64px;
+}
+
+.chat-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr auto;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: oklch(var(--background));
+  /* Anchors the message-menu scrim (::before) and keeps its z-indexes local
+     to the panel, so the selected message can paint above the blur without
+     colliding with anything outside the chat. */
+  position: relative;
+  isolation: isolate;
+}
+
+.chat-panel.is-empty {
+  display: block;
+  min-height: 0;
+  overflow: auto;
+}
+
+.chat-panel.is-empty .chat-empty-state {
+  width: min(480px, calc(100% - 48px));
+  min-height: 0;
+  margin: 72px auto 0;
+  box-sizing: border-box;
+}
+
+/* ── Sidebar top ── */
+
+.sidebar-top {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  margin: 12px 14px 10px;
+  height: 40px;
+  box-sizing: border-box;
+  /*padding: 2px 3px 2px 10px;*/
+  border: 1px solid oklch(var(--border) / 0.45);
+  border-radius: 999px;
+  background: oklch(var(--muted) / 0.72);
+  box-shadow: inset 0 1px 0 oklch(var(--foreground) / 0.025);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sidebar-top:focus-within {
+  border-color: oklch(var(--primary) / 0.35);
+  box-shadow: inset 0 1px 0 oklch(var(--foreground) / 0.025);
+}
+
+.sidebar-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sidebar-search-icon {
+  position: absolute;
+  left: 10px;
+  color: oklch(var(--muted-foreground));
+  pointer-events: none;
+}
+
+.sidebar-search {
+  width: 100%;
+  height: 34px;
+  padding: 0 42px 0 34px;
+  border: 0;
+  border-radius: 999px;
+  outline: none;
+  background: transparent;
+  color: oklch(var(--foreground));
+  font: inherit;
+  font-size: 14px;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.sidebar-search::placeholder {
+  color: oklch(var(--muted-foreground));
+}
+
+.sidebar-search:focus {
+  background: transparent;
+  box-shadow: none;
+}
+
+.sidebar-search-unread {
+  position: absolute;
+  right: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: oklch(var(--destructive));
+  color: oklch(var(--destructive-foreground));
+  font-size: 11px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.new-chat-button {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  border-radius: 50%;
+  background: oklch(var(--card) / 0.72);
+  color: oklch(var(--foreground));
+  box-shadow: 0 1px 3px oklch(var(--foreground) / 0.08);
+  transition: color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.new-chat-button:hover,
+.new-chat-button:focus-visible {
+  background: oklch(var(--card));
+  color: oklch(var(--primary));
+  box-shadow: 0 2px 7px oklch(var(--foreground) / 0.16);
+  outline: none;
+}
+
+.sidebar-top h1 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: oklch(var(--primary));
+  color: oklch(var(--primary-foreground));
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* ── Conversation list ── */
+
+.sidebar-panel.is-collapsed .sidebar-top {
+  justify-content: center;
+  margin: 0;
+  /*padding: 8px;*/
+  border: 0;
+  border-radius: 0;
+  height: 57px;
+  background: transparent;
+  box-shadow: none;
+  border-bottom: 0.5px solid oklch(var(--border));
+}
+.sidebar-panel.is-collapsed .sidebar-top:hover {
+    background: rgb(0 0 0 / 0.07);
+}
+
+.sidebar-panel.is-collapsed .sidebar-search-wrap {
+  display: none;
+}
+
+.sidebar-panel.is-collapsed .sidebar-top .new-chat-button {
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+    min-width: 75px;
+  flex: 0 0 34px;
+  flex-shrink: 0;
+  aspect-ratio: 1;
+  box-sizing: border-box;
+}
+
+.sidebar-panel.is-collapsed .sidebar-top .new-chat-button:hover {
+    background: none;
+    box-shadow: none;
+}
+
+.sidebar-panel.is-collapsed .new-chat-plus {
+  font-size: 30px;
+}
+
+.sidebar-panel.is-collapsed .conversation-list {
+  padding-inline: 0;
+}
+
+.sidebar-panel.is-collapsed .conversation-card {
+  grid-template-columns: 1fr;
+  justify-items: center;
+  gap: 0;
+  min-height: 64px;
+  padding: 9px 4px;
+}
+
+.sidebar-panel.is-collapsed .conversation-card::before {
+  left: 1px;
+  top: 18px;
+  bottom: 18px;
+}
+
+.sidebar-panel.is-collapsed .conversation-copy {
+  display: none;
+}
+
+.sidebar-panel.is-collapsed .conversation-last-meta {
+  display: none;
+}
+
+.sidebar-panel.is-collapsed .avatar {
+  width: 46px;
+  height: 46px;
+}
+
+.sidebar-panel.is-collapsed .avatar-wrapper .online-dot {
+  bottom: -1px;
+  right: -1px;
+}
+
+.sidebar-panel.is-collapsed .empty-card {
+  padding-inline: 6px;
+}
+
+.sidebar-panel.is-collapsed .empty-card p,
+.sidebar-panel.is-collapsed .empty-card .cta-button {
+  display: none;
+}
+
+.conversation-list {
+  display: grid;
+  gap: 0;
+  overflow: auto;
+  align-content: start;
+  padding: 4px 0 8px;
+  position: relative;
+}
+
+.conversation-card {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 10px 14px;
+  text-align: left;
+  cursor: pointer;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  transition: background-color 0.15s ease;
+  position: relative;
+  overflow: hidden;
+}
+
+.conversation-card:hover {
+  background: rgb(0 0 0 / 0.07);
+}
+
+.conversation-card.is-active {
+  background: oklch(var(--primary) / 0.18);
+}
+
+/* Unread accent bar */
+.conversation-card.has-unread::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: oklch(var(--primary));
+}
+
+.conversation-copy {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.conversation-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.conversation-head strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-user-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  flex: 1 1 auto;
+}
+
+.conversation-name,
+.conversation-title,
+.conversation-name > * {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-last-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  color: oklch(var(--muted-foreground));
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.conversation-status {
+  color: oklch(var(--muted-foreground));
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.08em;
+}
+
+.conversation-time {
+  color: oklch(var(--muted-foreground));
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+
+.conversation-user-badge a,
+.conversation-user-badge span {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.conversation-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  color: oklch(var(--muted-foreground));
+  font-size: 12px;
+  margin-top: 3px;
+}
+
+.conversation-preview {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: oklch(var(--muted-foreground));
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.conversation-muted-icon {
+  flex: 0 0 auto;
+  color: oklch(var(--muted-foreground) / 0.8);
+}
+
+.count-badge.is-muted {
+  background: oklch(var(--muted-foreground) / 0.35);
+  color: oklch(var(--foreground));
+}
+
+.conversation-preview.muted {
+  opacity: 0.7;
+}
+
+/* Decorative icon for special-message previews (gift / shared post) — sits
+   inline before the label; the parent span keeps its ellipsis clipping. */
+.conversation-preview-icon {
+  display: inline-block;
+  vertical-align: -2px;
+  margin-right: 4px;
+  flex-shrink: 0;
+  color: oklch(var(--primary));
+  opacity: 0.85;
+}
+
+/* ── Avatars ── */
+
+.avatar-wrapper {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.avatar-wrapper .online-dot {
+  position: absolute;
+  bottom: -1px;
+  right: -1px;
+  border: 2px solid oklch(var(--card));
+}
+
+.avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: oklch(var(--muted));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: oklch(var(--muted-foreground));
+  font-size: 13px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.avatar.small {
+  width: 34px;
+  height: 34px;
+}
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* ── Online dot with pulse ── */
+
+.online-dot {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #22c55e;
+  flex-shrink: 0;
+  position: relative;
+}
+
+.online-dot::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(34, 197, 94, 0.4);
+  animation: pulse-ring 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+@keyframes pulse-ring {
+  0% { transform: scale(0.7); opacity: 0.6; }
+  100% { transform: scale(1.8); opacity: 0; }
+}
+
+/* ── Chat header group (topbar + pinned) ── */
+
+/* The header floats OVER the message list (the list reserves its height as top
+   padding), so the conversation scrolls underneath it. The bar itself is fully
+   transparent; the blur lives on a pseudo-element and melts out towards the
+   bottom edge — strongest at the top, almost nothing where it meets the list —
+   so there is no hard line across the conversation. */
+.chat-header-group {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  background: transparent;
+  border-bottom: 0;
+}
+
+.chat-header-group::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  backdrop-filter: blur(12px) saturate(1.05);
+  -webkit-backdrop-filter: blur(12px) saturate(1.05);
+  /* Alpha ramps down with depth: full at the top, a trace in the middle, gone
+     at the bottom. */
+  mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.85) 30%,
+    rgba(0, 0, 0, 0.35) 72%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 0.85) 30%,
+    rgba(0, 0, 0, 0.35) 72%,
+    rgba(0, 0, 0, 0) 100%
+  );
+}
+
+/* ── Chat topbar ──
+   Not a strip across the panel: a floating row with a round back button and one
+   capsule holding the avatar, the name and the status. It speaks the same
+   language as the composer pill at the bottom (border, `--background` fill,
+   big radius) instead of a full-width bar with a hairline under it. */
+
+.chat-topbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--chat-topbar-height, 70px);
+  padding: 8px 12px;
+  border-bottom: 0;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+.chat-topbar-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.chat-topbar-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  /* No left padding: the avatar sits flush against the capsule's edge, so the
+     rounded end follows the avatar's circle exactly. */
+  padding: 2px 16px 2px 2px;
+  border: 1px solid oklch(var(--input));
+  border-radius: 999px;
+  background: oklch(var(--background));
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+/* Sized so the capsule's end cap (height / 2) is the avatar's radius. */
+.chat-topbar-pill .avatar.small {
+  width: 44px;
+  height: 44px;
+}
+
+.chat-topbar:hover .chat-topbar-pill {
+  border-color: oklch(var(--input) / 0.85);
+  background: oklch(var(--card));
+}
+
+.chat-topbar-profile-trigger {
+  /* `flex`, not `block`: the round avatar inside is inline-level, so a block
+     button added a line box under it — the button measured 50px for a 44px
+     avatar and the capsule's bottom gap came out visibly bigger than the top. */
+  display: flex;
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.chat-topbar-profile-trigger:focus-visible {
+  outline: 2px solid oklch(var(--ring));
+  outline-offset: 3px;
+}
+
+.chat-topbar-main > div:last-child {
+  min-width: 0;
+}
+
+.chat-topbar-info {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+
+.chat-topbar-username {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Prevent UserBadge's internal overflow:hidden + min-width:0 from collapsing */
+.chat-topbar-username a {
+  overflow: visible !important;
+  min-width: auto !important;
+  max-width: none !important;
+}
+.chat-topbar-username a > span {
+  overflow: visible !important;
+  min-width: auto !important;
+}
+
+.chat-topbar-info .presence-copy {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.desktop-only {
+  display: inline-flex;
+}
+
+@media (max-width: 640px) {
+  .desktop-only {
+    display: none;
+  }
+}
+
+.presence-copy {
+  margin-top: 2px;
+  color: oklch(var(--muted-foreground));
+  font-size: 12px;
+}
+
+.messenger-back-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 auto;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid oklch(var(--input));
+  background: oklch(var(--background));
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.messenger-back-button:hover {
+  background: oklch(var(--card));
+  border-color: oklch(var(--input) / 0.85);
+}
+
+/* ── Pinned message banner ── */
+
+.pinned-message-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  background: oklch(var(--primary) / 0.08);
+  border-top: 1px solid oklch(var(--primary) / 0.12);
+  font-size: 12px;
+  flex-shrink: 0;
+  /* An interactive banner: strip the button chrome so it reads as a strip and
+     keeps the previous layout exactly. */
+  width: 100%;
+  border-left: none;
+  border-right: none;
+  border-bottom: none;
+  box-sizing: border-box;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.pinned-message-banner:hover {
+  background: oklch(var(--primary) / 0.14);
+}
+
+.pinned-message-icon {
+  color: oklch(var(--primary));
+  flex-shrink: 0;
+}
+
+.pinned-message-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.pinned-message-text {
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: oklch(var(--foreground));
+}
+
+/* ── Message scroll area ──
+   A plain native scroll container holding a normal-flow list. The browser owns
+   the scroll (compositor thread, momentum, rubber-banding); the list only
+   decides which slice of the history is mounted. See MessageList.tsx. */
+
+.message-scroll-wrap {
+  min-width: 0;
+  max-width: 100%;
+  overflow: visible;
+  /* Anchors the floating "scroll to bottom" button and the history loader to
+     the message area, so they stay clear of the composer at any height. */
+  position: relative;
+}
+
+.message-scroll {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: clip;
+  /* The floating header's height above and the floating composer's height
+     below: at rest the first message starts under the frosted top bar and the
+     last one clears the bottom bar, while scrolling the chat passes under both. */
+  padding: var(--chat-topbar-height, 62px) 0 var(--chat-composer-height, 0px);
+  /* Snap targets and `scrollIntoView` must respect the same two bars. */
+  scroll-padding: var(--chat-topbar-height, 62px) 0 var(--chat-composer-height, 0px);
+  position: relative;
+  /* Native flow list: let the engine's own scroll anchoring hold the reader's
+     message in place when an older page is prepended above it. */
+  overflow-anchor: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+  -webkit-overflow-scrolling: touch;
+  /* NEVER `scroll-behavior: smooth` here: every programmatic position write
+     must land in the same frame (a smooth scroll through thousands of pixels
+     also reads as a hang). */
+  scroll-behavior: auto;
+  /* The list is a flex column so a short history can be pushed to the bottom
+     by `margin-top: auto` on `.message-list` without breaking scrolling once
+     it overflows. */
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── Message scrollbar ──
+   A thin square strip, drawn only while the list is actually moving: the same
+   `is-scrolling-messages` gate the floating date uses (set on scroll, cleared a
+   beat after the last event). The gutter stays reserved, so the strip appearing
+   never nudges the bubbles sideways, and nothing is drawn at rest. */
+.message-scroll::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+.message-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.message-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 0;
+}
+
+body.is-scrolling-messages .message-scroll::-webkit-scrollbar-thumb {
+  background: oklch(var(--foreground) / 0.22);
+}
+
+/* Firefox has no scrollbar pseudo-elements; the standard properties do the same
+   job there. Kept apart from the rules above because `scrollbar-width` also
+   overrides `::-webkit-scrollbar` in Chromium (and would widen the strip from
+   4px to the platform's "thin"). */
+@supports not selector(::-webkit-scrollbar) {
+  .message-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  body.is-scrolling-messages .message-scroll {
+    scrollbar-color: oklch(var(--foreground) / 0.22) transparent;
+  }
+}
+
+.message-list {
+  /* Side inset of every message row — bubbles must not touch the panel edge
+     (a hairline made them read as clipped against the border). */
+  --message-gutter: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 0 auto;
+  /* Few messages: stick them to the bottom (chats read bottom-up). Taller than
+     the viewport: the auto margin collapses to zero and normal flow takes over.
+     Deliberately NOT positioned: rows must be offset from the scroller itself,
+     so their `offsetTop` is a scroll coordinate (read line, jump, anchor). */
+  margin-top: auto;
+}
+
+/* ── "At the bottom" ──
+   While the reader is within the band around the bottom trigger the list is a
+   snap container, and the zero-height trigger after the newest row is its snap
+   point. That is what keeps a growing list glued to the bottom with no
+   `scrollTop` write at all — the browser holds the position, on the compositor
+   thread. Left in history the class is removed, so snapping can never pull the
+   reader back. (Telegram Web: `with-bottom-snap` + `.fab-trigger`.) */
+.message-scroll.with-bottom-snap {
+  scroll-snap-type: y proximity;
+}
+
+.message-list .fab-trigger {
+  width: 100%;
+  height: 0;
+  overflow-anchor: none;
+  pointer-events: none;
+  scroll-snap-align: end;
+}
+
+/* ── Dev overlay: chat scroll counters ──
+   Fixed (out of flow, so it can never take part in the scroll math), visible
+   only with `?scrolldebug=1` in a dev build. See core/scrollDiagnostics.ts. */
+.scroll-debug {
+  position: fixed;
+  z-index: 60;
+  bottom: 12px;
+  left: 12px;
+
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+
+  min-width: 260px;
+  padding: 8px 10px;
+  border: 1px solid oklch(var(--border) / 0.7);
+  border-radius: 10px;
+
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  line-height: 1.35;
+  color: oklch(var(--foreground) / 0.9);
+
+  background: oklch(var(--background) / 0.92);
+  backdrop-filter: blur(6px);
+
+  pointer-events: auto;
+  user-select: text;
+}
+
+.scroll-debug-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+  color: oklch(var(--muted-foreground));
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.scroll-debug-head button {
+  padding: 1px 6px;
+  border: 1px solid oklch(var(--border) / 0.7);
+  border-radius: 6px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.scroll-debug-row {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.scroll-debug-row b {
+  font-variant-numeric: tabular-nums;
+}
+
+.scroll-debug-row.is-bad {
+  color: oklch(var(--destructive, 0.62 0.22 25));
+}
+
+.scroll-debug-note {
+  margin-top: 4px;
+  color: oklch(var(--muted-foreground));
+}
+
+/* One mounted message. The row contract (content-visibility where the engine
+   can anchor, plus `overflow-anchor`) lives in the shared `.chat-native-row`
+   utility — see src/index.css. */
+.message-row {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding-inline: var(--message-gutter);
+}
+
+/* `scrollToMessage` briefly rings the message it jumped to. Transform/outline
+   only — never layout — so it cannot move anything else in the list. */
+.message-row.is-flash .message-bubble {
+  animation: message-flash 1.4s ease-out;
+}
+
+/* ── Delete exit ──
+   The row keeps its place while the bubble crumbles; `core/deleteAnimation.ts`
+   collapses the row's height (the only layout-animating property) and the store
+   drops the row when the exit ends. The pieces live in `.delete-crumbs`, a layer
+   in the scroller (not in the fading row), and move with transform/opacity only
+   — no filters, no shadows, no clip-path, so a phone composites them. */
+.bubble-row.is-deleting {
+  pointer-events: none;
+}
+
+.delete-crumbs {
+  /* Layout/style containment: nine absolutely positioned pieces can never
+     trigger work outside their own box. */
+  contain: layout style;
+}
+
+.delete-crumb {
+  box-sizing: border-box;
+  /* Theme-tinted shards: a 4-6% bubble fill would be invisible against the chat,
+     and a hardcoded colour would break the other themes. */
+  border: 1px solid oklch(var(--primary) / 0.3);
+  background: oklch(var(--primary) / 0.16);
+  will-change: transform, opacity;
+  animation: delete-crumb-flight var(--crumb-ms, 240ms) cubic-bezier(0.25, 0.6, 0.4, 1) var(--crumb-delay, 0ms) both;
+}
+
+.delete-crumb[data-mine="0"] {
+  border-color: oklch(var(--foreground) / 0.14);
+  background: oklch(var(--foreground) / 0.07);
+}
+
+@keyframes delete-crumb-flight {
+  from {
+    opacity: 0.95;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: translate3d(var(--crumb-dx, 0), var(--crumb-dy, 10px), 0) rotate(var(--crumb-rot, 0deg)) scale(0.86);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* The store removes the row instantly in this mode; nothing to animate. */
+  .delete-crumbs {
+    display: none;
+  }
+}
+
+/* A message that just arrived, marked by the list's writer for exactly the rows
+   appended since the previous commit (rows mounted by a window slide are not new
+   messages and must not animate). One keyframe animation rather than Telegram's
+   `:not(.open)` → `.open` class flip, so nothing has to run a frame later.
+   Opacity/transform only: it cannot move the list. Deliberately whisper-quiet:
+   a hair of lift, no scale — the message IS already there, the eye only needs
+   a fade to catch the newline. */
+.message-row[data-just-added="true"] .message-bubble {
+  animation: message-appear 0.2s ease-out both;
+}
+
+@keyframes message-appear {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .message-row[data-just-added="true"] .message-bubble {
+    animation: none;
+  }
+}
+
+@keyframes message-flash {
+  0%, 30% { box-shadow: 0 0 0 2px oklch(var(--primary) / 0.55); }
+  100% { box-shadow: 0 0 0 2px oklch(var(--primary) / 0); }
+}
+
+/* Error banner + message list share one grid row. */
+.chat-messages-area {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  /* The composer stays in flow as the panel's last grid row, so the messages
+     row naturally ends above it — no reserved padding needed. */
+}
+
+.chat-messages-area > .message-scroll-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+}
+
+.chat-messages-area > .inline-loader {
+  flex: 1 1 auto;
+}
+
+/* ── Unread marker ──
+   Telegram's "Unread messages" divider: where the messages the reader has not
+   seen begin. Rendered while the chat is open (the boundary is captured on open
+   and does not move), and never part of the row contract — it is not a
+   `.message-item`, so the anchor compensation and the read-line search ignore it. */
+.chat-unread-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 100%;
+  margin: 10px 0;
+  padding-inline: var(--message-gutter);
+
+  overflow-anchor: none;
+  pointer-events: none;
+  user-select: none;
+}
+
+.chat-unread-divider span {
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: lowercase;
+  color: oklch(var(--primary-foreground));
+  background: oklch(var(--primary) / 0.85);
+}
+
+/* ── Floating date (Telegram's sticky date) ──
+   The date of the group the reader is inside, over the top of the list while that
+   group's own separator has scrolled past. Filled straight from the scroll pass
+   (a direct DOM write) and never part of the list's flow — absolute, outside the
+   scroller, so it cannot take part in the scroll math. */
+.chat-sticky-date {
+  position: absolute;
+  /* Below the floating header — it must never hide under the frosted bar. */
+  top: calc(var(--chat-topbar-height, 62px) + 6px);
+  left: 50%;
+  z-index: 4;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  padding: 2px 10px;
+  border-radius: 999px;
+
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.25;
+  text-transform: lowercase;
+
+  /* The pill's own theme: a frosted card, so the date reads over whatever
+     content it floats above and follows the light/dark palette of the theme
+     instead of being white text on an undefined background. The blur is floored
+     (themes that ask for no glass still get a readable pill) and the tint comes
+     from the theme's own card/border/tokens. */
+  color: oklch(var(--card-foreground));
+  background-color: oklch(var(--card) / 0.78);
+  border: 1px solid oklch(var(--border) / 0.55);
+  -webkit-backdrop-filter: blur(max(var(--surface-blur, 0px), 12px)) saturate(1.6);
+  backdrop-filter: blur(max(var(--surface-blur, 0px), 12px)) saturate(1.6);
+  box-shadow:
+    0 1px 2px oklch(0 0 0 / 0.12),
+    0 6px 18px oklch(0 0 0 / 0.1);
+
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity 0.2s ease;
+  pointer-events: none;
+  user-select: none;
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .chat-sticky-date {
+    background-color: oklch(var(--card) / 0.96);
+  }
+}
+
+.chat-sticky-date.is-visible {
+  opacity: 1;
+}
+
+/* …and only while the reader is actually scrolling (Telegram's
+   `body:not(.is-scrolling-messages) .sticky-date.stuck { opacity: 0 }`): at rest
+   the date steps aside, so it never hangs over a list that is standing still.
+   Specificity: `body:not(...) .chat-sticky-date` beats `.chat-sticky-date.is-visible`,
+   which is what makes the resting state win. */
+body:not(.is-scrolling-messages) .chat-sticky-date {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-sticky-date {
+    transition: none;
+  }
+}
+
+/* ── Date separator ── */
+
+.date-separator {
+  text-align: center;
+  margin: 12px 0 6px;
+  position: relative;
+}
+
+.date-separator::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 100%;
+  height: 1px;
+  background: oklch(var(--border) / 0.5);
+}
+
+.date-separator span {
+  position: relative;
+  z-index: 1;
+  display: inline-block;
+  background: oklch(var(--background));
+  padding: 0 10px;
+  color: oklch(var(--muted-foreground));
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: lowercase;
+}
+

@@ -1,0 +1,239 @@
+/* ── Long press → in-chat search ─────────────────────────────────────────── */
+.chat-topbar-pill {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.chat-topbar--search {
+  cursor: default;
+}
+
+.chat-topbar--search .chat-topbar-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.chat-search-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 1px solid oklch(var(--input));
+  border-radius: 50%;
+  background: oklch(var(--background));
+  color: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.chat-search-close:hover {
+  background: oklch(var(--card));
+  border-color: oklch(var(--input) / 0.85);
+}
+
+/* The header capsule itself becomes the search field — same border, radius
+   and fill as the avatar/name pill it replaces, so it reads as one morph. */
+.chat-search-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 6px 0 14px;
+  border: 1px solid oklch(var(--input));
+  border-radius: 999px;
+  background: oklch(var(--background));
+  box-sizing: border-box;
+  cursor: text;
+}
+
+.chat-topbar--search .chat-topbar-pill {
+  padding: 0;
+}
+
+.chat-search-icon {
+  flex: 0 0 auto;
+  color: oklch(var(--muted-foreground));
+}
+
+.chat-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: oklch(var(--foreground));
+  font-size: 15px;
+  line-height: 1.2;
+}
+
+.chat-search-input::placeholder {
+  color: oklch(var(--muted-foreground));
+}
+
+.chat-search-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.chat-search-submit {
+  flex: 0 0 auto;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: oklch(var(--primary));
+  color: oklch(var(--primary-foreground));
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+.chat-search-submit:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.chat-messages-area {
+  position: relative;
+}
+
+/* Results sit BELOW the floating header (header group is z-index 3) and never
+   cover the search field while it is being typed into. */
+.chat-search-panel {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding-top: var(--chat-topbar-height, 70px);
+  background: oklch(var(--background));
+  color: inherit;
+}
+
+.chat-search-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-height: 160px;
+  padding: 24px;
+  font-size: 14px;
+  opacity: 0.7;
+  text-align: center;
+}
+
+.chat-search-state.is-error {
+  color: oklch(var(--destructive));
+  opacity: 1;
+}
+
+.chat-search-results {
+  list-style: none;
+  margin: 0;
+  padding: 6px 0;
+}
+
+.chat-search-results > li + li {
+  border-top: 1px solid color-mix(in oklab, currentColor 8%, transparent);
+}
+
+.chat-search-result {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 10px 14px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-search-result:hover,
+.chat-search-result:focus-visible {
+  background: color-mix(in oklab, currentColor 6%, transparent);
+  outline: none;
+}
+
+.chat-search-result-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.chat-search-result-sender {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-search-result-time {
+  flex: 0 0 auto;
+  font-size: 11px;
+  opacity: 0.55;
+}
+
+.chat-search-result-text {
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.chat-search-mark {
+  background: color-mix(in oklab, oklch(var(--primary)) 30%, transparent);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+
+.chat-search-count {
+  position: sticky;
+  bottom: 0;
+  padding: 6px 14px;
+  font-size: 11px;
+  opacity: 0.55;
+  text-align: center;
+  background: inherit;
+}
+
+/* ── Multiple pins ───────────────────────────────────────────────────────── */
+.pinned-messages-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.pinned-messages-count {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in oklab, currentColor 10%, transparent);
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.8;
+}
