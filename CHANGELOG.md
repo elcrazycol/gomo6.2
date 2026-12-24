@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.51.1](https://github.com/elcrazycol/gomo6.2/compare/v2.51.0...v2.51.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **messenger:** notes row height and chat-list long-press actions ([#635](https://github.com/elcrazycol/gomo6.2/issues/635)) ([9046725](https://github.com/elcrazycol/gomo6.2/commit/904672556eee28a639f86a894ba0474d3fdb84f0))
+
 ## [2.51.0](https://github.com/elcrazycol/gomo6.2/compare/v2.50.0...v2.51.0) (2026-12-24)
 
 
