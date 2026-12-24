@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Folder, Lock, MessageCircle, NotebookPen, Gift, FileUp } from "lucide-react";
+import { Folder, Lock, MessageCircle, StickyNote, Gift, FileUp } from "lucide-react";
 import { toast } from "sonner";
 import { PentagramLoader } from "@/components/PentagramLoader";
 import { isAnimatedAvatarUrl } from "@/components/UserAvatar";
@@ -1281,7 +1281,7 @@ export const ChatView = memo(function ChatView({
           conversation.is_notes ? (
             messages.length === 0 ? (
               <div className="empty-thread hero notes-empty">
-                <div className="notes-empty-icon"><NotebookPen size={22} /></div>
+                <div className="notes-empty-icon"><StickyNote size={24} strokeWidth={2} /></div>
                 <h2>Личные Заметки</h2>
                 <p>Пиши сюда всё, что хочешь сохранить. Каждая заметка шифруется прямо на твоём устройстве — сервер хранит только шифротекст и не может его прочитать.</p>
               </div>

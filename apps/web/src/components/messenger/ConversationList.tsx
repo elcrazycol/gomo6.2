@@ -1,5 +1,5 @@
 import { memo, useCallback, useState, useMemo, useRef } from "react";
-import { BellOff, Gift, Link2, MessageCircle, NotebookPen, Search, UserPlus } from "lucide-react";
+import { BellOff, Gift, Link2, MessageCircle, Search, StickyNote, UserPlus } from "lucide-react";
 import { PentagramLoader } from "@/components/PentagramLoader";
 import { UserBadge } from "@/components/UserBadge";
 import { UserAvatar } from "@/components/UserAvatar";
@@ -145,7 +145,7 @@ const ConversationCard = memo(function ConversationCard({
   );
 });
 
-// ─── Notes (Заметки) card — pinned at the top of the list ───────────────────
+// ─── Notes (Заметки) card — sorted among chats like any conversation ───────
 // The personal self-chat. When the backend conversation does not exist yet
 // (first visit), a lightweight placeholder card is shown and the conversation
 // is created lazily on click.
@@ -178,7 +178,7 @@ const NotesCard = memo(function NotesCard({
     >
       <div className="avatar-wrapper">
         <div className="avatar notes-avatar">
-          <span className="notes-avatar-icon"><NotebookPen size={16} /></span>
+          <span className="notes-avatar-icon"><StickyNote size={16} strokeWidth={2.1} /></span>
         </div>
       </div>
       <div className="conversation-copy">
@@ -231,35 +231,15 @@ const ConversationRowWrapper = ({ children }: ConversationRowWrapperProps) => (
   </div>
 );
 
-const ConversationRows = memo(function ConversationRows({
-  conversations,
-  selectedId,
-  onSelect,
-  isCollapsed,
-  myUserId,
-}: {
-  conversations: ConversationView[];
-  selectedId: string | null;
-  onSelect: (id: string) => void;
-  isCollapsed: boolean;
-  myUserId: string | null;
-}) {
-  return (
-    <>
-      {conversations.map((conv) => (
-        <ConversationRowWrapper key={conv.id}>
-          <ConversationCard
-            conversation={conv}
-            isSelected={conv.id === selectedId}
-            onSelect={() => onSelect(conv.id)}
-            isCollapsed={isCollapsed}
-            myUserId={myUserId}
-          />
-        </ConversationRowWrapper>
-      ))}
-    </>
-  );
-});
+type ConversationListItem =
+  | { kind: "notes"; conversation: ConversationView | null }
+  | { kind: "conversation"; conversation: ConversationView };
+
+function listItemTime(item: ConversationListItem): number {
+  const value = item.conversation?.last_message_at;
+  const parsed = value ? Date.parse(value) : Number.NaN;
+  return Number.isFinite(parsed) ? parsed : 0;
+}
 
 export const ConversationList = memo(function ConversationList({
   onStartChat,
@@ -281,18 +261,30 @@ export const ConversationList = memo(function ConversationList({
 
   const notesConversation = useMemo(() => conversations.find((c) => c.is_notes) ?? null, [conversations]);
 
-  const filteredConversations = useMemo(() => {
-    // The notes chat is rendered as its own pinned card on top.
-    const regular = conversations.filter((c) => !c.is_notes);
-    if (!searchQuery.trim()) return regular;
-    const q = searchQuery.toLowerCase();
-    return regular.filter(
-      (c) =>
-        (c.other_username?.toLowerCase().includes(q) ?? false) ||
-        (c.other_display_name?.toLowerCase().includes(q) ?? false) ||
-        (c.is_group && (c.group_name?.toLowerCase().includes(q) ?? false)),
-    );
-  }, [conversations, searchQuery]);
+  const listItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const items: ConversationListItem[] = conversations
+      .filter((c) => !c.is_notes)
+      .filter(
+        (c) =>
+          !q ||
+          (c.other_username?.toLowerCase().includes(q) ?? false) ||
+          (c.other_display_name?.toLowerCase().includes(q) ?? false) ||
+          (c.is_group && (c.group_name?.toLowerCase().includes(q) ?? false)),
+      )
+      .map((conversation) => ({ kind: "conversation" as const, conversation }));
+
+    const notesMatches =
+      !q ||
+      "заметки".includes(q) ||
+      "notes".includes(q) ||
+      (notesConversation?.last_message_preview?.toLowerCase().includes(q) ?? false);
+    if (notesMatches) items.push({ kind: "notes", conversation: notesConversation });
+
+    // Notes are a normal chat-list row: they sink and rise with their
+    // last_message_at instead of being pinned above every conversation.
+    return items.sort((a, b) => listItemTime(b) - listItemTime(a));
+  }, [conversations, notesConversation, searchQuery]);
 
   const handleStartChat = useCallback(() => {
     if (onStartChat && targetUserId) onStartChat(targetUserId);
@@ -355,14 +347,29 @@ export const ConversationList = memo(function ConversationList({
           aria-label="Диалоги"
           data-testid="conversation-list"
         >
-          <NotesCard
-            notes={notesConversation}
-            isSelected={Boolean(notesConversation && selectedId === notesConversation.id)}
-            isCollapsed={isCollapsed}
-            creating={notesCreating}
-            myUserId={myUserId}
-            onOpen={handleOpenNotes}
-          />
+          {listItems.map((item) =>
+            item.kind === "notes" ? (
+              <NotesCard
+                key="__notes__"
+                notes={notesConversation}
+                isSelected={Boolean(notesConversation && selectedId === notesConversation.id)}
+                isCollapsed={isCollapsed}
+                creating={notesCreating}
+                myUserId={myUserId}
+                onOpen={handleOpenNotes}
+              />
+            ) : (
+              <ConversationRowWrapper key={item.conversation.id}>
+                <ConversationCard
+                  conversation={item.conversation}
+                  isSelected={item.conversation.id === selectedId}
+                  onSelect={() => handleSelect(item.conversation.id)}
+                  isCollapsed={isCollapsed}
+                  myUserId={myUserId}
+                />
+              </ConversationRowWrapper>
+            ),
+          )}
 
           {conversations.length === 0 && !initLoading && (
             <div className="empty-card">
@@ -384,14 +391,6 @@ export const ConversationList = memo(function ConversationList({
               )}
             </div>
           )}
-
-          <ConversationRows
-            conversations={filteredConversations}
-            selectedId={selectedId}
-            onSelect={handleSelect}
-            isCollapsed={isCollapsed}
-            myUserId={myUserId}
-          />
         </div>
       )}
 

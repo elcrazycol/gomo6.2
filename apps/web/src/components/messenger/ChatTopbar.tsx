@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
-import { ArrowLeft, NotebookPen } from "lucide-react";
+import { ArrowLeft, StickyNote } from "lucide-react";
 import { UserBadge } from "@/components/UserBadge";
 import { UserAvatar } from "@/components/UserAvatar";
 import type { ConversationView } from "./types";
@@ -137,7 +137,7 @@ export function ChatTopbar({
             <div className="avatar small">
               {conversation.is_notes ? (
                 <div className="avatar notes-avatar">
-                  <span className="notes-avatar-icon"><NotebookPen size={18} /></span>
+                  <span className="notes-avatar-icon"><StickyNote size={18} strokeWidth={2.1} /></span>
                 </div>
               ) : (
                 <span>{getGroupInitials(conversation.group_name)}</span>

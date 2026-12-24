@@ -226,10 +226,23 @@ describe("ConversationList", () => {
       mockStore.conversations = conversations;
       mockStore.selectedConversationId = "conv-1";
       const { container } = render(<ConversationList />);
-      // The notes card is pinned on top; regular conversations follow it.
       const cards = container.querySelectorAll(".conversation-card:not(.notes-card)");
       expect(cards[0]!.className).toContain("is-active");
       expect(cards[1]!.className).not.toContain("is-active");
+    });
+
+    it("sorts notes among conversations by last message instead of pinning it on top", () => {
+      mockStore.conversations = [
+        mockConversation({ id: "notes-1", is_notes: true, last_message_at: "2025-06-02T12:00:00Z" }),
+        mockConversation({ id: "conv-new", other_username: "newbie", last_message_at: "2025-06-03T12:00:00Z" }),
+        mockConversation({ id: "conv-old", other_username: "oldie", last_message_at: "2025-06-01T12:00:00Z" }),
+      ];
+      const { container } = render(<ConversationList />);
+      const cards = [...container.querySelectorAll(".conversation-card")];
+      expect(cards).toHaveLength(3);
+      expect(cards[0]!.textContent).toContain("newbie");
+      expect(cards[1]!.classList.contains("notes-card")).toBe(true);
+      expect(cards[2]!.textContent).toContain("oldie");
     });
 
     it("shows unread count badge", () => {
