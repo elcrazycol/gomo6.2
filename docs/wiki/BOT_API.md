@@ -66,7 +66,9 @@ Authorization: Bearer gomo6_bot_<token>
 }
 ```
 
-Типы: `message`, `edited_message`, `message_deleted`. Хранятся 72 часа.
+Типы: `message`, `edited_message`, `message_deleted`, `callback_query`, `inline_query`,
+`chosen_inline_result` (бот узнаёт, какой inline-результат выбрал пользователь).
+Хранятся 72 часа.
 `getUpdates` с `offset` подтверждает все обновления с `update_id < offset`.
 Если установлен webhook, `getUpdates` возвращает `409` — сначала
 `deleteWebhook`.

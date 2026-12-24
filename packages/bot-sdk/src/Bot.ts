@@ -5,6 +5,7 @@ import type {
   BotUser,
   CallbackQuery,
   Chat,
+  ChosenInlineResult,
   InlineQuery,
   InlineQueryResult,
   DeleteMessageParams,
@@ -290,10 +291,43 @@ export class InlineQueryContext {
   }
 }
 
+export class ChosenInlineResultContext {
+  readonly update: Update;
+  readonly chosenInlineResult: ChosenInlineResult;
+  readonly bot: Bot;
+
+  constructor(bot: Bot, update: Update, chosenInlineResult: ChosenInlineResult) {
+    this.bot = bot;
+    this.update = update;
+    this.chosenInlineResult = chosenInlineResult;
+  }
+
+  get resultId(): string {
+    return this.chosenInlineResult.result_id;
+  }
+
+  get query(): string {
+    return this.chosenInlineResult.query;
+  }
+
+  get from(): User {
+    return this.chosenInlineResult.from;
+  }
+
+  get messageId(): string | undefined {
+    return this.chosenInlineResult.message_id;
+  }
+
+  get conversationId(): string | undefined {
+    return this.chosenInlineResult.conversation_id;
+  }
+}
+
 export type MessageHandler = (ctx: MessageContext) => void | Promise<void>;
 export type DeletedHandler = (ctx: DeletedMessageContext) => void | Promise<void>;
 export type CallbackHandler = (ctx: CallbackContext) => void | Promise<void>;
 export type InlineQueryHandler = (ctx: InlineQueryContext) => void | Promise<void>;
+export type ChosenInlineResultHandler = (ctx: ChosenInlineResultContext) => void | Promise<void>;
 export type UpdateHandler = (update: Update) => void | Promise<void>;
 export type ErrorHandler = (error: Error) => void | Promise<void>;
 
@@ -332,6 +366,7 @@ export class Bot {
   private readonly deletedHandlers = new Set<DeletedHandler>();
   private readonly callbackHandlers = new Set<CallbackHandler>();
   private readonly inlineQueryHandlers = new Set<InlineQueryHandler>();
+  private readonly chosenInlineResultHandlers = new Set<ChosenInlineResultHandler>();
   private readonly updateHandlers = new Set<UpdateHandler>();
   private readonly errorHandlers = new Set<ErrorHandler>();
   private readonly commandHandlers = new Map<string, Set<MessageHandler>>();
@@ -482,9 +517,10 @@ export class Bot {
   on(event: "message_deleted", handler: DeletedHandler): this;
   on(event: "callback_query", handler: CallbackHandler): this;
   on(event: "inline_query", handler: InlineQueryHandler): this;
+  on(event: "chosen_inline_result", handler: ChosenInlineResultHandler): this;
   on(event: "update", handler: UpdateHandler): this;
   on(event: "error", handler: ErrorHandler): this;
-  on(event: string, handler: MessageHandler | DeletedHandler | CallbackHandler | InlineQueryHandler | UpdateHandler | ErrorHandler): this {
+  on(event: string, handler: MessageHandler | DeletedHandler | CallbackHandler | InlineQueryHandler | ChosenInlineResultHandler | UpdateHandler | ErrorHandler): this {
     switch (event) {
       case "message":
         this.messageHandlers.add(handler as MessageHandler);
@@ -500,6 +536,9 @@ export class Bot {
         break;
       case "inline_query":
         this.inlineQueryHandlers.add(handler as InlineQueryHandler);
+        break;
+      case "chosen_inline_result":
+        this.chosenInlineResultHandlers.add(handler as ChosenInlineResultHandler);
         break;
       case "update":
         this.updateHandlers.add(handler as UpdateHandler);
@@ -557,6 +596,9 @@ export class Bot {
     } else if (update.inline_query) {
       const ctx = new InlineQueryContext(this, update, update.inline_query);
       for (const handler of this.inlineQueryHandlers) await safeRun(() => handler(ctx));
+    } else if (update.chosen_inline_result) {
+      const ctx = new ChosenInlineResultContext(this, update, update.chosen_inline_result);
+      for (const handler of this.chosenInlineResultHandlers) await safeRun(() => handler(ctx));
     }
   }
 

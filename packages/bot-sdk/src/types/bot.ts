@@ -91,6 +91,14 @@ export interface AnswerInlineQueryParams {
   next_offset?: string;
 }
 
+export interface ChosenInlineResult {
+  result_id: string;
+  from: User;
+  query: string;
+  message_id?: string;
+  conversation_id?: string;
+}
+
 export interface CallbackQuery {
   id: string;
   from: User;
@@ -106,6 +114,7 @@ export interface Update {
   message_deleted?: MessageDeleted;
   callback_query?: CallbackQuery;
   inline_query?: InlineQuery;
+  chosen_inline_result?: ChosenInlineResult;
   [key: string]: unknown;
 }
 
@@ -242,4 +251,4 @@ export interface SetMyCommandsParams {
   commands: BotCommand[];
 }
 
-export type BotUpdateType = "message" | "edited_message" | "message_deleted" | "my_chat_member" | "callback_query" | "inline_query";
+export type BotUpdateType = "message" | "edited_message" | "message_deleted" | "my_chat_member" | "callback_query" | "inline_query" | "chosen_inline_result";

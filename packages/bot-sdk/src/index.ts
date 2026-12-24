@@ -6,6 +6,7 @@ export {
   DeletedMessageContext,
   CallbackContext,
   InlineQueryContext,
+  ChosenInlineResultContext,
 } from "./Bot.js";
 export type {
   BotOptions,
@@ -14,6 +15,7 @@ export type {
   DeletedHandler,
   CallbackHandler,
   InlineQueryHandler,
+  ChosenInlineResultHandler,
   UpdateHandler,
   ErrorHandler,
   PollingOptions,
@@ -54,6 +56,7 @@ export type {
   CallbackQuery,
   AnswerCallbackQueryParams,
   InlineQuery,
+  ChosenInlineResult,
   InlineQueryResult,
   InlineQueryResultArticle,
   AnswerInlineQueryParams,
