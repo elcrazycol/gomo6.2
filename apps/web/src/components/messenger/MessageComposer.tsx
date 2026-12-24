@@ -418,7 +418,7 @@ export const MessageComposer = memo(function MessageComposer({
   const handleCommandKeyDownCapture = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
     if (commandSuggestions.length === 0 && !inlineMenuOpen) return;
     if (inlineMenuOpen) {
-      if (inlineResults.length === 0) return;
+      if (inlineEntries.length === 0) return;
       const last = inlineEntries.length - 1;
       if (event.key === "ArrowDown") {
         event.preventDefault();
