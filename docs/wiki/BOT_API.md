@@ -39,6 +39,7 @@ Authorization: Bearer gomo6_bot_<token>
 | `getMyCommands` | Текущее меню команд |
 | `deleteMyCommands` | Очистить меню команд |
 | `answerCallbackQuery` | `callback_query_id`, `text?`, `show_alert?` — ответ на нажатие inline-кнопки |
+| `answerInlineQuery` | `inline_query_id`, `results[]`, `cache_time?`, `is_personal?`, `next_offset?` — ответ на `@bot запрос` |
 
 `chat_id` — id личного диалога (`conversation_id`). Боты работают только в
 1:1-чатах; создать диалог с пользователем первым бот не может — пользователь
@@ -116,6 +117,23 @@ toast/alert в реальном времени. Reply-клавиатура:
 
 Она показывается над композером; нажатие отправляет текст кнопки обычным
 сообщением. Убрать — `{ "remove_keyboard": true }`.
+
+## Inline-режим
+
+Пользователь печатает `@username_bot запрос` в композере; бот получает update
+`inline_query` (`id`, `from`, `query`, `offset`) и отвечает `answerInlineQuery`
+с `article`-результатами. Клиент показывает подсказки над композером; выбор
+отправляет `input_message_content.message_text` в чат от имени бота.
+
+```json
+{
+  "type": "article",
+  "id": "echo-1",
+  "title": "Эхо: привет",
+  "description": "Отправить от бота",
+  "input_message_content": { "message_text": "<b>Инлайн:</b> привет", "parse_mode": "HTML" }
+}
+```
 
 ## Форматирование
 

@@ -1,9 +1,12 @@
 import type {
   AnswerCallbackQueryParams,
+  AnswerInlineQueryParams,
   BotCommand,
   BotUser,
   CallbackQuery,
   Chat,
+  InlineQuery,
+  InlineQueryResult,
   DeleteMessageParams,
   DeleteWebhookParams,
   EditMessageTextParams,
@@ -244,9 +247,48 @@ export class CallbackContext {
   }
 }
 
+export class InlineQueryContext {
+  readonly update: Update;
+  readonly inlineQuery: InlineQuery;
+  readonly bot: Bot;
+
+  constructor(bot: Bot, update: Update, inlineQuery: InlineQuery) {
+    this.bot = bot;
+    this.update = update;
+    this.inlineQuery = inlineQuery;
+  }
+
+  get id(): string {
+    return this.inlineQuery.id;
+  }
+
+  get query(): string {
+    return this.inlineQuery.query;
+  }
+
+  get offset(): string {
+    return this.inlineQuery.offset;
+  }
+
+  get from(): User {
+    return this.inlineQuery.from;
+  }
+
+  async answer(results: InlineQueryResult[], options: { cache_time?: number; is_personal?: boolean; next_offset?: string } = {}): Promise<true> {
+    return this.bot.answerInlineQuery({
+      inline_query_id: this.inlineQuery.id,
+      results,
+      cache_time: options.cache_time,
+      is_personal: options.is_personal,
+      next_offset: options.next_offset,
+    });
+  }
+}
+
 export type MessageHandler = (ctx: MessageContext) => void | Promise<void>;
 export type DeletedHandler = (ctx: DeletedMessageContext) => void | Promise<void>;
 export type CallbackHandler = (ctx: CallbackContext) => void | Promise<void>;
+export type InlineQueryHandler = (ctx: InlineQueryContext) => void | Promise<void>;
 export type UpdateHandler = (update: Update) => void | Promise<void>;
 export type ErrorHandler = (error: Error) => void | Promise<void>;
 
@@ -284,6 +326,7 @@ export class Bot {
   private readonly editedHandlers = new Set<MessageHandler>();
   private readonly deletedHandlers = new Set<DeletedHandler>();
   private readonly callbackHandlers = new Set<CallbackHandler>();
+  private readonly inlineQueryHandlers = new Set<InlineQueryHandler>();
   private readonly updateHandlers = new Set<UpdateHandler>();
   private readonly errorHandlers = new Set<ErrorHandler>();
   private readonly commandHandlers = new Map<string, Set<MessageHandler>>();
@@ -393,6 +436,10 @@ export class Bot {
     return this.call<Chat>("getChat", { ...params });
   }
 
+  answerInlineQuery(params: AnswerInlineQueryParams): Promise<true> {
+    return this.call<true>("answerInlineQuery", { ...params });
+  }
+
   answerCallbackQuery(params: AnswerCallbackQueryParams): Promise<true> {
     return this.call<true>("answerCallbackQuery", { ...params });
   }
@@ -413,9 +460,10 @@ export class Bot {
   on(event: "edited_message", handler: MessageHandler): this;
   on(event: "message_deleted", handler: DeletedHandler): this;
   on(event: "callback_query", handler: CallbackHandler): this;
+  on(event: "inline_query", handler: InlineQueryHandler): this;
   on(event: "update", handler: UpdateHandler): this;
   on(event: "error", handler: ErrorHandler): this;
-  on(event: string, handler: MessageHandler | DeletedHandler | CallbackHandler | UpdateHandler | ErrorHandler): this {
+  on(event: string, handler: MessageHandler | DeletedHandler | CallbackHandler | InlineQueryHandler | UpdateHandler | ErrorHandler): this {
     switch (event) {
       case "message":
         this.messageHandlers.add(handler as MessageHandler);
@@ -428,6 +476,9 @@ export class Bot {
         break;
       case "callback_query":
         this.callbackHandlers.add(handler as CallbackHandler);
+        break;
+      case "inline_query":
+        this.inlineQueryHandlers.add(handler as InlineQueryHandler);
         break;
       case "update":
         this.updateHandlers.add(handler as UpdateHandler);
@@ -482,6 +533,9 @@ export class Bot {
     } else if (update.callback_query) {
       const ctx = new CallbackContext(this, update, update.callback_query);
       for (const handler of this.callbackHandlers) await safeRun(() => handler(ctx));
+    } else if (update.inline_query) {
+      const ctx = new InlineQueryContext(this, update, update.inline_query);
+      for (const handler of this.inlineQueryHandlers) await safeRun(() => handler(ctx));
     }
   }
 

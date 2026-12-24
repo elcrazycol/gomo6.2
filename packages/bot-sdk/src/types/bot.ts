@@ -61,6 +61,36 @@ export interface ReplyKeyboardMarkup {
 
 export type ReplyMarkup = InlineKeyboardMarkup | ReplyKeyboardMarkup;
 
+export interface InlineQuery {
+  id: string;
+  from: User;
+  query: string;
+  offset: string;
+}
+
+export interface InlineQueryResultArticle {
+  type: "article";
+  id: string;
+  title: string;
+  description?: string;
+  thumb_url?: string;
+  input_message_content: {
+    message_text: string;
+    parse_mode?: "HTML";
+  };
+  reply_markup?: ReplyMarkup;
+}
+
+export type InlineQueryResult = InlineQueryResultArticle;
+
+export interface AnswerInlineQueryParams {
+  inline_query_id: string;
+  results: InlineQueryResult[];
+  cache_time?: number;
+  is_personal?: boolean;
+  next_offset?: string;
+}
+
 export interface CallbackQuery {
   id: string;
   from: User;
@@ -75,6 +105,7 @@ export interface Update {
   edited_message?: Message;
   message_deleted?: MessageDeleted;
   callback_query?: CallbackQuery;
+  inline_query?: InlineQuery;
   [key: string]: unknown;
 }
 
@@ -185,4 +216,4 @@ export interface SetMyCommandsParams {
   commands: BotCommand[];
 }
 
-export type BotUpdateType = "message" | "edited_message" | "message_deleted" | "my_chat_member" | "callback_query";
+export type BotUpdateType = "message" | "edited_message" | "message_deleted" | "my_chat_member" | "callback_query" | "inline_query";
