@@ -1073,7 +1073,7 @@ describe("bot command suggestions", () => {
     initial: string;
     commands: { command: string; description: string; takes_args?: boolean }[];
     onSendCommand?: (command: string) => void;
-    onInlineQuery?: (username: string, query: string) => Promise<{ inline_query_id: string; results: import("./types").InlineQueryResult[] }>;
+    onInlineQuery?: (username: string, query: string, offset?: string) => Promise<{ inline_query_id: string; results: import("./types").InlineQueryResult[]; next_offset?: string }>;
     onInlineResult?: (inlineQueryId: string, result: import("./types").InlineQueryResult) => Promise<void>;
   }) {
     const [draft, setDraft] = useState(initial);
@@ -1160,6 +1160,37 @@ describe("bot command suggestions", () => {
     await waitFor(() => expect(onInlineResult).toHaveBeenCalled());
     expect(onInlineResult.mock.calls[0][0]).toBe("q1");
     expect(onInlineResult.mock.calls[0][1].id).toBe("r1");
+  });
+
+  it("loads more inline results with next_offset and sends with the page query id", async () => {
+    const onInlineQuery = vi.fn()
+      .mockResolvedValueOnce({
+        inline_query_id: "q1",
+        results: [{ id: "r1", type: "article", title: "Первый", input_message_content: { message_text: "1" } }],
+        next_offset: "page2",
+      })
+      .mockResolvedValueOnce({
+        inline_query_id: "q2",
+        results: [{ id: "r2", type: "article", title: "Второй", input_message_content: { message_text: "2" } }],
+        next_offset: "",
+      });
+    const onInlineResult = vi.fn().mockResolvedValue(undefined);
+    render(
+      <Controlled
+        initial="@demo_echo_bot тест"
+        commands={commands}
+        onInlineQuery={onInlineQuery}
+        onInlineResult={onInlineResult}
+      />,
+    );
+    await waitFor(() => expect(screen.getByRole("option", { name: /Первый/ })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Показать ещё" }));
+    await waitFor(() => expect(screen.getByRole("option", { name: /Второй/ })).toBeInTheDocument());
+    expect(onInlineQuery).toHaveBeenLastCalledWith("demo_echo_bot", "тест", "page2");
+    fireEvent.click(screen.getByRole("option", { name: /Второй/ }));
+    await waitFor(() => expect(onInlineResult).toHaveBeenCalled());
+    expect(onInlineResult.mock.calls[0][0]).toBe("q2");
+    expect(onInlineResult.mock.calls[0][1].id).toBe("r2");
   });
 
   it("supports ArrowDown/Enter selection", async () => {

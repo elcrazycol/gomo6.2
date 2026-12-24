@@ -754,8 +754,8 @@ export const ChatView = memo(function ChatView({
     });
   }, [conversation]);
 
-  const handleInlineQuery = useCallback(async (username: string, query: string) => {
-    return messengerApi.inlineQuery(username, query);
+  const handleInlineQuery = useCallback(async (username: string, query: string, offset = "") => {
+    return messengerApi.inlineQuery(username, query, offset);
   }, []);
 
   const handleInlineResult = useCallback(async (inlineQueryId: string, result: InlineQueryResult) => {

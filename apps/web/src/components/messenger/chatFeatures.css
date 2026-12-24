@@ -536,3 +536,24 @@
   color: oklch(var(--muted-foreground));
   opacity: 0.9;
 }
+
+.composer-inline-more {
+  margin-top: 2px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: oklch(var(--primary));
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.composer-inline-more:hover:not(:disabled) {
+  background: oklch(var(--primary) / 0.1);
+}
+
+.composer-inline-more:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

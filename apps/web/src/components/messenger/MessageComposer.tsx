@@ -71,7 +71,7 @@ interface Props {
   /** Send a no-args command immediately from the command menu. */
   onSendCommand?: (command: string) => void;
   /** Inline mode: @bot query search + choosing a result. */
-  onInlineQuery?: (username: string, query: string) => Promise<{ inline_query_id: string; results: InlineQueryResult[] }>;
+  onInlineQuery?: (username: string, query: string, offset?: string) => Promise<{ inline_query_id: string; results: InlineQueryResult[]; next_offset?: string; cache_time?: number; is_personal?: boolean }>;
   onInlineResult?: (inlineQueryId: string, result: InlineQueryResult) => Promise<void>;
   placeholder?: string;
 }
@@ -328,11 +328,14 @@ export const MessageComposer = memo(function MessageComposer({
     const query = (match[2] ?? "").trim();
     return { username: match[1], query, key: `${match[1]}:${query}` };
   }, [draft, isEditing, onInlineQuery]);
+  type InlineEntry = { result: InlineQueryResult; queryId: string };
   const [inlineState, setInlineState] = useState<{
     key: string;
     queryId: string;
-    results: InlineQueryResult[];
+    results: InlineEntry[];
+    nextOffset: string;
     loading: boolean;
+    loadingMore: boolean;
     error: string | null;
   } | null>(null);
   const inlineGenerationRef = useRef(0);
@@ -344,7 +347,7 @@ export const MessageComposer = memo(function MessageComposer({
     }
     setInlineState((prev) => (prev && prev.key === inlineMatch.key
       ? prev
-      : { key: inlineMatch.key, queryId: "", results: [], loading: true, error: null }));
+      : { key: inlineMatch.key, queryId: "", results: [], nextOffset: "", loading: true, loadingMore: false, error: null }));
     const timer = setTimeout(() => {
       void onInlineQuery(inlineMatch.username, inlineMatch.query)
         .then((res) => {
@@ -352,46 +355,79 @@ export const MessageComposer = memo(function MessageComposer({
           setInlineState({
             key: inlineMatch.key,
             queryId: res.inline_query_id,
-            results: res.results ?? [],
+            results: (res.results ?? []).map((result) => ({ result, queryId: res.inline_query_id })),
+            nextOffset: res.next_offset ?? "",
             loading: false,
+            loadingMore: false,
             error: null,
           });
         })
         .catch(() => {
           if (generation !== inlineGenerationRef.current) return;
-          setInlineState({ key: inlineMatch.key, queryId: "", results: [], loading: false, error: "Не удалось получить подсказки" });
+          setInlineState({ key: inlineMatch.key, queryId: "", results: [], nextOffset: "", loading: false, loadingMore: false, error: "Не удалось получить подсказки" });
         });
     }, 220);
     return () => clearTimeout(timer);
   }, [inlineMatch, onInlineQuery]);
   const inlineMenuOpen = Boolean(inlineMatch && inlineState && inlineState.key === inlineMatch.key);
-  const inlineResults = useMemo(
+  const inlineEntries = useMemo(
     () => (inlineMenuOpen && inlineState ? inlineState.results : []),
     [inlineMenuOpen, inlineState],
   );
+  const inlineResults = useMemo(() => inlineEntries.map((entry) => entry.result), [inlineEntries]);
+  const inlineNextOffset = inlineMenuOpen && inlineState ? inlineState.nextOffset : "";
+  const inlineLoadingMore = Boolean(inlineState?.loadingMore);
   const [inlineIndex, setInlineIndex] = useState(0);
   useEffect(() => {
     setInlineIndex(0);
   }, [inlineState?.key, inlineResults.length]);
-  const applyInlineResult = useCallback((result: InlineQueryResult) => {
+  const loadMoreInline = useCallback(async () => {
+    const match = inlineMatch;
     const state = inlineState;
-    if (!state?.queryId || !onInlineResult) return;
-    const pending = onInlineResult(state.queryId, result);
+    if (!match || !state || !onInlineQuery || !state.nextOffset || state.loadingMore) return;
+    const generation = inlineGenerationRef.current;
+    const key = state.key;
+    setInlineState((prev) => (prev && prev.key === key ? { ...prev, loadingMore: true } : prev));
+    try {
+      const res = await onInlineQuery(match.username, match.query, state.nextOffset);
+      if (generation !== inlineGenerationRef.current) return;
+      setInlineState((prev) => {
+        if (!prev || prev.key !== key) return prev;
+        const appended = (res.results ?? []).map((result) => ({ result, queryId: res.inline_query_id }));
+        return {
+          ...prev,
+          results: [...prev.results, ...appended],
+          nextOffset: res.next_offset ?? "",
+          loadingMore: false,
+        };
+      });
+    } catch {
+      if (generation !== inlineGenerationRef.current) return;
+      setInlineState((prev) => (prev && prev.key === key ? { ...prev, loadingMore: false, error: "Не удалось получить подсказки" } : prev));
+    }
+  }, [inlineMatch, inlineState, onInlineQuery]);
+  const applyInlineResult = useCallback((entry: InlineEntry) => {
+    if (!entry.queryId || !onInlineResult) return;
+    const pending = onInlineResult(entry.queryId, entry.result);
     editorRef.current?.clear();
     lastEditorDraftRef.current = "";
     setInlineState(null);
     void pending.catch(() => {});
-  }, [inlineState, onInlineResult]);
+  }, [onInlineResult]);
 
   const handleCommandKeyDownCapture = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
     if (commandSuggestions.length === 0 && !inlineMenuOpen) return;
     if (inlineMenuOpen) {
       if (inlineResults.length === 0) return;
-      const last = inlineResults.length - 1;
+      const last = inlineEntries.length - 1;
       if (event.key === "ArrowDown") {
         event.preventDefault();
         event.stopPropagation();
-        setInlineIndex((index) => (index >= last ? 0 : index + 1));
+        if (inlineIndex >= last && inlineNextOffset && !inlineLoadingMore) {
+          void loadMoreInline();
+        } else {
+          setInlineIndex((index) => (index >= last ? 0 : index + 1));
+        }
       } else if (event.key === "ArrowUp") {
         event.preventDefault();
         event.stopPropagation();
@@ -399,7 +435,7 @@ export const MessageComposer = memo(function MessageComposer({
       } else if (event.key === "Enter" || event.key === "Tab") {
         event.preventDefault();
         event.stopPropagation();
-        const chosen = inlineResults[Math.min(inlineIndex, last)];
+        const chosen = inlineEntries[Math.min(inlineIndex, last)];
         if (chosen) applyInlineResult(chosen);
       }
       return;
@@ -419,7 +455,7 @@ export const MessageComposer = memo(function MessageComposer({
       const chosen = commandSuggestions[Math.min(commandIndex, last)];
       if (chosen) applyBotCommand(chosen);
     }
-  }, [applyBotCommand, commandIndex, commandSuggestions, inlineMenuOpen, inlineResults, inlineIndex, applyInlineResult]);
+  }, [applyBotCommand, commandIndex, commandSuggestions, inlineMenuOpen, inlineEntries, inlineNextOffset, inlineLoadingMore, loadMoreInline, inlineIndex, applyInlineResult]);
 
 
   const handleEditorChange = useCallback(
@@ -1171,33 +1207,47 @@ useEffect(() => {
             <div className="composer-inline-state">Ищем у @{inlineMatch!.username}…</div>
           ) : inlineState!.error ? (
             <div className="composer-inline-state is-error">{inlineState!.error}</div>
-          ) : inlineResults.length === 0 ? (
+          ) : inlineEntries.length === 0 ? (
             <div className="composer-inline-state">Ничего не найдено</div>
           ) : (
-            inlineResults.map((result, index) => {
-              const active = index === Math.min(inlineIndex, inlineResults.length - 1);
-              return (
+            <>
+              {inlineEntries.map((entry, index) => {
+                const result = entry.result;
+                const active = index === Math.min(inlineIndex, inlineEntries.length - 1);
+                return (
+                  <button
+                    key={`${entry.queryId}:${result.id}`}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    className={`composer-command-item composer-inline-item${active ? " is-active" : ""}`}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => applyInlineResult(entry)}
+                  >
+                    {result.thumb_url ? (
+                      <img className="composer-inline-thumb" src={result.thumb_url} alt="" loading="lazy" />
+                    ) : (
+                      <span className="composer-inline-icon" aria-hidden="true"><Search size={14} /></span>
+                    )}
+                    <span className="composer-inline-copy">
+                      <span className="composer-inline-title">{result.title}</span>
+                      {result.description && <span className="composer-inline-desc">{result.description}</span>}
+                    </span>
+                  </button>
+                );
+              })}
+              {inlineNextOffset && (
                 <button
-                  key={result.id}
                   type="button"
-                  role="option"
-                  aria-selected={active}
-                  className={`composer-command-item composer-inline-item${active ? " is-active" : ""}`}
+                  className="composer-inline-more"
                   onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => applyInlineResult(result)}
+                  onClick={() => void loadMoreInline()}
+                  disabled={inlineLoadingMore}
                 >
-                  {result.thumb_url ? (
-                    <img className="composer-inline-thumb" src={result.thumb_url} alt="" loading="lazy" />
-                  ) : (
-                    <span className="composer-inline-icon" aria-hidden="true"><Search size={14} /></span>
-                  )}
-                  <span className="composer-inline-copy">
-                    <span className="composer-inline-title">{result.title}</span>
-                    {result.description && <span className="composer-inline-desc">{result.description}</span>}
-                  </span>
+                  {inlineLoadingMore ? "Загружаем…" : "Показать ещё"}
                 </button>
-              );
-            })
+              )}
+            </>
           )}
         </div>
       )}
