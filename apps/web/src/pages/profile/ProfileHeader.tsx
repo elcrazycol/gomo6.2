@@ -13,7 +13,7 @@ import { formatPronounsDisplay } from "@/components/profile/ProfilePronouns";
 import { PresenceDot } from "@/components/profile/PresenceDot";
 import { ProfileSocialLinks } from "@/components/profile/ProfileSocialLinks";
 import { badgeRef, type Trophy } from "@/utils/trophies";
-import { UserInlineBadges } from "@/components/UserInlineBadges";
+import { UserInlineBadges, UserLevelBadge } from "@/components/UserInlineBadges";
 import { UserAvatar } from "@/components/UserAvatar";
 import { StoryRing } from "@/components/stories/StoryRing";
 import { useQrDesign } from "@/components/profile/qr/ProfileQrButton";
@@ -310,6 +310,11 @@ export function ProfileHeader({
 
   const nameContent = isEditing && isOwnProfile ? (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+      <UserLevelBadge
+        userId={profile.id}
+        nicknameStyle={customization?.username_css ? parseCssToStyle(customization.username_css) : undefined}
+        sizeClassName="h-[22px] w-[22px] text-[11px]"
+      />
       <span
         ref={nameEditRef}
         contentEditable
@@ -365,6 +370,11 @@ export function ProfileHeader({
     </div>
   ) : (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <UserLevelBadge
+        userId={profile.id}
+        nicknameStyle={customization?.username_css ? parseCssToStyle(customization.username_css) : undefined}
+        sizeClassName="h-[24px] w-[24px] text-xs"
+      />
       <h1
         className="text-2xl sm:text-[28px] font-bold tracking-tight leading-tight"
         style={customization?.username_css ? parseCssToStyle(customization.username_css) : undefined}

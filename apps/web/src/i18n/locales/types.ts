@@ -31,6 +31,7 @@ export interface LocaleResources {
   // `daily` is one level deeper (the daily page strings), mirroring how the
   // achievements tree nests.
   quests: Record<string, string | Record<string, string>>;
+  pass: Record<string, string>;
 }
 
 export type LocaleNamespace = keyof LocaleResources;

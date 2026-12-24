@@ -408,9 +408,9 @@ func TestHandleEvent_RecordsActivityLedger(t *testing.T) {
 	e, mock := newEngine(t)
 	e.SetActivityRecorder(activity.New(e.db))
 
-	mock.ExpectExec(`INSERT INTO user_activity_events`).
+	mock.ExpectQuery(`INSERT INTO user_activity_events`).
 		WithArgs("u1", "test_event", "post", "p-1").
-		WillReturnResult(sqlmock.NewResult(1, 1))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow(int64(1), time.Now()))
 
 	// "test_event" maps to no counter/derived group, so the only DB work is the
 	// ledger insert.

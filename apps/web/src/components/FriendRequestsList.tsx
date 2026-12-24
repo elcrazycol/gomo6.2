@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Check, UserX, X } from "lucide-react";
 import { useFriendsStore, type FriendRequestItem } from "@/stores/friendsStore";
 import { UserAvatar } from "@/components/UserAvatar";
-import { UserInlineBadges } from "@/components/UserInlineBadges";
+import { UserInlineBadges, UserLevelBadge } from "@/components/UserInlineBadges";
 import { profileUrl } from "@/utils/entityUrl";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -46,6 +46,7 @@ const RequestRow = ({
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-1 text-sm font-medium">
+            <UserLevelBadge userId={item.user_id} />
             <span className="truncate">{item.display_name || item.username}</span>
             <UserInlineBadges userId={item.user_id} emojiId={item.nickname_emoji_id} className="contents" />
           </span>

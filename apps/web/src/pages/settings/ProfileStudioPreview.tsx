@@ -1,7 +1,7 @@
 import { parseCssToStyle } from "@/utils/profileCustomization";
 import { renderFlairContent } from "@/components/profile/ProfileFlair";
 import { storageUrl } from "@/utils/storage";
-import { UserInlineBadges } from "@/components/UserInlineBadges";
+import { UserInlineBadges, UserLevelBadge } from "@/components/UserInlineBadges";
 import { SeededPattern } from "@/components/SeededPattern";
 
 interface ProfileStudioPreviewProps {
@@ -71,6 +71,11 @@ export function ProfileStudioPreview({
           </div>
           <div className="min-w-0 flex-1 pb-0.5">
             <div className="flex min-w-0 items-center gap-1.5">
+              <UserLevelBadge
+                userId={seedKey ?? ""}
+                nicknameStyle={usernameStyle}
+                sizeClassName="h-[22px] w-[22px] text-[11px]"
+              />
               <span
                 className="truncate text-xl font-bold leading-tight"
                 style={usernameStyle}

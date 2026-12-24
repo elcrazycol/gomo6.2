@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { AlertCircle, ChevronRight, Users } from "lucide-react";
 import { useFriendsStore, type SubscriptionUser } from "@/stores/friendsStore";
 import { UserAvatar } from "@/components/UserAvatar";
-import { UserInlineBadges } from "@/components/UserInlineBadges";
+import { UserInlineBadges, UserLevelBadge } from "@/components/UserInlineBadges";
 import { useRealtimeOnlineStatus, type UserStatus } from "@/hooks/useRealtimeStatus";
 import { profileUrl } from "@/utils/entityUrl";
 import { cn } from "@/lib/utils";
@@ -54,6 +54,7 @@ const SubscriptionItem = ({ user, liveStatus, showFriendBadge = true }: { user: 
 
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-1 text-sm font-medium">
+          <UserLevelBadge userId={user.user_id} />
           <span className="truncate">{user.display_name || user.username}</span>
           <UserInlineBadges
             userId={user.user_id}

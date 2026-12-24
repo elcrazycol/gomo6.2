@@ -64,6 +64,12 @@ export interface ProfileSummary {
   customization?: ProfileSummaryCustomization | null;
   /** Owner's pinned badge, already resolved by the server (null when hidden). */
   featured_badge?: FeaturedBadgeSummary | null;
+  /** Activity Pass level in the live season (0/absent when none). */
+  pass_level?: number;
+  /** Season level cap (100), XP inside the current level and its span. */
+  pass_level_count?: number;
+  pass_level_xp?: number;
+  pass_level_span?: number;
 }
 
 interface CacheEntry {

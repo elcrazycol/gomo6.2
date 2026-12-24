@@ -119,6 +119,15 @@ func DataCacheMiddleware(redisClient *redis.Client, ttl time.Duration) gin.Handl
 			return
 		}
 
+		// Activity Pass is personal and real-time: XP accrues from the activity
+		// ledger and daily-claim hooks, and claims/chest opens mutate custom
+		// tables with no generic write-path invalidation. A cached /pass/me
+		// would show stale XP, level and claim buttons for the whole TTL.
+		if strings.HasPrefix(c.Request.URL.Path, "/api/v1/pass") {
+			c.Next()
+			return
+		}
+
 		// Skip caching for drops endpoints — must reflect immediate balance changes and be per-user
 		path := c.Request.URL.Path
 		if strings.HasPrefix(path, "/api/v1/drops/wallet") ||

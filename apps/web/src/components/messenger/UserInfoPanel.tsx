@@ -11,7 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { DropsBalance } from "@/components/DropsBalance";
-import { UserInlineBadges } from "@/components/UserInlineBadges";
+import { UserInlineBadges, UserLevelBadge } from "@/components/UserInlineBadges";
 import { UserAvatar } from "@/components/UserAvatar";
 import { storageUrl, giftImageUrl } from "@/utils/storage";
 import { GESTURE_OWNING_SELECTOR } from "@/utils/overlaySwipeGesture";
@@ -495,6 +495,7 @@ export function UserInfoPanel({
                       )}
                     </span>
                     <span className="user-info-member-name">
+                      <UserLevelBadge userId={member.user_id} />
                       {member.display_name || member.username}
                       <UserInlineBadges
                         userId={member.user_id}

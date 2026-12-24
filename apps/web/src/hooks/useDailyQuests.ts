@@ -23,47 +23,15 @@ export interface DailyQuest {
   completed: boolean;
   claimed: boolean;
   can_claim: boolean;
+  /** Activity Pass XP granted for this quest (scaled to its difficulty). */
+  xp: number;
   rewards: DailyReward[];
-}
-
-export interface DailyStreak {
-  current: number;
-  longest: number;
-  restorable_day?: string;
-  restore_price?: number;
-}
-
-export interface DailyChest {
-  id: string;
-  day: string;
-  mechanic: string;
-  created_at: string;
-}
-
-export interface DailyChestStep {
-  type: "upgraded" | "failed" | "opened" | string;
-  rarity: string;
-  attempts_left: number;
-}
-
-export interface DailyChestOutcome {
-  rarity: string;
-  drops: number;
-  steps?: DailyChestStep[];
-}
-
-export interface DailyRestoreResult {
-  streak: number;
-  price: number;
 }
 
 interface DailyProgressResponse {
   day: string;
   quests: DailyQuest[];
   unclaimed_count: number;
-  full_claimed: boolean;
-  streak: DailyStreak;
-  chests?: DailyChest[];
   drops: number;
   /** What yesterday's settle credited just now (nil when nothing was owed). */
   auto_granted?: DailyReward[];
@@ -73,9 +41,6 @@ const EMPTY: DailyProgressResponse = {
   day: "",
   quests: [],
   unclaimed_count: 0,
-  full_claimed: false,
-  streak: { current: 0, longest: 0 },
-  chests: [],
   drops: 0,
 };
 
@@ -83,13 +48,7 @@ async function fetchDaily(): Promise<DailyProgressResponse> {
   const body = await apiClient.request<DailyProgressResponse>("/api/v1/quests/daily");
   const data = body.data as DailyProgressResponse | undefined;
   if (!data || !Array.isArray(data.quests)) return EMPTY;
-  return {
-    ...EMPTY,
-    ...data,
-    quests: data.quests,
-    streak: data.streak ?? EMPTY.streak,
-    chests: data.chests ?? [],
-  };
+  return { ...EMPTY, ...data, quests: data.quests };
 }
 
 /** localStorage key tracking whether the user has seen a given daily set. */
@@ -98,19 +57,15 @@ export function dailySeenKey(userId: string): string {
 }
 
 /**
- * Daily quests for the page: today's three, the streak, the restore offer and
- * the chest inventory. Mutations patch the local state surgically (claim,
- * restore, chest open); reload() is the initial load and the conflict
- * re-sync path. Every read settles yesterday server-side, so the first load
- * of the day may already contain auto-grants.
+ * Daily quests for the page: today's five creative tasks. Mutations patch the
+ * local state surgically (claim); reload() is the initial load and the
+ * conflict re-sync path. Every read settles yesterday server-side, so the
+ * first load of the day may already contain auto-grants.
  */
 export function useDailyQuests(userId: string | undefined) {
   const [day, setDay] = useState("");
   const [quests, setQuests] = useState<DailyQuest[]>([]);
   const [unclaimed, setUnclaimed] = useState(0);
-  const [fullClaimed, setFullClaimed] = useState(false);
-  const [streak, setStreak] = useState<DailyStreak>(EMPTY.streak);
-  const [chests, setChests] = useState<DailyChest[]>([]);
   const [drops, setDrops] = useState(0);
   const [autoGranted, setAutoGranted] = useState<DailyReward[]>([]);
   const [loading, setLoading] = useState(Boolean(userId));
@@ -128,9 +83,6 @@ export function useDailyQuests(userId: string | undefined) {
       setDay(data.day ?? "");
       setQuests(data.quests ?? []);
       setUnclaimed(data.unclaimed_count ?? 0);
-      setFullClaimed(Boolean(data.full_claimed));
-      setStreak(data.streak ?? EMPTY.streak);
-      setChests(data.chests ?? []);
       setDrops(data.drops ?? 0);
       setAutoGranted(data.auto_granted ?? []);
     } finally {
@@ -190,28 +142,6 @@ export function useDailyQuests(userId: string | undefined) {
     [],
   );
 
-  const restore = useCallback(async (): Promise<DailyRestoreResult> => {
-    const body = await apiClient.request<DailyRestoreResult>("/api/v1/quests/daily/restore", {
-      method: "POST",
-    });
-    const data = body.data as DailyRestoreResult | undefined;
-    if (!data || typeof data.streak !== "number") throw new Error("restore failed");
-    return data;
-  }, []);
-
-  const openChest = useCallback(
-    async (id: string): Promise<DailyChestOutcome> => {
-      const body = await apiClient.request<DailyChestOutcome>(
-        `/api/v1/quests/daily/chests/${encodeURIComponent(id)}/open`,
-        { method: "POST" },
-      );
-      const data = body.data as DailyChestOutcome | undefined;
-      if (!data || typeof data.drops !== "number") throw new Error("open failed");
-      return data;
-    },
-    [],
-  );
-
   const applyClaim = useCallback((questKey: string, granted: DailyReward[]) => {
     setQuests((prev) =>
       prev.map((q) =>
@@ -223,50 +153,17 @@ export function useDailyQuests(userId: string | undefined) {
       .filter((g) => g.kind === "drops")
       .reduce((sum, g) => sum + (g.amount ?? 0), 0);
     if (dropsWon > 0) setDrops((g) => g + dropsWon);
-    const chest = granted.find((g) => g.kind === "chest" && g.chest_id);
-    if (chest?.chest_id) {
-      const chestId = chest.chest_id;
-      const mechanic = chest.mechanic || "rarity_chest";
-      setChests((prev) => [
-        ...prev,
-        {
-          id: chestId,
-          day,
-          mechanic,
-          created_at: new Date().toISOString(),
-        },
-      ]);
-      // The set-closing claim drops the day chest in the same response.
-      setFullClaimed(true);
-    }
-  }, [day]);
-
-  const applyRestore = useCallback((price: number) => {
-    setDrops((g) => Math.max(0, g - price));
-    setStreak((prev) => ({ ...prev, restorable_day: undefined, restore_price: undefined }));
-  }, []);
-
-  const applyChestOpen = useCallback((id: string, dropsWon: number) => {
-    setChests((prev) => prev.filter((c) => c.id !== id));
-    if (dropsWon > 0) setDrops((g) => g + dropsWon);
   }, []);
 
   return {
     day,
     quests,
     unclaimed,
-    fullClaimed,
-    streak,
-    chests,
     drops,
     autoGranted,
     loading,
     claim,
-    restore,
-    openChest,
     reload,
     applyClaim,
-    applyRestore,
-    applyChestOpen,
   };
 }

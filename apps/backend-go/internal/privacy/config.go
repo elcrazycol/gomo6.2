@@ -91,6 +91,15 @@ type Config struct {
 	SearchByPublicID bool `json:"search_by_public_id"`
 	SearchEngines    bool `json:"search_engines"`
 
+	// ShowInLeaderboard controls whether the user appears in the Activity
+	// Pass season leaderboard. Defaults to true; turning it off hides the
+	// user (and their own rank) from the leaderboard entirely.
+	ShowInLeaderboard bool `json:"show_in_leaderboard"`
+	// ShowPassLevel controls the Activity Pass level circle left of the
+	// nickname (profile summaries' pass_level). Defaults to true.
+	ShowPassLevel bool `json:"show_pass_level"`
+
+
 	// Interactions.
 	WallPostsPolicy Audience `json:"wall_posts_policy"`
 	DMPolicy        Audience `json:"dm_policy"`
@@ -151,6 +160,8 @@ func DefaultConfig() Config {
 		SearchByUsername:        true,
 		SearchByPublicID:        true,
 		SearchEngines:           true,
+		ShowInLeaderboard:       true,
+		ShowPassLevel:           true,
 		WallPostsPolicy:         AudienceEveryone,
 		DMPolicy:                AudienceEveryone,
 		MentionsPolicy:          AudienceEveryone,
@@ -209,6 +220,7 @@ func PrivatePreset() Config {
 	c.SearchByUsername = false
 	c.SearchByPublicID = false
 	c.SearchEngines = false
+	c.ShowInLeaderboard = false
 	c.WallPostsPolicy = AudienceFriends
 	c.DMPolicy = AudienceFriends
 	c.MentionsPolicy = AudienceFriends
@@ -254,6 +266,8 @@ func AnonymousPreset() Config {
 	c.SearchByUsername = false
 	c.SearchByPublicID = false
 	c.SearchEngines = true
+	c.ShowInLeaderboard = false
+	c.ShowPassLevel = false
 	c.WallPostsPolicy = AudienceFriends
 	c.DMPolicy = AudienceFriends
 	c.MentionsPolicy = AudienceNobody
@@ -483,6 +497,8 @@ func (c *Config) normalize() {
 		c.SearchUsers = false
 		c.SearchByUsername = false
 		c.SearchByPublicID = false
+		c.ShowInLeaderboard = false
+		c.ShowPassLevel = false
 	}
 }
 

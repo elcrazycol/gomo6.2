@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gomo6/backend/internal/activitypass"
 	"github.com/gomo6/backend/internal/auth"
 	"github.com/gomo6/backend/internal/crud"
 	"github.com/gomo6/backend/internal/httpx"
@@ -44,6 +45,14 @@ type ProfileSummary struct {
 	// FeaturedBadge is the resolved display projection of the user's pinned
 	// badge (nil when none is set or its audience hides it).
 	FeaturedBadge *FeaturedBadgeSummary `json:"featured_badge,omitempty"`
+	// Activity Pass badge data: the live season's level and XP progress.
+	// Rendered as the circle left of the nickname everywhere (hover/tap shows
+	// "level L/Count · XP/Next XP"). Zero/absent when no progress, no live
+	// season, or privacy hides it.
+	PassLevel      int `json:"pass_level,omitempty"`
+	PassLevelCount int `json:"pass_level_count,omitempty"`
+	PassLevelXP    int `json:"pass_level_xp,omitempty"`
+	PassLevelSpan  int `json:"pass_level_span,omitempty"`
 }
 
 // GetProfileSummaries returns the public display data for up to 100 users in
@@ -197,6 +206,64 @@ func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
 		if vis.Blocked || !vis.AllowsFor(vis.Config.ProfileVisibility, viewerID, summaries[i].ID) {
 			summaries[i].IsAdmin = false
 			summaries[i].Roles = nil
+		}
+	}
+
+	// Activity Pass level for the live season. Best-effort: a failure here
+	// must never take down the whole badge batch (every surface degrades to
+	// "no level circle").
+	if len(resolvedIDs) > 0 {
+		if levelRows, err := h.db.Query(`
+			SELECT p.user_id::text, p.xp, s.config
+			FROM pass_progress p
+			JOIN pass_seasons s ON s.id = p.season_id
+			WHERE p.user_id = ANY($1::uuid[])
+			  AND s.starts_at <= NOW() AND s.ends_at > NOW()`, pq.Array(resolvedIDs)); err == nil {
+			type passBadge struct {
+				level, count, levelXP, span int
+			}
+			levels := make(map[string]passBadge, len(resolvedIDs))
+			var cfg activitypass.Config
+			haveCfg := false
+			for levelRows.Next() {
+				var uid string
+				var xp int
+				var raw []byte
+				if err := levelRows.Scan(&uid, &xp, &raw); err != nil {
+					continue
+				}
+				parsed, perr := activitypass.ParseConfig(raw)
+				if perr != nil {
+					continue
+				}
+				cfg = parsed
+				haveCfg = true
+				pr := cfg.Progress(xp)
+				if pr.Level <= 0 {
+					continue
+				}
+				levels[uid] = passBadge{level: pr.Level, count: pr.LevelCount, levelXP: pr.LevelXP, span: pr.LevelSpan}
+			}
+			levelRows.Close()
+			if haveCfg {
+				for i := range summaries {
+					b, ok := levels[summaries[i].ID]
+					if !ok {
+						continue
+					}
+					id := summaries[i].ID
+					vis := visibility[id]
+					if vis.AnonymousFor(viewerID, id) || vis.Blocked ||
+						!vis.Config.ShowPassLevel ||
+						!vis.AllowsFor(vis.Config.ProfileVisibility, viewerID, id) {
+						continue
+					}
+					summaries[i].PassLevel = b.level
+					summaries[i].PassLevelCount = b.count
+					summaries[i].PassLevelXP = b.levelXP
+					summaries[i].PassLevelSpan = b.span
+				}
+			}
 		}
 	}
 

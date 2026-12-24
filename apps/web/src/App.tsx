@@ -132,6 +132,7 @@ const NotificationLikes = lazyWithRetry(() => import("./pages/NotificationLikes"
 const OAuthConsent = lazyWithRetry(() => import("./pages/OAuthConsent"));
 const Achievements = lazyWithRetry(() => import("./pages/Achievements"));
 const DailyQuests = lazyWithRetry(() => import("./pages/DailyQuests"));
+const ActivityPass = lazyWithRetry(() => import("./pages/ActivityPass"));
 const NotFound = lazyWithRetry(() => import("./pages/NotFound"));
 const Translate = lazyWithRetry(() => import("./pages/Translate"));
 // Правовые документы грузим лениво: это тексты, а не критичный путь.
@@ -400,6 +401,7 @@ function AppRoutes() {
           <Route path="messages" element={<AuthGuard><LazyPage component={Messages} fallback={<MessagesFallback />} /></AuthGuard>} />
           {/* Static first: /achievements/daily must not be read as a userId. */}
           <Route path="achievements/daily" element={<LazyPage component={DailyQuests} />} />
+          <Route path="pass" element={<AuthGuard><LazyPage component={ActivityPass} /></AuthGuard>} />
           <Route path="achievements/:userId" element={<LazyPage component={Achievements} />} />
           <Route path="profile/:userId/wall/:postId" element={<LazyPage component={WallPost} />} />
           <Route path="profile/:userId/subscribers" element={<LazyPage component={ProfileSocialSubscribers} />} />

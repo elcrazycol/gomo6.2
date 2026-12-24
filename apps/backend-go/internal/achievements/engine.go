@@ -132,6 +132,10 @@ type Engine struct {
 	// engine still works). Wired by the routes layer via SetActivityRecorder.
 	ledger *activity.Recorder
 
+	// passSink forwards daily-quest claims to the Activity Pass XP ledger.
+	// Nil = the pass is not wired (the engine keeps working).
+	passSink func(ctx context.Context, userID, sourceType, sourceID string, points int, at time.Time) error
+
 	mu          sync.Mutex
 	dirtyGroups map[string]bool // groups whose definition changed at last Sync
 }
@@ -160,6 +164,13 @@ func (e *Engine) Catalog() *Catalog {
 // disables ledger writes; the engine keeps working.
 func (e *Engine) SetActivityRecorder(r *activity.Recorder) {
 	e.ledger = r
+}
+
+// SetPassSink wires the Activity Pass XP sink for daily quest claims. The
+// sink is called after the claim transaction commits (best-effort: an error
+// is logged and never fails the claim).
+func (e *Engine) SetPassSink(fn func(ctx context.Context, userID, sourceType, sourceID string, points int, at time.Time) error) {
+	e.passSink = fn
 }
 
 func (e *Engine) logf(format string, args ...interface{}) {

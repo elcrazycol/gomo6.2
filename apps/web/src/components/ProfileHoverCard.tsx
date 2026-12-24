@@ -6,7 +6,7 @@ import { CurrencyIcon } from "@/components/CurrencyIcon";
 import { UserAvatar } from "@/components/UserAvatar";
 import { getProfileCustomization, parseCssToStyle } from "@/utils/profileCustomization";
 import { profileCacheInvalidateUserId } from "@/utils/profileCacheEvents";
-import { UserInlineBadges } from "./UserInlineBadges";
+import { UserInlineBadges, UserLevelBadge } from "./UserInlineBadges";
 import { processProfileBio } from "@/utils/profileBio";
 import { storageUrl } from "@/utils/storage";
 import { useUserRealtimeStatus } from "@/hooks/useRealtimeStatus";
@@ -371,6 +371,7 @@ export const ProfileHoverCard = ({ userId, children, disabled = false, showDrops
             {/* User Info */}
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-1 flex-wrap">
+                <UserLevelBadge userId={userId} nicknameStyle={usernameStyle} />
                 <span className={usernameClassName} style={usernameStyle}>
                   {(p.display_name as string)?.trim() || (p.username as string)}
                 </span>

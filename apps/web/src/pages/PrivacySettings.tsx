@@ -57,6 +57,8 @@ interface PrivacyConfig {
   search_by_username: boolean;
   search_by_public_id: boolean;
   search_engines: boolean;
+  show_in_leaderboard: boolean;
+  show_pass_level: boolean;
   wall_posts_policy: Audience;
   dm_policy: Audience;
   mentions_policy: Audience;
@@ -100,6 +102,8 @@ const FIELDS: FieldDef[] = [
   { key: "public_id_visibility", group: "profile" },
   { key: "badges_visibility", group: "profile" },
   { key: "theme_visibility", group: "profile" },
+  { key: "show_in_leaderboard", group: "profile" },
+  { key: "show_pass_level", group: "profile" },
   { key: "threads_visibility", group: "content" },
   { key: "replies_visibility", group: "content" },
   { key: "wall_visibility", group: "content" },
@@ -202,6 +206,10 @@ const COPY = {
     theme_visibility: "Тема профиля",
     theme_visibility_question: "Кто видит тему профиля",
     theme_visibility_hint: "Цвета и оформление профиля.",
+    show_in_leaderboard: "В лидерборде",
+    show_in_leaderboard_hint: "Показывать вас в лидерборде Activity Pass. Если выключить, вы не будете видны в рейтинге сезона.",
+    show_pass_level: "Уровень у никнейма",
+    show_pass_level_hint: "Показывать кружок с уровнем Activity Pass слева от вашего никнейма. Если выключить, кружок исчезнет везде.",
     threads_visibility: "Записи",
     threads_visibility_question: "Кто видит мои записи",
     threads_visibility_hint: "Треды, созданные вами.",
@@ -328,6 +336,10 @@ const COPY = {
     theme_visibility: "Profile theme",
     theme_visibility_question: "Who can see my profile theme",
     theme_visibility_hint: "Profile colours and appearance.",
+    show_in_leaderboard: "In the leaderboard",
+    show_in_leaderboard_hint: "Show you on the Activity Pass leaderboard. When off, you are hidden from the season ranking.",
+    show_pass_level: "Level next to nickname",
+    show_pass_level_hint: "Show the Activity Pass level circle left of your nickname. When off, the circle disappears everywhere.",
     threads_visibility: "Posts",
     threads_visibility_question: "Who can see my posts",
     threads_visibility_hint: "Threads you create.",

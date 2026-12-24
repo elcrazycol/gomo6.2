@@ -325,3 +325,28 @@ func TestGetProfileSummaries_PrivateProfileKeepsBadgesWhenAudienceEveryone(t *te
 		t.Fatalf("unexpected featured badge summary: %+v", got.FeaturedBadge)
 	}
 }
+
+// The Activity Pass level rides the same summary batch and is exposed as
+// pass_level (live season only; privacy-hidden identities keep 0).
+func TestGetProfileSummaries_IncludesLivePassLevel(t *testing.T) {
+	h, mock := setupSummaryHandler(t)
+
+	expectSummaryUsers(mock).AddRow(summaryTargetID, 42, "alice", "Alice", nil, nil)
+	expectSummaryPrivacy(mock).AddRow(summaryTargetID, false, false, false, true, "public", false, []byte("{}"), false, false)
+	mock.ExpectQuery(`FROM pass_progress p`).WithArgs(sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"user_id", "xp", "config"}).
+			AddRow(summaryTargetID, 300, []byte(`{"base_xp":100,"step_xp":25,"level_count":100}`)))
+	expectSummaryCustomizations(mock)
+
+	c, w := testutil.NewGETContext("/api/v1/profiles/summary", map[string]string{"ids": summaryTargetID})
+	h.GetProfileSummaries(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	got := decodeSummaries(t, w.Body.Bytes())[0]
+	if got.PassLevel != 2 || got.PassLevelCount != 100 || got.PassLevelXP != 75 || got.PassLevelSpan != 150 {
+		t.Fatalf("pass badge = %d/%d %d/%d, want 2/100 75/150",
+			got.PassLevel, got.PassLevelCount, got.PassLevelXP, got.PassLevelSpan)
+	}
+}

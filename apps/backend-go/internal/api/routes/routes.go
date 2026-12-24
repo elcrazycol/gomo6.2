@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gomo6/backend/internal/achievements"
 	"github.com/gomo6/backend/internal/activity"
+	"github.com/gomo6/backend/internal/activitypass"
 	"github.com/gomo6/backend/internal/api/handlers"
 	"github.com/gomo6/backend/internal/auth"
 	"github.com/gomo6/backend/internal/authz"
@@ -177,6 +178,31 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	// maintenance runs at startup and every 6h, so no pg_cron is needed.
 	activityRecorder := activity.New(db)
 	achEngine.SetActivityRecorder(activityRecorder)
+	// Activity Pass: XP is derived from the activity ledger (sink on each
+	// committed event) and from daily quest claims (engine pass sink). The
+	// first boot of a season replays the season's history once.
+	passService := activitypass.New(db)
+	activityRecorder.SetSink(func(userID, eventType, sourceID string, at time.Time) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := passService.RecordEvent(ctx, userID, eventType, sourceID, at); err != nil {
+			logsafe.Printf("[pass] record %s for %s failed: %v", eventType, userID, err)
+		}
+	})
+	achEngine.SetPassSink(func(ctx context.Context, userID, sourceType, sourceID string, points int, at time.Time) error {
+		_, err := passService.RecordEventPoints(ctx, userID, sourceType, sourceID, points, at)
+		return err
+	})
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		applied, err := passService.InitialBackfill(ctx, time.Now())
+		if err != nil {
+			log.Printf("[pass] initial backfill failed: %v", err)
+		} else if applied > 0 {
+			log.Printf("[pass] initial backfill applied %d awards", applied)
+		}
+	}()
 	if err := activity.MaintainPartitions(context.Background(), db, 6); err != nil {
 		log.Printf("[activity] partition maintenance failed: %v", err)
 	}
@@ -318,6 +344,8 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	friendsHandler.SetAchievementEngine(achEngine)
 	// Quest surface (progress, idempotent claims, chest inventory).
 	questsHandler := handlers.NewQuestsHandler(db, achEngine)
+	// Activity Pass surface (season, own progress, claims, leaderboard).
+	passHandler := handlers.NewPassHandler(db, passService, achEngine)
 	emojiPacksHandler := handlers.NewEmojiPacksHandler(db)
 	var storageHandler *storageHandlers.StorageHandler
 	storageClient, err := stor.NewStorageClient()
@@ -733,8 +761,15 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			// settles yesterday, so reads write).
 			protected.GET("/quests/daily", questsHandler.GetDaily)
 			protected.POST("/quests/daily/claim", questsHandler.ClaimDaily)
-			protected.POST("/quests/daily/restore", questsHandler.RestoreDailyStreak)
-			protected.POST("/quests/daily/chests/:id/open", questsHandler.OpenDailyChest)
+
+			// Activity Pass: free seasonal progression fed by the activity
+			// ledger and daily quests; drops + chests rewards.
+			protected.GET("/pass/season", passHandler.GetSeason)
+			protected.GET("/pass/me", passHandler.GetMe)
+			protected.POST("/pass/claim", passHandler.Claim)
+			protected.GET("/pass/leaderboard", passHandler.GetLeaderboard)
+			protected.GET("/pass/attention", passHandler.GetAttention)
+			protected.POST("/pass/chests/:id/open", passHandler.OpenChest)
 
 			// Custom sidebar tabs (synced across devices).
 			protected.GET("/sidebar_tabs", sidebarTabsHandler.GetTabs)

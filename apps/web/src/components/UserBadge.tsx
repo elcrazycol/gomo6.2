@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { ProfileHoverCard } from "./ProfileHoverCard";
 import { parseCssToStyle } from "@/utils/profileCustomization";
 import { useProfileCustomization } from "@/hooks/useProfileCustomization";
-import { UserInlineBadges } from "./UserInlineBadges";
+import { UserInlineBadges, UserLevelBadge } from "./UserInlineBadges";
 
 import { profileUrl } from "@/utils/entityUrl";
 
@@ -59,6 +59,7 @@ export const UserBadge = ({
 
   const usernameContent = (
     <span className="inline-flex max-w-full min-w-0 items-center gap-1 overflow-hidden">
+      <UserLevelBadge userId={userId} nicknameStyle={usernameStyle} />
       <span className={usernameClassName} style={usernameStyle}>
         {displayName?.trim() || username}
       </span>

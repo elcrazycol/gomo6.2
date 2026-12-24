@@ -277,10 +277,10 @@ func (e *Engine) OpenChest(ctx context.Context, userID, chestID string) (*ChestR
 	return e.openChest(ctx, "quest_chests", "quest_reward", "quest", "Quest chest", userID, chestID)
 }
 
-// OpenDailyChest plays a full gamification session for one of the user's
-// unopened daily chests and credits the rolled drops.
-func (e *Engine) OpenDailyChest(ctx context.Context, userID, chestID string) (*ChestResult, error) {
-	return e.openChest(ctx, "daily_chests", "daily_reward", "daily", "Daily chest", userID, chestID)
+// OpenPassChest plays a full gamification session for one of the user's
+// unopened Activity Pass chests and credits the rolled drops.
+func (e *Engine) OpenPassChest(ctx context.Context, userID, chestID string) (*ChestResult, error) {
+	return e.openChest(ctx, "pass_chests", "pass_chest_reward", "pass_chest", "Pass chest", userID, chestID)
 }
 
 // openChestLedgerQuery carries 6 placeholders for 6 ledger columns —

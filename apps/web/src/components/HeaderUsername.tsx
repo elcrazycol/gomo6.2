@@ -1,7 +1,7 @@
 import { useEffect, useState, memo } from "react";
 import { useNavigate } from "react-router-dom";
 import { parseCssToStyle } from "@/utils/profileCustomization";
-import { UserInlineBadges } from "./UserInlineBadges";
+import { UserInlineBadges, UserLevelBadge } from "./UserInlineBadges";
 import { useProfileCache } from "@/contexts/ProfileCacheContext";
 import { profileUrl } from "@/utils/entityUrl";
 import { warmRouteIntent } from "@/lib/routeChunks";
@@ -59,6 +59,7 @@ export const HeaderUsername = memo(({ userId, className = "" }: HeaderUsernamePr
       }}
       style={{ userSelect: 'none' }}
     >
+      <UserLevelBadge userId={userId} nicknameStyle={usernameStyle} />
       <span className={`${usernameClassName} inline-block hover:text-foreground`} style={usernameStyle}>
         {profileData.display_name?.trim() || profileData.username || 'Профиль'}
       </span>

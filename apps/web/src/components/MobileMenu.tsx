@@ -23,6 +23,7 @@ import {
   UsersRound,
   Hash,
   ScrollText,
+  Ticket,
 } from "lucide-react";
 import { toast } from "sonner";
 import { HeaderUsername } from "@/components/HeaderUsername";
@@ -35,6 +36,7 @@ import { formatGemsLabel } from "@/utils/formatGemsLabel";
 import { MrRandom } from "@/components/MrRandom";
 import { useMessengerStore } from "@/stores/messengerStore";
 import { useUnclaimedCount } from "@/hooks/useUnclaimedRewards";
+import { usePassAttention } from "@/hooks/usePassAttention";
 import { cn } from "@/lib/utils";
 import type { NavigationStyle } from "@/lib/navigationStyle";
 
@@ -83,6 +85,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
 
   const unreadCount = useMessengerStore(unreadCountSelector);
   const unclaimedCount = useUnclaimedCount(user?.id);
+  const passAttention = usePassAttention(user?.id);
   const scrollIdleTimerRef = useRef<number | null>(null);
 
   // Compare against the same URL the link below builds, so a numeric profile
@@ -550,6 +553,13 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
           active: location.pathname.startsWith("/achievements"),
           to: `/achievements/${user.id}`,
           badge: unclaimedCount,
+        }, {
+          key: "pass",
+          label: t('nav.pass'),
+          icon: Ticket,
+          active: location.pathname.startsWith("/pass"),
+          to: "/pass",
+          badge: passAttention.total,
         }]
       : []),
   ] as const;
@@ -768,6 +778,28 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                 {user && (
                   <button
                     type="button"
+                    aria-current={location.pathname.startsWith("/pass") ? "page" : undefined}
+                    onClick={() => go("/pass")}
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-sm transition-colors ${
+                      location.pathname.startsWith("/pass") ? ROW_ACTIVE : ROW_IDLE
+                    }`}
+                  >
+                    <Ticket className="h-4 w-4 shrink-0 text-muted-foreground/40" />
+                    <span className="min-w-0 flex-1 truncate text-left">{t('nav.pass')}</span>
+                    {passAttention.total > 0 && (
+                      <span
+                        aria-label={`${passAttention.total} к получению`}
+                        className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-primary/15 px-1.5 text-[11px] font-medium tabular-nums leading-none text-primary"
+                      >
+                        {passAttention.total > 99 ? "99+" : passAttention.total}
+                      </span>
+                    )}
+                  </button>
+                )}
+
+                {user && (
+                  <button
+                    type="button"
                     aria-current={location.pathname.startsWith("/achievements") ? "page" : undefined}
                     onClick={() => go(`/achievements/${user.id}`)}
                     className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-sm transition-colors ${
@@ -948,6 +980,15 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
         // Logged in: mobile-only (desktop shows the username in the header).
         // Guest: shown at every size — this menu holds the only login entry.
         className={user ? "lg:hidden" : ""}
+        badge={
+          user && passAttention.total > 0 ? (
+            <span
+              aria-hidden="true"
+              data-testid="pass-attention-dot"
+              className="absolute right-0.5 top-0.5 z-20 h-2 w-2 rounded-full bg-primary ring-2 ring-background"
+            />
+          ) : undefined
+        }
         onClick={openMenu}
       >
         <Menu className="h-5 w-5" />
