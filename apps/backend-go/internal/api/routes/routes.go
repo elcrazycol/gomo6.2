@@ -952,6 +952,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 				messengerWrite.POST("/messenger/conversations/:id/read", messengerHandler.MarkRead)
 				messengerWrite.POST("/messenger/conversations/:id/delivered", messengerHandler.MarkDelivered)
 				messengerWrite.POST("/messenger/conversations/:id/pin", messengerHandler.TogglePin)
+				messengerWrite.POST("/messenger/conversations/:id/bot-callback", messengerHandler.SendBotCallback)
 				messengerWrite.PUT("/messenger/conversations/:id/mute", messengerHandler.SetMuted)
 				messengerWrite.DELETE("/messenger/conversations/:id/leave", messengerHandler.LeaveConversation)
 				messengerWrite.POST("/messenger/conversations/:id/encryption", messengerHandler.UpdateEncryptionMode)

@@ -202,3 +202,39 @@ func TestBuildMessageObjectCommandEntity(t *testing.T) {
 		t.Fatalf("plain message must have no entities: %#v", plain)
 	}
 }
+
+func TestValidateReplyMarkup(t *testing.T) {
+	validInline := `{"inline_keyboard":[[{"text":"Ping","callback_data":"ping"},{"text":"Site","url":"https://example.com"}]]}`
+	out, err := ValidateReplyMarkup([]byte(validInline))
+	if err != nil {
+		t.Fatalf("valid inline: %v", err)
+	}
+	if len(out) == 0 {
+		t.Fatal("expected normalized markup")
+	}
+	if _, err := ValidateReplyMarkup([]byte(`{"inline_keyboard":[[{"text":"bad","callback_data":"x","url":"https://e.com"}]]}`)); err == nil {
+		t.Fatal("expected both callback_data+url rejection")
+	}
+	if _, err := ValidateReplyMarkup([]byte(`{"inline_keyboard":[[{"text":"x","callback_data":"12345678901234567890123456789012345678901234567890123456789012345"}]]}`)); err == nil {
+		t.Fatal("expected callback_data length rejection")
+	}
+	if _, err := ValidateReplyMarkup([]byte(`{"inline_keyboard":[[{"text":"x","url":"javascript:alert(1)"}]]}`)); err == nil {
+		t.Fatal("expected unsafe url rejection")
+	}
+	if _, err := ValidateReplyMarkup([]byte(`{"reply_keyboard":[[{"text":"Да"},{"text":"Нет"}]],"resize_keyboard":true}`)); err != nil {
+		t.Fatalf("valid reply keyboard: %v", err)
+	}
+	if out, err := ValidateReplyMarkup([]byte(`{"remove_keyboard":true}`)); err != nil || string(out) != `{"remove_keyboard":true}` {
+		t.Fatalf("remove keyboard: %q %v", out, err)
+	}
+}
+
+func TestBuildMessageObjectIncludesReplyMarkup(t *testing.T) {
+	markup := []byte(`{"inline_keyboard":[[{"text":"Ping","callback_data":"ping"}]]}`)
+	msg := BuildMessageObject(MessageObjectInput{
+		ID: "m1", ConversationID: "c1", SenderID: "b1", SenderUsername: "bot", Text: "hi", IsBotSender: true, ReplyMarkup: markup,
+	})
+	if _, ok := msg["reply_markup"]; !ok {
+		t.Fatalf("reply_markup missing: %#v", msg)
+	}
+}

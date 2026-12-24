@@ -62,7 +62,8 @@ const (
 	// unblocks change avatars, previews and presence in one sweep. Routed to
 	// the user's own notifications_<id> room (always subscribed while signed
 	// in), never broadcast — the event carries no content.
-	MessageTypeMessengerRefresh = "messenger_refresh"
+	MessageTypeMessengerRefresh  = "messenger_refresh"
+	MessageTypeBotCallbackAnswer = "bot_callback_answer"
 
 	// GomoSub text-channel (chat) events — separate from the E2E messenger
 	// pipeline: this content is plaintext and moderatable by design.
@@ -595,6 +596,12 @@ func (h *Hub) dispatchRealtimeBroadcast(eventType string, payload interface{}, m
 		// Personal, content-free "refetch your conversations" hint.
 		if userID := extractRoomID(payload, "user_id"); userID != "" {
 			h.BroadcastToRoom(fmt.Sprintf("notifications_%s", userID), messageBytes)
+		}
+
+	case MessageTypeBotCallbackAnswer:
+		// answerCallbackQuery toast/alert goes to the user who tapped the button.
+		if userID := extractRoomID(payload, "user_id"); userID != "" {
+			h.BroadcastToRoom(fmt.Sprintf("messenger_user_%s", userID), messageBytes)
 		}
 
 	case MessageTypeNewReport, MessageTypeNewAppeal:

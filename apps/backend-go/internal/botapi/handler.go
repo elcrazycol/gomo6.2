@@ -22,7 +22,7 @@ import (
 // MessengerBridge is the subset of messenger domain actions the Bot API uses.
 // Implemented by *messenger.MessengerHandler.
 type MessengerBridge interface {
-	BotSendMessage(ctx context.Context, botUserID, botUsername, conversationID, content string, replyTo *string, clientID string) (*messenger.MessageResponse, error)
+	BotSendMessage(ctx context.Context, botUserID, botUsername, conversationID, content string, replyTo *string, clientID string, replyMarkup json.RawMessage) (*messenger.MessageResponse, error)
 	BotEditMessage(ctx context.Context, botUserID, botUsername, conversationID, messageID, content string) error
 	BotDeleteMessage(ctx context.Context, botUserID, botUsername, conversationID, messageID string) error
 	BotSendChatAction(ctx context.Context, botUserID, botUsername, conversationID, action string) error
@@ -202,6 +202,18 @@ func stringSliceParam(p map[string]any, key string) []string {
 	}
 }
 
+func rawJSONParam(p map[string]any, key string) json.RawMessage {
+	v, ok := p[key]
+	if !ok || v == nil {
+		return nil
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil
+	}
+	return raw
+}
+
 func commandsParam(p map[string]any) []bots.BotCommand {
 	raw, ok := p["commands"]
 	if !ok || raw == nil {
@@ -338,7 +350,12 @@ func (h *Handler) Handle(c *gin.Context) {
 			replyTo = &reply
 		}
 		clientID := strParam(params, "client_id")
-		msg, err := h.messenger.BotSendMessage(ctx, bc.UserID, bc.Username, chatID, text, replyTo, clientID)
+		replyMarkup, err := bots.ValidateReplyMarkup(rawJSONParam(params, "reply_markup"))
+		if err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		msg, err := h.messenger.BotSendMessage(ctx, bc.UserID, bc.Username, chatID, text, replyTo, clientID, replyMarkup)
 		if err != nil {
 			writeBridgeError(c, err)
 			return
@@ -416,6 +433,20 @@ func (h *Handler) Handle(c *gin.Context) {
 		}
 		writeOK(c, true)
 
+	case "answerCallbackQuery":
+		callbackID := strParam(params, "callback_query_id")
+		if callbackID == "" {
+			writeError(c, http.StatusBadRequest, "callback_query_id is required")
+			return
+		}
+		text := strParam(params, "text")
+		showAlert := boolParam(params, "show_alert")
+		if err := h.bots.AnswerCallbackQuery(ctx, bc.ID, callbackID, text, showAlert); err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeOK(c, true)
+
 	case "getChat":
 		chatID := strParam(params, "chat_id")
 		if chatID == "" {
@@ -462,5 +493,6 @@ func messageResult(msg *messenger.MessageResponse, bc botCtx) map[string]any {
 		SentAt:         sentAt,
 		ReplyTo:        msg.ParentMessageID,
 		IsBotSender:    true,
+		ReplyMarkup:    bots.ReplyMarkupFromPayload(msg.Payload),
 	})
 }

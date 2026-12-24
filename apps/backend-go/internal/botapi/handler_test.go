@@ -25,7 +25,7 @@ type fakeBridge struct {
 	chat        *messenger.BotChatInfo
 }
 
-func (f *fakeBridge) BotSendMessage(_ context.Context, _, _, conversationID, content string, replyTo *string, clientID string) (*messenger.MessageResponse, error) {
+func (f *fakeBridge) BotSendMessage(_ context.Context, _, _, conversationID, content string, replyTo *string, clientID string, _ json.RawMessage) (*messenger.MessageResponse, error) {
 	f.sentChat = conversationID
 	f.sentContent = content
 	f.sentReplyTo = replyTo
@@ -235,5 +235,18 @@ func TestSetAndGetMyCommands(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSendMessageRejectsInvalidReplyMarkup(t *testing.T) {
+	h := NewHandler(nil, &fakeBridge{})
+	c, w := newTestContext("sendMessage", map[string]any{
+		"chat_id":      "conv-1",
+		"text":         "hi",
+		"reply_markup": map[string]any{"inline_keyboard": []any{map[string]any{"text": "x", "url": "javascript:1"}}},
+	})
+	h.Handle(c)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
 }

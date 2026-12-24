@@ -60,6 +60,7 @@ func (h *MessengerHandler) enqueueBotMessage(conversationID string, claims *auth
 		Content:        cleanContent,
 		SentAt:         sentAt,
 		ReplyTo:        msg.ParentMessageID,
+		Payload:        msg.Payload,
 	}
 	publishPool.Go(func() {
 		if err := h.botUpdates.EnqueueMessageEvent(context.Background(), ev); err != nil {
@@ -155,6 +156,7 @@ func (h *MessengerHandler) invokeBotHandler(
 	c.Request = req
 	c.Params = params
 	c.Set("claims", &auth.Claims{UserID: userID, Username: username})
+	c.Set("is_bot", true)
 	handler(c)
 
 	var resp models.APIResponse
@@ -190,7 +192,7 @@ func decodeMessageResponse(resp *models.APIResponse) (*MessageResponse, error) {
 }
 
 // BotSendMessage sends a text message from the bot into an existing 1:1 chat.
-func (h *MessengerHandler) BotSendMessage(ctx context.Context, botUserID, botUsername, conversationID, content string, replyTo *string, clientID string) (*MessageResponse, error) {
+func (h *MessengerHandler) BotSendMessage(ctx context.Context, botUserID, botUsername, conversationID, content string, replyTo *string, clientID string, replyMarkup json.RawMessage) (*MessageResponse, error) {
 	if !isUUID(conversationID) {
 		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "invalid chat_id"}
 	}
@@ -205,6 +207,13 @@ func (h *MessengerHandler) BotSendMessage(ctx context.Context, botUserID, botUse
 		Content:         content,
 		ClientID:        clientID,
 		ParentMessageID: replyTo,
+	}
+	if len(replyMarkup) > 0 {
+		payload, err := json.Marshal(map[string]json.RawMessage{"reply_markup": replyMarkup})
+		if err != nil {
+			return nil, err
+		}
+		body.Payload = payload
 	}
 	resp, _, err := h.invokeBotHandler(ctx, h.SendMessage, http.MethodPost,
 		"/api/v1/messenger/conversations/"+conversationID+"/messages",

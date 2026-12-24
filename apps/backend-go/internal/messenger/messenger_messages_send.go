@@ -83,6 +83,15 @@ func (h *MessengerHandler) SendMessage(c *gin.Context) {
 		return
 	}
 
+	if len(req.Payload) > 0 && !c.GetBool("is_bot") {
+		var probe map[string]json.RawMessage
+		if json.Unmarshal(req.Payload, &probe) == nil {
+			if _, has := probe["reply_markup"]; has {
+				c.JSON(http.StatusBadRequest, models.ErrorResponse("reply_markup is only allowed for bots"))
+				return
+			}
+		}
+	}
 	cleanContent := strings.TrimSpace(req.Content)
 	if cleanContent == "" && len(req.Attachments) == 0 && len(req.Payload) == 0 {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse("Content or attachments required"))

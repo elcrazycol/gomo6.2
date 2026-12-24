@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/gomo6/backend/internal/websocket"
+	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -30,10 +31,10 @@ const (
 
 // DefaultAllowedUpdates is the Phase 1 update set. An empty allowed_updates
 // stored for a bot means "all supported types".
-var DefaultAllowedUpdates = []string{"message", "edited_message", "message_deleted", "my_chat_member"}
+var DefaultAllowedUpdates = []string{"message", "edited_message", "message_deleted", "my_chat_member", "callback_query"}
 
 var supportedUpdateTypes = map[string]bool{
-	"message": true, "edited_message": true, "message_deleted": true, "my_chat_member": true,
+	"message": true, "edited_message": true, "message_deleted": true, "my_chat_member": true, "callback_query": true,
 }
 
 // Bot is the subset of a bot row the Bot API and update router need.
@@ -111,6 +112,7 @@ type MessageEvent struct {
 	SentAt         time.Time
 	ReplyTo        *string
 	EditedAt       *string
+	Payload        json.RawMessage
 }
 
 // MessageObjectInput builds a Bot API Message object for a 1:1 chat.
@@ -124,6 +126,7 @@ type MessageObjectInput struct {
 	ReplyTo        *string
 	EditedAt       *string
 	IsBotSender    bool
+	ReplyMarkup    json.RawMessage
 }
 
 // BuildMessageObject returns the clean Bot API message shape used in updates
@@ -165,6 +168,9 @@ func BuildMessageObject(in MessageObjectInput) map[string]any {
 	}
 	if in.EditedAt != nil && *in.EditedAt != "" {
 		msg["edited_at"] = *in.EditedAt
+	}
+	if len(in.ReplyMarkup) > 0 && string(in.ReplyMarkup) != "null" {
+		msg["reply_markup"] = in.ReplyMarkup
 	}
 	return msg
 }
@@ -250,6 +256,7 @@ func (s *Service) EnqueueMessageEvent(ctx context.Context, ev MessageEvent) erro
 				Text:           ev.Content,
 				SentAt:         ev.SentAt,
 				ReplyTo:        ev.ReplyTo,
+				ReplyMarkup:    ReplyMarkupFromPayload(ev.Payload),
 			}),
 		}
 	case "edited_message":
@@ -263,6 +270,7 @@ func (s *Service) EnqueueMessageEvent(ctx context.Context, ev MessageEvent) erro
 				SentAt:         ev.SentAt,
 				ReplyTo:        ev.ReplyTo,
 				EditedAt:       ev.EditedAt,
+				ReplyMarkup:    ReplyMarkupFromPayload(ev.Payload),
 			}),
 		}
 	case "message_deleted":
@@ -368,6 +376,242 @@ func (s *Service) fetchUpdates(ctx context.Context, botID string, limit int) ([]
 		updates = append(updates, body)
 	}
 	return updates, rows.Err()
+}
+
+// ReplyMarkupFromPayload extracts the bot keyboard stored in a message payload.
+func ReplyMarkupFromPayload(payload json.RawMessage) json.RawMessage {
+	if len(payload) == 0 {
+		return nil
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &obj); err != nil {
+		return nil
+	}
+	raw, ok := obj["reply_markup"]
+	if !ok || len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	return raw
+}
+
+type inlineButton struct {
+	Text         string `json:"text"`
+	CallbackData string `json:"callback_data,omitempty"`
+	URL          string `json:"url,omitempty"`
+}
+
+type inlineKeyboard struct {
+	InlineKeyboard [][]inlineButton `json:"inline_keyboard"`
+}
+
+type replyButton struct {
+	Text string `json:"text"`
+}
+
+type replyKeyboard struct {
+	ReplyKeyboard   [][]replyButton `json:"reply_keyboard"`
+	ResizeKeyboard  bool            `json:"resize_keyboard,omitempty"`
+	OneTimeKeyboard bool            `json:"one_time_keyboard,omitempty"`
+	RemoveKeyboard  bool            `json:"remove_keyboard,omitempty"`
+}
+
+// ValidateReplyMarkup checks and normalizes the Bot API reply_markup subset:
+// inline keyboards (callback_data/url buttons) and reply keyboards (text
+// buttons). Unknown fields are dropped; malformed or oversized markup errors.
+func ValidateReplyMarkup(raw json.RawMessage) (json.RawMessage, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	var probe map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		return nil, errors.New("invalid reply_markup")
+	}
+	_, hasInline := probe["inline_keyboard"]
+	_, hasReply := probe["reply_keyboard"]
+	if hasInline && hasReply {
+		return nil, errors.New("reply_markup cannot contain both inline_keyboard and reply_keyboard")
+	}
+	if hasInline {
+		var kb inlineKeyboard
+		if err := json.Unmarshal(raw, &kb); err != nil {
+			return nil, errors.New("invalid inline_keyboard")
+		}
+		if len(kb.InlineKeyboard) == 0 || len(kb.InlineKeyboard) > 10 {
+			return nil, errors.New("inline_keyboard must have 1..10 rows")
+		}
+		total := 0
+		for _, row := range kb.InlineKeyboard {
+			if len(row) == 0 || len(row) > 8 {
+				return nil, errors.New("inline_keyboard row must have 1..8 buttons")
+			}
+			for i := range row {
+				btn := &row[i]
+				btn.Text = strings.TrimSpace(btn.Text)
+				if btn.Text == "" || len([]rune(btn.Text)) > 64 {
+					return nil, errors.New("button text must be 1..64 characters")
+				}
+				if (btn.CallbackData == "") == (btn.URL == "") {
+					return nil, errors.New("button must have exactly one of callback_data or url")
+				}
+				if len(btn.CallbackData) > 64 {
+					return nil, errors.New("callback_data must be at most 64 bytes")
+				}
+				if btn.URL != "" {
+					lower := strings.ToLower(btn.URL)
+					if !strings.HasPrefix(lower, "https://") && !strings.HasPrefix(lower, "http://") {
+						return nil, errors.New("button url must be http(s)")
+					}
+				}
+				total++
+			}
+		}
+		if total > 100 {
+			return nil, errors.New("inline_keyboard must have at most 100 buttons")
+		}
+		out, _ := json.Marshal(kb)
+		return out, nil
+	}
+	if hasReply || probe["remove_keyboard"] != nil || probe["resize_keyboard"] != nil || probe["one_time_keyboard"] != nil {
+		var kb replyKeyboard
+		if err := json.Unmarshal(raw, &kb); err != nil {
+			return nil, errors.New("invalid reply_keyboard")
+		}
+		if kb.RemoveKeyboard {
+			return json.RawMessage(`{"remove_keyboard":true}`), nil
+		}
+		if len(kb.ReplyKeyboard) == 0 || len(kb.ReplyKeyboard) > 10 {
+			return nil, errors.New("reply_keyboard must have 1..10 rows")
+		}
+		total := 0
+		for _, row := range kb.ReplyKeyboard {
+			if len(row) == 0 || len(row) > 8 {
+				return nil, errors.New("reply_keyboard row must have 1..8 buttons")
+			}
+			for i := range row {
+				row[i].Text = strings.TrimSpace(row[i].Text)
+				if row[i].Text == "" || len([]rune(row[i].Text)) > 64 {
+					return nil, errors.New("reply button text must be 1..64 characters")
+				}
+				total++
+			}
+		}
+		if total > 100 {
+			return nil, errors.New("reply_keyboard must have at most 100 buttons")
+		}
+		out, _ := json.Marshal(kb)
+		return out, nil
+	}
+	return nil, errors.New("reply_markup must contain inline_keyboard or reply_keyboard")
+}
+
+// CallbackEvent describes a user tap on an inline-keyboard button.
+type CallbackEvent struct {
+	ConversationID string
+	SenderUserID   string
+	SenderUsername string
+	MessageID      string
+	MessageContent string
+	MessageSentAt  time.Time
+	Data           string
+}
+
+// EnqueueCallbackQuery records the pending callback and appends a
+// callback_query update for the bot. Returns the callback_query_id.
+func (s *Service) EnqueueCallbackQuery(ctx context.Context, ev CallbackEvent) (string, error) {
+	var botID, botUserID, botUsername, webhookURL, webhookSecret string
+	var allowedRaw []byte
+	err := s.db.QueryRowContext(ctx, `
+		SELECT b.id, b.user_id, b.username, COALESCE(b.webhook_url, ''), COALESCE(b.webhook_secret, ''), COALESCE(b.allowed_updates, '[]'::jsonb)
+		FROM chat_members cm
+		JOIN bots b ON b.user_id = cm.user_id
+		JOIN chat_conversations c ON c.id = cm.conversation_id
+		WHERE cm.conversation_id = $1
+		  AND cm.user_id <> $2
+		  AND b.is_active = true
+		  AND COALESCE(c.is_group, false) = false
+		  AND COALESCE(c.is_notes, false) = false
+		  AND COALESCE(c.is_service, false) = false
+		LIMIT 1
+	`, ev.ConversationID, ev.SenderUserID).Scan(&botID, &botUserID, &botUsername, &webhookURL, &webhookSecret, &allowedRaw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", errors.New("bot not found in this chat")
+	}
+	if err != nil {
+		return "", err
+	}
+	allowed := parseAllowedUpdates(allowedRaw)
+	if !allowsUpdate(allowed, "callback_query") {
+		return "", errors.New("bot does not accept callback_query updates")
+	}
+	callbackID := uuid.NewString()
+	if _, err := s.db.ExecContext(ctx, `
+		INSERT INTO bot_callbacks (id, bot_id, user_id, conversation_id, message_id)
+		VALUES ($1, $2, $3, $4, $5)
+	`, callbackID, botID, ev.SenderUserID, ev.ConversationID, ev.MessageID); err != nil {
+		return "", err
+	}
+	payload := map[string]any{
+		"callback_query": map[string]any{
+			"id":   callbackID,
+			"from": map[string]any{"id": ev.SenderUserID, "is_bot": false, "username": ev.SenderUsername, "first_name": ev.SenderUsername},
+			"message": BuildMessageObject(MessageObjectInput{
+				ID: ev.MessageID, ConversationID: ev.ConversationID, SenderID: botUserID,
+				SenderUsername: botUsername, Text: ev.MessageContent, SentAt: ev.MessageSentAt, IsBotSender: true,
+			}),
+			"chat_instance": ev.ConversationID,
+			"data":          ev.Data,
+		},
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return "", err
+	}
+	var updateID int64
+	if err := s.db.QueryRowContext(ctx, `
+		INSERT INTO bot_updates (bot_id, update_type, payload, expires_at)
+		VALUES ($1, 'callback_query', $2::jsonb, NOW() + ($3 * INTERVAL '1 second'))
+		RETURNING id
+	`, botID, string(body), int64(UpdateRetention.Seconds())).Scan(&updateID); err != nil {
+		return "", err
+	}
+	update := map[string]any{"update_id": updateID}
+	for k, v := range payload {
+		update[k] = v
+	}
+	if webhookURL != "" {
+		go s.deliverWebhook(context.Background(), botID, botUserID, botUsername, webhookURL, webhookSecret, update)
+	}
+	return callbackID, nil
+}
+
+// AnswerCallbackQuery resolves a pending callback and publishes the toast/alert
+// to the user's personal messenger stream.
+func (s *Service) AnswerCallbackQuery(ctx context.Context, botID, callbackID, text string, showAlert bool) error {
+	if callbackID == "" {
+		return errors.New("callback_query_id is required")
+	}
+	var userID string
+	err := s.db.QueryRowContext(ctx, `
+		DELETE FROM bot_callbacks WHERE id = $1 AND bot_id = $2 RETURNING user_id::text
+	`, callbackID, botID).Scan(&userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errors.New("callback query not found or already answered")
+	}
+	if err != nil {
+		return err
+	}
+	if s.hub != nil {
+		_ = s.hub.PublishToRedis(websocket.RedisChannelChat, websocket.RealtimeEvent{
+			Type: websocket.MessageTypeBotCallbackAnswer,
+			Payload: map[string]interface{}{
+				"user_id":           userID,
+				"callback_query_id": callbackID,
+				"text":              text,
+				"show_alert":        showAlert,
+			},
+		})
+	}
+	return nil
 }
 
 // SetMyCommands validates and stores the bot's command menu.
