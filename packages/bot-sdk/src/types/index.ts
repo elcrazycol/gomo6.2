@@ -79,7 +79,7 @@ export interface Profile {
   is_anonymous: boolean;
   thread_count: number;
   post_count: number;
-  garma: number;
+  aura: number;
   drops: number;
   created_at: string;
   is_online?: boolean;

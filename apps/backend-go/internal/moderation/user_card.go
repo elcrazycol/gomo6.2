@@ -35,7 +35,7 @@ type cardUser struct {
 	CreatedAt     *time.Time `json:"created_at"`
 	IsOnline      bool       `json:"is_online"`
 	IsAnonymous   bool       `json:"is_anonymous"`
-	Garma         int64      `json:"garma"`
+	Aura          float64    `json:"aura"`
 	Posts         int64      `json:"posts"`
 	Threads       int64      `json:"threads"`
 	WallPosts     int64      `json:"wall_posts"`
@@ -137,12 +137,12 @@ func (h *Handler) loadCardUser(ctx context.Context, userID string) (*cardUser, e
 	err := h.db.QueryRowContext(ctx, `
 		SELECT id::text, username, COALESCE(display_name, ''), avatar_url, created_at,
 		       COALESCE(is_online, false), COALESCE(is_anonymous, false),
-		       COALESCE(garma, 0), COALESCE(post_count, 0), COALESCE(thread_count, 0),
+		       COALESCE(aura, 0)::float8, COALESCE(post_count, 0), COALESCE(thread_count, 0),
 		       COALESCE(wall_post_count, 0), COALESCE(comment_count, 0),
 		       COALESCE(likes_received_count, 0)
 		FROM users WHERE id = $1`, userID).
 		Scan(&u.ID, &u.Username, &u.DisplayName, &avatarURL, &u.CreatedAt,
-			&u.IsOnline, &u.IsAnonymous, &u.Garma, &u.Posts, &u.Threads,
+			&u.IsOnline, &u.IsAnonymous, &u.Aura, &u.Posts, &u.Threads,
 			&u.WallPosts, &u.Comments, &u.LikesReceived)
 	if err != nil {
 		return nil, err
@@ -159,7 +159,10 @@ func (h *Handler) loadCardUser(ctx context.Context, userID string) (*cardUser, e
 			var role string
 			if rows.Scan(&role) == nil {
 				u.Roles = append(u.Roles, role)
-				if role == authz.RoleModerator || role == authz.RoleAdmin {
+				// Any staff role (helper, moderator, curator, admin) is
+				// protected from moderation sanctions, so the card marks all
+				// of them as staff — not only moderators/admins.
+				if authz.IsStaffRole(role) {
 					u.IsStaff = true
 				}
 			}
@@ -526,8 +529,8 @@ func (h *Handler) ApplySanction(c *gin.Context) {
 
 	ctx := c.Request.Context()
 
-	// The target must exist and must not be staff — moderators cannot be
-	// sanctioned by other moderators.
+	// The target must exist and must not be staff — no moderator may sanction
+	// a helper, moderator, curator or admin.
 	var exists bool
 	if err := h.db.QueryRowContext(ctx,
 		`SELECT EXISTS(SELECT 1 FROM users WHERE id = $1)`, userID).Scan(&exists); err != nil {
@@ -538,8 +541,15 @@ func (h *Handler) ApplySanction(c *gin.Context) {
 		c.JSON(http.StatusNotFound, models.ErrorResponse("User not found"))
 		return
 	}
-	if isStaff, err := authz.IsModerator(ctx, h.db, userID); err == nil && isStaff {
-		c.JSON(http.StatusForbidden, models.ErrorResponse("Cannot sanction a moderator"))
+	if isStaff, err := authz.IsStaff(ctx, h.db, userID); err != nil {
+		httpx.ServerError(c, "check staff role", err)
+		return
+	} else if isStaff {
+		c.JSON(http.StatusForbidden, gin.H{
+			"success": false,
+			"error":   "Нельзя применить санкцию к сотруднику платформы",
+			"code":    "staff_protected",
+		})
 		return
 	}
 

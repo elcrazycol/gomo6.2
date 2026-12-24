@@ -628,6 +628,9 @@ func TestDeletePost_ModeratorAllowed(t *testing.T) {
 		WithArgs("p1").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
+	mock.ExpectExec(`INSERT INTO moderation_actions`).
+		WithArgs("u2", "post", "p1").
+		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`UPDATE threads SET post_count.*WHERE id = \$1`).
 		WithArgs("t1").
 		WillReturnResult(sqlmock.NewResult(0, 1))

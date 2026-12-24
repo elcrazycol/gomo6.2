@@ -481,6 +481,9 @@ func TestDeleteThread_ModeratorAllowed(t *testing.T) {
 	mock.ExpectExec(`DELETE FROM threads WHERE id = \$1`).
 		WithArgs("t1").
 		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec(`INSERT INTO moderation_actions`).
+		WithArgs("u2", "thread", "t1").
+		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	handler.DeleteThread(c)
 

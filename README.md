@@ -47,7 +47,7 @@ Every screenshot below is a real instance running the [demo dataset](scripts/see
 
 ![Switching themes on the appearance page](docs/assets/readme/themes.gif)
 
-**Profile** — wall with guest posts, stats (posts / likes / views / garma) and tabs for achievements, posts, gifts and friends.
+**Profile** — wall with guest posts, stats (posts / likes / views / aura) and tabs for achievements, posts, gifts and friends.
 
 ![Profile](docs/assets/readme/profile-dark.png)
 
@@ -68,11 +68,11 @@ Every screenshot below is a real instance running the [demo dataset](scripts/see
 | Area | What's there |
 |---|---|
 | **Feed & boards** | Personalized feed of threads and wall posts, boards and sections, threads, posts, comments, likes, reposts, emoji reactions, attachments (image / video / audio / file), built-in video player, photo editor |
-| **Profiles** | Wall with public and guest posts, profile studio (backgrounds, gradients, shadows, nickname CSS, badges), avatar history, garma (karma awarded for activity), profile stats, online presence, friends and subscriptions |
+| **Profiles** | Wall with public and guest posts, profile studio (backgrounds, gradients, shadows, nickname CSS, badges), avatar history, aura (activity + weighted votes, with a hidden TrustScore), profile stats, online presence, friends and subscriptions |
 | **Messenger** | 1:1 and group chats, notes to self encrypted in the browser, message encryption at rest on the server, editing and deleting, read receipts, presence, attachments, mobile-first UI |
 | **GomoSubs** | Discord-style communities: forum channels and real-time text chat in the same community, roles and permissions, invite codes |
 | **Search** | Meilisearch-backed search over users, boards, threads, posts and wall posts, with filters by type, author and date. If the engine is not configured or fails, the API degrades to the PostgreSQL full-text path |
-| **Achievements** | Achievement cards with levels, secret unlocks, rarity tiers (common → mythic) and rewards in garma |
+| **Achievements** | Achievement cards with levels, secret unlocks, rarity tiers (common → mythic) and profile awards |
 | **Emoji packs** | Custom emoji packs — any user can create one, upload emoji and share the pack |
 | **Gifts** | Collectible gifts with layered artwork |
 | **Privacy** | Private profiles, private and hidden walls, mutual-friends gates, per-content visibility; private content is never indexed into search |

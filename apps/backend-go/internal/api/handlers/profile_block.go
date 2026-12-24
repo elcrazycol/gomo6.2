@@ -18,7 +18,7 @@ const blockedLastSeenAge = 30 * 24 * time.Hour
 // Kept fields (the bare identity a client needs to render the row): id,
 // public_id, username, display_name, created_at, is_remote/is_anonymous/
 // is_service. Everything else — avatar, background, theme, bio, nickname
-// emoji, counters, garma, email, online state — is stripped. Presence becomes
+// emoji, counters, aura, email, online state — is stripped. Presence becomes
 // a last-seen older than a week so every surface renders «был(а) давно», the
 // same phrase used for accounts that have been gone for a long time.
 //
@@ -42,7 +42,7 @@ func hideBlockedProfile(p *models.User) {
 	p.Pronouns = nil
 	p.Email = nil
 	p.NicknameEmojiID = nil
-	p.Garma = nil
+	p.Aura = nil
 	p.Drops = nil
 	p.PostCount = nil
 	p.ThreadCount = nil

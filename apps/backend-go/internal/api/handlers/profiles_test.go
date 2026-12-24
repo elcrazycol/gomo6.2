@@ -94,7 +94,7 @@ func TestGetProfiles_Success_IDFilter(t *testing.T) {
 
 	rows := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
@@ -126,7 +126,7 @@ func TestGetProfiles_Success_IDInFilter(t *testing.T) {
 		WithArgs("u1", "u2", 50, 0).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "public_id", "username", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-			"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+			"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 			"is_online", "last_seen_at",
 			"created_at", "is_remote", "is_anonymous", "is_service",
 			"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
@@ -148,7 +148,7 @@ func TestGetProfiles_Success_UsernameFilter(t *testing.T) {
 
 	rows := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
@@ -196,7 +196,7 @@ func TestGetProfiles_BatchPrivacy_NoPerRowQueries(t *testing.T) {
 	const n = 40
 	rows := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
@@ -235,13 +235,11 @@ func TestGetProfile_Success(t *testing.T) {
 	c, w := newGETContext("/api/v1/profiles/u1", nil)
 	c.Params = []gin.Param{{Key: "id", Value: testProfileUUID1}}
 
-	// RecomputeUserProfileStats runs in a goroutine (async, errors ignored),
-	// but id=testProfileUUID1 is not a valid UUID, so it won't call RecomputeUserProfileStats.
 	// Only the SELECT query is expected.
 
 	row := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
@@ -362,7 +360,7 @@ func TestUpdateProfile_InvalidatesAuthorContentCache(t *testing.T) {
 	// GetProfile tail call.
 	selectRow := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
@@ -451,7 +449,7 @@ func TestUpdateProfile_NoAuthorContent_NothingToInvalidate(t *testing.T) {
 
 	selectRow := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
@@ -498,7 +496,7 @@ func TestGetProfile_EmailHiddenFromAnonymous(t *testing.T) {
 
 	row := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
@@ -539,7 +537,7 @@ func TestGetProfile_OtherUserSeesNoEmail(t *testing.T) {
 
 	row := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
@@ -577,7 +575,7 @@ func TestGetProfile_OwnerSeesEmail(t *testing.T) {
 
 	row := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
@@ -615,7 +613,7 @@ func TestGetProfile_ViewsReceivedCountReturned(t *testing.T) {
 
 	row := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
@@ -653,7 +651,7 @@ func TestGetProfile_ViewsReceivedCountStrippedForNonFriendOnPrivate(t *testing.T
 
 	row := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
@@ -696,7 +694,7 @@ func TestGetProfiles_EmailsHiddenFromAnonymous(t *testing.T) {
 
 	rows := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
@@ -747,7 +745,7 @@ func TestGetProfile_ReturnsSanitizedBackgroundURL(t *testing.T) {
 	// The row carries a valid storage key in background_url.
 	row := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
@@ -786,7 +784,7 @@ func TestGetProfile_StripsMaliciousBackgroundURL(t *testing.T) {
 	// A forged row with an absolute URL must never reach the client.
 	row := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
@@ -833,10 +831,9 @@ func TestUpdateProfile_Success_UpdateBio(t *testing.T) {
 		WithArgs("Updated bio!", testProfileUUID1).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	// GetProfile is called at the end — id testProfileUUID1 is not a UUID, so RecomputeUserProfileStats won't fire
 	selectRow := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
@@ -912,7 +909,7 @@ func TestUpdateProfile_Success_UpdateAvatar(t *testing.T) {
 
 	selectRow := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
@@ -975,7 +972,7 @@ func TestUpdateProfile_Success_SetNicknameEmoji(t *testing.T) {
 
 	selectRow := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
@@ -1022,7 +1019,7 @@ func TestUpdateProfile_Success_ClearNicknameEmoji(t *testing.T) {
 
 	selectRow := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
@@ -1092,7 +1089,7 @@ func TestGetProfile_ByPublicID(t *testing.T) {
 
 	row := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
@@ -1133,7 +1130,7 @@ func TestGetProfiles_PublicIDFilter(t *testing.T) {
 
 	rows := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
@@ -1191,7 +1188,7 @@ func TestGetProfiles_BlockedByTargetErasesProfile(t *testing.T) {
 
 	rows := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
@@ -1231,7 +1228,7 @@ func TestGetProfiles_BlockedByTargetErasesProfile(t *testing.T) {
 	if p["avatar_url"] != nil || p["background_url"] != nil || p["bio"] != nil || p["flair"] != nil {
 		t.Fatalf("visual fields must be stripped: %#v", p)
 	}
-	if p["garma"] != nil || p["thread_count"] != nil || p["post_count"] != nil {
+	if p["aura"] != nil || p["thread_count"] != nil || p["post_count"] != nil {
 		t.Fatalf("counters must be stripped: %#v", p)
 	}
 	if p["is_online"] != false {
@@ -1261,7 +1258,7 @@ func TestGetProfiles_BlockerStillSeesTarget(t *testing.T) {
 
 	rows := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
@@ -1356,7 +1353,7 @@ func TestUpdateProfile_Success_SetAndNormalizePronouns(t *testing.T) {
 
 	selectRow := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
@@ -1399,7 +1396,7 @@ func TestUpdateProfile_Success_SetAndNormalizeFlair(t *testing.T) {
 
 	selectRow := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",
@@ -1443,7 +1440,7 @@ func TestUpdateProfile_Success_ClearFlair(t *testing.T) {
 
 	selectRow := sqlmock.NewRows([]string{
 		"id", "public_id", "username", "display_name", "nickname_emoji_id", "email", "domain", "avatar_url", "avatar_animated", "bio", "bio_json", "bio_attachments", "flair",
-		"garma", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
+		"aura", "post_count", "thread_count", "wall_post_count", "comment_count", "likes_received_count", "likes_given_count", "views_received_count",
 		"is_online", "last_seen_at",
 		"created_at", "is_remote", "is_anonymous", "is_service",
 		"background_url", "background_variant", "theme_enabled", "theme_tokens", "pronouns",

@@ -204,15 +204,10 @@ func (h *RPCHandler) setContentVote(c *gin.Context, target voteTarget) {
 		return
 	}
 
-	// Side effects run after the commit so a failed write never notifies or
-	// dirties stats. Counter columns were already maintained atomically by the
-	// DB triggers.
+	// Side effects run after the commit so a failed write never notifies.
+	// Counters and aura are maintained atomically by DB triggers.
 	wasUpvote := prev == voteUp
 	isUpvote := value == voteUp
-	if wasUpvote != isUpvote {
-		h.recomputeStatsFn(h.db, authorID)
-		h.recomputeStatsFn(h.db, userID)
-	}
 	if !wasUpvote && isUpvote {
 		h.emitVoteEffects(target, contentID, authorID, wallOwnerID, userID, voteUp)
 	}
@@ -275,7 +270,7 @@ func (h *RPCHandler) canViewVoteTarget(target voteTarget, contentID, viewerID, w
 // emitVoteEffects delivers the author-facing side effects of a fresh vote:
 // an up/down notification (the vote direction rides in params.Downvote on the
 // legacy like/wall_post_like types) and, for upvotes only, the like-related
-// achievement events. Downvotes never feed the upvote-based garma ladders.
+// achievement events. Downvotes never feed the upvote-based achievement ladders.
 func (h *RPCHandler) emitVoteEffects(target voteTarget, contentID, authorID, wallOwnerID, actorID string, value int) {
 	if authorID == "" || authorID == actorID {
 		return

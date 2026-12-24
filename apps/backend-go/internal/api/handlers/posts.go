@@ -17,7 +17,6 @@ import (
 	"github.com/gomo6/backend/internal/models"
 	"github.com/gomo6/backend/internal/moderation"
 	"github.com/gomo6/backend/internal/privacy"
-	"github.com/gomo6/backend/internal/profiles"
 	"github.com/gomo6/backend/internal/search"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
@@ -608,6 +607,7 @@ func (h *PostsHandler) DeletePost(c *gin.Context) {
 	// staff may delete them. The moderation UI (ModerationPosts,
 	// ModeratorMenu) deletes foreign posts through this same endpoint, so
 	// moderator/admin roles must be allowed; anyone else gets 403.
+	moderatorDelete := false
 	if !authorID.Valid || authorID.String != userClaims.UserID {
 		isStaff, staffErr := isModeratorOrAdmin(h.db, userClaims.UserID)
 		if staffErr != nil {
@@ -618,6 +618,7 @@ func (h *PostsHandler) DeletePost(c *gin.Context) {
 			c.JSON(http.StatusForbidden, models.ErrorResponse("Only the author or a moderator can delete this post"))
 			return
 		}
+		moderatorDelete = true
 	}
 
 	// The post's likes and reply subtree cascade-delete with it (migration
@@ -653,17 +654,15 @@ func (h *PostsHandler) DeletePost(c *gin.Context) {
 	// explicitly so they cannot linger as orphan queue rows.
 	_ = moderation.PurgeReportsForTarget(c.Request.Context(), h.db, moderation.TargetPost, id)
 
+	// Deleting someone else's content is a moderation action: keep the
+	// append-only audit trail in step with the dedicated moderation endpoints.
+	if moderatorDelete {
+		moderation.LogContentDelete(c.Request.Context(), h.db, userClaims.UserID, moderation.TargetPost, id)
+	}
+
 	_, _ = h.db.Exec(`
 		UPDATE threads SET post_count = GREATEST(0, post_count - 1), updated_at = NOW() WHERE id = $1
 	`, threadID)
-	if authorID.Valid {
-		profiles.RecomputeUserProfileStats(h.db, authorID.String)
-	}
-	for _, aid := range replyAuthors {
-		if aid != authorID.String {
-			profiles.RecomputeUserProfileStats(h.db, aid)
-		}
-	}
 
 	// Invalidate cache for this thread's posts
 	if h.redis != nil {

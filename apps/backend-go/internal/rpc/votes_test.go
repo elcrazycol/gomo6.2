@@ -31,8 +31,6 @@ func TestSetThreadVote_UpvoteInsertsAndReturnsScore(t *testing.T) {
 	threadID := "550e8400-e29b-41d4-a716-446655440000"
 	userID := "660e8400-e29b-41d4-a716-446655440001"
 	authorID := "770e8400-e29b-41d4-a716-446655440001"
-	statsCalls := 0
-	h.recomputeStatsFn = func(_ *sql.DB, _ string) { statsCalls++ }
 
 	mock.ExpectQuery(`SELECT COALESCE\(user_id::text, ''\), '' FROM threads WHERE id = \$1`).
 		WithArgs(threadID).
@@ -63,9 +61,6 @@ func TestSetThreadVote_UpvoteInsertsAndReturnsScore(t *testing.T) {
 	if data["vote_score"] != float64(1) || data["my_vote"] != float64(1) || data["upvotes_count"] != float64(1) {
 		t.Fatalf("unexpected vote response: %s", w.Body.String())
 	}
-	if statsCalls != 2 {
-		t.Fatalf("expected author+voter stats recompute, got %d calls", statsCalls)
-	}
 }
 
 func TestSetThreadVote_SwitchUpToDown(t *testing.T) {
@@ -73,8 +68,6 @@ func TestSetThreadVote_SwitchUpToDown(t *testing.T) {
 	threadID := "550e8400-e29b-41d4-a716-446655440000"
 	userID := "660e8400-e29b-41d4-a716-446655440001"
 	authorID := "770e8400-e29b-41d4-a716-446655440001"
-	statsCalls := 0
-	h.recomputeStatsFn = func(_ *sql.DB, _ string) { statsCalls++ }
 
 	mock.ExpectQuery(`SELECT COALESCE\(user_id::text, ''\), '' FROM threads WHERE id = \$1`).
 		WithArgs(threadID).
@@ -105,9 +98,6 @@ func TestSetThreadVote_SwitchUpToDown(t *testing.T) {
 	if data["vote_score"] != float64(-1) || data["my_vote"] != float64(-1) {
 		t.Fatalf("unexpected vote response: %s", w.Body.String())
 	}
-	if statsCalls != 2 {
-		t.Fatalf("expected stats recompute on upvote removal, got %d", statsCalls)
-	}
 }
 
 func TestSetThreadVote_ZeroRemovesVote(t *testing.T) {
@@ -115,7 +105,6 @@ func TestSetThreadVote_ZeroRemovesVote(t *testing.T) {
 	threadID := "550e8400-e29b-41d4-a716-446655440000"
 	userID := "660e8400-e29b-41d4-a716-446655440001"
 	authorID := "770e8400-e29b-41d4-a716-446655440001"
-	h.recomputeStatsFn = func(_ *sql.DB, _ string) {}
 
 	mock.ExpectQuery(`SELECT COALESCE\(user_id::text, ''\), '' FROM threads WHERE id = \$1`).
 		WithArgs(threadID).
@@ -193,7 +182,6 @@ func TestSetWallPostVote_WritesVoteWithWallOwner(t *testing.T) {
 	postID := "550e8400-e29b-41d4-a716-446655440000"
 	userID := "660e8400-e29b-41d4-a716-446655440001"
 	authorID := "770e8400-e29b-41d4-a716-446655440001"
-	h.recomputeStatsFn = func(_ *sql.DB, _ string) {}
 
 	mock.ExpectQuery(`SELECT COALESCE\(author_id::text, ''\), COALESCE\(user_id::text, ''\) FROM profile_wall_posts WHERE id = \$1`).
 		WithArgs(postID).

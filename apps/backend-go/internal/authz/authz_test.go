@@ -88,3 +88,39 @@ func TestRoleChecks_QueryErrorFailsClosed(t *testing.T) {
 		t.Fatal("must fail closed on query error")
 	}
 }
+
+func TestIsStaff_ChecksAllStaffRoles(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	defer db.Close()
+
+	mock.ExpectQuery(`SELECT EXISTS \(SELECT 1 FROM user_roles WHERE user_id = \$1 AND role IN \('helper', 'moderator', 'curator', 'admin'\)\)`).
+		WithArgs("u3").
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+
+	got, err := IsStaff(context.Background(), db, "u3")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !got {
+		t.Fatal("expected staff=true")
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestIsStaffRole(t *testing.T) {
+	for _, role := range []string{RoleHelper, RoleModerator, RoleCurator, RoleAdmin} {
+		if !IsStaffRole(role) {
+			t.Fatalf("role %q must be staff", role)
+		}
+	}
+	for _, role := range []string{RoleUser, "", "moder", "superadmin"} {
+		if IsStaffRole(role) {
+			t.Fatalf("role %q must not be staff", role)
+		}
+	}
+}

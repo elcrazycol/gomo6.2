@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gomo6/backend/internal/aura"
 	"github.com/gomo6/backend/internal/auth"
 	"github.com/gomo6/backend/internal/httpx"
 	"github.com/gomo6/backend/internal/models"
@@ -14,47 +15,38 @@ import (
 	"github.com/google/uuid"
 )
 
-// Garma weights — MUST stay in sync with profiles.snapshotStatsSQL and
-// migration 184_unified_posts_comments_stats.sql. Unified content model:
-// a post is any thread or wall post, a comment is any comment under a post,
-// and likes are upvotes received.
 const (
-	gwPost           = 1.0
-	gwComment        = 0.5
-	gwUpvoteReceived = 1.0
-)
-
-const (
-	// Activity window bounds for the daily series coming from the ledger.
+	// Activity window bounds for the daily series.
 	defaultActivityDays = 30
 	maxActivityDays     = 365
 )
 
-// statsTotals mirrors the unified counters in users.*. They are a snapshot:
-// refreshed by the periodic sweep (see profiles.StatsSweepLoop), so they can lag
-// a couple of minutes behind the last interaction.
+// statsTotals mirrors the maintained counters in users.*. They are updated
+// atomically by the database triggers of migration 186 (no snapshot sweep).
 type statsTotals struct {
-	Posts          int64 `json:"posts"`
-	Comments       int64 `json:"comments"`
-	LikesReceived  int64 `json:"likes_received"`
-	LikesGiven     int64 `json:"likes_given"`
-	ViewsReceived  int64 `json:"views_received"`
-	Garma          int64 `json:"garma"`
-	SessionMinutes int64 `json:"session_minutes"`
+	Posts          int64   `json:"posts"`
+	Comments       int64   `json:"comments"`
+	LikesReceived  int64   `json:"likes_received"`
+	LikesGiven     int64   `json:"likes_given"`
+	ViewsReceived  int64   `json:"views_received"`
+	Aura           float64 `json:"aura"`
+	SessionMinutes int64   `json:"session_minutes"`
 }
 
-// garmaBreakdownEntry is one weighted term of the garma formula.
-type garmaBreakdownEntry struct {
+// auraBreakdownEntry is one term of the aura formula. Raw is either an item
+// count (posts/comments) or the current weighted vote balance (vote terms);
+// value is the exact contribution to aura.
+type auraBreakdownEntry struct {
 	Key    string  `json:"key"`
 	Weight float64 `json:"weight"`
-	Raw    int64   `json:"raw"`
+	Raw    float64 `json:"raw"`
 	Value  float64 `json:"value"`
 }
 
-// activityDay is one day of the ledger-derived activity series.
+// activityDay is one day of the activity series.
 type activityDay struct {
-	Date   string `json:"date"`
-	Events int64  `json:"events"`
+	Date   string  `json:"date"`
+	Events float64 `json:"events"`
 }
 
 // userStatsResponse is the payload of GET /users/:id/stats.
@@ -69,28 +61,18 @@ type userStatsResponse struct {
 	StatsHidden bool `json:"stats_hidden"`
 	// Detailed is true when the breakdown + activity series are included
 	// (owner, or show_detailed_stats for a non-owner).
-	Detailed       bool                  `json:"detailed"`
-	Totals         *statsTotals          `json:"totals"`
-	GarmaBreakdown []garmaBreakdownEntry `json:"garma_breakdown"`
-	ActivityDaily  []activityDay         `json:"activity_daily"`
-	ActivityDays   int                   `json:"activity_days"`
-	// ActivitySeries holds per-kind daily counts from the source tables, so the
-	// charts have the user's full history (the ledger only starts at deploy).
-	// Keys: posts, comments, likes_received.
+	Detailed       bool                     `json:"detailed"`
+	Totals         *statsTotals             `json:"totals"`
+	AuraBreakdown  []auraBreakdownEntry     `json:"aura_breakdown"`
+	ActivityDaily  []activityDay            `json:"activity_daily"`
+	ActivityDays   int                      `json:"activity_days"`
 	ActivitySeries map[string][]activityDay `json:"activity_series"`
-	// ComputedAt is when this response was assembled. The counters themselves
-	// are refreshed by the ~2-minute snapshot sweep.
-	ComputedAt time.Time `json:"computed_at"`
+	ComputedAt     time.Time                `json:"computed_at"`
 }
 
 // GetUserStats returns a user's profile statistics in one response: the
-// snapshot totals (users.*), the garma formula broken down by term, and the
-// daily activity series from the append-only activity ledger.
-//
-// It replaces the previous stats page, which issued ~10 requests (posts,
-// threads, wall posts/comments, four like/reply RPCs, session time) and
-// reconstructed the garma breakdown with clientside heuristics. Everything the
-// page shows now comes from one call.
+// maintained totals (users.*), the aura formula breakdown from the current
+// content states, and the daily activity series (source tables + aura ledger).
 //
 // Visibility follows the same rules the rest of the profile surface enforces:
 // a private profile seen by a non-friend returns can_view=false; private_hide_stats
@@ -162,7 +144,7 @@ func (h *ProfilesHandler) GetUserStats(c *gin.Context) {
 	// show_detailed_stats.
 	if isOwner || vis.Config.ShowDetailedStats {
 		resp.Detailed = true
-		resp.GarmaBreakdown = h.loadGarmaBreakdown(userID)
+		resp.AuraBreakdown = h.loadAuraBreakdown(userID)
 		resp.ActivityDaily = h.loadActivityDaily(userID, days)
 		resp.ActivitySeries = h.loadActivitySeries(userID, days)
 		if !isOwner {
@@ -188,7 +170,7 @@ func parseActivityDays(raw string) int {
 	return days
 }
 
-// loadStatsHeader reads the user's username and snapshot counters. It returns
+// loadStatsHeader reads the user's username and maintained counters. It returns
 // sql.ErrNoRows for an unknown id (the handler maps that to 404).
 func (h *ProfilesHandler) loadStatsHeader(userID string) (string, *statsTotals, error) {
 	var (
@@ -199,12 +181,12 @@ func (h *ProfilesHandler) loadStatsHeader(userID string) (string, *statsTotals, 
 		SELECT username,
 		       COALESCE(post_count, 0), COALESCE(comment_count, 0),
 		       COALESCE(likes_received_count, 0), COALESCE(likes_given_count, 0),
-		       COALESCE(views_received_count, 0), COALESCE(garma, 0),
+		       COALESCE(views_received_count, 0), COALESCE(aura, 0)::float8,
 		       COALESCE((SELECT FLOOR(SUM(total_minutes))::int FROM user_session_time WHERE user_id = $1), 0)
 		FROM users WHERE id = $1`, userID).
 		Scan(&username,
 			&t.Posts, &t.Comments,
-			&t.LikesReceived, &t.LikesGiven, &t.ViewsReceived, &t.Garma,
+			&t.LikesReceived, &t.LikesGiven, &t.ViewsReceived, &t.Aura,
 			&t.SessionMinutes)
 	if err != nil {
 		return "", nil, err
@@ -212,55 +194,34 @@ func (h *ProfilesHandler) loadStatsHeader(userID string) (string, *statsTotals, 
 	return username, &t, nil
 }
 
-// loadGarmaBreakdown returns the weighted terms of the garma formula. It is one
-// query with scalar subqueries and only runs on this endpoint, so its cost is
-// irrelevant compared with the old client-side reconstruction. A failure is
-// non-fatal — the caller returns an empty breakdown rather than failing the
-// whole stats request.
-func (h *ProfilesHandler) loadGarmaBreakdown(userID string) []garmaBreakdownEntry {
+// loadAuraBreakdown returns the exact current terms of the aura formula from
+// the maintained content states (one indexed query per user).
+func (h *ProfilesHandler) loadAuraBreakdown(userID string) []auraBreakdownEntry {
 	var (
-		posts, comments        int64
-		upvotesReceived        int64
-		sessionBuckets, achExp int64
+		posts, comments         int64
+		postNet, commentNet     float64
+		postVotes, commentVotes float64
 	)
 	err := h.db.QueryRow(`
 		SELECT
-		  (SELECT COUNT(*)::int FROM threads WHERE user_id = $1)
-		    + (SELECT COUNT(*)::int FROM profile_wall_posts WHERE author_id = $1),
-		  (SELECT COUNT(*)::int FROM posts WHERE user_id = $1)
-		    + (SELECT COUNT(*)::int FROM profile_wall_post_comments WHERE user_id = $1),
-		  (SELECT COUNT(*)::int FROM thread_votes tv
-		     INNER JOIN threads th ON th.id = tv.thread_id WHERE th.user_id = $1 AND tv.value = 1)
-		    + (SELECT COUNT(*)::int FROM profile_wall_post_votes wv
-		     INNER JOIN profile_wall_posts wp ON wp.id = wv.post_id WHERE wp.author_id = $1 AND wv.value = 1)
-		    + (SELECT COUNT(*)::int FROM post_votes pv
-		     INNER JOIN posts po ON po.id = pv.post_id WHERE po.user_id = $1 AND pv.value = 1)
-		    + (SELECT COUNT(*)::int FROM profile_wall_comment_votes cv
-		     INNER JOIN profile_wall_post_comments wc ON wc.id = cv.comment_id WHERE wc.user_id = $1 AND cv.value = 1),
-		  (SELECT COALESCE(FLOOR(SUM(total_minutes)::numeric / 30), 0)::int
-		     FROM user_session_time WHERE user_id = $1),
-		  (SELECT COALESCE(SUM(CAST((l.value->>'reward_value') AS integer)), 0)::int
-		     FROM user_achievements ua
-		     JOIN achievements a ON a.id = ua.achievement_id
-		     CROSS JOIN LATERAL jsonb_array_elements(a.levels) l
-		     WHERE ua.user_id = $1
-		       AND (l.value->>'reward_type') = 'garma'
-		       AND (l.value->>'level')::int <= ua.current_level)`,
-		userID,
-	).Scan(&posts, &comments, &upvotesReceived, &sessionBuckets, &achExp)
+		  COUNT(*) FILTER (WHERE kind = 'post')::int,
+		  COUNT(*) FILTER (WHERE kind = 'comment')::int,
+		  COALESCE(SUM(up_weight - down_weight) FILTER (WHERE kind = 'post'), 0)::float8,
+		  COALESCE(SUM(up_weight - down_weight) FILTER (WHERE kind = 'comment'), 0)::float8,
+		  COALESCE(SUM(vote_aura) FILTER (WHERE kind = 'post'), 0)::float8,
+		  COALESCE(SUM(vote_aura) FILTER (WHERE kind = 'comment'), 0)::float8
+		FROM aura_content
+		WHERE user_id = $1`, userID,
+	).Scan(&posts, &comments, &postNet, &commentNet, &postVotes, &commentVotes)
 	if err != nil {
-		return []garmaBreakdownEntry{}
+		return []auraBreakdownEntry{}
 	}
 
-	entry := func(key string, raw int64, weight float64) garmaBreakdownEntry {
-		return garmaBreakdownEntry{Key: key, Raw: raw, Weight: weight, Value: float64(raw) * weight}
-	}
-	return []garmaBreakdownEntry{
-		entry("posts", posts, gwPost),
-		entry("comments", comments, gwComment),
-		entry("likes_received", upvotesReceived, gwUpvoteReceived),
-		entry("session_time", sessionBuckets, 1.0),
-		entry("achievements", achExp, 1.0),
+	return []auraBreakdownEntry{
+		{Key: "posts", Raw: float64(posts), Weight: aura.PostBase, Value: float64(posts) * aura.PostBase},
+		{Key: "comments", Raw: float64(comments), Weight: aura.CommentBase, Value: float64(comments) * aura.CommentBase},
+		{Key: "post_votes", Raw: postNet, Weight: 1.0, Value: postVotes},
+		{Key: "comment_votes", Raw: commentNet, Weight: aura.CommentCoeff, Value: commentVotes},
 	}
 }
 
@@ -268,7 +229,7 @@ func (h *ProfilesHandler) loadGarmaBreakdown(userID string) []garmaBreakdownEntr
 // Days without events are simply absent; the client fills the gaps.
 func (h *ProfilesHandler) loadActivityDaily(userID string, days int) []activityDay {
 	rows, err := h.db.Query(`
-		SELECT (created_at AT TIME ZONE 'UTC')::date::text, COUNT(*)::int
+		SELECT (created_at AT TIME ZONE 'UTC')::date::text, COUNT(*)::float8
 		FROM user_activity_events
 		WHERE user_id = $1 AND created_at >= NOW() - ($2 || ' days')::interval
 		GROUP BY 1
@@ -289,44 +250,48 @@ func (h *ProfilesHandler) loadActivityDaily(userID string, days int) []activityD
 	return out
 }
 
-// loadActivitySeries returns per-kind daily counts from the SOURCE TABLES, so
-// the charts carry the user's full history (the ledger only starts at deploy).
-// One query with UNION ALL branches, bounded by the requested window; it only
-// runs on this endpoint. Keys match the unified content model: posts,
-// comments and likes_received (upvotes).
+// loadActivitySeries returns per-kind daily values: posts/comments/likes
+// received from the source tables (full history) and the exact signed aura
+// deltas from the aura_events ledger. Keys: posts, comments, likes_received,
+// aura.
 func (h *ProfilesHandler) loadActivitySeries(userID string, days int) map[string][]activityDay {
 	out := map[string][]activityDay{}
 	cutoff := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
 
 	rows, err := h.db.Query(`
-		SELECT kind, day, SUM(cnt)::int AS cnt FROM (
-		  SELECT 'posts' AS kind, (created_at AT TIME ZONE 'UTC')::date::text AS day, COUNT(*)::int AS cnt
+		SELECT kind, day, SUM(val)::float8 AS val FROM (
+		  SELECT 'posts' AS kind, (created_at AT TIME ZONE 'UTC')::date::text AS day, COUNT(*)::float8 AS val
 		    FROM threads WHERE user_id = $1 AND created_at >= $2 GROUP BY 2
 		  UNION ALL
-		  SELECT 'posts', (created_at AT TIME ZONE 'UTC')::date::text, COUNT(*)::int
+		  SELECT 'posts', (created_at AT TIME ZONE 'UTC')::date::text, COUNT(*)::float8
 		    FROM profile_wall_posts WHERE author_id = $1 AND created_at >= $2 GROUP BY 2
 		  UNION ALL
-		  SELECT 'comments', (created_at AT TIME ZONE 'UTC')::date::text, COUNT(*)::int
-		    FROM posts WHERE user_id = $1 AND created_at >= $2 GROUP BY 2
+		  SELECT 'comments', (created_at AT TIME ZONE 'UTC')::date::text, COUNT(*)::float8
+		    FROM posts WHERE user_id = $1 AND created_at >= $2
+		    GROUP BY 2
 		  UNION ALL
-		  SELECT 'comments', (created_at AT TIME ZONE 'UTC')::date::text, COUNT(*)::int
+		  SELECT 'comments', (created_at AT TIME ZONE 'UTC')::date::text, COUNT(*)::float8
 		    FROM profile_wall_post_comments WHERE user_id = $1 AND created_at >= $2 GROUP BY 2
 		  UNION ALL
-		  SELECT 'likes_received', (tv.created_at AT TIME ZONE 'UTC')::date::text, COUNT(*)::int
+		  SELECT 'likes_received', (tv.created_at AT TIME ZONE 'UTC')::date::text, COUNT(*)::float8
 		    FROM thread_votes tv JOIN threads th ON th.id = tv.thread_id
 		    WHERE th.user_id = $1 AND tv.value = 1 AND tv.created_at >= $2 GROUP BY 2
 		  UNION ALL
-		  SELECT 'likes_received', (wv.created_at AT TIME ZONE 'UTC')::date::text, COUNT(*)::int
+		  SELECT 'likes_received', (wv.created_at AT TIME ZONE 'UTC')::date::text, COUNT(*)::float8
 		    FROM profile_wall_post_votes wv JOIN profile_wall_posts wp ON wp.id = wv.post_id
 		    WHERE wp.author_id = $1 AND wv.value = 1 AND wv.created_at >= $2 GROUP BY 2
 		  UNION ALL
-		  SELECT 'likes_received', (pv.created_at AT TIME ZONE 'UTC')::date::text, COUNT(*)::int
+		  SELECT 'likes_received', (pv.created_at AT TIME ZONE 'UTC')::date::text, COUNT(*)::float8
 		    FROM post_votes pv JOIN posts po ON po.id = pv.post_id
 		    WHERE po.user_id = $1 AND pv.value = 1 AND pv.created_at >= $2 GROUP BY 2
 		  UNION ALL
-		  SELECT 'likes_received', (cv.created_at AT TIME ZONE 'UTC')::date::text, COUNT(*)::int
+		  SELECT 'likes_received', (cv.created_at AT TIME ZONE 'UTC')::date::text, COUNT(*)::float8
 		    FROM profile_wall_comment_votes cv JOIN profile_wall_post_comments wc ON wc.id = cv.comment_id
 		    WHERE wc.user_id = $1 AND cv.value = 1 AND cv.created_at >= $2 GROUP BY 2
+		  UNION ALL
+		  SELECT 'aura', (created_at AT TIME ZONE 'UTC')::date::text, SUM(amount)::float8
+		    FROM aura_events WHERE user_id = $1 AND created_at >= $2
+		    GROUP BY 2
 		) x
 		GROUP BY kind, day
 		ORDER BY day`, userID, cutoff)
@@ -336,7 +301,7 @@ func (h *ProfilesHandler) loadActivitySeries(userID string, days int) map[string
 	defer rows.Close()
 	for rows.Next() {
 		var kind, day string
-		var cnt int64
+		var cnt float64
 		if err := rows.Scan(&kind, &day, &cnt); err != nil {
 			return out
 		}
@@ -346,9 +311,9 @@ func (h *ProfilesHandler) loadActivitySeries(userID string, days int) map[string
 }
 
 // applyStatsMetricVisibility filters the detailed stats payload by the owner's
-// per-metric toggles. New configs use the unified keys (posts / comments /
-// likes); legacy configs using threads / postLikes / threadLikes / replies are
-// still honoured as a fallback.
+// per-metric toggles. Configs use the unified keys (aura / posts / comments /
+// likes / time); legacy configs using threads / postLikes / threadLikes /
+// replies are still honoured as a fallback.
 func (h *ProfilesHandler) applyStatsMetricVisibility(resp *userStatsResponse, metrics map[string]bool) {
 	if resp == nil || resp.Totals == nil {
 		return
@@ -362,8 +327,9 @@ func (h *ProfilesHandler) applyStatsMetricVisibility(resp *userStatsResponse, me
 	if _, ok := metrics["likes"]; !ok {
 		likesOn = on("postLikes") || on("threadLikes")
 	}
-	if !on("garma") {
-		resp.Totals.Garma = 0
+	auraOn := on("aura")
+	if !auraOn {
+		resp.Totals.Aura = 0
 	}
 	if !on("posts") {
 		resp.Totals.Posts = 0
@@ -380,12 +346,13 @@ func (h *ProfilesHandler) applyStatsMetricVisibility(resp *userStatsResponse, me
 	}
 
 	metricFor := map[string]string{
-		"posts": "posts", "comments": "comments", "likes_received": "likes",
-		"session_time": "time", "achievements": "garma",
+		"posts": "posts", "comments": "comments",
+		"post_votes": "likes", "comment_votes": "likes",
 	}
-	kept := resp.GarmaBreakdown[:0]
-	for _, entry := range resp.GarmaBreakdown {
-		if key, ok := metricFor[entry.Key]; ok {
+	kept := resp.AuraBreakdown[:0]
+	for _, entry := range resp.AuraBreakdown {
+		key, known := metricFor[entry.Key]
+		if known {
 			visible := on(key)
 			switch key {
 			case "comments":
@@ -396,13 +363,15 @@ func (h *ProfilesHandler) applyStatsMetricVisibility(resp *userStatsResponse, me
 			if !visible {
 				continue
 			}
+		} else if !auraOn {
+			continue
 		}
 		kept = append(kept, entry)
 	}
-	resp.GarmaBreakdown = kept
+	resp.AuraBreakdown = kept
 
 	seriesFor := map[string]string{
-		"posts": "posts", "comments": "comments", "likes_received": "likes",
+		"posts": "posts", "comments": "comments", "likes_received": "likes", "aura": "aura",
 	}
 	for kind, series := range resp.ActivitySeries {
 		key, known := seriesFor[kind]
@@ -414,6 +383,8 @@ func (h *ProfilesHandler) applyStatsMetricVisibility(resp *userStatsResponse, me
 				visible = commentsOn
 			case "likes":
 				visible = likesOn
+			case "aura":
+				visible = auraOn
 			}
 		}
 		if !visible {

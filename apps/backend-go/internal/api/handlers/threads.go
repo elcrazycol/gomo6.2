@@ -20,7 +20,6 @@ import (
 	"github.com/gomo6/backend/internal/crud"
 	"github.com/gomo6/backend/internal/models"
 	"github.com/gomo6/backend/internal/moderation"
-	"github.com/gomo6/backend/internal/profiles"
 	"github.com/gomo6/backend/internal/publicid"
 	"github.com/gomo6/backend/internal/search"
 	tagging "github.com/gomo6/backend/internal/tags"
@@ -734,6 +733,7 @@ func (h *ThreadsHandler) DeleteThread(c *gin.Context) {
 	// only staff may delete them. The moderation UI (ModerationPosts,
 	// ModeratorMenu) deletes foreign threads through this same endpoint, so
 	// moderator/admin roles must be allowed; anyone else gets 403.
+	moderatorDelete := false
 	if !ownerID.Valid || ownerID.String != userClaims.UserID {
 		isStaff, staffErr := isModeratorOrAdmin(h.db, userClaims.UserID)
 		if staffErr != nil {
@@ -744,6 +744,7 @@ func (h *ThreadsHandler) DeleteThread(c *gin.Context) {
 			c.JSON(http.StatusForbidden, models.ErrorResponse("Only the author or a moderator can delete this thread"))
 			return
 		}
+		moderatorDelete = true
 	}
 
 	// The thread's posts cascade-delete with it (migration 107) — recompute the
@@ -777,13 +778,10 @@ func (h *ThreadsHandler) DeleteThread(c *gin.Context) {
 	// explicitly so they cannot linger as orphan queue rows.
 	_ = moderation.PurgeReportsForTarget(c.Request.Context(), h.db, moderation.TargetThread, id)
 
-	if ownerID.Valid {
-		profiles.RecomputeUserProfileStats(h.db, ownerID.String)
-	}
-	for _, aid := range postAuthors {
-		if aid != ownerID.String {
-			profiles.RecomputeUserProfileStats(h.db, aid)
-		}
+	// Deleting someone else's content is a moderation action: keep the
+	// append-only audit trail in step with the dedicated moderation endpoints.
+	if moderatorDelete {
+		moderation.LogContentDelete(c.Request.Context(), h.db, userClaims.UserID, moderation.TargetThread, id)
 	}
 
 	if h.redis != nil {

@@ -26,7 +26,7 @@ const (
 
 // StatsMetricKeys is the closed set of per-metric stats toggles. Kept in sync
 // with the web client's STAT_VISIBILITY_KEYS.
-var StatsMetricKeys = []string{"garma", "posts", "comments", "likes", "time"}
+var StatsMetricKeys = []string{"aura", "posts", "comments", "likes", "time"}
 
 // Config is the full privacy configuration. Audience fields answer "who can
 // see it"; booleans are genuine on/off switches. The struct is marshalled to
@@ -98,7 +98,6 @@ type Config struct {
 	// ShowPassLevel controls the Activity Pass level circle left of the
 	// nickname (profile summaries' pass_level). Defaults to true.
 	ShowPassLevel bool `json:"show_pass_level"`
-
 
 	// Interactions.
 	WallPostsPolicy Audience `json:"wall_posts_policy"`
