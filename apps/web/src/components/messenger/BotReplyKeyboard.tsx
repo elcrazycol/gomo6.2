@@ -1,3 +1,4 @@
+import { useEffect, useMemo, useRef } from "react";
 import type { BotReplyMarkup } from "./types";
 
 interface Props {
@@ -8,9 +9,30 @@ interface Props {
 /** Persistent reply keyboard shown above the composer for bot chats. */
 export function BotReplyKeyboard({ markup, onPress }: Props) {
   const rows = markup.reply_keyboard ?? [];
+  const rootRef = useRef<HTMLDivElement>(null);
+  const rowsKey = useMemo(() => rows.map((row) => row.map((b) => b.text).join("|")).join("/"), [rows]);
+
+  // Reserve the keyboard's height in the message list so the last bubble and
+  // its inline buttons are never hidden behind the reply keyboard.
+  useEffect(() => {
+    const el = rootRef.current;
+    const host = el?.closest<HTMLElement>(".chat-view-dnd-root");
+    if (!el || !host) return;
+    const publish = () => {
+      host.style.setProperty("--chat-reply-keyboard-height", `${el.offsetHeight + 8}px`);
+    };
+    publish();
+    const observer = new ResizeObserver(publish);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      host.style.removeProperty("--chat-reply-keyboard-height");
+    };
+  }, [rowsKey]);
+
   if (rows.length === 0) return null;
   return (
-    <div className="bot-reply-keyboard" role="group" aria-label="Клавиатура бота">
+    <div ref={rootRef} className="bot-reply-keyboard" role="group" aria-label="Клавиатура бота">
       {rows.map((row, rowIndex) => (
         <div key={rowIndex} className="bot-reply-keyboard-row">
           {row.map((button, buttonIndex) => (

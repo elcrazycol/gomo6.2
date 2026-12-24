@@ -367,3 +367,8 @@
 .bot-reply-keyboard-button:hover {
   background: oklch(var(--primary) / 0.12);
 }
+
+.chat-view-dnd-root .message-scroll {
+  padding-bottom: calc(var(--chat-composer-height, 0px) + var(--chat-reply-keyboard-height, 0px));
+  scroll-padding-bottom: calc(var(--chat-composer-height, 0px) + var(--chat-reply-keyboard-height, 0px));
+}
