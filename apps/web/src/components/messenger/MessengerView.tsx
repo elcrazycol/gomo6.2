@@ -1,7 +1,6 @@
-import { useEffect, useRef, useCallback, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useCallback, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { useMessengerConnection } from "@/hooks/useMessengerConnection";
 import { useSearchParams } from "react-router-dom";
-import { motion, animate, useReducedMotion, useTransform } from "motion/react";
 import { useMessengerStore, selectSelectedConversation } from "@/stores/messengerStore";
 import { toast } from "sonner";
 import { messengerWs } from "@/services/messengerWebSocket";
@@ -9,12 +8,10 @@ import { eventManager } from "@/services/eventManager";
 import { useMessengerPresence } from "@/hooks/useMessengerPresence";
 import { useMobileKeyboard } from "@/hooks/useMobileKeyboard";
 import { useSwipeBackToClose } from "@/hooks/useSwipeBackToClose";
-import { getChatUnderlayFrame } from "./core/chatDepth";
 import { MessengerErrorBoundary } from "./ErrorBoundary";
 import { ConversationList } from "./ConversationList";
 import { ChatView } from "./ChatView";
 import type { GomoRichEditorHandle } from "@/components/GomoRichEditor";
-import { SPRING } from "@/lib/motion";
 import "./messenger.css";
 import "./chatFeatures.css";
 
@@ -61,11 +58,11 @@ export const MessengerView = () => {
 
   // Refs
   const composerRef = useRef<GomoRichEditorHandle | null>(null);
+  const shellRef = useRef<HTMLDivElement | null>(null);
   const handledBotStartRef = useRef<string | null>(null);
 
   // Mobile
   const [isMobile, setIsMobile] = useState(false);
-  const prefersReducedMotion = useReducedMotion();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(getInitialSidebarWidth);
   const sidebarWidthRef = useRef(sidebarWidth);
@@ -340,72 +337,58 @@ export const MessengerView = () => {
   // The chat panel slides with the finger over the conversation list; on
   // release past the threshold (or a fast flick) it glides fully off and
   // leaves the chat. Disabled while the soft keyboard is open (the swipe
-  // belongs to typing there), desktop never drags. Framer owns the panel's
-  // horizontal position on touch devices (see the slide effect below) —
-  // the same overlay-drag technique as WallPost.
+  // belongs to typing there), desktop never drags. The stylesheet transition
+  // owns open/close (compositor-only, no Spring RAF loop); see
+  // `useSwipeBackToClose` for the drag hand-off.
   const kb = useMobileKeyboard();
-  const swipeBack = useSwipeBackToClose({
+  const {
+    panelRef: chatPanelRef,
+    isBackDragging,
+    close: closeChatPanel,
+  } = useSwipeBackToClose({
     enabled: isMobile && !kb.isOpen,
+    open: showMobileChat,
     onBack: finishBack,
   });
 
-  // Keep the conversation mounted while the panel leaves. Clearing the store
-  // on pointer-down used to unmount MessageList in the middle of the close
-  // animation; the swipe hook already waited until its exit finished, but the
-  // header button and Escape did not.
+  // Keep the conversation mounted while the panel leaves. Both the swipe hook
+  // and this handler wait for the CSS slide to finish before clearing the
+  // selection, so MessageList is not unmounted mid-animation.
   const requestBack = useCallback(() => {
     const mobileNow = window.matchMedia("(max-width: 980px)").matches;
-    const width = window.innerWidth;
-    if (!mobileNow || swipeBack.x.get() >= width - 1) {
+    if (!mobileNow) {
       finishBack();
       return;
     }
+    closeChatPanel();
+  }, [finishBack, closeChatPanel]);
 
-    animate(swipeBack.x, width, {
-      ...SPRING.sheet,
-      velocity: 1000,
-      onComplete: finishBack,
-    });
-  }, [finishBack, swipeBack.x]);
-
-  // The conversation list is the live underlay of the mobile chat push. Derive
-  // both parallax and dim from the exact same MotionValue as the chat panel and
-  // swipe-back gesture: no second timeline, and reversing the finger reverses
-  // the depth in the same frame.
-  const sidebarParallaxX = useTransform(swipeBack.x, (panelX) =>
-    getChatUnderlayFrame(panelX, window.innerWidth, isMobile && !prefersReducedMotion).x,
-  );
-  const sidebarDim = useTransform(swipeBack.x, (panelX) =>
-    getChatUnderlayFrame(panelX, window.innerWidth, isMobile && !prefersReducedMotion).dim,
-  );
-
-  // The chat panel's mobile slide: open → spring in; close → glide off.
-  // The CSS transition was removed (per-frame transform transitions would lag
-  // the drag), so the enter/exit animation lives here. Desktop pins x to 0 —
-  // the panel is a plain grid column there. The mobile check is synchronous
-  // (matchMedia) so the very first paint is correct before `isMobile` state
-  // has settled.
-  useEffect(() => {
-    const mobileNow = typeof window !== "undefined"
-      && window.matchMedia("(max-width: 980px)").matches;
-    if (!mobileNow) {
-      swipeBack.x.set(0);
-      return;
-    }
-    if (showMobileChat) {
-      // Never fight a settled or mid-exit panel (a small guard against an
-      // already-0 x re-opening after a quick select-chat → back cycle).
-      if (swipeBack.x.get() > 8) {
-        animate(swipeBack.x, 0, SPRING.sheet);
-      }
-    } else {
-      // The direct close path normally reaches here already at its endpoint;
-      // this is a fallback for external selection changes.
-      if (swipeBack.x.get() < window.innerWidth - 1) {
-        animate(swipeBack.x, window.innerWidth, SPRING.sheet);
-      }
-    }
-  }, [showMobileChat, swipeBack.x]);
+  // While the panel is sliding, drop the expensive backdrop-filter layers
+  // inside the chat (header/composer melt) and swap in a flat tint. The
+  // blurred strips are only ~60px tall, but re-blurring them over a moving
+  // full-screen surface every frame is what turned the push into 20fps on
+  // slower compositors. Written as a data attribute (not React state) so the
+  // animation start costs no extra render.
+  const prevShowMobileChatRef = useRef(showMobileChat);
+  useLayoutEffect(() => {
+    if (prevShowMobileChatRef.current === showMobileChat) return;
+    prevShowMobileChatRef.current = showMobileChat;
+    // Closing is animated by useSwipeBackToClose while the store still holds
+    // the conversation; it owns its own sliding flag. Here we only mark the
+    // open push (the class flips on this commit).
+    if (!showMobileChat) return;
+    if (!window.matchMedia("(max-width: 980px)").matches) return;
+    const shell = shellRef.current;
+    if (!shell) return;
+    shell.dataset.chatSliding = "true";
+    const timer = window.setTimeout(() => {
+      delete shell.dataset.chatSliding;
+    }, 260);
+    return () => {
+      window.clearTimeout(timer);
+      delete shell.dataset.chatSliding;
+    };
+  }, [showMobileChat]);
 
   // Get typing user for this conversation
   const typingUsername = conversation
@@ -417,17 +400,16 @@ export const MessengerView = () => {
     <MessengerErrorBoundary>
       <div className="messenger-app">
         <div
+          ref={shellRef}
           className={`messenger-shell ${showMobileChat ? "mobile-chat-open" : ""}`}
           style={!isMobile ? { gridTemplateColumns: `${sidebarWidth}px minmax(0, 1fr)` } : undefined}
         >
-          <motion.aside
+          <aside
             className={`sidebar-panel ${sidebarOpen ? "is-open" : ""}${sidebarCollapsed ? " is-collapsed" : ""}`}
-            style={{ x: sidebarParallaxX }}
           >
-            <motion.div
+            <div
               className="sidebar-depth-scrim"
               aria-hidden="true"
-              style={{ opacity: sidebarDim }}
             />
             <ConversationList
               onStartChat={handleStartChat}
@@ -451,12 +433,11 @@ export const MessengerView = () => {
               />
               /* eslint-enable jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/no-noninteractive-tabindex */
             )}
-          </motion.aside>
+          </aside>
 
-          <motion.section
-            ref={swipeBack.panelRef}
-            className={`chat-panel${showMobileChat ? " is-open" : ""}${!conversation ? " is-empty" : ""}${swipeBack.isBackDragging ? " is-back-dragging" : ""}`}
-            style={{ x: swipeBack.x }}
+          <section
+            ref={chatPanelRef}
+            className={`chat-panel${showMobileChat ? " is-open" : ""}${!conversation ? " is-empty" : ""}${isBackDragging ? " is-back-dragging" : ""}`}
           >
             <ChatView
               onBack={requestBack}
@@ -464,7 +445,7 @@ export const MessengerView = () => {
               typingUsername={typingUsername}
               onTyping={handleTyping}
             />
-          </motion.section>
+          </section>
         </div>
       </div>
     </MessengerErrorBoundary>
