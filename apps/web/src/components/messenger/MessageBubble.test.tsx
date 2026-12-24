@@ -1040,6 +1040,33 @@ describe("MessageBubble", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
   });
 
+  it("closes the open menu on a tap on another message without opening a second one", async () => {
+    const { container } = renderInChat(
+      <>
+        <MessageBubble message={createMessage()} {...defaultProps} />
+        <MessageBubble
+          message={createMessage({ id: "msg-2", content: "Second" })}
+          {...defaultProps}
+        />
+      </>,
+    );
+    fireEvent.contextMenu(screen.getByText("Hello, world!"));
+    await screen.findByRole("menu");
+
+    const scroller = container.querySelector(".message-scroll") as Element;
+    // Real tap sequence: pointerdown dismisses the open panel (capture listener
+    // on the chat), then the click reaches the other message row.
+    act(() => {
+      scroller.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true }));
+    });
+    fireEvent.click(screen.getByText("Second"));
+
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    // The click was swallowed as part of the dismissal; it did not open a new
+    // panel on "Second".
+    expect(document.querySelectorAll(".msg-action-popover").length).toBe(0);
+  });
+
   it("a second menu closes the first one instantly instead of stacking overlays", async () => {
     const { container } = renderInChat(
       <>

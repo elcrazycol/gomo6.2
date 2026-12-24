@@ -33,6 +33,9 @@ const MENU_PANEL_EXIT_TRANSITION = {
  * `openMenu` therefore closes every other menu instantly before mounting.
  */
 const openMenuClosers = new Map<string, () => void>();
+/** A tap that dismissed an open menu must not fall through and open another
+ *  one on the message underneath it. Set at the outside pointerdown. */
+let suppressRowClickUntil = 0;
 
 function prefersReducedMotion(): boolean {
   return typeof window !== "undefined"
@@ -511,11 +514,10 @@ export const MessageBubble = memo(function MessageBubble({
         );
         if (!interactive) e.preventDefault();
       }
-      // Tapping a different message switches the popover there: close this
-      // one instantly so two panels never overlap for an exit frame.
-      const targetRow = (e.target as Element | null)?.closest?.(".message-row");
-      const myRow = rowEl?.closest(".message-row");
-      dismissMenu({ animate: !(targetRow && myRow && targetRow !== myRow) });
+      // Any click outside dismisses this panel only — it must not also open a
+      // new panel on the message that happened to be under that tap.
+      suppressRowClickUntil = performance.now() + 350;
+      dismissMenu({ animate: true });
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -579,6 +581,7 @@ export const MessageBubble = memo(function MessageBubble({
   // unless the reader has an active text selection (then it belongs to copying).
   const handleRowClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     if (performance.now() < ignoreClickUntilRef.current) return;
+    if (performance.now() < suppressRowClickUntil) return;
     if (lastDismissAtRef.current > 0 && performance.now() - lastDismissAtRef.current < 300) return;
     const target = event.target as Element | null;
     if (target?.closest(ROW_CLICK_IGNORE_SELECTOR)) return;

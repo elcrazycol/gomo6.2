@@ -121,7 +121,10 @@
 .msg-select-check {
   position: absolute;
   z-index: 6;
-  left: 2px;
+  /* Own-side bubble sits right → check lives in the free left gutter; incoming
+     bubble sits left → check lives in the free right gutter. Pure overlay:
+     selecting must never narrow a bubble or change the list's height. */
+  left: 4px;
   top: 50%;
   transform: translateY(-50%);
   display: inline-flex;
@@ -149,8 +152,9 @@
   color: oklch(var(--primary-foreground));
 }
 
-.chat-view-dnd-root.has-selection .bubble-row:not(.is-mine) .bubble-row-inner {
-  padding-left: 38px;
+.bubble-row:not(.is-mine) .msg-select-check {
+  left: auto;
+  right: 4px;
 }
 
 /* Selected messages get the Telegram tinted plate + hairline ring. */
