@@ -1,6 +1,7 @@
 import type {
   Attachment,
   BlockedUser,
+  ConversationBotInfo,
   ConversationView,
   GroupMember,
   MessageView,
@@ -267,6 +268,10 @@ export const messengerApi = {
 
   async getPinnedMessages(conversationId: string): Promise<MessageView[]> {
     return req<MessageView[]>(`/conversations/${conversationId}/pins`);
+  },
+
+  async getConversationBot(conversationId: string): Promise<ConversationBotInfo> {
+    return req<ConversationBotInfo>(`/conversations/${conversationId}/bot`);
   },
 
   // ── Search ────────────────────────────────────────────────────────────

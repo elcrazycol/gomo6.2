@@ -44,7 +44,7 @@ import { openVideoEditor } from "@/stores/videoEditorStore";
 import { useFileDrop } from "@/hooks/useFileDrop";
 import type { GomoRichEditorHandle } from "@/components/GomoRichEditor";
 import { isMessengerTextEmpty, messengerTextToCopy, messengerTextToPlain } from "./messengerRichTextUtils";
-import type { Attachment, MessageView } from "./types";
+import type { Attachment, BotCommand, MessageView } from "./types";
 import { indexById } from "./core/messageModel";
 import { flushDrafts, readDraft, writeDraft } from "./core/drafts";
 import { dataUrlExtension, dataUrlToBlob } from "@/utils/dataUrl";
@@ -130,6 +130,7 @@ export const ChatView = memo(function ChatView({
     applyDraft(next, editingMessageId === null);
   }, [applyDraft, editingMessageId]);
   const [showUserInfo, setShowUserInfo] = useState(false);
+  const [botCommands, setBotCommands] = useState<BotCommand[]>([]);
   const [showNotesInfo, setShowNotesInfo] = useState(false);
   const [giftDetailId, setGiftDetailId] = useState<string | null>(null);
   const [giftDetailRecipientId, setGiftDetailRecipientId] = useState<string | null>(null);
@@ -270,6 +271,26 @@ export const ChatView = memo(function ChatView({
     setNotesFolderFilter(null);
     setOrganizeMessage(null);
   }, [conversation?.id]);
+
+  // Bot command menu for the composer (1:1 chat with a *_bot peer).
+  useEffect(() => {
+    setBotCommands([]);
+    const conv = conversation;
+    if (!conv || conv.is_group || conv.is_notes) return;
+    if (!conv.other_username?.endsWith("_bot")) return;
+    if (typeof messengerApi.getConversationBot !== "function") return;
+    let cancelled = false;
+    void messengerApi.getConversationBot(conv.id)
+      .then((info) => {
+        if (!cancelled && info?.is_bot) setBotCommands(info.commands ?? []);
+      })
+      .catch(() => {
+        // Bot metadata is an enhancement; the composer works without it.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [conversation?.id, conversation?.other_username, conversation?.is_group, conversation?.is_notes]);
 
   // The unread boundary is captured when the conversation is opened: while the
   // reader reads, their own read line advances and would take the marker away
@@ -1052,6 +1073,7 @@ export const ChatView = memo(function ChatView({
         replySenderLabel={replyToMessage ? (replyToMessage.sender_user_id === me?.id ? "Вы" : "Собеседник") : undefined}
         onCancelReply={handleCancelReply}
         onAttachFiles={handleAttachFiles}
+        botCommands={botCommands}
         placeholder={conversation.is_notes ? "Запиши мысль..." : undefined}
       />
       )}

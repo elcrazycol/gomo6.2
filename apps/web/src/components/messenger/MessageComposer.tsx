@@ -22,7 +22,7 @@ import {
   messengerTextToPlain,
   isMessengerTextEmpty,
 } from "./messengerRichTextUtils";
-import type { Attachment, MessageView, UploadingFile } from "./types";
+import type { Attachment, BotCommand, MessageView, UploadingFile } from "./types";
 import { VoiceRecorder } from "./VoiceRecorder";
 import { ComposerBanners } from "./ComposerBanners";
 import { ComposerAttachSheet } from "./ComposerAttachSheet";
@@ -66,6 +66,8 @@ interface Props {
   uploadingFiles?: UploadingFile[];
   /** Starts uploading files; progress is reported back via `uploadingFiles`. */
   onAttachFiles?: (files: File[]) => void;
+  /** Slash-command menu of a bot chat (shown while the draft is "/query"). */
+  botCommands?: BotCommand[];
   placeholder?: string;
 }
 
@@ -125,6 +127,7 @@ export const MessageComposer = memo(function MessageComposer({
   onAttachmentsChange,
   uploadingFiles = [],
   onAttachFiles,
+  botCommands,
   placeholder,
 }: Props) {
   const editorRef = useRef<GomoRichEditorHandle>(null);
@@ -223,6 +226,56 @@ export const MessageComposer = memo(function MessageComposer({
     () => (draft.trim() ? messengerTextToProsemirror(draft) : EMPTY_EDITOR_STATE),
     [draft],
   );
+
+  // ── Bot command suggestions (typing "/" in a bot chat) ───────────────────
+  const botCommandQuery = useMemo(() => {
+    if (!botCommands || botCommands.length === 0 || isEditing) return null;
+    if (pendingAttachments.length > 0 || uploadingFiles.length > 0) return null;
+    // Use the raw draft (not plainDraft, which trims): a trailing space after
+    // the command must close the menu, not leave it stuck open.
+    const raw = draft;
+    if (!raw.startsWith("/") || raw.includes(" ") || raw.includes("\n")) return null;
+    const query = raw.slice(1).toLowerCase();
+    if (!/^[a-z0-9_]*$/.test(query)) return null;
+    return query;
+  }, [botCommands, isEditing, pendingAttachments.length, uploadingFiles.length, draft]);
+  const commandSuggestions = useMemo(() => {
+    if (botCommandQuery === null || !botCommands) return [] as BotCommand[];
+    return botCommands
+      .filter((cmd) => cmd.command.toLowerCase().startsWith(botCommandQuery))
+      .slice(0, 8);
+  }, [botCommands, botCommandQuery]);
+  const [commandIndex, setCommandIndex] = useState(0);
+  useEffect(() => {
+    setCommandIndex(0);
+  }, [botCommandQuery]);
+
+  const applyBotCommand = useCallback((command: string) => {
+    const next = `/${command} `;
+    lastEditorDraftRef.current = next;
+    setDraft(next);
+    setEditorResetKey((key) => key + 1);
+    requestAnimationFrame(() => editorRef.current?.focus());
+  }, [setDraft]);
+
+  const handleCommandKeyDownCapture = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (commandSuggestions.length === 0) return;
+    const last = commandSuggestions.length - 1;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      event.stopPropagation();
+      setCommandIndex((index) => (index >= last ? 0 : index + 1));
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      event.stopPropagation();
+      setCommandIndex((index) => (index <= 0 ? last : index - 1));
+    } else if (event.key === "Enter" || event.key === "Tab") {
+      event.preventDefault();
+      event.stopPropagation();
+      const chosen = commandSuggestions[Math.min(commandIndex, last)];
+      if (chosen) applyBotCommand(chosen.command);
+    }
+  }, [applyBotCommand, commandIndex, commandSuggestions]);
 
   // ── Editor re-seeding ──────────────────────────────────────────────────────
   // Editing starts → load the message content. Draft cleared externally
@@ -1008,8 +1061,27 @@ useEffect(() => {
     <div
       ref={rootRef}
       onMouseDown={handleComposerMouseDown}
+      onKeyDownCapture={handleCommandKeyDownCapture}
       className={`composer${isSending ? " is-sending" : ""}${swap.open || emojiOpen ? " is-sheet-open" : ""}`}
     >
+      {commandSuggestions.length > 0 && (
+        <div className="composer-command-menu" role="listbox" aria-label="Команды бота">
+          {commandSuggestions.map((cmd, index) => (
+            <button
+              key={cmd.command}
+              type="button"
+              role="option"
+              aria-selected={index === Math.min(commandIndex, commandSuggestions.length - 1)}
+              className={`composer-command-item${index === Math.min(commandIndex, commandSuggestions.length - 1) ? " is-active" : ""}`}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => applyBotCommand(cmd.command)}
+            >
+              <span className="composer-command-name">/{cmd.command}</span>
+              <span className="composer-command-desc">{cmd.description}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <ComposerBanners
         replyToMessage={replyToMessage}
         replySenderLabel={replySenderLabel}

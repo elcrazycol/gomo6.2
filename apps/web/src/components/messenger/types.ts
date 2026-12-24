@@ -9,6 +9,19 @@ export type ProfileSummary = {
   last_seen_at: string | null;
 };
 
+export type BotCommand = {
+  command: string;
+  description: string;
+};
+
+export type ConversationBotInfo = {
+  is_bot: boolean;
+  username?: string;
+  display_name?: string;
+  description?: string;
+  commands: BotCommand[];
+};
+
 export type ConversationView = {
   id: string;
   last_message_at: string | null;

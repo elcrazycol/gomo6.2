@@ -1061,3 +1061,57 @@ describe("MessageComposer", () => {
     });
   });
 });
+
+describe("bot command suggestions", () => {
+  function Controlled({ initial, commands }: { initial: string; commands: { command: string; description: string }[] }) {
+    const [draft, setDraft] = useState(initial);
+    return (
+      <>
+        <span data-testid="draft-value">{draft}</span>
+        <MessageComposer
+          draft={draft}
+          setDraft={setDraft}
+          isSending={false}
+          onSend={vi.fn()}
+          composerRef={{ current: null }}
+          botCommands={commands}
+        />
+      </>
+    );
+  }
+
+  const commands = [
+    { command: "start", description: "Начать" },
+    { command: "help", description: "Помощь" },
+    { command: "stats", description: "Статистика" },
+  ];
+
+  it("shows matching commands while typing / and inserts the chosen one", async () => {
+    render(<Controlled initial="/" commands={commands} />);
+    expect(screen.getByRole("listbox", { name: "Команды бота" })).toBeInTheDocument();
+    expect(screen.getByText("/start")).toBeInTheDocument();
+    expect(screen.getByText("/help")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("option", { name: /\/help/ }));
+    await waitFor(() => expect(screen.getByTestId("draft-value").textContent).toBe("/help "));
+    expect(screen.queryByRole("listbox", { name: "Команды бота" })).not.toBeInTheDocument();
+  });
+
+  it("filters commands by the typed prefix and hides after a space", () => {
+    const first = render(<Controlled initial="/he" commands={commands} />);
+    expect(screen.queryByText("/start")).not.toBeInTheDocument();
+    expect(screen.getByText("/help")).toBeInTheDocument();
+    first.unmount();
+
+    render(<Controlled initial="/help " commands={commands} />);
+    expect(screen.queryByRole("listbox", { name: "Команды бота" })).not.toBeInTheDocument();
+  });
+
+  it("supports ArrowDown/Enter selection", async () => {
+    render(<Controlled initial="/" commands={commands} />);
+    const textarea = screen.getByTestId("rich-editor-textarea");
+    fireEvent.keyDown(textarea, { key: "ArrowDown" });
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    await waitFor(() => expect(screen.getByTestId("draft-value").textContent).toBe("/help "));
+  });
+});
