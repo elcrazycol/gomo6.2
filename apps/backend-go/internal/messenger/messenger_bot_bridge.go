@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/gomo6/backend/internal/auth"
 	"github.com/gomo6/backend/internal/bots"
 	"github.com/gomo6/backend/internal/httpx"
+	"github.com/gomo6/backend/internal/media"
 	"github.com/gomo6/backend/internal/models"
 	"github.com/gomo6/backend/internal/websocket"
 	"github.com/google/uuid"
@@ -43,6 +45,23 @@ type BotChatInfo struct {
 // SetBotUpdates wires the bot update queue into messenger side effects.
 func (h *MessengerHandler) SetBotUpdates(s *bots.Service) { h.botUpdates = s }
 
+func botAttachmentObjects(atts []Attachment) []map[string]any {
+	if len(atts) == 0 {
+		return nil
+	}
+	out := make([]map[string]any, 0, len(atts))
+	for _, att := range atts {
+		out = append(out, map[string]any{
+			"file_id": att.ID,
+			"type":    att.Type,
+			"name":    att.Name,
+			"size":    att.Size,
+			"mime":    att.Mime,
+		})
+	}
+	return out
+}
+
 func (h *MessengerHandler) enqueueBotMessage(conversationID string, claims *auth.Claims, msg MessageResponse, cleanContent string) {
 	if h.botUpdates == nil || claims == nil {
 		return
@@ -61,6 +80,7 @@ func (h *MessengerHandler) enqueueBotMessage(conversationID string, claims *auth
 		SentAt:         sentAt,
 		ReplyTo:        msg.ParentMessageID,
 		Payload:        msg.Payload,
+		Attachments:    botAttachmentObjects(msg.Attachments),
 	}
 	publishPool.Go(func() {
 		if err := h.botUpdates.EnqueueMessageEvent(context.Background(), ev); err != nil {
@@ -223,6 +243,160 @@ func (h *MessengerHandler) BotSendMessage(ctx context.Context, botUserID, botUse
 	}
 	msg, err := decodeMessageResponse(resp)
 	if err != nil {
+		return nil, err
+	}
+	msg.SenderUsername = botUsername
+	return msg, nil
+}
+
+// BotMediaInput carries a Bot API media upload (photo/document/video).
+type BotMediaInput struct {
+	Kind     string // photo | document | video
+	Filename string
+	Mime     string
+	Data     []byte
+}
+
+// BotSendMedia stores a bot-uploaded attachment and sends it as a message.
+func (h *MessengerHandler) BotSendMedia(ctx context.Context, botUserID, botUsername, conversationID string, mediaInput BotMediaInput, caption string, replyTo *string, clientID string, replyMarkup json.RawMessage) (*MessageResponse, error) {
+	if !isUUID(conversationID) {
+		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "invalid chat_id"}
+	}
+	if err := h.checkBotPrivateChat(ctx, botUserID, conversationID); err != nil {
+		return nil, err
+	}
+	if h.storage == nil {
+		return nil, &BotAPIError{Status: http.StatusServiceUnavailable, Description: "media storage is unavailable"}
+	}
+	if len(mediaInput.Data) == 0 || len(mediaInput.Data) > 50*1024*1024 {
+		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "media file is empty or too large (max 50 MB)"}
+	}
+	if strings.TrimSpace(clientID) == "" {
+		clientID = uuid.NewString()
+	}
+	name := strings.TrimSpace(mediaInput.Filename)
+	if name == "" {
+		name = "file"
+	}
+	ext := strings.ToLower(filepath.Ext(name))
+	if len(ext) > 10 || strings.ContainsAny(ext, "/\\") {
+		ext = ""
+	}
+	baseKey := fmt.Sprintf("%s/messenger/%d_%s", botUserID, time.Now().UnixMilli(), uuid.NewString()[:8])
+	var uploadedKeys []string
+	cleanup := func() {
+		for _, key := range uploadedKeys {
+			_ = h.storage.DeleteFile("uploads", key)
+		}
+	}
+
+	var attachment AttachmentInput
+	switch mediaInput.Kind {
+	case "photo":
+		if ext == "" {
+			ext = ".jpg"
+		}
+		generated, err := media.GenerateImageVariants(mediaInput.Data)
+		if err != nil {
+			return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "invalid image"}
+		}
+		key := baseKey + ext
+		if _, err := h.storage.UploadFileEncrypted("uploads", key, generated.Original, "image/"+strings.TrimPrefix(ext, ".")); err != nil {
+			return nil, err
+		}
+		uploadedKeys = append(uploadedKeys, key)
+		previewKey := key + ".preview.jpg"
+		if _, err := h.storage.UploadFileEncrypted("uploads", previewKey, generated.Preview, generated.PreviewType); err != nil {
+			cleanup()
+			return nil, err
+		}
+		uploadedKeys = append(uploadedKeys, previewKey)
+		meta, _ := json.Marshal(map[string]any{
+			"width":       generated.Width,
+			"height":      generated.Height,
+			"preview_key": previewKey,
+			"thumb_hash":  generated.ThumbHash,
+			"pipeline":    "messenger-image-v2",
+			"source_size": len(mediaInput.Data),
+			"stored_size": len(generated.Original),
+		})
+		metaStr := string(meta)
+		attachment = AttachmentInput{
+			URL: key, Type: "image", Name: name, Size: int64(len(generated.Original)),
+			Mime: "image/" + strings.TrimPrefix(ext, "."), Meta: &metaStr,
+		}
+	case "video":
+		generated, err := media.GenerateVideoVariants(ctx, mediaInput.Data, ext, nil)
+		if err != nil {
+			return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "invalid video"}
+		}
+		key := baseKey + ".mp4"
+		if _, err := h.storage.UploadFileEncrypted("uploads", key, generated.Video, "video/mp4"); err != nil {
+			return nil, err
+		}
+		uploadedKeys = append(uploadedKeys, key)
+		posterKey := key + ".poster.jpg"
+		if _, err := h.storage.UploadFileEncrypted("uploads", posterKey, generated.Poster, "image/jpeg"); err != nil {
+			cleanup()
+			return nil, err
+		}
+		uploadedKeys = append(uploadedKeys, posterKey)
+		meta, _ := json.Marshal(map[string]any{
+			"width":       generated.Width,
+			"height":      generated.Height,
+			"preview_key": posterKey,
+			"thumb_hash":  generated.PosterThumbHash,
+			"duration":    generated.Duration.Seconds(),
+			"animated":    generated.IsAnimated(),
+		})
+		metaStr := string(meta)
+		attachment = AttachmentInput{
+			URL: key, Type: "video", Name: name, Size: int64(len(generated.Video)),
+			Mime: "video/mp4", Meta: &metaStr,
+		}
+	default:
+		if ext == "" {
+			ext = ".bin"
+		}
+		key := baseKey + ext
+		mime := strings.TrimSpace(mediaInput.Mime)
+		if mime == "" || mime == "application/octet-stream" {
+			mime = "application/octet-stream"
+		}
+		if _, err := h.storage.UploadFileEncrypted("uploads", key, mediaInput.Data, mime); err != nil {
+			return nil, err
+		}
+		uploadedKeys = append(uploadedKeys, key)
+		attachment = AttachmentInput{
+			URL: key, Type: "file", Name: name, Size: int64(len(mediaInput.Data)), Mime: mime,
+		}
+	}
+
+	body := SendMessageRequest{
+		Type:            "media",
+		Content:         caption,
+		ClientID:        clientID,
+		ParentMessageID: replyTo,
+		Attachments:     []AttachmentInput{attachment},
+	}
+	if len(replyMarkup) > 0 {
+		payload, err := json.Marshal(map[string]json.RawMessage{"reply_markup": replyMarkup})
+		if err != nil {
+			cleanup()
+			return nil, err
+		}
+		body.Payload = payload
+	}
+	resp, _, err := h.invokeBotHandler(ctx, h.SendMessage, http.MethodPost,
+		"/api/v1/messenger/conversations/"+conversationID+"/messages",
+		gin.Params{{Key: "id", Value: conversationID}}, body, botUserID, botUsername)
+	if err != nil {
+		cleanup()
+		return nil, err
+	}
+	msg, err := decodeMessageResponse(resp)
+	if err != nil {
+		cleanup()
 		return nil, err
 	}
 	msg.SenderUsername = botUsername

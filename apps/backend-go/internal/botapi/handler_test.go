@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -17,6 +18,9 @@ import (
 
 type fakeBridge struct {
 	sentContent string
+	mediaKind   string
+	mediaName   string
+	mediaBytes  int
 	sentChat    string
 	sentReplyTo *string
 	sentClient  string
@@ -37,6 +41,15 @@ func (f *fakeBridge) BotSendMessage(_ context.Context, _, _, conversationID, con
 		return f.message, nil
 	}
 	return &messenger.MessageResponse{ID: "m1", ConversationID: conversationID, Content: content, SentAt: "2026-01-01T00:00:00Z"}, nil
+}
+func (f *fakeBridge) BotSendMedia(_ context.Context, _, _, conversationID string, mediaInput messenger.BotMediaInput, caption string, _ *string, _ string, _ json.RawMessage) (*messenger.MessageResponse, error) {
+	f.mediaKind = mediaInput.Kind
+	f.mediaName = mediaInput.Filename
+	f.mediaBytes = len(mediaInput.Data)
+	if f.sendErr != nil {
+		return nil, f.sendErr
+	}
+	return &messenger.MessageResponse{ID: "m-media", ConversationID: conversationID, Content: caption, Attachments: []messenger.Attachment{{ID: "a1", Type: "image", Name: mediaInput.Filename, Size: int64(len(mediaInput.Data)), Mime: mediaInput.Mime}}, SentAt: "2026-01-01T00:00:00Z"}, nil
 }
 func (f *fakeBridge) BotEditMessage(context.Context, string, string, string, string, string) error {
 	return nil
@@ -248,5 +261,43 @@ func TestSendMessageRejectsInvalidReplyMarkup(t *testing.T) {
 	h.Handle(c)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestSendPhotoMultipart(t *testing.T) {
+	bridge := &fakeBridge{}
+	h := NewHandler(nil, bridge)
+	gin.SetMode(gin.TestMode)
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	_ = writer.WriteField("chat_id", "conv-1")
+	_ = writer.WriteField("caption", "<b>pic</b>")
+	_ = writer.WriteField("parse_mode", "HTML")
+	part, _ := writer.CreateFormFile("photo", "cat.png")
+	_, _ = part.Write([]byte("not-a-real-png"))
+	_ = writer.Close()
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/bot/sendPhoto", &body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	c.Request = req
+	c.Params = gin.Params{{Key: "method", Value: "sendPhoto"}}
+	c.Set("bot_id", "bot-1")
+	c.Set("bot_user_id", "bot-user-1")
+	c.Set("bot_username", "echo_bot")
+
+	h.Handle(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if bridge.mediaKind != "photo" || bridge.mediaName != "cat.png" || bridge.mediaBytes == 0 {
+		t.Fatalf("unexpected media input: %#v", bridge)
+	}
+	out := decode(t, w)
+	res := out["result"].(map[string]any)
+	atts, ok := res["attachments"].([]any)
+	if !ok || len(atts) != 1 {
+		t.Fatalf("expected attachment in result: %#v", res)
 	}
 }

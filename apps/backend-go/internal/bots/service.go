@@ -113,6 +113,7 @@ type MessageEvent struct {
 	ReplyTo        *string
 	EditedAt       *string
 	Payload        json.RawMessage
+	Attachments    []map[string]any
 }
 
 // MessageObjectInput builds a Bot API Message object for a 1:1 chat.
@@ -127,6 +128,7 @@ type MessageObjectInput struct {
 	EditedAt       *string
 	IsBotSender    bool
 	ReplyMarkup    json.RawMessage
+	Attachments    []map[string]any
 }
 
 // BuildMessageObject returns the clean Bot API message shape used in updates
@@ -171,6 +173,9 @@ func BuildMessageObject(in MessageObjectInput) map[string]any {
 	}
 	if len(in.ReplyMarkup) > 0 && string(in.ReplyMarkup) != "null" {
 		msg["reply_markup"] = in.ReplyMarkup
+	}
+	if len(in.Attachments) > 0 {
+		msg["attachments"] = in.Attachments
 	}
 	return msg
 }
@@ -257,6 +262,7 @@ func (s *Service) EnqueueMessageEvent(ctx context.Context, ev MessageEvent) erro
 				SentAt:         ev.SentAt,
 				ReplyTo:        ev.ReplyTo,
 				ReplyMarkup:    ReplyMarkupFromPayload(ev.Payload),
+				Attachments:    ev.Attachments,
 			}),
 		}
 	case "edited_message":

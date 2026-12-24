@@ -23,6 +23,7 @@ import (
 // Implemented by *messenger.MessengerHandler.
 type MessengerBridge interface {
 	BotSendMessage(ctx context.Context, botUserID, botUsername, conversationID, content string, replyTo *string, clientID string, replyMarkup json.RawMessage) (*messenger.MessageResponse, error)
+	BotSendMedia(ctx context.Context, botUserID, botUsername, conversationID string, media messenger.BotMediaInput, caption string, replyTo *string, clientID string, replyMarkup json.RawMessage) (*messenger.MessageResponse, error)
 	BotEditMessage(ctx context.Context, botUserID, botUsername, conversationID, messageID, content string) error
 	BotDeleteMessage(ctx context.Context, botUserID, botUsername, conversationID, messageID string) error
 	BotSendChatAction(ctx context.Context, botUserID, botUsername, conversationID, action string) error
@@ -93,7 +94,8 @@ func writeBridgeError(c *gin.Context, err error) {
 // parseParams merges JSON body, query string and form fields.
 func parseParams(c *gin.Context) map[string]any {
 	out := map[string]any{}
-	if c.Request.Body != nil {
+	isMultipart := strings.HasPrefix(strings.ToLower(c.GetHeader("Content-Type")), "multipart/form-data")
+	if !isMultipart && c.Request.Body != nil {
 		body, err := io.ReadAll(io.LimitReader(c.Request.Body, 1<<20))
 		if err == nil && len(strings.TrimSpace(string(body))) > 0 {
 			var m map[string]any
@@ -101,6 +103,13 @@ func parseParams(c *gin.Context) map[string]any {
 				for k, v := range m {
 					out[k] = v
 				}
+			}
+		}
+	}
+	if isMultipart && c.Request.MultipartForm != nil {
+		for k, values := range c.Request.MultipartForm.Value {
+			if len(values) > 0 {
+				out[k] = values[0]
 			}
 		}
 	}
@@ -237,9 +246,82 @@ func commandsParam(p map[string]any) []bots.BotCommand {
 	return out
 }
 
+func readMediaUpload(c *gin.Context, params map[string]any, field string) (messenger.BotMediaInput, error) {
+	isMultipart := strings.HasPrefix(strings.ToLower(c.GetHeader("Content-Type")), "multipart/form-data")
+	if isMultipart {
+		file, header, err := c.Request.FormFile(field)
+		if err != nil {
+			return messenger.BotMediaInput{}, errors.New(field + " file is required")
+		}
+		defer file.Close()
+		data, err := io.ReadAll(io.LimitReader(file, 50*1024*1024+1))
+		if err != nil || len(data) == 0 || len(data) > 50*1024*1024 {
+			return messenger.BotMediaInput{}, errors.New("media file is empty or too large (max 50 MB)")
+		}
+		ct := header.Header.Get("Content-Type")
+		if ct == "" {
+			ct = http.DetectContentType(data)
+		}
+		return messenger.BotMediaInput{Filename: header.Filename, Mime: ct, Data: data}, nil
+	}
+	rawURL := strParam(params, field)
+	if rawURL == "" {
+		return messenger.BotMediaInput{}, errors.New(field + " is required")
+	}
+	data, filename, ct, err := bots.FetchMediaURL(c.Request.Context(), rawURL)
+	if err != nil {
+		return messenger.BotMediaInput{}, err
+	}
+	return messenger.BotMediaInput{Filename: filename, Mime: ct, Data: data}, nil
+}
+
+func handleMediaMethod(c *gin.Context, h *Handler, bc botCtx, params map[string]any, kind, field string) {
+	chatID := strParam(params, "chat_id")
+	if chatID == "" {
+		writeError(c, http.StatusBadRequest, "chat_id is required")
+		return
+	}
+	mediaInput, err := readMediaUpload(c, params, field)
+	if err != nil {
+		writeError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	mediaInput.Kind = kind
+	caption := ""
+	if rawCaption := strParam(params, "caption"); rawCaption != "" {
+		formatted, ferr := bots.FormatOutgoing(rawCaption, strParam(params, "parse_mode"))
+		if ferr != nil {
+			writeError(c, http.StatusBadRequest, ferr.Error())
+			return
+		}
+		caption = formatted
+	}
+	var replyTo *string
+	if reply := strParam(params, "reply_to_message_id"); reply != "" {
+		replyTo = &reply
+	}
+	replyMarkup, err := bots.ValidateReplyMarkup(rawJSONParam(params, "reply_markup"))
+	if err != nil {
+		writeError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	msg, err := h.messenger.BotSendMedia(c.Request.Context(), bc.UserID, bc.Username, chatID, mediaInput, caption, replyTo, strParam(params, "client_id"), replyMarkup)
+	if err != nil {
+		writeBridgeError(c, err)
+		return
+	}
+	writeOK(c, messageResult(msg, bc))
+}
+
 // Handle dispatches one Bot API method.
 func (h *Handler) Handle(c *gin.Context) {
 	method := c.Param("method")
+	if strings.HasPrefix(strings.ToLower(c.GetHeader("Content-Type")), "multipart/form-data") {
+		if err := c.Request.ParseMultipartForm(64 << 20); err != nil {
+			writeError(c, http.StatusBadRequest, "invalid multipart form")
+			return
+		}
+	}
 	params := parseParams(c)
 	bc := getBotCtx(c)
 	ctx := c.Request.Context()
@@ -333,6 +415,15 @@ func (h *Handler) Handle(c *gin.Context) {
 			return
 		}
 		writeOK(c, info)
+
+	case "sendPhoto":
+		handleMediaMethod(c, h, bc, params, "photo", "photo")
+
+	case "sendDocument":
+		handleMediaMethod(c, h, bc, params, "document", "document")
+
+	case "sendVideo":
+		handleMediaMethod(c, h, bc, params, "video", "video")
 
 	case "sendMessage":
 		chatID := strParam(params, "chat_id")
@@ -478,6 +569,12 @@ func (h *Handler) Handle(c *gin.Context) {
 }
 
 func messageResult(msg *messenger.MessageResponse, bc botCtx) map[string]any {
+	attachments := make([]map[string]any, 0, len(msg.Attachments))
+	for _, att := range msg.Attachments {
+		attachments = append(attachments, map[string]any{
+			"file_id": att.ID, "type": att.Type, "name": att.Name, "size": att.Size, "mime": att.Mime,
+		})
+	}
 	sentAt := time.Now().UTC()
 	if msg.SentAt != "" {
 		if parsed, err := time.Parse(time.RFC3339Nano, msg.SentAt); err == nil {
@@ -494,5 +591,6 @@ func messageResult(msg *messenger.MessageResponse, bc botCtx) map[string]any {
 		ReplyTo:        msg.ParentMessageID,
 		IsBotSender:    true,
 		ReplyMarkup:    bots.ReplyMarkupFromPayload(msg.Payload),
+		Attachments:    attachments,
 	})
 }
