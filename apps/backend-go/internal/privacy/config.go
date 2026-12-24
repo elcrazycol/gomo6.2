@@ -98,6 +98,11 @@ type Config struct {
 	// ShowPassLevel controls the Activity Pass level circle left of the
 	// nickname (profile summaries' pass_level). Defaults to true.
 	ShowPassLevel bool `json:"show_pass_level"`
+	// ShowForwardUsername controls whether a message forwarded from this user
+	// carries their @username in the "Переслано от" header. The decision is
+	// snapshotted into each forwarded message's payload at forward time, so
+	// later changes do not rewrite existing forwards. Defaults to true.
+	ShowForwardUsername bool `json:"show_forward_username"`
 
 	// Interactions.
 	WallPostsPolicy Audience `json:"wall_posts_policy"`
@@ -161,6 +166,7 @@ func DefaultConfig() Config {
 		SearchEngines:           true,
 		ShowInLeaderboard:       true,
 		ShowPassLevel:           true,
+		ShowForwardUsername:     true,
 		WallPostsPolicy:         AudienceEveryone,
 		DMPolicy:                AudienceEveryone,
 		MentionsPolicy:          AudienceEveryone,
@@ -267,6 +273,7 @@ func AnonymousPreset() Config {
 	c.SearchEngines = true
 	c.ShowInLeaderboard = false
 	c.ShowPassLevel = false
+	c.ShowForwardUsername = false
 	c.WallPostsPolicy = AudienceFriends
 	c.DMPolicy = AudienceFriends
 	c.MentionsPolicy = AudienceNobody
@@ -498,6 +505,7 @@ func (c *Config) normalize() {
 		c.SearchByPublicID = false
 		c.ShowInLeaderboard = false
 		c.ShowPassLevel = false
+		c.ShowForwardUsername = false
 	}
 }
 

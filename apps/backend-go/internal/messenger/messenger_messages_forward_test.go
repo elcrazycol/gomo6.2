@@ -29,8 +29,8 @@ func TestForwardMessages_Success(t *testing.T) {
 		WithArgs(testConv1, sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "content", "type", "payload", "sent_at",
-			"sender_user_id", "username", "display_name", "is_bot",
-		}).AddRow(testMsg1, "Hello, world!", "text", nil, sentAt, testUser2, "bob", "Bob", false))
+			"sender_user_id", "username", "display_name", "is_bot", "show_forward_username",
+		}).AddRow(testMsg1, "Hello, world!", "text", nil, sentAt, testUser2, "bob", "Bob", false, true))
 
 	mock.ExpectQuery(`SELECT message_id, url, type, name, size, mime, meta\s+FROM message_attachments`).
 		WithArgs(sqlmock.AnyArg()).
@@ -91,8 +91,8 @@ func TestForwardMessages_CopiesAttachmentsAndSetsMediaType(t *testing.T) {
 		WithArgs(testConv1, sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "content", "type", "payload", "sent_at",
-			"sender_user_id", "username", "display_name", "is_bot",
-		}).AddRow(testMsg2, "", "media", nil, time.Now().Add(-time.Minute), testUser2, "bob", "Bob", false))
+			"sender_user_id", "username", "display_name", "is_bot", "show_forward_username",
+		}).AddRow(testMsg2, "", "media", nil, time.Now().Add(-time.Minute), testUser2, "bob", "Bob", false, true))
 	mock.ExpectQuery(`SELECT message_id, url, type, name, size, mime, meta\s+FROM message_attachments`).
 		WithArgs(sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"message_id", "url", "type", "name", "size", "mime", "meta"}).
@@ -128,6 +128,57 @@ func TestForwardMessages_CopiesAttachmentsAndSetsMediaType(t *testing.T) {
 	atts, ok := msg["attachments"].([]interface{})
 	if !ok || len(atts) != 1 {
 		t.Fatalf("expected 1 copied attachment, got %#v", msg["attachments"])
+	}
+}
+
+func TestForwardMessages_HidesSenderWhenPrivacyDisabled(t *testing.T) {
+	handler, mock := setupMessengerHandler(t)
+	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
+	body := ForwardMessagesRequest{
+		SourceConversationID: testConv1,
+		MessageIDs:           []string{testMsg1},
+		ClientIDs:            []string{"fwd-hidden"},
+	}
+	c, w := testutil.NewPOSTContext("/api/v1/messenger/conversations/"+testConv2+"/messages/forward", body, claims, map[string]string{"id": testConv2})
+
+	expectConversationAccess(mock, testConv1, testUser1, "", true, false, false, "server")
+	expectConversationAccess(mock, testConv2, testUser1, "", true, false, false, "server")
+	mock.ExpectQuery(`SELECT m\.id, m\.content, m\.type, m\.payload, m\.sent_at,`).
+		WithArgs(testConv1, sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "content", "type", "payload", "sent_at",
+			"sender_user_id", "username", "display_name", "is_bot", "show_forward_username",
+		}).AddRow(testMsg1, "Secret text", "text", nil, time.Now(), testUser2, "bob", "Bob", false, false))
+	mock.ExpectQuery(`SELECT message_id, url, type, name, size, mime, meta\s+FROM message_attachments`).
+		WithArgs(sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"message_id", "url", "type", "name", "size", "mime", "meta"}))
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(`INSERT INTO chat_messages`).
+		WithArgs(testConv2, testUser1, sqlmock.AnyArg(), "fwd-hidden", nil, "text", sqlmock.AnyArg(), 0, nil).
+		WillReturnRows(sqlmock.NewRows(insertMessageRowColumns).AddRow(
+			int64(13), "20000000-0000-0000-0000-000000000013", testConv2, testUser1, nil,
+			"", "text", nil, 0, nil, false, false, nil, time.Now(), "fwd-hidden",
+		))
+	mock.ExpectExec(`UPDATE chat_conversations\s+SET last_message_preview`).
+		WithArgs(sqlmock.AnyArg(), testUser1, testConv2).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectCommit()
+
+	handler.ForwardMessages(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	data, err := stripJSONArray(w.Body.Bytes())
+	if err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	payload := data[0].(map[string]interface{})["payload"].(map[string]interface{})
+	if _, has := payload["forward_from"]; has {
+		t.Fatalf("hidden sender must not carry forward_from: %#v", payload)
+	}
+	if payload["forward_sender_hidden"] != true {
+		t.Fatalf("expected forward_sender_hidden=true, got %#v", payload)
 	}
 }
 
@@ -169,7 +220,7 @@ func TestForwardMessages_MissingMessage(t *testing.T) {
 		WithArgs(testConv1, sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "content", "type", "payload", "sent_at",
-			"sender_user_id", "username", "display_name", "is_bot",
+			"sender_user_id", "username", "display_name", "is_bot", "show_forward_username",
 		}))
 	mock.ExpectQuery(`SELECT message_id, url, type, name, size, mime, meta\s+FROM message_attachments`).
 		WithArgs(sqlmock.AnyArg()).

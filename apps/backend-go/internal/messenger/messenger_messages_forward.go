@@ -26,16 +26,17 @@ type ForwardMessagesRequest struct {
 }
 
 type sourceForwardMessage struct {
-	ID                string
-	Content           string
-	Type              string
-	Payload           []byte
-	SentAt            time.Time
-	SenderID          string
-	SenderUsername    string
-	SenderDisplayName string
-	SenderIsBot       bool
-	AttachmentInputs  []AttachmentInput
+	ID                  string
+	Content             string
+	Type                string
+	Payload             []byte
+	SentAt              time.Time
+	SenderID            string
+	SenderUsername      string
+	SenderDisplayName   string
+	SenderIsBot         bool
+	ShowForwardUsername bool
+	AttachmentInputs    []AttachmentInput
 }
 
 // ForwardMessages godoc
@@ -208,25 +209,32 @@ func (h *MessengerHandler) ForwardMessages(c *gin.Context) {
 				}
 			}
 		}
-		from := map[string]any{
-			"id":       src.SenderID,
-			"username": src.SenderUsername,
-			"is_bot":   src.SenderIsBot,
-			"first_name": func() string {
-				if strings.TrimSpace(src.SenderDisplayName) != "" {
-					return src.SenderDisplayName
-				}
-				return src.SenderUsername
-			}(),
+		if src.ShowForwardUsername {
+			from := map[string]any{
+				"id":       src.SenderID,
+				"username": src.SenderUsername,
+				"is_bot":   src.SenderIsBot,
+				"first_name": func() string {
+					if strings.TrimSpace(src.SenderDisplayName) != "" {
+						return src.SenderDisplayName
+					}
+					return src.SenderUsername
+				}(),
+			}
+			fromRaw, _ := json.Marshal(from)
+			msgIDRaw, _ := json.Marshal(src.ID)
+			convRaw, _ := json.Marshal(sourceID)
+			dateRaw, _ := json.Marshal(src.SentAt.UTC().Unix())
+			payloadObj["forward_from"] = fromRaw
+			payloadObj["forward_from_message_id"] = msgIDRaw
+			payloadObj["forward_from_chat_id"] = convRaw
+			payloadObj["forward_date"] = dateRaw
+		} else {
+			// Privacy snapshot: the original author hid their @username in
+			// forwards. Later setting changes must not rewrite this message.
+			hiddenRaw, _ := json.Marshal(true)
+			payloadObj["forward_sender_hidden"] = hiddenRaw
 		}
-		fromRaw, _ := json.Marshal(from)
-		msgIDRaw, _ := json.Marshal(src.ID)
-		convRaw, _ := json.Marshal(sourceID)
-		dateRaw, _ := json.Marshal(src.SentAt.UTC().Unix())
-		payloadObj["forward_from"] = fromRaw
-		payloadObj["forward_from_message_id"] = msgIDRaw
-		payloadObj["forward_from_chat_id"] = convRaw
-		payloadObj["forward_date"] = dateRaw
 		payloadBytes, encErr := json.Marshal(payloadObj)
 		if encErr != nil {
 			httpx.ServerError(c, "encode forward payload", encErr)
@@ -366,9 +374,11 @@ func (h *MessengerHandler) loadForwardSourceMessages(c *gin.Context, sourceID st
 	rows, err := h.dbFor(c).Query(`
 		SELECT m.id, m.content, m.type, m.payload, m.sent_at,
 		       m.sender_user_id::text, u.username, COALESCE(u.display_name, ''),
-		       EXISTS(SELECT 1 FROM bots b WHERE b.user_id = u.id AND b.is_active = true)
+		       EXISTS(SELECT 1 FROM bots b WHERE b.user_id = u.id AND b.is_active = true),
+		       COALESCE(ps.visibility->>'show_forward_username', 'true')::boolean
 		FROM chat_messages m
 		JOIN users u ON u.id = m.sender_user_id
+		LEFT JOIN privacy_settings ps ON ps.user_id = m.sender_user_id
 		WHERE m.conversation_id = $1 AND m.id = ANY($2) AND m.is_deleted = false
 	`, sourceID, pq.Array(messageIDs))
 	if err != nil {
@@ -383,6 +393,7 @@ func (h *MessengerHandler) loadForwardSourceMessages(c *gin.Context, sourceID st
 		if err := rows.Scan(
 			&msg.ID, &msg.Content, &msg.Type, &payload, &msg.SentAt,
 			&msg.SenderID, &msg.SenderUsername, &msg.SenderDisplayName, &msg.SenderIsBot,
+			&msg.ShowForwardUsername,
 		); err != nil {
 			return nil, err
 		}

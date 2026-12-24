@@ -30,15 +30,17 @@ func (h *MessengerHandler) BotCopyMessage(ctx context.Context, botUserID, botUse
 	var payloadRaw []byte
 	var sentAt sql.NullTime
 	var senderID, senderUsername, senderDisplayName string
-	var senderIsBot bool
+	var senderIsBot, senderShowForward bool
 	err := h.db.QueryRowContext(ctx, `
 		SELECT m.content, m.type, m.payload, m.sent_at,
 		       m.sender_user_id::text, u.username, COALESCE(u.display_name, ''),
-		       EXISTS(SELECT 1 FROM bots b WHERE b.user_id = u.id AND b.is_active = true)
+		       EXISTS(SELECT 1 FROM bots b WHERE b.user_id = u.id AND b.is_active = true),
+		       COALESCE((SELECT ps.visibility->>'show_forward_username'
+		                 FROM privacy_settings ps WHERE ps.user_id = m.sender_user_id), 'true')::boolean
 		FROM chat_messages m
 		JOIN users u ON u.id = m.sender_user_id
 		WHERE m.id = $1 AND m.conversation_id = $2 AND m.is_deleted = false
-	`, messageID, sourceConversationID).Scan(&contentRaw, &msgType, &payloadRaw, &sentAt, &senderID, &senderUsername, &senderDisplayName, &senderIsBot)
+	`, messageID, sourceConversationID).Scan(&contentRaw, &msgType, &payloadRaw, &sentAt, &senderID, &senderUsername, &senderDisplayName, &senderIsBot, &senderShowForward)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "message to forward not found"}
 	}
@@ -93,25 +95,30 @@ func (h *MessengerHandler) BotCopyMessage(ctx context.Context, botUserID, botUse
 
 	payloadObj := map[string]json.RawMessage{}
 	if asForward {
-		from := map[string]any{
-			"id":       senderID,
-			"username": senderUsername,
-			"is_bot":   senderIsBot,
-		}
-		if senderDisplayName != "" {
-			from["first_name"] = senderDisplayName
+		if senderShowForward {
+			from := map[string]any{
+				"id":       senderID,
+				"username": senderUsername,
+				"is_bot":   senderIsBot,
+			}
+			if senderDisplayName != "" {
+				from["first_name"] = senderDisplayName
+			} else {
+				from["first_name"] = senderUsername
+			}
+			fromRaw, _ := json.Marshal(from)
+			payloadObj["forward_from"] = fromRaw
+			msgIDRaw, _ := json.Marshal(messageID)
+			payloadObj["forward_from_message_id"] = msgIDRaw
+			convRaw, _ := json.Marshal(sourceConversationID)
+			payloadObj["forward_from_chat_id"] = convRaw
+			if sentAt.Valid {
+				dateRaw, _ := json.Marshal(sentAt.Time.Unix())
+				payloadObj["forward_date"] = dateRaw
+			}
 		} else {
-			from["first_name"] = senderUsername
-		}
-		fromRaw, _ := json.Marshal(from)
-		payloadObj["forward_from"] = fromRaw
-		msgIDRaw, _ := json.Marshal(messageID)
-		payloadObj["forward_from_message_id"] = msgIDRaw
-		convRaw, _ := json.Marshal(sourceConversationID)
-		payloadObj["forward_from_chat_id"] = convRaw
-		if sentAt.Valid {
-			dateRaw, _ := json.Marshal(sentAt.Time.Unix())
-			payloadObj["forward_date"] = dateRaw
+			hiddenRaw, _ := json.Marshal(true)
+			payloadObj["forward_sender_hidden"] = hiddenRaw
 		}
 	}
 	if len(replyMarkup) > 0 && string(replyMarkup) != "null" {
