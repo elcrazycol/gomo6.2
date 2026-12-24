@@ -264,6 +264,10 @@ export const MessageList = memo(
 
     const messagesRef = useRef(messages);
     messagesRef.current = messages;
+    // Previous content signatures by canonical message key: lets the writer
+    // spot a message whose body changed (bot edit / user edit) in this commit
+    // instead of treating it as a new arrival.
+    const prevEditSignaturesRef = useRef<Map<string, string>>(new Map());
 
     const unreadIndex = useMemo(() => {
       if (!initial.unreadKey) return -1;
@@ -898,6 +902,24 @@ export const MessageList = memo(
       const pendingBottomGlide = pendingBottomGlideRef.current;
       pendingBottomGlideRef.current = false;
 
+      // Detect message bodies that were edited in this commit. Reactions,
+      // receipts and delete flags keep the same signature and never trigger
+      // this path.
+      const editSignature = (message: (typeof messages)[number]): string => {
+        const attachments = message.attachments?.map((att) => `${att.id ?? ""}:${att.url}:${att.name}`).join("|") ?? "";
+        return `${message.type ?? ""}\u0000${message.content}\u0000${attachments}`;
+      };
+      const editedKeys: string[] = [];
+      const previousSignatures = prevEditSignaturesRef.current;
+      for (const message of messages) {
+        const key = messageKey(message);
+        const previousSignature = previousSignatures.get(key);
+        if (previousSignature !== undefined && previousSignature !== editSignature(message)) {
+          editedKeys.push(key);
+        }
+      }
+      prevEditSignaturesRef.current = new Map(messages.map((message) => [messageKey(message), editSignature(message)]));
+
       const commitStartedAt = performance.now();
       perfMark(PERF_COMMIT_START);
 
@@ -950,6 +972,33 @@ export const MessageList = memo(
           sliceStart: derived.start,
           sliceEnd: derived.end,
         };
+
+        // A message that grows while it is on screen must not push its own
+        // bottom under the floating composer. If its top is still in the
+        // visible message band, scroll just enough to bring its bottom edge
+        // back flush above the composer. (Its top is stable during an edit —
+        // growth only extends the row downward.)
+        let editScrollTop: number | null = null;
+        if (!isFirstCommit && editedKeys.length > 0 && !pendingJump) {
+          const chatRoot = scroller.closest(".chat-view-dnd-root");
+          const composerEl = chatRoot?.querySelector<HTMLElement>(".composer");
+          const headerEl = chatRoot?.querySelector<HTMLElement>(".chat-header-group");
+          const scrollerRect = scroller.getBoundingClientRect();
+          const visibleBottom = composerEl ? composerEl.getBoundingClientRect().top : scrollerRect.bottom;
+          const visibleTop = headerEl ? headerEl.getBoundingClientRect().bottom : scrollerRect.top;
+          const maxScroll = Math.max(0, scrollHeight - clientHeight);
+          for (const key of editedKeys) {
+            const row = findRowByKey(rows, key);
+            if (!row) continue;
+            const rect = row.getBoundingClientRect();
+            const topVisible = rect.top >= visibleTop - 1 && rect.top < visibleBottom - 1;
+            if (!topVisible || rect.bottom <= visibleBottom + 0.5) continue;
+            const target = Math.min(maxScroll, scrollTop + (rect.bottom - visibleBottom));
+            if (target > scrollTop + 0.5) {
+              editScrollTop = editScrollTop === null ? target : Math.max(editScrollTop, target);
+            }
+          }
+        }
 
         let nextScrollTop: number | null = null;
         let pin = false;
@@ -1085,6 +1134,11 @@ export const MessageList = memo(
           }
         } else if (wasAtBottom) {
           if (!isAtBottomNow || tailMoved) pin = true;
+        } else if (editScrollTop !== null) {
+          // Keep the edited message's bottom above the composer instead of
+          // anchoring only the rows above it (which left the growth hidden
+          // under the composer).
+          nextScrollTop = editScrollTop;
         } else if (previous?.anchorKey && anchor) {
           const previousRow = findRowByKey(rows, previous.anchorKey);
           if (previousRow) {
