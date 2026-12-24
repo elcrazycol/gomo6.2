@@ -110,3 +110,22 @@ func TestAllowsUpdate(t *testing.T) {
 		t.Fatal("default allowed updates changed")
 	}
 }
+
+func TestWireToPlainAndEntities(t *testing.T) {
+	plain, entities := WireToPlainAndEntities(`[b]bold[/b] and [i]it[/i] [url=https://x.y]link[/url]`)
+	if plain != "bold and it link" {
+		t.Fatalf("unexpected plain: %q", plain)
+	}
+	if len(entities) != 3 {
+		t.Fatalf("expected 3 entities, got %#v", entities)
+	}
+	if entities[0]["type"] != "bold" || entities[0]["offset"] != 0 || entities[0]["length"] != 4 {
+		t.Fatalf("unexpected bold entity: %#v", entities[0])
+	}
+	if entities[1]["type"] != "italic" || entities[1]["offset"] != 9 || entities[1]["length"] != 2 {
+		t.Fatalf("unexpected italic entity: %#v", entities[1])
+	}
+	if entities[2]["type"] != "text_link" || entities[2]["url"] != "https://x.y" {
+		t.Fatalf("unexpected link entity: %#v", entities[2])
+	}
+}

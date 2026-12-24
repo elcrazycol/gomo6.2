@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gomo6/backend/internal/storage"
 	"github.com/gomo6/backend/internal/websocket"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
@@ -31,25 +32,26 @@ const (
 
 // DefaultAllowedUpdates is the Phase 1 update set. An empty allowed_updates
 // stored for a bot means "all supported types".
-var DefaultAllowedUpdates = []string{"message", "edited_message", "message_deleted", "my_chat_member", "callback_query", "inline_query", "chosen_inline_result"}
+var DefaultAllowedUpdates = []string{"message", "edited_message", "message_deleted", "my_chat_member", "callback_query", "inline_query", "chosen_inline_result", "message_reaction"}
 
 var supportedUpdateTypes = map[string]bool{
-	"message": true, "edited_message": true, "message_deleted": true, "my_chat_member": true, "callback_query": true, "inline_query": true, "chosen_inline_result": true,
+	"message": true, "edited_message": true, "message_deleted": true, "my_chat_member": true, "callback_query": true, "inline_query": true, "chosen_inline_result": true, "message_reaction": true,
 }
 
 // Bot is the subset of a bot row the Bot API and update router need.
 type Bot struct {
-	ID             string
-	OwnerID        string
-	UserID         string
-	Username       string
-	DisplayName    string
-	Description    string
-	WebhookURL     string
-	WebhookSecret  string
-	AllowedUpdates []string
-	LastUpdateID   int64
-	IsActive       bool
+	ID               string
+	OwnerID          string
+	UserID           string
+	Username         string
+	DisplayName      string
+	Description      string
+	ShortDescription string
+	WebhookURL       string
+	WebhookSecret    string
+	AllowedUpdates   []string
+	LastUpdateID     int64
+	IsActive         bool
 }
 
 // BotCommand is one entry of the bot command menu.
@@ -69,6 +71,7 @@ type Service struct {
 	redis        *redis.Client
 	hub          *websocket.Hub
 	client       *http.Client
+	storage      *storage.StorageClient
 	pollInterval time.Duration
 }
 
@@ -108,6 +111,7 @@ type MessageEvent struct {
 	SenderUsername string
 	UpdateType     string // message | edited_message | message_deleted
 	MessageID      string
+	MessageType    string
 	Content        string
 	SentAt         time.Time
 	ReplyTo        *string
@@ -123,8 +127,10 @@ type MessageObjectInput struct {
 	SenderID       string
 	SenderUsername string
 	Text           string
+	Type           string
 	SentAt         time.Time
 	ReplyTo        *string
+	ReplyToMessage map[string]any
 	EditedAt       *string
 	IsBotSender    bool
 	ReplyMarkup    json.RawMessage
@@ -146,7 +152,30 @@ func BuildMessageObject(in MessageObjectInput) map[string]any {
 	if !in.IsBotSender {
 		from["first_name"] = in.SenderUsername
 	}
-	plain := WireToPlain(in.Text)
+	plain, entities := WireToPlainAndEntities(in.Text)
+	msgType := strings.TrimSpace(in.Type)
+	if msgType == "" {
+		msgType = "text"
+	}
+	if len(in.Attachments) > 0 {
+		attType, _ := in.Attachments[0]["type"].(string)
+		switch attType {
+		case "image":
+			msgType = "photo"
+		case "video":
+			msgType = "video"
+		case "audio":
+			if msgType != "voice" {
+				msgType = "audio"
+			}
+		case "file":
+			msgType = "document"
+		default:
+			if msgType == "text" {
+				msgType = "document"
+			}
+		}
+	}
 	msg := map[string]any{
 		"message_id":      in.ID,
 		"conversation_id": in.ConversationID,
@@ -157,16 +186,29 @@ func BuildMessageObject(in MessageObjectInput) map[string]any {
 			"user": from,
 		},
 		"from": from,
-		"text": plain,
-		"type": "text",
+		"type": msgType,
+	}
+	if msgType == "text" {
+		msg["text"] = plain
+	} else {
+		if plain != "" {
+			msg["caption"] = plain
+		}
+		// Backward-compatible text field (older bots/SDK read message.text).
+		msg["text"] = plain
 	}
 	if length := botCommandEntityLength(plain); length > 0 {
-		msg["entities"] = []map[string]any{{
-			"type": "bot_command", "offset": 0, "length": length,
-		}}
+		cmdLen := utf16Len(plain[:length])
+		entities = append([]map[string]any{{"type": "bot_command", "offset": 0, "length": cmdLen}}, entities...)
+	}
+	if len(entities) > 0 {
+		msg["entities"] = entities
 	}
 	if in.ReplyTo != nil && *in.ReplyTo != "" {
 		msg["reply_to_message_id"] = *in.ReplyTo
+	}
+	if in.ReplyToMessage != nil {
+		msg["reply_to_message"] = in.ReplyToMessage
 	}
 	if in.EditedAt != nil && *in.EditedAt != "" {
 		msg["edited_at"] = *in.EditedAt
@@ -176,8 +218,91 @@ func BuildMessageObject(in MessageObjectInput) map[string]any {
 	}
 	if len(in.Attachments) > 0 {
 		msg["attachments"] = in.Attachments
+		var photos []map[string]any
+		for _, att := range in.Attachments {
+			fileID, _ := att["file_id"].(string)
+			attType, _ := att["type"].(string)
+			name, _ := att["name"].(string)
+			mime, _ := att["mime"].(string)
+			size := toInt64(att["size"])
+			width := toInt64(att["width"])
+			height := toInt64(att["height"])
+			duration := toFloat64(att["duration"])
+			if meta, ok := att["meta"].(string); ok && meta != "" {
+				var parsed struct {
+					Width    int64   `json:"width"`
+					Height   int64   `json:"height"`
+					Duration float64 `json:"duration"`
+				}
+				if json.Unmarshal([]byte(meta), &parsed) == nil {
+					if width == 0 {
+						width = parsed.Width
+					}
+					if height == 0 {
+						height = parsed.Height
+					}
+					if duration == 0 {
+						duration = parsed.Duration
+					}
+				}
+			}
+			switch attType {
+			case "image":
+				photos = append(photos, map[string]any{
+					"file_id": fileID, "file_unique_id": fileID,
+					"width": width, "height": height, "file_size": size, "mime_type": mime,
+				})
+			case "video":
+				msg["video"] = map[string]any{
+					"file_id": fileID, "file_unique_id": fileID,
+					"width": width, "height": height, "duration": duration,
+					"file_name": name, "mime_type": mime, "file_size": size,
+				}
+			case "audio":
+				key := "audio"
+				if msgType == "voice" {
+					key = "voice"
+				}
+				msg[key] = map[string]any{
+					"file_id": fileID, "file_unique_id": fileID,
+					"duration": duration, "file_name": name, "mime_type": mime, "file_size": size,
+				}
+			default:
+				msg["document"] = map[string]any{
+					"file_id": fileID, "file_unique_id": fileID,
+					"file_name": name, "mime_type": mime, "file_size": size,
+				}
+			}
+		}
+		if len(photos) > 0 {
+			msg["photo"] = photos
+		}
 	}
 	return msg
+}
+
+func toInt64(v any) int64 {
+	switch t := v.(type) {
+	case int64:
+		return t
+	case int:
+		return int64(t)
+	case float64:
+		return int64(t)
+	}
+	return 0
+}
+
+func toFloat64(v any) float64 {
+	switch t := v.(type) {
+	case float64:
+		return t
+	case int64:
+		return float64(t)
+	case int:
+		return float64(t)
+	}
+	return 0
 }
 
 var botCommandEntityRe = regexp.MustCompile(`^/[A-Za-z0-9_]{1,32}(?:@[A-Za-z0-9_]+)?`)
@@ -253,31 +378,49 @@ func (s *Service) EnqueueMessageEvent(ctx context.Context, ev MessageEvent) erro
 	switch ev.UpdateType {
 	case "message":
 		payload = map[string]any{
-			"message": BuildMessageObject(MessageObjectInput{
-				ID:             ev.MessageID,
-				ConversationID: ev.ConversationID,
-				SenderID:       ev.SenderUserID,
-				SenderUsername: ev.SenderUsername,
-				Text:           ev.Content,
-				SentAt:         ev.SentAt,
-				ReplyTo:        ev.ReplyTo,
-				ReplyMarkup:    ReplyMarkupFromPayload(ev.Payload),
-				Attachments:    ev.Attachments,
-			}),
+			"message": func() map[string]any {
+				msgObj := BuildMessageObject(MessageObjectInput{
+					ID:             ev.MessageID,
+					ConversationID: ev.ConversationID,
+					SenderID:       ev.SenderUserID,
+					SenderUsername: ev.SenderUsername,
+					Text:           ev.Content,
+					Type:           ev.MessageType,
+					SentAt:         ev.SentAt,
+					ReplyTo:        ev.ReplyTo,
+					ReplyMarkup:    ReplyMarkupFromPayload(ev.Payload),
+					Attachments:    ev.Attachments,
+				})
+				if ev.ReplyTo != nil && *ev.ReplyTo != "" {
+					if reply := s.loadReplyMessageObject(ctx, ev.ConversationID, *ev.ReplyTo); reply != nil {
+						msgObj["reply_to_message"] = reply
+					}
+				}
+				return msgObj
+			}(),
 		}
 	case "edited_message":
 		payload = map[string]any{
-			"edited_message": BuildMessageObject(MessageObjectInput{
-				ID:             ev.MessageID,
-				ConversationID: ev.ConversationID,
-				SenderID:       ev.SenderUserID,
-				SenderUsername: ev.SenderUsername,
-				Text:           ev.Content,
-				SentAt:         ev.SentAt,
-				ReplyTo:        ev.ReplyTo,
-				EditedAt:       ev.EditedAt,
-				ReplyMarkup:    ReplyMarkupFromPayload(ev.Payload),
-			}),
+			"edited_message": func() map[string]any {
+				msgObj := BuildMessageObject(MessageObjectInput{
+					ID:             ev.MessageID,
+					ConversationID: ev.ConversationID,
+					SenderID:       ev.SenderUserID,
+					SenderUsername: ev.SenderUsername,
+					Text:           ev.Content,
+					Type:           ev.MessageType,
+					SentAt:         ev.SentAt,
+					ReplyTo:        ev.ReplyTo,
+					EditedAt:       ev.EditedAt,
+					ReplyMarkup:    ReplyMarkupFromPayload(ev.Payload),
+				})
+				if ev.ReplyTo != nil && *ev.ReplyTo != "" {
+					if reply := s.loadReplyMessageObject(ctx, ev.ConversationID, *ev.ReplyTo); reply != nil {
+						msgObj["reply_to_message"] = reply
+					}
+				}
+				return msgObj
+			}(),
 		}
 	case "message_deleted":
 		payload = map[string]any{

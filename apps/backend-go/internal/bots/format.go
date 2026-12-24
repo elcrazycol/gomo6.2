@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -128,4 +129,109 @@ func safeHref(href string) bool {
 		strings.HasPrefix(lower, "http://") ||
 		strings.HasPrefix(lower, "mailto:") ||
 		strings.HasPrefix(lower, "tel:")
+}
+
+// utf16Len returns the length of s in UTF-16 code units, which is the unit
+// Telegram Bot API entities use for offset/length.
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		if r > 0xFFFF {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return n
+}
+
+// WireToPlainAndEntities strips the messenger wire format and returns the
+// plain text plus Bot API entities (bold, italic, underline, strikethrough,
+// spoiler, text_link) with UTF-16 offsets.
+func WireToPlainAndEntities(wire string) (string, []map[string]any) {
+	type frame struct {
+		name  string
+		typ   string
+		start int
+		url   string
+	}
+	var b strings.Builder
+	var entities []map[string]any
+	var stack []frame
+	last := 0
+	offset := 0
+	appendText := func(raw string) {
+		if raw == "" {
+			return
+		}
+		text := html.UnescapeString(raw)
+		b.WriteString(text)
+		offset += utf16Len(text)
+	}
+	for _, m := range wireTagRe.FindAllStringIndex(wire, -1) {
+		appendText(wire[last:m[0]])
+		last = m[1]
+		inner := wire[m[0]+1 : m[1]-1]
+		closing := strings.HasPrefix(inner, "/")
+		if closing {
+			inner = inner[1:]
+		}
+		name := inner
+		val := ""
+		if i := strings.IndexAny(inner, "=:"); i >= 0 {
+			name = inner[:i]
+			val = inner[i+1:]
+		}
+		name = strings.ToLower(name)
+		if name == "e" {
+			continue
+		}
+		typ := ""
+		switch name {
+		case "b":
+			typ = "bold"
+		case "i":
+			typ = "italic"
+		case "u":
+			typ = "underline"
+		case "s":
+			typ = "strikethrough"
+		case "blur":
+			typ = "spoiler"
+		case "url":
+			typ = "text_link"
+		}
+		if typ == "" {
+			continue
+		}
+		if closing {
+			for i := len(stack) - 1; i >= 0; i-- {
+				if stack[i].name == name {
+					fr := stack[i]
+					stack = append(stack[:i], stack[i+1:]...)
+					length := offset - fr.start
+					if length > 0 {
+						ent := map[string]any{"type": fr.typ, "offset": fr.start, "length": length}
+						if fr.typ == "text_link" && fr.url != "" {
+							ent["url"] = fr.url
+						}
+						entities = append(entities, ent)
+					}
+					break
+				}
+			}
+		} else {
+			stack = append(stack, frame{name: name, typ: typ, start: offset, url: val})
+		}
+	}
+	appendText(wire[last:])
+	sort.SliceStable(entities, func(i, j int) bool {
+		oi := entities[i]["offset"].(int)
+		oj := entities[j]["offset"].(int)
+		if oi != oj {
+			return oi < oj
+		}
+		return entities[i]["length"].(int) > entities[j]["length"].(int)
+	})
+	return b.String(), entities
 }

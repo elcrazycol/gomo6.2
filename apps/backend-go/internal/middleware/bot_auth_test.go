@@ -26,9 +26,9 @@ func TestBotAuthMiddleware(t *testing.T) {
 	mock.ExpectQuery(`SELECT b\.id, b\.owner_id`).
 		WithArgs(hash).
 		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "owner_id", "user_id", "username", "display_name", "description",
+			"id", "owner_id", "user_id", "username", "display_name", "description", "short_description",
 			"webhook_url", "allowed_updates", "last_update_id", "is_active",
-		}).AddRow("bot-1", "owner-1", "user-1", "echo_bot", "Echo", "desc", "", []byte("[]"), int64(0), true))
+		}).AddRow("bot-1", "owner-1", "user-1", "echo_bot", "Echo", "desc", "short", "", []byte("[]"), int64(0), true))
 
 	var gotBot, gotUser string
 	router := gin.New()

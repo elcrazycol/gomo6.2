@@ -1,6 +1,7 @@
 package messenger
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 
@@ -323,11 +324,31 @@ func (h *MessengerHandler) GetOrCreateConversation(c *gin.Context) {
 		return
 	}
 
+	// Detect whether this is a brand-new 1:1 chat so a bot peer can receive a
+	// my_chat_member update once the user starts the conversation.
+	var existingConv string
+	existingErr := h.dbFor(c).QueryRow(`
+		SELECT id FROM chat_conversations
+		WHERE user1_id = LEAST($1::uuid, $2::uuid)
+		  AND user2_id = GREATEST($1::uuid, $2::uuid)
+		  AND COALESCE(encryption_mode, 'server') = 'server'
+		LIMIT 1
+	`, claims.UserID, req.UserID).Scan(&existingConv)
+	isNewConversation := existingErr == sql.ErrNoRows
+
 	// Atomic find-or-create via DB function (race-safe via ON CONFLICT)
 	convID, err := h.FindOrCreateConversation(c, claims.UserID, req.UserID)
 	if err != nil {
 		httpx.ServerError(c, "find or create conversation", err)
 		return
+	}
+
+	if isNewConversation && h.botUpdates != nil {
+		queueAfterCommit(c, func() {
+			publishPool.Go(func() {
+				_ = h.botUpdates.EnqueueMyChatMember(context.Background(), convID, req.UserID, claims.UserID, claims.Username, true)
+			})
+		})
 	}
 
 	c.JSON(http.StatusOK, models.SuccessResponse(gin.H{"conversation_id": convID}))
@@ -431,6 +452,11 @@ func (h *MessengerHandler) LeaveConversation(c *gin.Context) {
 	}
 
 	queueAfterCommit(c, func() {
+		if h.botUpdates != nil && access.OtherUserID != "" {
+			publishPool.Go(func() {
+				_ = h.botUpdates.EnqueueMyChatMember(context.Background(), conversationID, access.OtherUserID, claims.UserID, claims.Username, false)
+			})
+		}
 		if h.hub == nil {
 			return
 		}

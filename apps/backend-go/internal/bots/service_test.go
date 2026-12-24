@@ -238,3 +238,32 @@ func TestBuildMessageObjectIncludesReplyMarkup(t *testing.T) {
 		t.Fatalf("reply_markup missing: %#v", msg)
 	}
 }
+
+func TestBuildMessageObjectNormalizedMedia(t *testing.T) {
+	msg := BuildMessageObject(MessageObjectInput{
+		ID: "m-media", ConversationID: "c1", SenderID: "u1", SenderUsername: "alice",
+		Text: "caption", Type: "media", IsBotSender: true,
+		Attachments: []map[string]any{{"file_id": "f1", "type": "image", "name": "a.png", "size": 10, "mime": "image/png", "width": 8, "height": 8}},
+	})
+	if msg["type"] != "photo" || msg["caption"] != "caption" {
+		t.Fatalf("unexpected media message: %#v", msg)
+	}
+	photo, ok := msg["photo"].([]map[string]any)
+	if !ok || len(photo) != 1 || photo[0]["file_id"] != "f1" {
+		t.Fatalf("expected photo array: %#v", msg["photo"])
+	}
+}
+
+func TestNormalizeMenuButton(t *testing.T) {
+	out, err := normalizeMenuButton([]byte(`{"type":"commands","text":"Меню"}`))
+	if err != nil || string(out) != `{"text":"Меню","type":"commands"}` {
+		t.Fatalf("unexpected commands button: %s %v", out, err)
+	}
+	out, err = normalizeMenuButton(nil)
+	if err != nil || string(out) != `{"type":"default"}` {
+		t.Fatalf("unexpected default button: %s %v", out, err)
+	}
+	if _, err := normalizeMenuButton([]byte(`{"type":"web_app"}`)); err == nil {
+		t.Fatal("expected unsupported menu button type to fail")
+	}
+}

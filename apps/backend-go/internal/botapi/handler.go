@@ -412,6 +412,39 @@ func inlineMarkupParam(params map[string]any, key string) (json.RawMessage, bool
 	return markup, true, nil
 }
 
+func readAvatarBytes(c *gin.Context, params map[string]any, field string, bridge MessengerBridge, botUserID string) ([]byte, string, error) {
+	isMultipart := strings.HasPrefix(strings.ToLower(c.GetHeader("Content-Type")), "multipart/form-data")
+	if isMultipart {
+		file, header, err := c.Request.FormFile(field)
+		if err != nil {
+			return nil, "", errors.New(field + " file is required")
+		}
+		defer file.Close()
+		data, err := io.ReadAll(io.LimitReader(file, 5*1024*1024+1))
+		if err != nil || len(data) == 0 || len(data) > 5*1024*1024 {
+			return nil, "", errors.New("avatar file is empty or too large (max 5MB)")
+		}
+		return data, header.Filename, nil
+	}
+	raw := strParam(params, field)
+	if raw == "" {
+		return nil, "", errors.New(field + " is required")
+	}
+	lower := strings.ToLower(raw)
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+		data, filename, _, err := bots.FetchMediaURL(c.Request.Context(), raw)
+		if err != nil {
+			return nil, "", err
+		}
+		return data, filename, nil
+	}
+	data, att, err := bridge.BotDownloadFile(c.Request.Context(), botUserID, raw)
+	if err != nil {
+		return nil, "", err
+	}
+	return data, att.Name, nil
+}
+
 // Handle dispatches one Bot API method.
 func (h *Handler) Handle(c *gin.Context) {
 	method := c.Param("method")
@@ -803,6 +836,94 @@ func (h *Handler) Handle(c *gin.Context) {
 		}
 		writeOK(c, true)
 
+	case "getMyName":
+		name := bc.DisplayName
+		if name == "" {
+			name = bc.Username
+		}
+		writeOK(c, gin.H{"name": name})
+
+	case "setMyName":
+		name := strParam(params, "name")
+		if name == "" {
+			name = bc.Username
+		}
+		if err := h.bots.SetMyName(ctx, bc.ID, name); err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeOK(c, true)
+
+	case "getMyDescription":
+		writeOK(c, gin.H{"description": bc.Description})
+
+	case "setMyDescription":
+		if err := h.bots.SetMyDescription(ctx, bc.ID, strParam(params, "description")); err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeOK(c, true)
+
+	case "getMyShortDescription":
+		short, err := h.bots.GetMyShortDescription(ctx, bc.ID)
+		if err != nil {
+			writeBridgeError(c, err)
+			return
+		}
+		writeOK(c, gin.H{"short_description": short})
+
+	case "setMyShortDescription":
+		if err := h.bots.SetMyShortDescription(ctx, bc.ID, strParam(params, "short_description")); err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeOK(c, true)
+
+	case "setChatMenuButton":
+		raw := rawJSONParam(params, "menu_button")
+		if len(raw) == 0 {
+			raw = json.RawMessage(`{"type":"default"}`)
+		}
+		// Accept a JSON-encoded string as well as an object.
+		if len(raw) > 0 && raw[0] == '"' {
+			var encoded string
+			if err := json.Unmarshal(raw, &encoded); err == nil {
+				raw = json.RawMessage(encoded)
+			}
+		}
+		if err := h.bots.SetChatMenuButton(ctx, bc.ID, raw); err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeOK(c, true)
+
+	case "getChatMenuButton":
+		menu, err := h.bots.GetChatMenuButton(ctx, bc.ID)
+		if err != nil {
+			writeBridgeError(c, err)
+			return
+		}
+		writeOK(c, menu)
+
+	case "setMyProfilePhoto":
+		data, filename, err := readAvatarBytes(c, params, "photo", h.messenger, bc.UserID)
+		if err != nil {
+			writeBridgeError(c, err)
+			return
+		}
+		if _, err := h.bots.SetBotAvatar(ctx, bc.ID, bc.UserID, data, filename); err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeOK(c, true)
+
+	case "removeMyProfilePhoto":
+		if err := h.bots.RemoveBotAvatar(ctx, bc.ID, bc.UserID); err != nil {
+			writeBridgeError(c, err)
+			return
+		}
+		writeOK(c, true)
+
 	case "getChat":
 		chatID := strParam(params, "chat_id")
 		if chatID == "" {
@@ -868,9 +989,13 @@ func (h *Handler) DownloadFile(c *gin.Context) {
 func messageResult(msg *messenger.MessageResponse, bc botCtx) map[string]any {
 	attachments := make([]map[string]any, 0, len(msg.Attachments))
 	for _, att := range msg.Attachments {
-		attachments = append(attachments, map[string]any{
+		obj := map[string]any{
 			"file_id": att.ID, "type": att.Type, "name": att.Name, "size": att.Size, "mime": att.Mime,
-		})
+		}
+		if att.Meta != nil && *att.Meta != "" {
+			obj["meta"] = *att.Meta
+		}
+		attachments = append(attachments, obj)
 	}
 	sentAt := time.Now().UTC()
 	if msg.SentAt != "" {
@@ -884,6 +1009,7 @@ func messageResult(msg *messenger.MessageResponse, bc botCtx) map[string]any {
 		SenderID:       bc.UserID,
 		SenderUsername: bc.Username,
 		Text:           msg.Content,
+		Type:           msg.Type,
 		SentAt:         sentAt,
 		ReplyTo:        msg.ParentMessageID,
 		IsBotSender:    true,

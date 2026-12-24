@@ -49,13 +49,17 @@ func botAttachmentObjects(atts []Attachment) []map[string]any {
 	}
 	out := make([]map[string]any, 0, len(atts))
 	for _, att := range atts {
-		out = append(out, map[string]any{
+		obj := map[string]any{
 			"file_id": att.ID,
 			"type":    att.Type,
 			"name":    att.Name,
 			"size":    att.Size,
 			"mime":    att.Mime,
-		})
+		}
+		if att.Meta != nil && *att.Meta != "" {
+			obj["meta"] = *att.Meta
+		}
+		out = append(out, obj)
 	}
 	return out
 }
@@ -74,6 +78,7 @@ func (h *MessengerHandler) enqueueBotMessage(conversationID string, claims *auth
 		SenderUsername: claims.Username,
 		UpdateType:     "message",
 		MessageID:      msg.ID,
+		MessageType:    msg.Type,
 		Content:        cleanContent,
 		SentAt:         sentAt,
 		ReplyTo:        msg.ParentMessageID,
@@ -330,7 +335,13 @@ func (h *MessengerHandler) BotSendChatAction(ctx context.Context, botUserID, bot
 	if !isUUID(conversationID) {
 		return &BotAPIError{Status: http.StatusBadRequest, Description: "invalid chat_id"}
 	}
-	if action != "typing" {
+	allowedActions := map[string]bool{
+		"typing": true, "upload_photo": true, "record_video": true, "upload_video": true,
+		"record_voice": true, "upload_voice": true, "upload_document": true,
+		"choose_sticker": true, "find_location": true, "record_video_note": true,
+		"upload_video_note": true,
+	}
+	if !allowedActions[action] {
 		return &BotAPIError{Status: http.StatusBadRequest, Description: "unsupported chat action"}
 	}
 	if err := h.checkBotPrivateChat(ctx, botUserID, conversationID); err != nil {
@@ -344,6 +355,7 @@ func (h *MessengerHandler) BotSendChatAction(ctx context.Context, botUserID, bot
 				"user_id":         botUserID,
 				"username":        botUsername,
 				"is_typing":       true,
+				"action":          action,
 			},
 		})
 	}
