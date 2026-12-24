@@ -59,6 +59,8 @@ export interface ProfileSummary {
   avatar_url?: string | null;
   nickname_emoji_id?: string | null;
   is_admin: boolean;
+  /** Bot accounts (bots table active row for this user). */
+  is_bot?: boolean;
   /** Present only for the viewer's own row; other rows carry `is_admin`. */
   roles?: string[] | null;
   customization?: ProfileSummaryCustomization | null;

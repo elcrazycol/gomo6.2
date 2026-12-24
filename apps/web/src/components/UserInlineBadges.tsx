@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { AdminBadge } from "./AdminBadge";
+import { BotBadge } from "./BotBadge";
 import { NicknameEmoji } from "./NicknameEmoji";
 import { BadgeFace, badgeSearchText } from "./profile/BadgeFace";
 import {
@@ -136,6 +137,13 @@ export const INLINE_USER_BADGES: InlineUserBadgeDefinition[] = [
             </TooltipContent>
           </Tooltip>
         </TooltipProvider>
+      ) : null,
+  },
+  {
+    id: "bot",
+    render: ({ summary, badgeSizeClassName }) =>
+      summary?.is_bot ? (
+        <BotBadge iconClassName={badgeSizeClassName ?? "h-[1em] w-[1em]"} />
       ) : null,
   },
   {
