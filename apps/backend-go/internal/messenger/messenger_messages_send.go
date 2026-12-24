@@ -462,6 +462,9 @@ func updateConversationPreview(c *gin.Context, tx *sql.Tx, conversationID string
 // old Redis SCAN on each message only walked the whole keyspace to delete
 // nothing.
 func scheduleMessageSideEffects(h *MessengerHandler, conversationID string, claims *auth.Claims, msg MessageResponse, opaque bool, cleanContent string, hasAttachments bool, isE2E bool) {
+	if !opaque {
+		h.enqueueBotMessage(conversationID, claims, msg, cleanContent)
+	}
 	if h.hub != nil {
 		publishPool.Go(func() { h.broadcastNewMessage(conversationID, msg, claims, opaque) })
 	}

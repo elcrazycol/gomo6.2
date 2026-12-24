@@ -1,0 +1,415 @@
+// Package botapi implements the HTTP surface of the Gomo6 Bot API v1.
+// Methods live under /api/v1/bot/:method and authenticate with
+// Authorization: Bearer gomo6_bot_<token>.
+package botapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/gomo6/backend/internal/bots"
+	"github.com/gomo6/backend/internal/messenger"
+)
+
+// MessengerBridge is the subset of messenger domain actions the Bot API uses.
+// Implemented by *messenger.MessengerHandler.
+type MessengerBridge interface {
+	BotSendMessage(ctx context.Context, botUserID, botUsername, conversationID, content string, replyTo *string, clientID string) (*messenger.MessageResponse, error)
+	BotEditMessage(ctx context.Context, botUserID, botUsername, conversationID, messageID, content string) error
+	BotDeleteMessage(ctx context.Context, botUserID, botUsername, conversationID, messageID string) error
+	BotSendChatAction(ctx context.Context, botUserID, botUsername, conversationID, action string) error
+	BotGetChat(ctx context.Context, botUserID, conversationID string) (*messenger.BotChatInfo, error)
+	BotGetMessage(ctx context.Context, botUserID, botUsername, conversationID, messageID string) (*messenger.MessageResponse, error)
+}
+
+type Handler struct {
+	bots      *bots.Service
+	messenger MessengerBridge
+}
+
+func NewHandler(botsService *bots.Service, bridge MessengerBridge) *Handler {
+	return &Handler{bots: botsService, messenger: bridge}
+}
+
+type botCtx struct {
+	ID             string
+	UserID         string
+	Username       string
+	DisplayName    string
+	Description    string
+	WebhookURL     string
+	AllowedUpdates []string
+}
+
+func getBotCtx(c *gin.Context) botCtx {
+	var allowed []string
+	if raw := c.GetString("bot_allowed_updates"); raw != "" {
+		_ = json.Unmarshal([]byte(raw), &allowed)
+	}
+	return botCtx{
+		ID:             c.GetString("bot_id"),
+		UserID:         c.GetString("bot_user_id"),
+		Username:       c.GetString("bot_username"),
+		DisplayName:    c.GetString("bot_display_name"),
+		Description:    c.GetString("bot_description"),
+		WebhookURL:     c.GetString("bot_webhook_url"),
+		AllowedUpdates: allowed,
+	}
+}
+
+func writeOK(c *gin.Context, result any) {
+	c.JSON(http.StatusOK, gin.H{"ok": true, "result": result})
+}
+
+func writeError(c *gin.Context, status int, description string) {
+	if status <= 0 {
+		status = http.StatusBadRequest
+	}
+	c.JSON(status, gin.H{
+		"ok":          false,
+		"error_code":  status,
+		"description": description,
+	})
+}
+
+func writeBridgeError(c *gin.Context, err error) {
+	var apiErr *messenger.BotAPIError
+	if errors.As(err, &apiErr) {
+		writeError(c, apiErr.Status, apiErr.Description)
+		return
+	}
+	log.Printf("[botapi] internal error: %v", err)
+	writeError(c, http.StatusInternalServerError, "Internal server error")
+}
+
+// parseParams merges JSON body, query string and form fields.
+func parseParams(c *gin.Context) map[string]any {
+	out := map[string]any{}
+	if c.Request.Body != nil {
+		body, err := io.ReadAll(io.LimitReader(c.Request.Body, 1<<20))
+		if err == nil && len(strings.TrimSpace(string(body))) > 0 {
+			var m map[string]any
+			if json.Unmarshal(body, &m) == nil {
+				for k, v := range m {
+					out[k] = v
+				}
+			}
+		}
+	}
+	for k, values := range c.Request.URL.Query() {
+		if len(values) > 0 {
+			out[k] = values[len(values)-1]
+		}
+	}
+	if c.Request.Method == http.MethodPost || c.Request.Method == http.MethodPut {
+		if err := c.Request.ParseForm(); err == nil {
+			for k, values := range c.Request.PostForm {
+				if len(values) > 0 {
+					if _, exists := out[k]; !exists {
+						out[k] = values[len(values)-1]
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+func strParam(p map[string]any, key string) string {
+	v, ok := p[key]
+	if !ok || v == nil {
+		return ""
+	}
+	switch t := v.(type) {
+	case string:
+		return strings.TrimSpace(t)
+	case float64:
+		return strconv.FormatFloat(t, 'f', -1, 64)
+	case bool:
+		return strconv.FormatBool(t)
+	default:
+		return ""
+	}
+}
+
+func intParam(p map[string]any, key string) (int64, bool, error) {
+	raw := strParam(p, key)
+	if raw == "" {
+		return 0, false, nil
+	}
+	n, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return 0, true, errors.New("invalid " + key)
+	}
+	return n, true, nil
+}
+
+func boolParam(p map[string]any, key string) bool {
+	v, ok := p[key]
+	if !ok || v == nil {
+		return false
+	}
+	switch t := v.(type) {
+	case bool:
+		return t
+	case string:
+		return t == "true" || t == "1"
+	case float64:
+		return t != 0
+	default:
+		return false
+	}
+}
+
+func stringSliceParam(p map[string]any, key string) []string {
+	v, ok := p[key]
+	if !ok || v == nil {
+		return nil
+	}
+	switch t := v.(type) {
+	case []string:
+		return t
+	case []any:
+		out := make([]string, 0, len(t))
+		for _, item := range t {
+			if s, ok := item.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	case string:
+		if strings.TrimSpace(t) == "" {
+			return nil
+		}
+		parts := strings.Split(t, ",")
+		out := make([]string, 0, len(parts))
+		for _, part := range parts {
+			if s := strings.TrimSpace(part); s != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	default:
+		return nil
+	}
+}
+
+// Handle dispatches one Bot API method.
+func (h *Handler) Handle(c *gin.Context) {
+	method := c.Param("method")
+	params := parseParams(c)
+	bc := getBotCtx(c)
+	ctx := c.Request.Context()
+
+	switch method {
+	case "getMe":
+		firstName := bc.DisplayName
+		if firstName == "" {
+			firstName = bc.Username
+		}
+		writeOK(c, gin.H{
+			"id":          bc.UserID,
+			"is_bot":      true,
+			"username":    bc.Username,
+			"first_name":  firstName,
+			"description": bc.Description,
+		})
+
+	case "getUpdates":
+		if bc.WebhookURL != "" {
+			writeError(c, http.StatusConflict, "webhook is active; deleteWebhook before using getUpdates")
+			return
+		}
+		offset, _, err := intParam(params, "offset")
+		if err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		limit := 100
+		if n, present, err := intParam(params, "limit"); err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		} else if present {
+			if n < 1 || n > 100 {
+				writeError(c, http.StatusBadRequest, "limit must be between 1 and 100")
+				return
+			}
+			limit = int(n)
+		}
+		timeout := int64(0)
+		if n, present, err := intParam(params, "timeout"); err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		} else if present {
+			if n < 0 {
+				writeError(c, http.StatusBadRequest, "timeout must be >= 0")
+				return
+			}
+			if n > 50 {
+				n = 50
+			}
+			timeout = n
+		}
+		updates, err := h.bots.GetUpdates(ctx, bc.ID, offset, limit, time.Duration(timeout)*time.Second)
+		if err != nil {
+			writeBridgeError(c, err)
+			return
+		}
+		writeOK(c, updates)
+
+	case "setWebhook":
+		url := strParam(params, "url")
+		secret := strParam(params, "secret_token")
+		allowed := stringSliceParam(params, "allowed_updates")
+		drop := boolParam(params, "drop_pending_updates")
+		savedSecret, err := h.bots.SetWebhook(ctx, bc.ID, url, secret, allowed, drop)
+		if err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeOK(c, gin.H{"url": url, "secret_token": savedSecret})
+
+	case "deleteWebhook":
+		drop := boolParam(params, "drop_pending_updates")
+		if err := h.bots.DeleteWebhook(ctx, bc.ID, drop); err != nil {
+			writeBridgeError(c, err)
+			return
+		}
+		writeOK(c, true)
+
+	case "getWebhookInfo":
+		info, err := h.bots.GetWebhookInfo(ctx, bc.ID)
+		if err != nil {
+			writeBridgeError(c, err)
+			return
+		}
+		writeOK(c, info)
+
+	case "sendMessage":
+		chatID := strParam(params, "chat_id")
+		if chatID == "" {
+			writeError(c, http.StatusBadRequest, "chat_id is required")
+			return
+		}
+		text, err := bots.FormatOutgoing(strParam(params, "text"), strParam(params, "parse_mode"))
+		if err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		var replyTo *string
+		if reply := strParam(params, "reply_to_message_id"); reply != "" {
+			replyTo = &reply
+		}
+		clientID := strParam(params, "client_id")
+		msg, err := h.messenger.BotSendMessage(ctx, bc.UserID, bc.Username, chatID, text, replyTo, clientID)
+		if err != nil {
+			writeBridgeError(c, err)
+			return
+		}
+		writeOK(c, messageResult(msg, bc))
+
+	case "editMessageText":
+		chatID := strParam(params, "chat_id")
+		messageID := strParam(params, "message_id")
+		if chatID == "" || messageID == "" {
+			writeError(c, http.StatusBadRequest, "chat_id and message_id are required")
+			return
+		}
+		text, err := bots.FormatOutgoing(strParam(params, "text"), strParam(params, "parse_mode"))
+		if err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err := h.messenger.BotEditMessage(ctx, bc.UserID, bc.Username, chatID, messageID, text); err != nil {
+			writeBridgeError(c, err)
+			return
+		}
+		msg, err := h.messenger.BotGetMessage(ctx, bc.UserID, bc.Username, chatID, messageID)
+		if err != nil {
+			writeOK(c, true)
+			return
+		}
+		writeOK(c, messageResult(msg, bc))
+
+	case "deleteMessage":
+		chatID := strParam(params, "chat_id")
+		messageID := strParam(params, "message_id")
+		if chatID == "" || messageID == "" {
+			writeError(c, http.StatusBadRequest, "chat_id and message_id are required")
+			return
+		}
+		if err := h.messenger.BotDeleteMessage(ctx, bc.UserID, bc.Username, chatID, messageID); err != nil {
+			writeBridgeError(c, err)
+			return
+		}
+		writeOK(c, true)
+
+	case "sendChatAction":
+		chatID := strParam(params, "chat_id")
+		action := strParam(params, "action")
+		if chatID == "" || action == "" {
+			writeError(c, http.StatusBadRequest, "chat_id and action are required")
+			return
+		}
+		if err := h.messenger.BotSendChatAction(ctx, bc.UserID, bc.Username, chatID, action); err != nil {
+			writeBridgeError(c, err)
+			return
+		}
+		writeOK(c, true)
+
+	case "getChat":
+		chatID := strParam(params, "chat_id")
+		if chatID == "" {
+			writeError(c, http.StatusBadRequest, "chat_id is required")
+			return
+		}
+		info, err := h.messenger.BotGetChat(ctx, bc.UserID, chatID)
+		if err != nil {
+			writeBridgeError(c, err)
+			return
+		}
+		user := gin.H{
+			"id":       info.UserID,
+			"is_bot":   false,
+			"username": info.Username,
+		}
+		if info.DisplayName != "" {
+			user["first_name"] = info.DisplayName
+		}
+		writeOK(c, gin.H{
+			"id":   info.ID,
+			"type": "private",
+			"user": user,
+		})
+
+	default:
+		writeError(c, http.StatusNotFound, "unknown Bot API method: "+method)
+	}
+}
+
+func messageResult(msg *messenger.MessageResponse, bc botCtx) map[string]any {
+	sentAt := time.Now().UTC()
+	if msg.SentAt != "" {
+		if parsed, err := time.Parse(time.RFC3339Nano, msg.SentAt); err == nil {
+			sentAt = parsed
+		}
+	}
+	return bots.BuildMessageObject(bots.MessageObjectInput{
+		ID:             msg.ID,
+		ConversationID: msg.ConversationID,
+		SenderID:       bc.UserID,
+		SenderUsername: bc.Username,
+		Text:           msg.Content,
+		SentAt:         sentAt,
+		ReplyTo:        msg.ParentMessageID,
+		IsBotSender:    true,
+	})
+}

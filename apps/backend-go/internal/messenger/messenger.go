@@ -21,6 +21,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/gomo6/backend/internal/auth"
+	"github.com/gomo6/backend/internal/bots"
 	"github.com/gomo6/backend/internal/crypto"
 	"github.com/gomo6/backend/internal/middleware"
 	"github.com/gomo6/backend/internal/push"
@@ -270,6 +271,8 @@ type MessengerHandler struct {
 	// responses are cached per viewer, and a block flips several of them at
 	// once. Nil disables invalidation (tests, Redis-less deployments).
 	redis *redis.Client
+	// botUpdates is the Bot API update queue (nil in unit tests / Bot API off).
+	botUpdates *bots.Service
 }
 
 func NewMessengerHandler(db *sql.DB, hub *websocket.Hub) *MessengerHandler {

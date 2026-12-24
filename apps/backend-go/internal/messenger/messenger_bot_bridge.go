@@ -1,0 +1,343 @@
+package messenger
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/gomo6/backend/internal/auth"
+	"github.com/gomo6/backend/internal/bots"
+	"github.com/gomo6/backend/internal/models"
+	"github.com/gomo6/backend/internal/websocket"
+	"github.com/google/uuid"
+)
+
+// BotAPIError is a messenger handler failure translated for the Bot API layer.
+type BotAPIError struct {
+	Status      int
+	Description string
+}
+
+func (e *BotAPIError) Error() string { return e.Description }
+
+// BotChatInfo is the getChat result for a 1:1 conversation.
+type BotChatInfo struct {
+	ID          string
+	Type        string
+	UserID      string
+	Username    string
+	DisplayName string
+	AvatarURL   string
+	IsOnline    bool
+}
+
+// SetBotUpdates wires the bot update queue into messenger side effects.
+func (h *MessengerHandler) SetBotUpdates(s *bots.Service) { h.botUpdates = s }
+
+func (h *MessengerHandler) enqueueBotMessage(conversationID string, claims *auth.Claims, msg MessageResponse, cleanContent string) {
+	if h.botUpdates == nil || claims == nil {
+		return
+	}
+	sentAt := time.Now().UTC()
+	if parsed, err := time.Parse(time.RFC3339Nano, msg.SentAt); err == nil {
+		sentAt = parsed
+	}
+	ev := bots.MessageEvent{
+		ConversationID: conversationID,
+		SenderUserID:   claims.UserID,
+		SenderUsername: claims.Username,
+		UpdateType:     "message",
+		MessageID:      msg.ID,
+		Content:        cleanContent,
+		SentAt:         sentAt,
+		ReplyTo:        msg.ParentMessageID,
+	}
+	publishPool.Go(func() {
+		if err := h.botUpdates.EnqueueMessageEvent(context.Background(), ev); err != nil {
+			// Best effort: a bot update failure must never break a user send.
+			return
+		}
+	})
+}
+
+func (h *MessengerHandler) enqueueBotEdited(conversationID string, claims *auth.Claims, messageID, content string) {
+	if h.botUpdates == nil || claims == nil {
+		return
+	}
+	editedAt := time.Now().UTC().Format(time.RFC3339)
+	ev := bots.MessageEvent{
+		ConversationID: conversationID,
+		SenderUserID:   claims.UserID,
+		SenderUsername: claims.Username,
+		UpdateType:     "edited_message",
+		MessageID:      messageID,
+		Content:        content,
+		SentAt:         time.Now().UTC(),
+		EditedAt:       &editedAt,
+	}
+	publishPool.Go(func() {
+		_ = h.botUpdates.EnqueueMessageEvent(context.Background(), ev)
+	})
+}
+
+func (h *MessengerHandler) enqueueBotDeleted(conversationID string, claims *auth.Claims, messageID string) {
+	if h.botUpdates == nil || claims == nil {
+		return
+	}
+	ev := bots.MessageEvent{
+		ConversationID: conversationID,
+		SenderUserID:   claims.UserID,
+		SenderUsername: claims.Username,
+		UpdateType:     "message_deleted",
+		MessageID:      messageID,
+	}
+	publishPool.Go(func() {
+		_ = h.botUpdates.EnqueueMessageEvent(context.Background(), ev)
+	})
+}
+
+// checkBotPrivateChat enforces the 1:1-only policy and membership for a bot.
+func (h *MessengerHandler) checkBotPrivateChat(ctx context.Context, botUserID, conversationID string) error {
+	var isGroup, isNotes, isService, isMember bool
+	err := h.db.QueryRowContext(ctx, `
+		SELECT COALESCE(c.is_group, false), COALESCE(c.is_notes, false), COALESCE(c.is_service, false),
+		       EXISTS(SELECT 1 FROM chat_members WHERE conversation_id = c.id AND user_id = $2)
+		FROM chat_conversations c WHERE c.id = $1
+	`, conversationID, botUserID).Scan(&isGroup, &isNotes, &isService, &isMember)
+	if errors.Is(err, sql.ErrNoRows) {
+		return &BotAPIError{Status: http.StatusBadRequest, Description: "chat not found"}
+	}
+	if err != nil {
+		return err
+	}
+	if !isMember {
+		return &BotAPIError{Status: http.StatusForbidden, Description: "bot is not a member of this chat"}
+	}
+	if isGroup || isNotes || isService {
+		return &BotAPIError{Status: http.StatusBadRequest, Description: "bots can only message in private 1:1 chats"}
+	}
+	return nil
+}
+
+func (h *MessengerHandler) invokeBotHandler(
+	ctx context.Context,
+	handler gin.HandlerFunc,
+	method, path string,
+	params gin.Params,
+	body any,
+	userID, username string,
+) (*models.APIResponse, int, error) {
+	var reader *bytes.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			return nil, 0, err
+		}
+		reader = bytes.NewReader(raw)
+	} else {
+		reader = bytes.NewReader(nil)
+	}
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	req := httptest.NewRequest(method, path, reader).WithContext(ctx)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	c.Request = req
+	c.Params = params
+	c.Set("claims", &auth.Claims{UserID: userID, Username: username})
+	handler(c)
+
+	var resp models.APIResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		if w.Code >= 400 {
+			return nil, w.Code, &BotAPIError{Status: w.Code, Description: "messenger request failed"}
+		}
+		return nil, w.Code, fmt.Errorf("decode messenger response: %w", err)
+	}
+	if w.Code >= 400 || !resp.Success {
+		desc := "messenger request failed"
+		if resp.Error != nil && *resp.Error != "" {
+			desc = *resp.Error
+		}
+		return &resp, w.Code, &BotAPIError{Status: w.Code, Description: desc}
+	}
+	return &resp, w.Code, nil
+}
+
+func decodeMessageResponse(resp *models.APIResponse) (*MessageResponse, error) {
+	if resp == nil || resp.Data == nil {
+		return nil, errors.New("empty messenger response")
+	}
+	raw, err := json.Marshal(resp.Data)
+	if err != nil {
+		return nil, err
+	}
+	var msg MessageResponse
+	if err := json.Unmarshal(raw, &msg); err != nil {
+		return nil, err
+	}
+	return &msg, nil
+}
+
+// BotSendMessage sends a text message from the bot into an existing 1:1 chat.
+func (h *MessengerHandler) BotSendMessage(ctx context.Context, botUserID, botUsername, conversationID, content string, replyTo *string, clientID string) (*MessageResponse, error) {
+	if !isUUID(conversationID) {
+		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "invalid chat_id"}
+	}
+	if err := h.checkBotPrivateChat(ctx, botUserID, conversationID); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(clientID) == "" {
+		clientID = uuid.NewString()
+	}
+	body := SendMessageRequest{
+		Type:            "text",
+		Content:         content,
+		ClientID:        clientID,
+		ParentMessageID: replyTo,
+	}
+	resp, _, err := h.invokeBotHandler(ctx, h.SendMessage, http.MethodPost,
+		"/api/v1/messenger/conversations/"+conversationID+"/messages",
+		gin.Params{{Key: "id", Value: conversationID}}, body, botUserID, botUsername)
+	if err != nil {
+		return nil, err
+	}
+	msg, err := decodeMessageResponse(resp)
+	if err != nil {
+		return nil, err
+	}
+	msg.SenderUsername = botUsername
+	return msg, nil
+}
+
+// BotEditMessage edits a message previously sent by the bot.
+func (h *MessengerHandler) BotEditMessage(ctx context.Context, botUserID, botUsername, conversationID, messageID, content string) error {
+	if !isUUID(conversationID) || !isUUID(messageID) {
+		return &BotAPIError{Status: http.StatusBadRequest, Description: "invalid chat_id or message_id"}
+	}
+	if err := h.checkBotPrivateChat(ctx, botUserID, conversationID); err != nil {
+		return err
+	}
+	_, _, err := h.invokeBotHandler(ctx, h.EditMessage, http.MethodPut,
+		"/api/v1/messenger/conversations/"+conversationID+"/messages/"+messageID,
+		gin.Params{{Key: "id", Value: conversationID}, {Key: "msgId", Value: messageID}},
+		EditMessageRequest{Content: content}, botUserID, botUsername)
+	return err
+}
+
+// BotDeleteMessage deletes a message previously sent by the bot.
+func (h *MessengerHandler) BotDeleteMessage(ctx context.Context, botUserID, botUsername, conversationID, messageID string) error {
+	if !isUUID(conversationID) || !isUUID(messageID) {
+		return &BotAPIError{Status: http.StatusBadRequest, Description: "invalid chat_id or message_id"}
+	}
+	if err := h.checkBotPrivateChat(ctx, botUserID, conversationID); err != nil {
+		return err
+	}
+	_, _, err := h.invokeBotHandler(ctx, h.DeleteMessage, http.MethodDelete,
+		"/api/v1/messenger/conversations/"+conversationID+"/messages/"+messageID,
+		gin.Params{{Key: "id", Value: conversationID}, {Key: "msgId", Value: messageID}},
+		nil, botUserID, botUsername)
+	return err
+}
+
+// BotSendChatAction publishes a typing indicator in a 1:1 chat.
+func (h *MessengerHandler) BotSendChatAction(ctx context.Context, botUserID, botUsername, conversationID, action string) error {
+	if !isUUID(conversationID) {
+		return &BotAPIError{Status: http.StatusBadRequest, Description: "invalid chat_id"}
+	}
+	if action != "typing" {
+		return &BotAPIError{Status: http.StatusBadRequest, Description: "unsupported chat action"}
+	}
+	if err := h.checkBotPrivateChat(ctx, botUserID, conversationID); err != nil {
+		return err
+	}
+	if h.hub != nil {
+		_ = h.hub.PublishToRedis(websocket.RedisChannelChat, websocket.RealtimeEvent{
+			Type: "chat_typing",
+			Payload: map[string]interface{}{
+				"conversation_id": conversationID,
+				"user_id":         botUserID,
+				"username":        botUsername,
+				"is_typing":       true,
+			},
+		})
+	}
+	return nil
+}
+
+// BotGetChat returns the private chat and its human participant.
+func (h *MessengerHandler) BotGetChat(ctx context.Context, botUserID, conversationID string) (*BotChatInfo, error) {
+	if !isUUID(conversationID) {
+		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "invalid chat_id"}
+	}
+	var info BotChatInfo
+	var isGroup, isNotes, isService bool
+	var peerID, username, displayName, avatar sql.NullString
+	var online sql.NullBool
+	err := h.db.QueryRowContext(ctx, `
+		SELECT COALESCE(c.is_group, false), COALESCE(c.is_notes, false), COALESCE(c.is_service, false),
+		       u.id::text, u.username, u.display_name, u.avatar_url, u.is_online
+		FROM chat_conversations c
+		JOIN chat_members self ON self.conversation_id = c.id AND self.user_id = $2
+		LEFT JOIN chat_members peer ON peer.conversation_id = c.id AND peer.user_id <> $2
+		LEFT JOIN users u ON u.id = peer.user_id
+		WHERE c.id = $1
+		LIMIT 1
+	`, conversationID, botUserID).Scan(&isGroup, &isNotes, &isService, &peerID, &username, &displayName, &avatar, &online)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "chat not found or bot is not a member"}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if isGroup || isNotes || isService {
+		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "bots can only use private 1:1 chats"}
+	}
+	info = BotChatInfo{
+		ID:          conversationID,
+		Type:        "private",
+		UserID:      peerID.String,
+		Username:    username.String,
+		DisplayName: displayName.String,
+		AvatarURL:   avatar.String,
+		IsOnline:    online.Bool,
+	}
+	return &info, nil
+}
+
+// BotGetMessage returns one message of a private chat (used after edits).
+func (h *MessengerHandler) BotGetMessage(ctx context.Context, botUserID, botUsername, conversationID, messageID string) (*MessageResponse, error) {
+	if !isUUID(conversationID) || !isUUID(messageID) {
+		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "invalid chat_id or message_id"}
+	}
+	if err := h.checkBotPrivateChat(ctx, botUserID, conversationID); err != nil {
+		return nil, err
+	}
+	resp, _, err := h.invokeBotHandler(ctx, h.GetMessages, http.MethodGet,
+		"/api/v1/messenger/conversations/"+conversationID+"/messages?ids="+messageID,
+		gin.Params{{Key: "id", Value: conversationID}}, nil, botUserID, botUsername)
+	if err != nil {
+		return nil, err
+	}
+	if resp == nil || resp.Data == nil {
+		return nil, &BotAPIError{Status: http.StatusNotFound, Description: "message not found"}
+	}
+	raw, err := json.Marshal(resp.Data)
+	if err != nil {
+		return nil, err
+	}
+	var msgs []MessageResponse
+	if err := json.Unmarshal(raw, &msgs); err != nil || len(msgs) == 0 {
+		return nil, &BotAPIError{Status: http.StatusNotFound, Description: "message not found"}
+	}
+	return &msgs[0], nil
+}

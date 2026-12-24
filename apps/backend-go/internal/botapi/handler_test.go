@@ -1,0 +1,200 @@
+package botapi
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/gin-gonic/gin"
+	"github.com/gomo6/backend/internal/messenger"
+)
+
+type fakeBridge struct {
+	sentContent string
+	sentChat    string
+	sentReplyTo *string
+	sentClient  string
+	sendErr     error
+	message     *messenger.MessageResponse
+	chat        *messenger.BotChatInfo
+}
+
+func (f *fakeBridge) BotSendMessage(_ context.Context, _, _, conversationID, content string, replyTo *string, clientID string) (*messenger.MessageResponse, error) {
+	f.sentChat = conversationID
+	f.sentContent = content
+	f.sentReplyTo = replyTo
+	f.sentClient = clientID
+	if f.sendErr != nil {
+		return nil, f.sendErr
+	}
+	if f.message != nil {
+		return f.message, nil
+	}
+	return &messenger.MessageResponse{ID: "m1", ConversationID: conversationID, Content: content, SentAt: "2026-01-01T00:00:00Z"}, nil
+}
+func (f *fakeBridge) BotEditMessage(context.Context, string, string, string, string, string) error {
+	return nil
+}
+func (f *fakeBridge) BotDeleteMessage(context.Context, string, string, string, string) error {
+	return nil
+}
+func (f *fakeBridge) BotSendChatAction(context.Context, string, string, string, string) error {
+	return nil
+}
+func (f *fakeBridge) BotGetChat(context.Context, string, string) (*messenger.BotChatInfo, error) {
+	if f.chat != nil {
+		return f.chat, nil
+	}
+	return &messenger.BotChatInfo{ID: "c1", Type: "private", UserID: "u1", Username: "alice"}, nil
+}
+func (f *fakeBridge) BotGetMessage(context.Context, string, string, string, string) (*messenger.MessageResponse, error) {
+	return &messenger.MessageResponse{ID: "m1", ConversationID: "c1", Content: "edited"}, nil
+}
+
+func newTestContext(method string, body any) (*gin.Context, *httptest.ResponseRecorder) {
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	var reader *bytes.Reader
+	if body != nil {
+		raw, _ := json.Marshal(body)
+		reader = bytes.NewReader(raw)
+	} else {
+		reader = bytes.NewReader(nil)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/bot/"+method, reader)
+	req.Header.Set("Content-Type", "application/json")
+	c.Request = req
+	c.Params = gin.Params{{Key: "method", Value: method}}
+	c.Set("bot_id", "bot-1")
+	c.Set("bot_user_id", "bot-user-1")
+	c.Set("bot_username", "echo_bot")
+	c.Set("bot_display_name", "Echo")
+	c.Set("bot_description", "Echo bot")
+	return c, w
+}
+
+func decode(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
+	t.Helper()
+	var out map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatalf("unmarshal response: %v (%s)", err, w.Body.String())
+	}
+	return out
+}
+
+func TestGetMe(t *testing.T) {
+	bridge := &fakeBridge{}
+	h := NewHandler(nil, bridge)
+	c, w := newTestContext("getMe", nil)
+	h.Handle(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	out := decode(t, w)
+	if out["ok"] != true {
+		t.Fatalf("unexpected response: %#v", out)
+	}
+	res := out["result"].(map[string]any)
+	if res["id"] != "bot-user-1" || res["username"] != "echo_bot" || res["is_bot"] != true {
+		t.Fatalf("unexpected getMe: %#v", res)
+	}
+}
+
+func TestSendMessageFormatsHTMLAndReplies(t *testing.T) {
+	bridge := &fakeBridge{}
+	h := NewHandler(nil, bridge)
+	c, w := newTestContext("sendMessage", map[string]any{
+		"chat_id":             "conv-1",
+		"text":                "<b>Hello</b>",
+		"parse_mode":          "HTML",
+		"reply_to_message_id": "prev-1",
+		"client_id":           "cid-1",
+	})
+	h.Handle(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if bridge.sentContent != "[b]Hello[/b]" {
+		t.Fatalf("wire content=%q", bridge.sentContent)
+	}
+	if bridge.sentChat != "conv-1" || bridge.sentReplyTo == nil || *bridge.sentReplyTo != "prev-1" || bridge.sentClient != "cid-1" {
+		t.Fatalf("unexpected call: %#v", bridge)
+	}
+	out := decode(t, w)
+	res := out["result"].(map[string]any)
+	if res["text"] != "Hello" || res["message_id"] != "m1" {
+		t.Fatalf("unexpected message result: %#v", res)
+	}
+	from := res["from"].(map[string]any)
+	if from["is_bot"] != true || from["username"] != "echo_bot" {
+		t.Fatalf("unexpected from: %#v", from)
+	}
+}
+
+func TestSendMessageMissingText(t *testing.T) {
+	h := NewHandler(nil, &fakeBridge{})
+	c, w := newTestContext("sendMessage", map[string]any{"chat_id": "conv-1"})
+	h.Handle(c)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	out := decode(t, w)
+	if out["ok"] != false || out["error_code"].(float64) != 400 {
+		t.Fatalf("unexpected error: %#v", out)
+	}
+}
+
+func TestSendMessageMapsBridgeError(t *testing.T) {
+	bridge := &fakeBridge{sendErr: &messenger.BotAPIError{Status: http.StatusForbidden, Description: "bot is not a member"}}
+	h := NewHandler(nil, bridge)
+	c, w := newTestContext("sendMessage", map[string]any{"chat_id": "conv-1", "text": "hi"})
+	h.Handle(c)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	out := decode(t, w)
+	if out["description"] != "bot is not a member" {
+		t.Fatalf("unexpected error: %#v", out)
+	}
+}
+
+func TestGetChatAndUnknownMethod(t *testing.T) {
+	h := NewHandler(nil, &fakeBridge{})
+	c, w := newTestContext("getChat", map[string]any{"chat_id": "c1"})
+	h.Handle(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("getChat status=%d body=%s", w.Code, w.Body.String())
+	}
+	out := decode(t, w)
+	res := out["result"].(map[string]any)
+	if res["id"] != "c1" || res["type"] != "private" {
+		t.Fatalf("unexpected chat: %#v", res)
+	}
+
+	c2, w2 := newTestContext("nope", nil)
+	h.Handle(c2)
+	if w2.Code != http.StatusNotFound {
+		t.Fatalf("unknown method status=%d", w2.Code)
+	}
+	if decode(t, w2)["ok"] != false {
+		t.Fatal("expected ok=false")
+	}
+}
+
+func TestWriteBridgeErrorNonBotErrorHidesDetails(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	writeBridgeError(c, errors.New("secret db failure"))
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("status=%d", w.Code)
+	}
+	if out := decode(t, w); out["description"] != "Internal server error" {
+		t.Fatalf("leaked error: %#v", out)
+	}
+}

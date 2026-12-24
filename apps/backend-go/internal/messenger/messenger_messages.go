@@ -218,6 +218,9 @@ func (h *MessengerHandler) EditMessage(c *gin.Context) {
 	}
 
 	queueAfterCommit(c, func() {
+		if !isNotes && !isE2E {
+			h.enqueueBotEdited(conversationID, claims, messageID, req.Content)
+		}
 		if h.hub != nil {
 			publishPool.Go(func() {
 				h.broadcastMessageEdited(messageID, req.Content, conversationID, isNotes, isE2E, encV, encAlg)
@@ -502,6 +505,7 @@ func (h *MessengerHandler) DeleteMessage(c *gin.Context) {
 	}
 
 	queueAfterCommit(c, func() {
+		h.enqueueBotDeleted(conversationID, claims, messageID)
 		// Storage cleanup is bounded and best-effort: the message is already
 		// gone, and a failed object delete only leaves an unreachable file.
 		if len(storageKeys) > 0 {

@@ -627,6 +627,10 @@ var expectedRoutes = []string{
 	"POST /api/v1/bots/:id/toggle",
 	"POST /api/v1/bots/:id/regenerate-token",
 
+	// Bot API
+	"GET /api/v1/bot/:method",
+	"POST /api/v1/bot/:method",
+
 	// Integrations
 	"GET /api/v1/integrations/spotify/now-playing/:user_id",
 	"GET /api/v1/integrations/spotify/callback",

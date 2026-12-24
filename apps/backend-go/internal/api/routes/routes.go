@@ -17,6 +17,8 @@ import (
 	"github.com/gomo6/backend/internal/api/handlers"
 	"github.com/gomo6/backend/internal/auth"
 	"github.com/gomo6/backend/internal/authz"
+	"github.com/gomo6/backend/internal/botapi"
+	"github.com/gomo6/backend/internal/bots"
 
 	"github.com/gomo6/backend/internal/config"
 	"github.com/gomo6/backend/internal/crudengine"
@@ -31,7 +33,6 @@ import (
 	"github.com/gomo6/backend/internal/notifications"
 	"github.com/gomo6/backend/internal/oauth"
 	"github.com/gomo6/backend/internal/privacy"
-	"github.com/gomo6/backend/internal/profiles"
 	"github.com/gomo6/backend/internal/push"
 	"github.com/gomo6/backend/internal/rpc"
 	"github.com/gomo6/backend/internal/search"
@@ -216,16 +217,6 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		}
 	}()
 
-	// Unified stats snapshot: interactions only MARK a user dirty (O(1),
-	// in-memory — see profiles.RecomputeUserProfileStats); a sweep recomputes
-	// them in one batched statement every 2 minutes, with a full reconciliation
-	// hourly. This replaces the per-interaction heavy UPDATE that used to run on
-	// the request path, and the per-view recompute that used to run while
-	// reading a profile.
-	go profiles.StatsSweepLoop(context.Background(), db, 2*time.Minute, time.Hour, func(err error) {
-		log.Printf("[stats] sweep failed: %v", err)
-	})
-
 	profilesHandler := handlers.NewProfilesHandler(db)
 	profilesHandler.SetRedis(redis)
 	profilesHandler.SetAchievementEngine(achEngine)
@@ -289,6 +280,8 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	userSettingsHandler := handlers.NewUserSettingsHandler(db)
 	messengerHandler := messenger.NewMessengerHandler(db, wsHub)
 	messengerHandler.SetRedis(redis)
+	botsService := bots.NewService(db, redis)
+	messengerHandler.SetBotUpdates(botsService)
 	// Login alerts through the @gomo6 service thread (phase 1 notifications).
 	// Wired here because messengerHandler is created at this point.
 	// Best-effort: SendServiceNotification logs its own failures, never fatal.
@@ -602,7 +595,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		// their own.
 		rest.GET("/users/:id/customization", profilesHandler.GetUserCustomization)
 
-		// Profile statistics (public): snapshot totals, the garma breakdown and
+		// Profile statistics (public): maintained totals, the aura breakdown and
 		// the daily activity series from the append-only ledger. One request
 		// replaces the ~10 the stats page used to make. Visibility follows the
 		// profile rules (private profile / private_hide_stats) and the detailed
@@ -1387,6 +1380,15 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		bots.DELETE("/:id", botsHandler.DeleteBot)
 		bots.POST("/:id/toggle", botsHandler.ToggleBot)
 		bots.POST("/:id/regenerate-token", botsHandler.RegenerateToken)
+	}
+
+	// Bot API v1 (token auth: Authorization: Bearer gomo6_bot_...)
+	botAPIHandler := botapi.NewHandler(botsService, messengerHandler)
+	botAPI := api.Group("/bot")
+	botAPI.Use(middleware.BotAuthMiddleware(db))
+	{
+		botAPI.GET("/:method", botAPIHandler.Handle)
+		botAPI.POST("/:method", botAPIHandler.Handle)
 	}
 
 	// Integrations (Spotify, etc.)
