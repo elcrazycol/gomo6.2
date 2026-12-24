@@ -9,7 +9,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/gin-gonic/gin"
+	"github.com/gomo6/backend/internal/bots"
 	"github.com/gomo6/backend/internal/messenger"
 )
 
@@ -196,5 +198,42 @@ func TestWriteBridgeErrorNonBotErrorHidesDetails(t *testing.T) {
 	}
 	if out := decode(t, w); out["description"] != "Internal server error" {
 		t.Fatalf("leaked error: %#v", out)
+	}
+}
+
+func TestSetAndGetMyCommands(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	mock.ExpectExec(`UPDATE bots SET commands = \$2::jsonb WHERE id = \$1`).
+		WithArgs("bot-1", `[{"command":"start","description":"Start"}]`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery(`SELECT COALESCE\(commands, '\[\]'::jsonb\) FROM bots WHERE id = \$1`).
+		WithArgs("bot-1").
+		WillReturnRows(sqlmock.NewRows([]string{"commands"}).AddRow([]byte(`[{"command":"start","description":"Start"}]`)))
+
+	h := NewHandler(bots.NewService(db, nil), &fakeBridge{})
+	c, w := newTestContext("setMyCommands", map[string]any{
+		"commands": []any{map[string]any{"command": "/start", "description": "Start"}},
+	})
+	h.Handle(c)
+	if w.Code != http.StatusOK || decode(t, w)["ok"] != true {
+		t.Fatalf("setMyCommands status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	c2, w2 := newTestContext("getMyCommands", nil)
+	h.Handle(c2)
+	if w2.Code != http.StatusOK {
+		t.Fatalf("getMyCommands status=%d body=%s", w2.Code, w2.Body.String())
+	}
+	res := decode(t, w2)["result"].([]any)
+	if len(res) != 1 || res[0].(map[string]any)["command"] != "start" {
+		t.Fatalf("unexpected commands: %#v", res)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }

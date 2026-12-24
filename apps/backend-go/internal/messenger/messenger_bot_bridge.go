@@ -15,6 +15,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gomo6/backend/internal/auth"
 	"github.com/gomo6/backend/internal/bots"
+	"github.com/gomo6/backend/internal/httpx"
 	"github.com/gomo6/backend/internal/models"
 	"github.com/gomo6/backend/internal/websocket"
 	"github.com/google/uuid"
@@ -340,4 +341,67 @@ func (h *MessengerHandler) BotGetMessage(ctx context.Context, botUserID, botUser
 		return nil, &BotAPIError{Status: http.StatusNotFound, Description: "message not found"}
 	}
 	return &msgs[0], nil
+}
+
+// BotInfoResponse is the chat profile's bot metadata (commands menu).
+type BotInfoResponse struct {
+	IsBot       bool              `json:"is_bot"`
+	Username    string            `json:"username,omitempty"`
+	DisplayName string            `json:"display_name,omitempty"`
+	Description string            `json:"description,omitempty"`
+	Commands    []bots.BotCommand `json:"commands"`
+}
+
+// GetConversationBotInfo returns bot metadata for a 1:1 conversation whose peer
+// is an active bot. Non-bot chats return is_bot=false with an empty command list.
+// GET /api/v1/messenger/conversations/:id/bot
+func (h *MessengerHandler) GetConversationBotInfo(c *gin.Context) {
+	claims := ensureAuth(c)
+	if claims == nil {
+		return
+	}
+	conversationID := c.Param("id")
+	if !isUUID(conversationID) {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid conversation_id"))
+		return
+	}
+	access := h.requireMember(c, conversationID, claims.UserID)
+	if access == nil {
+		return
+	}
+	empty := BotInfoResponse{IsBot: false, Commands: []bots.BotCommand{}}
+	if access.IsGroup || access.IsNotes || access.IsService || access.PeerBlockedMe {
+		c.JSON(http.StatusOK, models.SuccessResponse(empty))
+		return
+	}
+	var info BotInfoResponse
+	var raw []byte
+	err := h.db.QueryRowContext(c.Request.Context(), `
+		SELECT b.username, COALESCE(b.display_name, ''), COALESCE(b.description, ''), COALESCE(b.commands, '[]'::jsonb)
+		FROM chat_conversations c
+		JOIN chat_members peer ON peer.conversation_id = c.id AND peer.user_id <> $2
+		JOIN bots b ON b.user_id = peer.user_id AND b.is_active = true
+		WHERE c.id = $1
+		  AND COALESCE(c.is_group, false) = false
+		  AND COALESCE(c.is_notes, false) = false
+		  AND COALESCE(c.is_service, false) = false
+		LIMIT 1
+	`, conversationID, claims.UserID).Scan(&info.Username, &info.DisplayName, &info.Description, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		c.JSON(http.StatusOK, models.SuccessResponse(empty))
+		return
+	}
+	if err != nil {
+		httpx.ServerError(c, "load conversation bot info", err)
+		return
+	}
+	info.IsBot = true
+	info.Commands = []bots.BotCommand{}
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &info.Commands)
+	}
+	if info.Commands == nil {
+		info.Commands = []bots.BotCommand{}
+	}
+	c.JSON(http.StatusOK, models.SuccessResponse(info))
 }

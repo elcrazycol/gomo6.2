@@ -202,6 +202,28 @@ func stringSliceParam(p map[string]any, key string) []string {
 	}
 }
 
+func commandsParam(p map[string]any) []bots.BotCommand {
+	raw, ok := p["commands"]
+	if !ok || raw == nil {
+		return nil
+	}
+	arr, ok := raw.([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]bots.BotCommand, 0, len(arr))
+	for _, item := range arr {
+		obj, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		cmd, _ := obj["command"].(string)
+		desc, _ := obj["description"].(string)
+		out = append(out, bots.BotCommand{Command: cmd, Description: desc})
+	}
+	return out
+}
+
 // Handle dispatches one Bot API method.
 func (h *Handler) Handle(c *gin.Context) {
 	method := c.Param("method")
@@ -360,6 +382,28 @@ func (h *Handler) Handle(c *gin.Context) {
 			return
 		}
 		if err := h.messenger.BotSendChatAction(ctx, bc.UserID, bc.Username, chatID, action); err != nil {
+			writeBridgeError(c, err)
+			return
+		}
+		writeOK(c, true)
+
+	case "setMyCommands":
+		if err := h.bots.SetMyCommands(ctx, bc.ID, commandsParam(params)); err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeOK(c, true)
+
+	case "getMyCommands":
+		commands, err := h.bots.GetMyCommands(ctx, bc.ID)
+		if err != nil {
+			writeBridgeError(c, err)
+			return
+		}
+		writeOK(c, commands)
+
+	case "deleteMyCommands":
+		if err := h.bots.DeleteMyCommands(ctx, bc.ID); err != nil {
 			writeBridgeError(c, err)
 			return
 		}

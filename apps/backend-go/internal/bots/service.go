@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -48,6 +49,14 @@ type Bot struct {
 	LastUpdateID   int64
 	IsActive       bool
 }
+
+// BotCommand is one entry of the bot command menu.
+type BotCommand struct {
+	Command     string `json:"command"`
+	Description string `json:"description"`
+}
+
+var botCommandRe = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
 
 // Service owns the update queue and webhook delivery.
 type Service struct {
@@ -114,6 +123,7 @@ func BuildMessageObject(in MessageObjectInput) map[string]any {
 	if !in.IsBotSender {
 		from["first_name"] = in.SenderUsername
 	}
+	plain := WireToPlain(in.Text)
 	msg := map[string]any{
 		"message_id":      in.ID,
 		"conversation_id": in.ConversationID,
@@ -124,8 +134,13 @@ func BuildMessageObject(in MessageObjectInput) map[string]any {
 			"user": from,
 		},
 		"from": from,
-		"text": WireToPlain(in.Text),
+		"text": plain,
 		"type": "text",
+	}
+	if length := botCommandEntityLength(plain); length > 0 {
+		msg["entities"] = []map[string]any{{
+			"type": "bot_command", "offset": 0, "length": length,
+		}}
 	}
 	if in.ReplyTo != nil && *in.ReplyTo != "" {
 		msg["reply_to_message_id"] = *in.ReplyTo
@@ -134,6 +149,16 @@ func BuildMessageObject(in MessageObjectInput) map[string]any {
 		msg["edited_at"] = *in.EditedAt
 	}
 	return msg
+}
+
+var botCommandEntityRe = regexp.MustCompile(`^/[A-Za-z0-9_]{1,32}(?:@[A-Za-z0-9_]+)?`)
+
+func botCommandEntityLength(text string) int {
+	loc := botCommandEntityRe.FindStringIndex(text)
+	if loc == nil || loc[0] != 0 {
+		return 0
+	}
+	return loc[1]
 }
 
 func parseAllowedUpdates(raw []byte) []string {
@@ -325,6 +350,66 @@ func (s *Service) fetchUpdates(ctx context.Context, botID string, limit int) ([]
 		updates = append(updates, body)
 	}
 	return updates, rows.Err()
+}
+
+// SetMyCommands validates and stores the bot's command menu.
+func (s *Service) SetMyCommands(ctx context.Context, botID string, commands []BotCommand) error {
+	if len(commands) > 100 {
+		return errors.New("too many commands (max 100)")
+	}
+	clean := make([]BotCommand, 0, len(commands))
+	seen := map[string]bool{}
+	for _, raw := range commands {
+		cmd := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(raw.Command), "/"))
+		desc := strings.TrimSpace(raw.Description)
+		if !botCommandRe.MatchString(cmd) {
+			return fmt.Errorf("invalid command %q", raw.Command)
+		}
+		if desc == "" || len([]rune(desc)) > 256 {
+			return fmt.Errorf("invalid description for /%s", cmd)
+		}
+		if seen[cmd] {
+			continue
+		}
+		seen[cmd] = true
+		clean = append(clean, BotCommand{Command: cmd, Description: desc})
+	}
+	body, err := json.Marshal(clean)
+	if err != nil {
+		return err
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE bots SET commands = $2::jsonb WHERE id = $1`, botID, string(body))
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return errors.New("bot not found")
+	}
+	return nil
+}
+
+// GetMyCommands returns the bot's command menu (empty array when unset).
+func (s *Service) GetMyCommands(ctx context.Context, botID string) ([]BotCommand, error) {
+	var raw []byte
+	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(commands, '[]'::jsonb) FROM bots WHERE id = $1`, botID).Scan(&raw); err != nil {
+		return nil, err
+	}
+	out := []BotCommand{}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return nil, err
+		}
+	}
+	if out == nil {
+		out = []BotCommand{}
+	}
+	return out, nil
+}
+
+// DeleteMyCommands clears the bot's command menu.
+func (s *Service) DeleteMyCommands(ctx context.Context, botID string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE bots SET commands = '[]'::jsonb WHERE id = $1`, botID)
+	return err
 }
 
 func generateSecret() (string, error) {

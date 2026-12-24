@@ -148,3 +148,57 @@ func TestGetWebhookInfo(t *testing.T) {
 		t.Fatalf("unexpected info: %#v", info)
 	}
 }
+
+func TestSetMyCommandsValidationAndStore(t *testing.T) {
+	svc, mock := newTestService(t)
+
+	if err := svc.SetMyCommands(context.Background(), testBotID, []BotCommand{{Command: "Bad Command", Description: "x"}}); err == nil {
+		t.Fatal("expected invalid command error")
+	}
+	if err := svc.SetMyCommands(context.Background(), testBotID, []BotCommand{{Command: "start", Description: ""}}); err == nil {
+		t.Fatal("expected empty description error")
+	}
+
+	mock.ExpectExec(`UPDATE bots SET commands = \$2::jsonb WHERE id = \$1`).
+		WithArgs(testBotID, `[{"command":"start","description":"Start"},{"command":"help","description":"Help"}]`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	err := svc.SetMyCommands(context.Background(), testBotID, []BotCommand{
+		{Command: "/START", Description: "Start"},
+		{Command: "start", Description: "Duplicate is skipped"},
+		{Command: "help", Description: " Help "},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestGetAndDeleteMyCommands(t *testing.T) {
+	svc, mock := newTestService(t)
+	mock.ExpectQuery(`SELECT COALESCE\(commands, '\[\]'::jsonb\) FROM bots WHERE id = \$1`).
+		WithArgs(testBotID).
+		WillReturnRows(sqlmock.NewRows([]string{"commands"}).AddRow([]byte(`[{"command":"start","description":"Start"}]`)))
+	cmds, err := svc.GetMyCommands(context.Background(), testBotID)
+	if err != nil || len(cmds) != 1 || cmds[0].Command != "start" {
+		t.Fatalf("cmds=%#v err=%v", cmds, err)
+	}
+	mock.ExpectExec(`UPDATE bots SET commands = '\[\]'::jsonb WHERE id = \$1`).
+		WithArgs(testBotID).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	if err := svc.DeleteMyCommands(context.Background(), testBotID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBuildMessageObjectCommandEntity(t *testing.T) {
+	msg := BuildMessageObject(MessageObjectInput{
+		ID: "m1", ConversationID: "c1", SenderID: "u1", SenderUsername: "alice", Text: "/start@echo_bot hello",
+	})
+	entities, ok := msg["entities"].([]map[string]any)
+	if !ok || len(entities) != 1 || entities[0]["type"] != "bot_command" || entities[0]["length"] != len("/start@echo_bot") {
+		t.Fatalf("unexpected entities: %#v", msg["entities"])
+	}
+	plain := BuildMessageObject(MessageObjectInput{ID: "m2", ConversationID: "c1", SenderID: "u1", SenderUsername: "alice", Text: "hello /start"})
+	if _, has := plain["entities"]; has {
+		t.Fatalf("plain message must have no entities: %#v", plain)
+	}
+}
