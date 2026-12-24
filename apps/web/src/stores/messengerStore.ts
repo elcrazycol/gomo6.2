@@ -393,10 +393,13 @@ function cacheCurrentMessages(ownerId: string | null, conversationId: string, me
 }
 
 function normalizeConversationUnread(conversation: ConversationView, selectedId: string | null): ConversationView {
+  hydrateReadThrough(useMessengerStore.getState().me?.id ?? null);
   if (conversation.id === selectedId) return { ...conversation, unread_count: 0 };
   const readThrough = localReadThrough.get(conversation.id);
   if (readThrough && conversation.last_message_at && Date.parse(conversation.last_message_at) <= Date.parse(readThrough)) {
-    return { ...conversation, unread_count: 0 };
+    const serverReadAt = conversation.last_read_at;
+    const lastReadAt = serverReadAt && Date.parse(serverReadAt) > Date.parse(readThrough) ? serverReadAt : readThrough;
+    return { ...conversation, unread_count: 0, last_read_at: lastReadAt };
   }
   return conversation;
 }
@@ -424,6 +427,7 @@ function dropGoneConversation(conversationId: string): void {
   lastFlushed.delivered.delete(conversationId);
   lastReceiptsLoad.delete(conversationId);
   localReadThrough.delete(conversationId);
+  persistReadThrough();
   pendingOlderPages.delete(conversationId);
   evictRecentConversation(ownerId, conversationId);
   if (ownerId) {
@@ -500,7 +504,52 @@ const pendingReadLine = new Map<string, PendingReceipt>();
 const lastSentReadLine = new Map<string, PendingReceipt>();
 const localReadThrough = new Map<string, string>(); // convId → newest locally read sent_at
 
+// The local read line is persisted per account so a reload (or a server list
+// response that crossed the last mark-read request) cannot resurrect an old
+// unread marker for messages the reader already saw on this device. The server
+// remains authoritative on other devices; this mirror only bridges the race on
+// the device that produced the read line.
+const READ_THROUGH_STORAGE_KEY = "gomo6:messenger:read-through:v1";
+type StoredReadThrough = { ownerId: string; byConversation: Record<string, string> };
+let readThroughOwner: string | null | undefined; // undefined = not hydrated yet
 
+function readThroughStorage(): Storage | null {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+function hydrateReadThrough(ownerId: string | null): void {
+  if (readThroughOwner === ownerId) return;
+  readThroughOwner = ownerId;
+  localReadThrough.clear();
+  const storage = readThroughStorage();
+  if (!storage || !ownerId) return;
+  try {
+    const parsed = JSON.parse(storage.getItem(READ_THROUGH_STORAGE_KEY) ?? "null") as Partial<StoredReadThrough> | null;
+    if (!parsed || parsed.ownerId !== ownerId || !parsed.byConversation || typeof parsed.byConversation !== "object") return;
+    for (const [conversationId, sentAt] of Object.entries(parsed.byConversation)) {
+      if (typeof sentAt === "string" && sentAt) localReadThrough.set(conversationId, sentAt);
+    }
+  } catch {
+    // Corrupt / blocked storage: the in-memory map still works for this session.
+  }
+}
+
+function persistReadThrough(): void {
+  const storage = readThroughStorage();
+  const ownerId = readThroughOwner ?? useMessengerStore.getState().me?.id ?? null;
+  if (!storage || !ownerId) return;
+  try {
+    const byConversation: Record<string, string> = {};
+    for (const [conversationId, sentAt] of localReadThrough) byConversation[conversationId] = sentAt;
+    storage.setItem(READ_THROUGH_STORAGE_KEY, JSON.stringify({ ownerId, byConversation } satisfies StoredReadThrough));
+  } catch {
+    // Private mode / quota: persistence is best-effort.
+  }
+}
 
 let readFlushTimer: ReturnType<typeof setTimeout> | null = null;
 const READ_FLUSH_DELAY_MS = 400;
@@ -609,6 +658,7 @@ export function  destroyMessenger(): void {
   typingTimers.clear();
   clearEventCursors();
   localReadThrough.clear();
+  readThroughOwner = undefined;
   pendingOlderPages.clear();
   // A pending exit belongs to a row that is about to be unmounted with the rest.
   for (const { timer } of deleteExits.values()) clearTimeout(timer);
@@ -626,6 +676,7 @@ export function queueMarkDelivered(conversationId: string, messageId: string, se
 
 export function queueMarkRead(conversationId: string, messageId: string, sentAt?: string): void {
   const receipt = { messageId, sentAt };
+  hydrateReadThrough(useMessengerStore.getState().me?.id ?? null);
   // Keep only the newest read line. The backend marks the whole prefix up to
   // it, so older lines are subsumed — no reason to ever send them.
   const existing = pendingReadLine.get(conversationId);
@@ -637,9 +688,16 @@ export function queueMarkRead(conversationId: string, messageId: string, sentAt?
   if (existing?.messageId === receipt.messageId) return;
   if (!isLaterReceipt(receipt, existing)) return;
   pendingReadLine.set(conversationId, receipt);
+  let readThrough: string | undefined;
   if (sentAt) {
     const previous = localReadThrough.get(conversationId);
-    if (!previous || Date.parse(sentAt) >= Date.parse(previous)) localReadThrough.set(conversationId, sentAt);
+    if (!previous || Date.parse(sentAt) >= Date.parse(previous)) {
+      localReadThrough.set(conversationId, sentAt);
+      readThrough = sentAt;
+      persistReadThrough();
+    } else {
+      readThrough = previous;
+    }
   }
   // Reset the UI immediately — the conversation the user is looking at is
   // read from their perspective even before the server confirms. The server
@@ -649,12 +707,26 @@ export function queueMarkRead(conversationId: string, messageId: string, sentAt?
   const conv = useMessengerStore.getState().conversations.find((c) => c.id === conversationId);
   if (conv && (conv.unread_count ?? 0) > 0) {
     useMessengerStore.setState((s) => ({
-      conversations: s.conversations.map((c) =>
-        c.id === conversationId ? { ...c, unread_count: 0 } : c,
-      ),
+      conversations: s.conversations.map((c) => {
+        if (c.id !== conversationId) return c;
+        const serverReadAt = c.last_read_at;
+        const lastReadAt = readThrough && (!serverReadAt || Date.parse(readThrough) >= Date.parse(serverReadAt))
+          ? readThrough
+          : serverReadAt ?? null;
+        return { ...c, unread_count: 0, last_read_at: lastReadAt };
+      }),
     }));
   }
   scheduleReadFlush();
+}
+
+/**
+ * Apply the newest queued read line right now instead of waiting for the
+ * debounce. The chat calls this when it is being torn down, hidden or unloaded:
+ * a reader who has already seen the messages must never leave the chat unread.
+ */
+export function flushReadReceipts(): void {
+  flushPendingReads();
 }
 
 function scheduleReadFlush(delay = READ_FLUSH_DELAY_MS): void {
@@ -663,7 +735,10 @@ function scheduleReadFlush(delay = READ_FLUSH_DELAY_MS): void {
 }
 
 function flushPendingReads(): void {
-  readFlushTimer = null;
+  if (readFlushTimer) {
+    clearTimeout(readFlushTimer);
+    readFlushTimer = null;
+  }
   if (pendingReadLine.size === 0) return;
 
   // Detach the batch before sending. Only lines NEWER than the last confirmed
@@ -676,14 +751,20 @@ function flushPendingReads(): void {
     lastSentReadLine.set(convId, receipt);
     messengerApi.markRead(convId, receipt.messageId).catch((error) => {
       // Drop the confirmed marker so the next attempt is allowed…
-      if (sameReceipt(lastSentReadLine.get(convId), receipt)) lastSentReadLine.delete(convId);
+      const newestAttempt = sameReceipt(lastSentReadLine.get(convId), receipt);
+      if (newestAttempt) lastSentReadLine.delete(convId);
       if (isGoneConversationError(error)) return;
       if (!useMessengerStore.getState().conversations.some((c) => c.id === convId)) return;
+      // A newer line was already sent (or queued) while this one was in flight
+      // — it supersedes this receipt; never let a stale failure resurrect it or
+      // postpone the newer line's flush.
+      if (!newestAttempt) return;
       // …and put the line back, so a failed request cannot leave a chat unread
       // until the reader happens to scroll again. A newer line queued in the
       // meantime subsumes this one (the marker is monotonic).
       const pending = pendingReadLine.get(convId);
-      if (!pending || isLaterReceipt(receipt, pending)) pendingReadLine.set(convId, receipt);
+      if (pending && isLaterReceipt(pending, receipt)) return;
+      pendingReadLine.set(convId, receipt);
       scheduleReadFlush(READ_RETRY_DELAY_MS);
     });
   }
@@ -749,6 +830,7 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       try {
       const profile = await messengerApi.getMyProfile();
       set({ me: { id: profile.id, username: profile.username } });
+      hydrateReadThrough(profile.id);
       await get().loadConversations();
       // Pending messages from the previous session go out as soon as we can,
       // and the triggers for "the network is back" are armed once.
@@ -1509,6 +1591,54 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       outboxFlushing = false;
       void armOutbox();
     }
+  },
+
+  // ── Forward messages ──────────────────────────────────────────────────
+  forwardMessages: async (sourceConversationId: string, targetConversationId: string, messageIds: string[]) => {
+    if (!sourceConversationId || !targetConversationId || messageIds.length === 0) return [];
+    const stamp = Date.now().toString(36);
+    const clientIds = messageIds.map((_, index) => `f${stamp}_${index}_${Math.random().toString(36).slice(2, 8)}`);
+    const forwarded = await messengerApi.forwardMessages(
+      targetConversationId,
+      sourceConversationId,
+      messageIds,
+      clientIds,
+    );
+    if (forwarded.length === 0) return [];
+
+    set((s) => {
+      if (s.selectedConversationId !== targetConversationId) return s;
+      let messages = s.messages;
+      for (const message of forwarded) {
+        if (
+          messages.some((m) => m.id === message.id || (message.client_id && m.client_id === message.client_id))
+        ) continue;
+        messages = appendMessages(messages, [message]);
+      }
+      if (messages === s.messages) return s;
+      rememberLatestEventId(targetConversationId, messages);
+      cacheCurrentMessages(s.me?.id ?? null, targetConversationId, messages);
+      return { messages };
+    });
+
+    // Keep the chat-list preview authoritative even when the target chat is a
+    // background one (the WS event normally does this; this covers WS-down).
+    const last = forwarded[forwarded.length - 1];
+    if (last && get().selectedConversationId !== targetConversationId) {
+      const preview = last.content.trim()
+        ? messengerPlainPreview(last.content, 80)
+        : attachmentPreviewText(last.attachments ?? []);
+      get().updateConversationFromWs(
+        targetConversationId,
+        {
+          last_message_at: last.sent_at,
+          last_message_sender_id: last.sender_user_id,
+          last_message_preview: preview,
+        },
+        false,
+      );
+    }
+    return forwarded;
   },
 
   // ── Edit message ──────────────────────────────────────────────────────
@@ -2545,6 +2675,7 @@ export const selectTotalUnread = (s: MessengerStore) =>
  * Returns `null` when nothing is known to be read (everything is unread).
  */
 export function getConversationReadThrough(conversationId: string): string | null {
+  hydrateReadThrough(useMessengerStore.getState().me?.id ?? null);
   const local = localReadThrough.get(conversationId) ?? null;
   const fromServer = useMessengerStore.getState().conversations
     .find((c) => c.id === conversationId)?.last_read_at ?? null;

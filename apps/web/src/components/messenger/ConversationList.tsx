@@ -1,16 +1,13 @@
-import { memo, useCallback, useEffect, useState, useMemo, useRef } from "react";
-import { motion, useReducedMotion } from "motion/react";
-import { BellOff, Gift, Link2, MessageCircle, NotebookPen, Search, UserPlus } from "lucide-react";
+import { memo, useCallback, useMemo, useState } from "react";
+import { BellOff, Gift, Link2, MessageCircle, StickyNote, UserPlus } from "lucide-react";
 import { PentagramLoader } from "@/components/PentagramLoader";
 import { UserBadge } from "@/components/UserBadge";
 import { UserAvatar } from "@/components/UserAvatar";
 import { useMessengerStore } from "@/stores/messengerStore";
 import { useLanguageStore } from "@/stores/languageStore";
 import { ConversationListSkeleton } from "@/components/skeletons/ContentSkeletons";
-import { whisperRowVariants } from "@/lib/motion";
 import { formatConversationDate, formatPresence, getGroupInitials, getInitials } from "./utils";
 import { messengerConversationPreview } from "./messengerRichTextUtils";
-import { NewChatDialog } from "./NewChatDialog";
 import { useMessengerConnection } from "@/hooks/useMessengerConnection";
 import type { ConversationView } from "./types";
 
@@ -20,7 +17,6 @@ interface Props {
   startingChat?: boolean;
   targetUserId?: string | null;
   isCollapsed?: boolean;
-  animateEntrance?: boolean;
 }
 
 const ConversationCard = memo(function ConversationCard({
@@ -148,7 +144,7 @@ const ConversationCard = memo(function ConversationCard({
   );
 });
 
-// ─── Notes (Заметки) card — pinned at the top of the list ───────────────────
+// ─── Notes (Заметки) card — sorted among chats like any conversation ───────
 // The personal self-chat. When the backend conversation does not exist yet
 // (first visit), a lightweight placeholder card is shown and the conversation
 // is created lazily on click.
@@ -181,7 +177,7 @@ const NotesCard = memo(function NotesCard({
     >
       <div className="avatar-wrapper">
         <div className="avatar notes-avatar">
-          <span className="notes-avatar-icon"><NotebookPen size={16} /></span>
+          <span className="notes-avatar-icon"><StickyNote size={16} strokeWidth={2.1} /></span>
         </div>
       </div>
       <div className="conversation-copy">
@@ -218,93 +214,31 @@ const NotesCard = memo(function NotesCard({
 /**
  * The conversation rows.
  *
- * Deliberately NOT virtualized: a sidebar list of a few hundred rows is cheap
- * once every row carries the native `content-visibility` contract
- * (`.chat-native-row`) — the browser skips the layout/paint of the rows that
- * are outside the scrollport, which is all a virtualizer did here. The list
- * itself (`.conversation-list`) owns the scrolling.
+ * Deliberately NOT virtualized and NOT animated on entry: a sidebar list of a
+ * few hundred rows is cheap once every row carries the native
+ * `content-visibility` contract (`.chat-native-row`) — the browser skips the
+ * layout/paint of the rows that are outside the scrollport. Entering the
+ * messenger paints the cached list in one frame with no stagger/cascade.
  */
-interface EntranceRowProps {
-  /** One-shot entrance (the initial cascade only — later updates arrive as plain renders). */
-  animate: boolean;
-  /** Cascade slot: 0 = the pinned Notes card, conversation rows start at 1. */
-  index?: number;
-  /** Layout height hint for the scroll system's rows (px). */
-  intrinsicHeight?: number;
-  /** Scroll-system row classes (`.chat-native-row` contract in index.css). */
-  rowClass?: boolean;
+interface ConversationRowWrapperProps {
   children: React.ReactNode;
 }
 
-/**
- * A whisper-quiet, self-driven entrance row: opacity plus a tiny lift, no
- * scale. Self-driven (`initial`/`animate` claimed by the row itself) is the
- * point — the old inherited variant tree froze at its hidden state whenever a
- * re-render (selection change, ws update) landed while the cascade ran, which
- * left every conversation invisible after exiting a chat.
- *
- * The animate/index decision is captured on first mount and frozen: the list
- * flips its cascade gate constant, so rows already playing keep stable props
- * and rows mounted later render plain forever, with no element-type flip.
- */
-const EntranceRow = ({ animate, index = 0, intrinsicHeight, rowClass, children }: EntranceRowProps) => {
-  const frozen = useRef<{ animate: boolean; index: number } | null>(null);
-  if (!frozen.current) frozen.current = { animate, index };
-  const { animate: once, index: slot } = frozen.current;
-  const style = intrinsicHeight ? { containIntrinsicSize: `auto ${intrinsicHeight}px` } : undefined;
-  const className = rowClass ? "conversation-native-row chat-native-row" : undefined;
+const ConversationRowWrapper = ({ children }: ConversationRowWrapperProps) => (
+  <div className="conversation-native-row chat-native-row" style={{ containIntrinsicSize: "auto 72px" }}>
+    {children}
+  </div>
+);
 
-  if (!once) {
-    return (
-      <div className={className} style={style}>
-        {children}
-      </div>
-    );
-  }
-  return (
-    <motion.div
-      className={className}
-      style={style}
-      initial="hidden"
-      animate="show"
-      variants={whisperRowVariants(slot)}
-    >
-      {children}
-    </motion.div>
-  );
-};
+type ConversationListItem =
+  | { kind: "notes"; conversation: ConversationView | null }
+  | { kind: "conversation"; conversation: ConversationView };
 
-const ConversationRows = memo(function ConversationRows({
-  conversations,
-  selectedId,
-  onSelect,
-  isCollapsed,
-  myUserId,
-  motionEnabled,
-}: {
-  conversations: ConversationView[];
-  selectedId: string | null;
-  onSelect: (id: string) => void;
-  isCollapsed: boolean;
-  myUserId: string | null;
-  motionEnabled: boolean;
-}) {
-  return (
-    <>
-      {conversations.map((conv, index) => (
-        <EntranceRow key={conv.id} animate={motionEnabled} index={index + 1} intrinsicHeight={72} rowClass>
-          <ConversationCard
-            conversation={conv}
-            isSelected={conv.id === selectedId}
-            onSelect={() => onSelect(conv.id)}
-            isCollapsed={isCollapsed}
-            myUserId={myUserId}
-          />
-        </EntranceRow>
-      ))}
-    </>
-  );
-});
+function listItemTime(item: ConversationListItem): number {
+  const value = item.conversation?.last_message_at;
+  const parsed = value ? Date.parse(value) : Number.NaN;
+  return Number.isFinite(parsed) ? parsed : 0;
+}
 
 export const ConversationList = memo(function ConversationList({
   onStartChat,
@@ -312,7 +246,6 @@ export const ConversationList = memo(function ConversationList({
   startingChat,
   targetUserId,
   isCollapsed = false,
-  animateEntrance = true,
 }: Props) {
   const conversations = useMessengerStore((s) => s.conversations);
   const myUserId = useMessengerStore((s) => s.me?.id ?? null);
@@ -320,46 +253,20 @@ export const ConversationList = memo(function ConversationList({
   const selectConversation = useMessengerStore((s) => s.selectConversation);
   const connection = useMessengerConnection();
   const initLoading = useMessengerStore((s) => s.isInitialLoading);
-  const prefersReducedMotion = useReducedMotion();
-  const listRef = useRef<HTMLDivElement | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [showNewChat, setShowNewChat] = useState(false);
   const [notesCreating, setNotesCreating] = useState(false);
-
-  // Only run the entrance cascade the first time real conversations land.
-  // Subsequent updates (new messages, reorder, search) must not re-cascade.
-  // State, not a ref: the gate must become false through a render so the latch
-  // is observable; rows that already mounted have frozen their decision inside
-  // EntranceRow, so flipping the gate is prop-stable for them.
-  const [cascadeDone, setCascadeDone] = useState(false);
-  const runInitialCascade =
-    animateEntrance &&
-    !prefersReducedMotion &&
-    conversations.length > 0 &&
-    !initLoading &&
-    !cascadeDone;
-
-  // Latch the cascade off after one pass (~9 slots × 25ms + the spring tail).
-  useEffect(() => {
-    if (!runInitialCascade) return;
-    const timer = setTimeout(() => setCascadeDone(true), 900);
-    return () => clearTimeout(timer);
-  }, [runInitialCascade]);
 
   const notesConversation = useMemo(() => conversations.find((c) => c.is_notes) ?? null, [conversations]);
 
-  const filteredConversations = useMemo(() => {
-    // The notes chat is rendered as its own pinned card on top.
-    const regular = conversations.filter((c) => !c.is_notes);
-    if (!searchQuery.trim()) return regular;
-    const q = searchQuery.toLowerCase();
-    return regular.filter(
-      (c) =>
-        (c.other_username?.toLowerCase().includes(q) ?? false) ||
-        (c.other_display_name?.toLowerCase().includes(q) ?? false) ||
-        (c.is_group && (c.group_name?.toLowerCase().includes(q) ?? false)),
-    );
-  }, [conversations, searchQuery]);
+  const listItems = useMemo(() => {
+    const items: ConversationListItem[] = conversations
+      .filter((c) => !c.is_notes)
+      .map((conversation) => ({ kind: "conversation" as const, conversation }));
+    items.push({ kind: "notes", conversation: notesConversation });
+
+    // Notes are a normal chat-list row: they sink and rise with their
+    // last_message_at instead of being pinned above every conversation.
+    return items.sort((a, b) => listItemTime(b) - listItemTime(a));
+  }, [conversations, notesConversation]);
 
   const handleStartChat = useCallback(() => {
     if (onStartChat && targetUserId) onStartChat(targetUserId);
@@ -386,56 +293,38 @@ export const ConversationList = memo(function ConversationList({
 
   return (
     <>
-      <div className="sidebar-top">
-        <div className="sidebar-search-wrap">
-          <Search className="sidebar-search-icon" size={17} aria-hidden="true" />
-          <input
-            id="conversation-search"
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search"
-            aria-label="Поиск диалогов"
-            className="sidebar-search"
-          />
-        </div>
-        <button
-          type="button"
-          className="icon-button new-chat-button"
-          onClick={() => setShowNewChat(true)}
-          title="Новый чат"
-          aria-label="Новый чат"
-        >
-          <span className="new-chat-plus" aria-hidden="true">+</span>
-        </button>
-      </div>
-
-      <NewChatDialog open={showNewChat} onClose={() => setShowNewChat(false)} />
-
       {initLoading && conversations.length === 0 ? (
         <ConversationListSkeleton isCollapsed={isCollapsed} />
       ) : (
-        // Plain container on purpose: every row below animates self-driven, so
-        // this list can no longer freeze at a half-played cascade (the old
-        // inherited variant tree froze rows at opacity 0 whenever a
-        // render landed mid-cascade — "exited the chat, the list vanished").
         <div
-          ref={listRef}
           className="conversation-list"
           role="navigation"
           aria-label="Диалоги"
           data-testid="conversation-list"
         >
-          <EntranceRow animate={runInitialCascade}>
-            <NotesCard
-              notes={notesConversation}
-              isSelected={Boolean(notesConversation && selectedId === notesConversation.id)}
-              isCollapsed={isCollapsed}
-              creating={notesCreating}
-              myUserId={myUserId}
-              onOpen={handleOpenNotes}
-            />
-          </EntranceRow>
+          {listItems.map((item) =>
+            item.kind === "notes" ? (
+              <NotesCard
+                key="__notes__"
+                notes={notesConversation}
+                isSelected={Boolean(notesConversation && selectedId === notesConversation.id)}
+                isCollapsed={isCollapsed}
+                creating={notesCreating}
+                myUserId={myUserId}
+                onOpen={handleOpenNotes}
+              />
+            ) : (
+              <ConversationRowWrapper key={item.conversation.id}>
+                <ConversationCard
+                  conversation={item.conversation}
+                  isSelected={item.conversation.id === selectedId}
+                  onSelect={() => handleSelect(item.conversation.id)}
+                  isCollapsed={isCollapsed}
+                  myUserId={myUserId}
+                />
+              </ConversationRowWrapper>
+            ),
+          )}
 
           {conversations.length === 0 && !initLoading && (
             <div className="empty-card">
@@ -457,15 +346,6 @@ export const ConversationList = memo(function ConversationList({
               )}
             </div>
           )}
-
-          <ConversationRows
-            conversations={filteredConversations}
-            selectedId={selectedId}
-            onSelect={handleSelect}
-            isCollapsed={isCollapsed}
-            myUserId={myUserId}
-            motionEnabled={runInitialCascade}
-          />
         </div>
       )}
 

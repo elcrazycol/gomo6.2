@@ -142,6 +142,12 @@ func (h *MessengerHandler) MarkRead(c *gin.Context) {
 				  AND previous_read.sent_at > (SELECT sent_at FROM chat_messages WHERE id = $2)
 			)
 		)
+		  -- The timestamp line is the source of truth for the unread marker:
+		  -- keep it monotonic even if the old marker id row is gone/legacy.
+		  AND (
+			cm.last_read_at IS NULL
+			OR (SELECT sent_at FROM chat_messages WHERE id = $2 AND conversation_id = $1) >= cm.last_read_at
+		)
 	`, conversationID, req.MessageID, claims.UserID)
 	if err != nil {
 		httpx.ServerError(c, "mark read unread reset", err)

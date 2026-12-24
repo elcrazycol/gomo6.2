@@ -321,17 +321,17 @@
   }
 
   .messenger-app {
-    position: fixed;
-    inset: 0;
-    /* Exactly the viewport. `inset: 0` alone (no explicit height) is the point:
-       with interactive-widget=resizes-content the browser shrinks the
-       containing block itself as the keyboard animates, so the shell, the
-       composer and the conversation list all follow with no JS at all. */
-    height: auto;
+    /* Lives in normal flow inside <main> (which reserves the app-header
+       padding). Keeping it OUT of a fixed stacking context lets the chat
+       panel (fixed, z 46) slide above the app header (z 35) while the header
+       and conversation list stay in place underneath — no header animation. */
+    position: relative;
+    inset: auto;
+    height: 100%;
     min-height: 0;
     border: 0;
     border-radius: 0;
-    overflow-x: hidden;
+    overflow: hidden;
   }
 
   .messenger-shell {
@@ -354,9 +354,27 @@
 
   .sidebar-panel {
     height: 100%;
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     overflow: hidden;
     border-right: 0;
+    /* The live underlay of the chat push: slides + dims purely on the
+       compositor in lockstep with the panel's own transform transition. */
+    transform: translate3d(0, 0, 0);
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+  }
+
+  .messenger-shell.mobile-chat-open .sidebar-panel {
+    transform: translate3d(-18%, 0, 0);
+  }
+
+  .sidebar-depth-scrim {
+    opacity: 0;
+    transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .messenger-shell.mobile-chat-open .sidebar-depth-scrim {
+    opacity: 1;
   }
 
   .chat-panel {
@@ -377,27 +395,38 @@
        pins the panel with an inline top-anchored height instead, so this rule
        only drives the plain keyboard state. */
     bottom: max(var(--kb-lift, 0px), var(--kb-inset, 0px));
-    z-index: 30;
+    /* Above the app header (35) and bottom nav (45), below dialogs (50). */
+    z-index: 46;
     background: oklch(var(--background));
     grid-template-rows: auto 1fr auto;
-    /* Pre-JS fallback: the mobile slide is owned by framer-motion (MessengerView
-       animates x for open/close and the swipe-back drag) — a CSS transition on
-       transform here would lag every per-frame transform write. */
-    transform: translateX(100%);
+    /* Open/close is one GPU transform transition owned by the stylesheet: no
+       JS RAF loop, no per-frame writes, nothing to compete with ChatView
+       mounting its rows. A finger drag temporarily sets transform inline with
+       `transition: none` (see useSwipeBackToClose) and hands back on release. */
+    transform: translate3d(100%, 0, 0);
+    transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
     pointer-events: none;
     will-change: transform;
+    contain: layout paint style;
   }
 
   .chat-panel.is-back-dragging {
     /* While the swipe-back peels the chat away, cast a soft shadow over the
-       conversation list revealed beneath it. */
+       conversation list revealed beneath it. The no-transition override is
+       inline during the drag (useSwipeBackToClose) so releasing can hand the
+       panel straight back to the stylesheet transition. */
     box-shadow: -20px 0 48px -16px rgb(0 0 0 / 0.45);
   }
 
   .chat-panel.is-open {
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0);
     pointer-events: auto;
   }
+
+  /* The frosted chat header/composer strips stay applied for the whole push
+     (including the first frame of the slide): toggling backdrop-filter off
+     during the transition and back on at the end made the blur snap over the
+     messages right after the panel settled. */
 
   /* ── Floating composer (Telegram's phone layout) ──────────────────────────
      A full-width strip glued to the screen edge reads as "cut off" on a
@@ -455,8 +484,18 @@
      publishes it as --app-header-height. Hardcoding 70px here broke on phones
      with a notch/Dynamic Island, where the search bar slid under the header.
      Add a small breathing gap so the search pill does not touch the header. */
+  /* <main> already reserves the app-header padding, so the messenger app (and
+     its list) starts right below the header — no second header offset. */
   .sidebar-top {
-      margin-top: calc(var(--app-header-height, 70px) + 10px);
+      margin-top: 10px;
+  }
+}
+
+@media (max-width: 980px) and (prefers-reduced-motion: reduce) {
+  .sidebar-panel,
+  .sidebar-depth-scrim,
+  .chat-panel {
+    transition: none;
   }
 }
 
@@ -466,7 +505,6 @@
   .sidebar-top {
     height: 40px;
     margin: 10px 10px 8px;
-    margin-top: calc(var(--app-header-height, 60px) + 10px);
     gap: 0;
   }
 
@@ -617,7 +655,7 @@
 
 /* ── Notes (Заметки) — personal E2E-encrypted self-chat ───────────────────── */
 
-/* Gradient notebook avatar, used in the conversation list and chat header */
+/* Theme-tinted notes avatar, used in the conversation list and chat header */
 .notes-avatar {
   display: flex;
   align-items: center;
@@ -625,8 +663,9 @@
   width: 100%;
   height: 100%;
   border-radius: 50%;
-  background: linear-gradient(135deg, #8b5cf6 0%, #6366f1 48%, #3b82f6 100%);
-  color: #fff;
+  background: linear-gradient(145deg, oklch(var(--primary)) 0%, oklch(var(--primary) / 0.76) 100%);
+  color: oklch(var(--primary-foreground));
+  box-shadow: inset 0 1px 0 oklch(var(--primary-foreground) / 0.16);
 }
 
 .conversation-card .notes-avatar {
@@ -706,13 +745,16 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #8b5cf6 0%, #6366f1 48%, #3b82f6 100%);
-  color: #fff;
+  background: linear-gradient(145deg, oklch(var(--primary)) 0%, oklch(var(--primary) / 0.76) 100%);
+  color: oklch(var(--primary-foreground));
+  box-shadow: inset 0 1px 0 oklch(var(--primary-foreground) / 0.16);
 }
 
 /* ── Notes key dialog (minimal) ── */
 .notes-settings-dialog {
   gap: 12px;
+  max-height: calc(100dvh - 1.5rem);
+  overflow-y: auto;
 }
 
 .notes-settings-body {
@@ -849,9 +891,9 @@
 }
 
 .notes-filter-bar button.is-active {
-  background: linear-gradient(135deg, #8b5cf6 0%, #6366f1 48%, #3b82f6 100%);
+  background: oklch(var(--primary));
   border-color: transparent;
-  color: #fff;
+  color: oklch(var(--primary-foreground));
 }
 
 /* Empty-folder state */
@@ -969,8 +1011,8 @@
 
 .notes-quick-pin.is-pinned {
   border-color: transparent;
-  background: linear-gradient(135deg, #8b5cf6 0%, #6366f1 48%, #3b82f6 100%);
-  color: #fff;
+  background: oklch(var(--primary));
+  color: oklch(var(--primary-foreground));
 }
 
 /* Touch devices have no hover — always show the pin affordance */
@@ -1130,8 +1172,8 @@
   padding: 7px 18px;
   border: none;
   border-radius: 8px;
-  background: linear-gradient(135deg, #8b5cf6 0%, #6366f1 48%, #3b82f6 100%);
-  color: #fff;
+  background: oklch(var(--primary));
+  color: oklch(var(--primary-foreground));
   font: inherit;
   font-size: 13px;
   font-weight: 700;
@@ -1166,12 +1208,10 @@
 
 /* ── Notes: mobile key panel ── */
 @media (max-width: 640px) {
-  /* Anchor the dialog near the top instead of vertically centering it, so the
-     key field stays visible above the on-screen keyboard. top + translateY(-50%)
-     (from the shared dialog) would push it to the middle and under the keyboard. */
+  /* Keep the shared dialog's centering (top 50% + individual `translate`);
+     the old `top: 4.5rem` / `transform` override stacked on top of the shared
+     inline `translate: -50% -50%` and pushed this dialog way above the top. */
   .notes-settings-dialog {
-    top: 4.5rem;
-    transform: translate(-50%, 0);
     max-width: calc(100vw - 2rem);
   }
 

@@ -1101,6 +1101,34 @@ describe("bot command suggestions", () => {
     { command: "stats", description: "Статистика" },
   ];
 
+  it("re-seeds the editor when a mention is inserted externally before any typing", async () => {
+    function ExternalDraftHarness() {
+      const [draft, setDraft] = useState("");
+      return (
+        <>
+          <button type="button" onClick={() => setDraft("@demo_echo_bot ")}>insert-mention</button>
+          <span data-testid="draft-value">{draft}</span>
+          <MessageComposer
+            draft={draft}
+            setDraft={setDraft}
+            isSending={false}
+            onSend={vi.fn()}
+            composerRef={{ current: null }}
+            onInlineQuery={vi.fn().mockResolvedValue({ inline_query_id: "q", results: [] })}
+          />
+        </>
+      );
+    }
+
+    render(<ExternalDraftHarness />);
+    const resetBefore = screen.getByTestId("gomo-rich-editor").getAttribute("data-reset-key");
+    fireEvent.click(screen.getByText("insert-mention"));
+
+    await waitFor(() => expect(screen.getByTestId("draft-value").textContent).toBe("@demo_echo_bot "));
+    expect(screen.getByTestId("gomo-rich-editor").getAttribute("data-reset-key")).not.toBe(resetBefore);
+    expect(screen.getByTestId("rich-editor-textarea")).toBeInTheDocument();
+  });
+
   it("shows matching commands while typing / and inserts the chosen one", async () => {
     render(<Controlled initial="/" commands={commands} />);
     expect(screen.getByRole("listbox", { name: "Команды бота" })).toBeInTheDocument();

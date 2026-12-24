@@ -81,6 +81,8 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
   const [joinedSubs, setJoinedSubs] = useState<GomoSubItem[]>([]);
   const navigate = useNavigate();
   const location = useLocation();
+  const pathnameRef = useRef(location.pathname);
+  pathnameRef.current = location.pathname;
   const isModern = navigationStyle === "modern";
 
   const unreadCount = useMessengerStore(unreadCountSelector);
@@ -114,7 +116,9 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
   const DRAWER_MS = 260;
   const DRAWER_EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
   const OVERLAY_OPACITY = 0.8;
-  const EDGE_PX = 44;
+  // Start the edge pull a bit further into the viewport than the old 44px
+  // strip — 44px was hard to hit on phones with a case/curved edge.
+  const EDGE_PX = 72;
   const SWIPE_START_PX = 8;
 
   const drawerWidth = useCallback(() => {
@@ -342,6 +346,18 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
         } else {
           gesture = null;
         }
+        return;
+      }
+      // Never steal the edge gesture while a conversation is open (messenger
+      // chat on phones, or a full-bleed channel chat): swipes there belong to
+      // the chat itself (back-swipe / text selection / media).
+      const inChat =
+        document.body.classList.contains("messenger-mobile-chat-active") ||
+        document.body.classList.contains("app-surface-active") ||
+        (pathnameRef.current.startsWith("/messages") &&
+          Boolean(useMessengerStore.getState().selectedConversationId));
+      if (inChat) {
+        gesture = null;
         return;
       }
       if (touch.clientX >= window.innerWidth - EDGE_PX) {

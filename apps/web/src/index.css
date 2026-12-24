@@ -854,6 +854,23 @@ html[data-mode="light"] .app-header-logo {
   }
 }
 
+/* Messenger mobile chat: the header never animates. The chat panel is a
+   full-screen layer above it (z-index 46 > 35) and slides over the header /
+   conversation list; closing the panel reveals them in place. Blur is dropped
+   while it is the messenger header on phones so the static header stays cheap. */
+@media (max-width: 980px) {
+  .app-header-glass.is-messenger-header {
+    z-index: 35;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-color: oklch(var(--background) / 0.96);
+  }
+
+  .app-header-glass.is-messenger-header::before {
+    display: none;
+  }
+}
+
 html.perf-lite .app-header-glass {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
@@ -1276,3 +1293,49 @@ html.perf-lite .gomo-mark-halo {
     overscroll-behavior: contain;
   }
 }
+
+/* ── Global notifications (Sonner) ────────────────────────────────────────
+   Top-center below the header, quick to dismiss: shorter enter/exit motion,
+   a clearly visible inside close button, and swipe-any-direction dismissal is
+   configured on the Toaster component. */
+[data-sonner-toaster] {
+  --border-radius: 14px;
+}
+
+[data-sonner-toaster] [data-sonner-toast] {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease, height 180ms ease, box-shadow 180ms ease;
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-swipe-out="true"] {
+  animation-duration: 160ms;
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+  padding-right: 42px;
+  box-shadow: 0 10px 28px -12px oklch(0 0 0 / 0.32);
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-close-button]:not([data-disabled="true"]) {
+  left: auto;
+  right: 10px;
+  top: 50%;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: oklch(var(--muted-foreground));
+  opacity: 0.72;
+  transform: translateY(-50%);
+  z-index: 2;
+  transition: opacity 120ms ease, color 120ms ease;
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-close-button]:not([data-disabled="true"]):hover {
+  background: transparent;
+  border: 0;
+  color: oklch(var(--foreground));
+  opacity: 1;
+}
+

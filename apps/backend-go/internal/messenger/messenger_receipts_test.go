@@ -44,7 +44,7 @@ func TestMarkRead_Success(t *testing.T) {
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	// Reset unread (recomputed from messages strictly newer than the marker)
-	mock.ExpectExec(`UPDATE chat_members cm.*SET unread_count =.*last_read_message_id = \$2.*WHERE cm\.conversation_id = \$1 AND cm\.user_id = \$3`).
+	mock.ExpectExec(`UPDATE chat_members cm.*SET unread_count =.*last_read_message_id = \$2.*WHERE cm\.conversation_id = \$1 AND cm\.user_id = \$3.*cm\.last_read_at IS NULL.*>= cm\.last_read_at`).
 		WithArgs(testConv1, testMsg1, testUser1).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -111,7 +111,7 @@ func TestMarkRead_ThroughMiddleware(t *testing.T) {
 		WithArgs(testConv1, testUser1, testMsg1).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
-	mock.ExpectExec(`UPDATE chat_members cm.*SET unread_count =.*last_read_message_id = \$2.*WHERE cm\.conversation_id = \$1 AND cm\.user_id = \$3`).
+	mock.ExpectExec(`UPDATE chat_members cm.*SET unread_count =.*last_read_message_id = \$2.*WHERE cm\.conversation_id = \$1 AND cm\.user_id = \$3.*cm\.last_read_at IS NULL.*>= cm\.last_read_at`).
 		WithArgs(testConv1, testMsg1, testUser1).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 

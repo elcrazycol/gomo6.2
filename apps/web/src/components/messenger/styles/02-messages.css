@@ -696,15 +696,9 @@
   to { opacity: 1; transform: scale(1); }
 }
 
-/* Long-press visual feedback. No scale here: the bubble is deep-cloned into
-   the floated overlay at open, and a scaled clone would not line up with its
-   hidden original. The highlight carries the "selected" look instead. */
+/* Bubble background transition used by reactions/selection states. */
 .bubble-row-inner .message-bubble {
-  transition: background-color 0.15s ease;
-}
-
-.bubble-row-inner.is-long-press .message-bubble {
-  background: oklch(var(--primary) / 0.12);
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 
@@ -849,7 +843,7 @@
   user-select: none;
 }
 
-.msg-action-lift.is-mine .msg-reaction-bar {
+.msg-action-popover.is-mine .msg-reaction-bar {
   left: auto;
   right: 0;
 }

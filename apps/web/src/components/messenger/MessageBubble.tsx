@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "motion/react";
 import { useDrag } from "@use-gesture/react";
-import { Pencil, Trash2, Pin, PinOff, RefreshCw, CornerDownRight, Reply, Copy, Folder, Tag, Tags, CheckCheck, Clock, ExternalLink } from "lucide-react";
+import { Pencil, Trash2, Pin, PinOff, RefreshCw, CornerDownRight, Reply, Copy, Forward, Folder, Tag, Tags, CheckCheck, Check, Clock, ExternalLink } from "lucide-react";
 import { SPRING, springFor } from "@/lib/motion";
 import { runDeleteExit } from "./core/deleteAnimation";
 
@@ -33,6 +33,9 @@ const MENU_PANEL_EXIT_TRANSITION = {
  * `openMenu` therefore closes every other menu instantly before mounting.
  */
 const openMenuClosers = new Map<string, () => void>();
+/** A tap that dismissed an open menu must not fall through and open another
+ *  one on the message underneath it. Set at the outside pointerdown. */
+let suppressRowClickUntil = 0;
 
 function prefersReducedMotion(): boolean {
   return typeof window !== "undefined"
@@ -58,7 +61,6 @@ import { useLanguageStore } from "@/stores/languageStore";
 import { hapticTick, hapticSuccess } from "@/lib/haptics";
 import { ReactionChips } from "./ReactionChips";
 import { ReactionBar } from "./ReactionBar";
-import { getQuickReaction } from "./reactions";
 import { isVoiceAttachment } from "./voice";
 
 const LONG_PRESS_DELAY = 400;
@@ -80,9 +82,32 @@ const SWIPE_MAX_ANGLE_TAN = Math.tan((40 * Math.PI) / 180);
  *  direction is locked — small enough to beat the browser's own scroll slop,
  *  large enough to ignore idle finger wiggles. */
 const SWIPE_LOCK_SLOP = 5;
-/** Telegram's `useMultiClick` window, and how far a tap may wander to still be one. */
-const DOUBLE_TAP_WINDOW_MS = 300;
-const DOUBLE_TAP_SLOP = 12;
+/** Clicks inside these controls belong to them, not to the row's tap-to-open-menu. */
+const ROW_CLICK_IGNORE_SELECTOR = [
+  "button",
+  "a",
+  "input",
+  "textarea",
+  "select",
+  "video",
+  "audio",
+  "[role='button']",
+  "[contenteditable='true']",
+  ".msg-attachments",
+  ".msg-media-mosaic-stack",
+  ".msg-reactions",
+  ".quoted-message",
+  ".msg-inline-keyboard",
+  ".notes-quick-pin",
+  ".notes-bubble-chips",
+  ".message-failed",
+  ".voice-player",
+  ".msg-share-card",
+  ".msg-gift-card",
+  ".msg-select-check",
+  ".msg-action-panel",
+  ".msg-reaction-bar",
+].join(",");
 
 interface Props {
   message: MessageView;
@@ -124,6 +149,15 @@ interface Props {
   onBotCallback?: (messageId: string, data: string) => void;
   /** Bot inline-keyboard switch_inline_query button pressed. */
   onBotSwitchInline?: (botUsername: string, query: string) => void;
+  /** Opens the forward picker for this message. */
+  onForward?: (messageId: string) => void;
+  /** Navigates to a user's profile (forward header username). */
+  onOpenProfile?: (userId: string) => void;
+  /** Selection mode: rows show check circles and taps toggle selection. */
+  selectionMode?: boolean;
+  isSelected?: boolean;
+  onToggleSelect?: (messageId: string) => void;
+  onStartSelection?: (messageId: string) => void;
 }
 
 export const MessageBubble = memo(function MessageBubble({
@@ -150,6 +184,12 @@ export const MessageBubble = memo(function MessageBubble({
   voiceUnheard = false,
   onBotCallback,
   onBotSwitchInline,
+  onForward,
+  onOpenProfile,
+  selectionMode = false,
+  isSelected = false,
+  onToggleSelect,
+  onStartSelection,
 }: Props) {
   // Framer springs collapse to instant transitions when the reader asked for
   // reduced motion (the panel/bar poses below go through `springFor`).
@@ -159,7 +199,12 @@ export const MessageBubble = memo(function MessageBubble({
   const language = useLanguageStore((state) => state.language);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const touchStartPos = useRef({ x: 0, y: 0 });
-  const [isLongPressing, setIsLongPressing] = useState(false);
+  const ignoreClickUntilRef = useRef(0);
+  const lastDismissAtRef = useRef(0);
+  const scrollCancelRef = useRef<(() => void) | null>(null);
+  const longPressTriggeredRef = useRef(false);
+  const selectionModeRef = useRef(selectionMode);
+  selectionModeRef.current = selectionMode;
   // A failed send is a property of ONE message. Its retry/delete menu must not
   // open the full action panel or shift the bubble.
   const [failedMenuOpen, setFailedMenuOpen] = useState(false);
@@ -189,7 +234,9 @@ export const MessageBubble = memo(function MessageBubble({
       clearTimeout(longPressTimer.current);
       longPressTimer.current = null;
     }
-    setIsLongPressing(false);
+    scrollCancelRef.current?.();
+    scrollCancelRef.current = null;
+    longPressTriggeredRef.current = false;
   }, []);
 
   // The press-and-hold / right-click actions panel, anchored BELOW the
@@ -263,6 +310,7 @@ export const MessageBubble = memo(function MessageBubble({
   const dismissMenu = useCallback((options?: { animate?: boolean }) => {
     if (!menuOpenRef.current) return;
     menuOpenRef.current = false;
+    lastDismissAtRef.current = performance.now();
     clearLongPress();
     if (!options?.animate || prefersReducedMotion()) {
       finishMenuClose();
@@ -293,7 +341,7 @@ export const MessageBubble = memo(function MessageBubble({
 
   const bind = useDrag(
     ({ movement: [mx], last, active }) => {
-      if (!isTouchDevice || menuOpenRef.current) return;
+      if (!isTouchDevice || menuOpenRef.current || selectionMode) return;
 
       if (active) {
         const offsetX = Math.max(SWIPE_MAX_X, Math.min(0, mx));
@@ -323,6 +371,7 @@ export const MessageBubble = memo(function MessageBubble({
         setReplyBadgeStyle(undefined);
         setSwipeOffset(0);
         setIsSwiping(false);
+        ignoreClickUntilRef.current = performance.now() + 250;
       } else {
         setSwipeOffset(0);
         setIsSwiping(false);
@@ -356,11 +405,13 @@ export const MessageBubble = memo(function MessageBubble({
 
     const onTouchStart = (e: TouchEvent) => {
       swipeModeRef.current = null;
+      if (selectionModeRef.current) return;
       const t = e.touches[0];
       if (t) swipeAnchorRef.current = { x: t.clientX, y: t.clientY };
     };
 
     const onTouchMove = (e: TouchEvent) => {
+      if (selectionModeRef.current) return;
       if (swipeModeRef.current === "swipe") {
         e.preventDefault();
         return;
@@ -394,53 +445,50 @@ export const MessageBubble = memo(function MessageBubble({
     };
   }, []);
 
-  const handleTouchStart = useCallback((e: React.TouchEvent) => {
-    // While the panel is open the gesture budget belongs to it — no new
-    // long-press timers from the selected message.
-    if (isSwiping || menuOpenRef.current) return;
-    const el = e.currentTarget;
-    const touch = e.touches[0];
-    touchStartPos.current = { x: touch.clientX, y: touch.clientY };
+  const handleRowPointerDown = useCallback((e: React.PointerEvent) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    // While the panel is open or selection mode is active the gesture budget
+    // belongs to it — no new long-press timers from the message row.
+    if (isSwiping || menuOpenRef.current || selectionMode) return;
+    const target = e.target as Element | null;
+    if (target?.closest(".msg-action-panel, .msg-reaction-bar, .msg-select-check")) return;
 
-    const scrollContainer = el.closest(".message-scroll");
-
-    const handleScrollOrCancel = () => {
-      clearLongPress();
-      scrollContainer?.removeEventListener("scroll", handleScrollOrCancel);
-    };
-
-    scrollContainer?.addEventListener("scroll", handleScrollOrCancel, { passive: true });
+    touchStartPos.current = { x: e.clientX, y: e.clientY };
+    const scrollContainer = e.currentTarget.closest(".message-scroll");
+    const onScroll = () => clearLongPress();
+    scrollContainer?.addEventListener("scroll", onScroll, { passive: true });
+    scrollCancelRef.current = () => scrollContainer?.removeEventListener("scroll", onScroll);
 
     longPressTimer.current = setTimeout(() => {
-      scrollContainer?.removeEventListener("scroll", handleScrollOrCancel);
-      setIsLongPressing(true);
+      clearLongPress();
+      longPressTriggeredRef.current = true;
+      // A long press selects the message. Suppress the click that follows the
+      // release so it does not immediately toggle the freshly selected row.
+      ignoreClickUntilRef.current = performance.now() + 600;
       hapticTick(10);
-      openMenu();
+      if (onStartSelection) onStartSelection(message.id);
+      else openMenu();
     }, LONG_PRESS_DELAY);
+  }, [clearLongPress, isSwiping, message.id, onStartSelection, openMenu, selectionMode]);
 
-    const cleanup = () => {
-      scrollContainer?.removeEventListener("scroll", handleScrollOrCancel);
-      el.removeEventListener("touchend", cleanup);
-      el.removeEventListener("touchcancel", cleanup);
-    };
-    el.addEventListener("touchend", cleanup);
-    el.addEventListener("touchcancel", cleanup);
-  }, [clearLongPress, isSwiping, openMenu]);
-
-  const handleTouchMove = useCallback((e: React.TouchEvent) => {
-    const t = e.touches[0];
-    if (Math.abs(t.clientX - touchStartPos.current.x) > 10 || Math.abs(t.clientY - touchStartPos.current.y) > 10) {
+  const handleRowPointerMove = useCallback((e: React.PointerEvent) => {
+    if (Math.abs(e.clientX - touchStartPos.current.x) > 10 || Math.abs(e.clientY - touchStartPos.current.y) > 10) {
       clearLongPress();
     }
   }, [clearLongPress]);
 
-  const handleTouchEnd = useCallback(() => clearLongPress(), [clearLongPress]);
-  const handleTouchCancel = useCallback(() => clearLongPress(), [clearLongPress]);
+  const handleRowPointerEnd = useCallback(() => {
+    if (longPressTriggeredRef.current) {
+      // Release may come well after the 400ms mark; keep the synthetic click
+      // suppressed relative to the release, not relative to the timer firing.
+      ignoreClickUntilRef.current = performance.now() + 400;
+    }
+    clearLongPress();
+  }, [clearLongPress]);
 
-  // While the panel is open: every chat surface except this message is dimmed,
-  // this row ("is-menu-host") and its panel paint above it and stay crisp,
-  // touch scrolling is frozen, and the panel dismisses on scroll / outside tap
-  // / Escape.
+  // While the panel is open the rest of the chat stays untouched (no dim/blur);
+  // the host row is flagged only for the swipe-back gate, and the panel
+  // dismisses on scroll / outside tap / Escape.
   useEffect(() => {
     if (!menuOpen) return;
     const rowEl = rowInnerRef.current;
@@ -472,10 +520,17 @@ export const MessageBubble = memo(function MessageBubble({
         );
         if (!interactive) e.preventDefault();
       }
+      // Any click outside dismisses this panel only — it must not also open a
+      // new panel on the message that happened to be under that tap.
+      suppressRowClickUntil = performance.now() + 350;
       dismissMenu({ animate: true });
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") dismissMenu({ animate: true });
+      if (e.key !== "Escape") return;
+      // Escape belongs to the open panel first: stop it before ChatView's
+      // window listener interprets the same key as "leave the chat".
+      e.stopPropagation();
+      dismissMenu({ animate: true });
     };
     const onScroll = () => {
       // Scrolling takes the message away from the panel (and the row can even
@@ -499,16 +554,6 @@ export const MessageBubble = memo(function MessageBubble({
     };
   }, [menuOpen, dismissMenu, message.id]);
 
-  // The scrim fades home on its own clock (see `chat-scrim-out`): the flag
-  // lives as long as the exit animation, not just the open state.
-  useEffect(() => {
-    if (!menuClosing) return;
-    const chatEl = rowInnerRef.current?.closest(".chat-panel");
-    if (!chatEl) return;
-    chatEl.classList.add("is-menu-closing");
-    return () => chatEl.classList.remove("is-menu-closing");
-  }, [menuClosing]);
-
   const getStatusIcon = () => {
     // Telegram's clock while the outbox still owns the message.
     if (message.localStatus === "sending") {
@@ -526,19 +571,8 @@ export const MessageBubble = memo(function MessageBubble({
 
   void language;
 
-  const handleRowDoubleClick = useCallback(() => {
-    if (!isTouchDevice) onReply(message);
-  }, [isTouchDevice, onReply, message]);
-
-  // ── Double-tap on touch: the quick reaction ──────────────────────────────
-  // Native `dblclick` is not reliable on touch (and the bubble also owns a swipe
-  // and a long press), so the taps are counted here: two taps inside Telegram's
-  // 300ms window, neither of them a drag. The second one applies the reader's
-  // quick reaction — Telegram's gesture model, where a swipe is the reply and a
-  // double-tap is the reaction (desktop keeps double-click → reply).
-  const lastTapRef = useRef<{ at: number; x: number; y: number } | null>(null);
-  // The reaction a double-tap just applied, floated over the bubble while its
-  // chip pops in (Telegram's double-tap feedback).
+  // The reaction a pick just applied, floated over the bubble while its chip
+  // pops in (Telegram's confirmation cue).
   const [floatingEmoji, setFloatingEmoji] = useState<string | null>(null);
   const floatTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showFloatingEmoji = useCallback((emoji: string) => {
@@ -546,30 +580,52 @@ export const MessageBubble = memo(function MessageBubble({
     setFloatingEmoji(emoji);
     floatTimerRef.current = setTimeout(() => setFloatingEmoji(null), 700);
   }, []);
-  const handleRowPointerUp = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.pointerType !== "touch") return;
 
-    const now = Date.now();
-    const previous = lastTapRef.current;
-    const isTap = !previous
-      || Math.hypot(event.clientX - previous.x, event.clientY - previous.y) <= DOUBLE_TAP_SLOP;
-
-    if (previous && isTap && now - previous.at <= DOUBLE_TAP_WINDOW_MS) {
-      lastTapRef.current = null;
-      const emoji = getQuickReaction();
-      hapticSuccess();
-      onToggleReaction?.(message.id, emoji);
-      showFloatingEmoji(emoji);
+  // One tap anywhere on the row (or the bubble itself) opens the compact
+  // action popover over the message. Controls inside the row keep their own
+  // clicks. In selection mode the same tap toggles the message's check circle,
+  // unless the reader has an active text selection (then it belongs to copying).
+  const handleRowClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+    if (performance.now() < ignoreClickUntilRef.current) return;
+    if (performance.now() < suppressRowClickUntil) return;
+    if (lastDismissAtRef.current > 0 && performance.now() - lastDismissAtRef.current < 300) return;
+    const target = event.target as Element | null;
+    if (target?.closest(ROW_CLICK_IGNORE_SELECTOR)) return;
+    if (selectionMode) {
+      if (window.getSelection?.()?.toString()) return;
+      onToggleSelect?.(message.id);
       return;
     }
+    if (message.is_deleted || message.deleting) return;
+    openMenu();
+  }, [message.deleting, message.id, message.is_deleted, onToggleSelect, openMenu, selectionMode]);
 
-    lastTapRef.current = { at: now, x: event.clientX, y: event.clientY };
-  }, [message.id, onToggleReaction, showFloatingEmoji]);
+  const handleRowContextMenu = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+    const target = event.target as Element | null;
+    if (target?.closest("input, textarea, [contenteditable='true']")) return;
+    if (selectionMode) {
+      // On an already-selected bubble the native text-selection menu is the
+      // point (copy the highlighted part); elsewhere don't open the browser
+      // context menu over the selection toolbar.
+      if (isSelected && target?.closest(".message-bubble")) return;
+      event.preventDefault();
+      if (!isSelected) onToggleSelect?.(message.id);
+      return;
+    }
+    if (target?.closest("a[href]")) return;
+    event.preventDefault();
+    openMenu();
+  }, [isSelected, message.id, onToggleSelect, openMenu, selectionMode]);
+
+  useEffect(() => {
+    if (selectionMode) dismissMenu();
+  }, [selectionMode, dismissMenu]);
 
   useEffect(() => () => {
     if (floatTimerRef.current) clearTimeout(floatTimerRef.current);
     if (menuCloseTimerRef.current !== null) clearTimeout(menuCloseTimerRef.current);
-  }, []);
+    clearLongPress();
+  }, [clearLongPress]);
 
   useEffect(() => {
     if (!failedMenuOpen) return;
@@ -621,8 +677,9 @@ export const MessageBubble = memo(function MessageBubble({
   const isShareMessage = message.type === "share" || (message.content?.startsWith("__SHARE__") ?? false);
   const forwardRaw = message.payload?.forward_from;
   const forwardFrom = forwardRaw && typeof forwardRaw === "object"
-    ? forwardRaw as { username?: string; first_name?: string }
+    ? forwardRaw as { id?: string; username?: string; first_name?: string; is_bot?: boolean }
     : null;
+  const forwardSenderHidden = message.payload?.forward_sender_hidden === true;
   const botMarkup = replyMarkupOf(message);
   const inlineKeyboard = botMarkup?.inline_keyboard ?? null;
   const hasInlineKeyboard = Boolean(inlineKeyboard && inlineKeyboard.length > 0);
@@ -665,6 +722,10 @@ export const MessageBubble = memo(function MessageBubble({
   const chatPanelEl = menuOpen ? (rowInnerRef.current?.closest(".chat-panel") as HTMLElement | null) ?? null : null;
   const hostBubbleEl = menuOpen ? messageBubbleRef.current : null;
 
+  // use-gesture's binder returns React pointer props; compose them with our
+  // long-press handlers instead of letting either spread overwrite the other.
+  const gestureHandlers = bind();
+
   if (message.is_deleted) {
     // Deleted messages never reach the list (the store drops them and the
     // server only returns them to delta sync as contentless tombstones), so
@@ -674,20 +735,55 @@ export const MessageBubble = memo(function MessageBubble({
   }
 
   return (
+    // Row-level tap/context handlers: the row is a gesture surface, not a
+    // button (message content itself stays non-interactive text).
+    // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
     <div
-      className={`bubble-row${isMine ? " is-mine" : ""}${isConsecutive ? " is-consecutive" : ""}${deleting ? " is-deleting" : ""}`}
-      onDoubleClick={handleRowDoubleClick}
-      onPointerUp={handleRowPointerUp}
+      className={`bubble-row${isMine ? " is-mine" : ""}${isConsecutive ? " is-consecutive" : ""}${deleting ? " is-deleting" : ""}${selectionMode ? " is-selecting" : ""}${isSelected ? " is-selected" : ""}`}
+      onClick={handleRowClick}
+      onContextMenu={handleRowContextMenu}
     >
+      {selectionMode && (
+        <button
+          type="button"
+          className={`msg-select-check${isSelected ? " is-selected" : ""}`}
+          role="checkbox"
+          aria-checked={isSelected}
+          aria-label={isSelected ? "Снять выбор с сообщения" : "Выбрать сообщение"}
+          onClick={(event) => {
+            event.stopPropagation();
+            hapticTick(6);
+            onToggleSelect?.(message.id);
+          }}
+        >
+          {isSelected && <Check size={14} strokeWidth={3} aria-hidden="true" />}
+        </button>
+      )}
       <div
         ref={rowInnerRef}
-        className={`bubble-row-inner${isLongPressing ? " is-long-press" : ""}${isSwiping ? " is-swiping" : ""}`}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
-        onTouchCancel={handleTouchCancel}
-        {...bind()}
-        style={{ transform: `translateX(${swipeOffset}px)`, touchAction: "pan-y" }}
+        className={`bubble-row-inner${isSwiping ? " is-swiping" : ""}`}
+        {...gestureHandlers}
+        onPointerDown={(event) => {
+          gestureHandlers.onPointerDown?.(event);
+          handleRowPointerDown(event);
+        }}
+        onPointerMove={(event) => {
+          gestureHandlers.onPointerMove?.(event);
+          handleRowPointerMove(event);
+        }}
+        onPointerUp={(event) => {
+          gestureHandlers.onPointerUp?.(event);
+          handleRowPointerEnd();
+        }}
+        onPointerCancel={(event) => {
+          gestureHandlers.onPointerCancel?.(event);
+          handleRowPointerEnd();
+        }}
+        onPointerLeave={(event) => {
+          gestureHandlers.onPointerLeave?.(event);
+          handleRowPointerEnd();
+        }}
+        style={{ transform: selectionMode ? undefined : `translateX(${swipeOffset}px)`, touchAction: selectionMode ? "auto" : "pan-y" }}
       >
         {/* Reply badge — straddles the message's right edge (half on the bubble,
             half sticking out) when the swipe reaches 70% of its travel
@@ -698,15 +794,12 @@ export const MessageBubble = memo(function MessageBubble({
           </div>
         )}
 
-        {/* The message bubble — right-click opens the same action panel. While
-            the panel is open the bubble itself is hidden in place (the chat
-            keeps its layout) and a pixel-identical copy floats above the blur
-            in the overlay below. */}
+        {/* The message bubble — one tap opens the compact action popover over
+            it (right-click too). The bubble itself never moves or disappears. */}
         <div
           ref={messageBubbleRef}
-          className={`message-bubble${isMine ? " is-mine" : ""}${isVoiceBubble ? " is-voice-bubble" : ""}${isPinned ? " is-pinned" : ""}${message.localStatus === "failed" ? " is-stuck" : ""}${isMediaBubble ? " is-media-bubble" : ""}${isMediaBubble && (message.attachments?.length ?? 0) > 1 ? " is-media-album" : ""}${isMediaBubble && message.content.trim() ? " has-caption" : ""}${isShareMessage ? " is-share-bubble" : ""}${hasInlineKeyboard ? " has-inline-keyboard" : ""}${menuOpen ? " is-menu-hidden" : ""}`}
+          className={`message-bubble${isMine ? " is-mine" : ""}${isVoiceBubble ? " is-voice-bubble" : ""}${isPinned ? " is-pinned" : ""}${message.localStatus === "failed" ? " is-stuck" : ""}${isMediaBubble ? " is-media-bubble" : ""}${isMediaBubble && (message.attachments?.length ?? 0) > 1 ? " is-media-album" : ""}${isMediaBubble && message.content.trim() ? " has-caption" : ""}${isShareMessage ? " is-share-bubble" : ""}${hasInlineKeyboard ? " has-inline-keyboard" : ""}${isSelected ? " is-selected" : ""}`}
           data-message-id={message.id}
-          onContextMenu={(e) => { e.preventDefault(); openMenu(); }}
         >
           {quotedMessage && (() => {
             const quoteContent = (
@@ -740,9 +833,32 @@ export const MessageBubble = memo(function MessageBubble({
             );
           })()}
 
-          {forwardFrom && (
+          {(forwardFrom || forwardSenderHidden) && (
             <div className="message-forward-header">
-              Переслано от {forwardFrom.username ? `@${forwardFrom.username}` : (forwardFrom.first_name || "пользователя")}
+              <span>Переслано от</span>
+              {forwardFrom?.username ? (
+                <>
+                  {" "}
+                  <a
+                    href={forwardFrom.id ? `/profile/${forwardFrom.id}` : `/profile/${forwardFrom.username}`}
+                    className="message-forward-username"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      if (forwardFrom.id && onOpenProfile) {
+                        event.preventDefault();
+                        onOpenProfile(forwardFrom.id);
+                      }
+                    }}
+                  >
+                    @{forwardFrom.username}
+                  </a>
+                </>
+              ) : forwardFrom?.first_name ? (
+                <>
+                  {" "}
+                  <span className="message-forward-name">{forwardFrom.first_name}</span>
+                </>
+              ) : null}
             </div>
           )}
 
@@ -931,10 +1047,9 @@ export const MessageBubble = memo(function MessageBubble({
         )}
       </div>
 
-      {/* The floated layer: a pixel-identical copy of the message plus its
-          action panel, rendered above the blurred chat. If the panel would
-          not fit, the MessageActionOverlay glides the whole group up — the
-          chat itself never scrolls, the other messages never move. */}
+      {/* Anchored action popover: the reaction bar above the bubble and the
+          action panel below/over it, floating above the dimmed chat. The
+          message itself stays exactly where it is. */}
       {chatPanelEl && hostBubbleEl && createPortal(
         <MessageActionOverlay
           hostEl={hostBubbleEl}
@@ -968,6 +1083,11 @@ export const MessageBubble = memo(function MessageBubble({
             <button type="button" role="menuitem" className="msg-action-item" onClick={() => { dismissMenu({ animate: true }); onReply(message); }}>
               <Reply size={15} /><span>Ответить</span>
             </button>
+            {onForward && (
+              <button type="button" role="menuitem" className="msg-action-item" onClick={() => { dismissMenu({ animate: true }); onForward(message.id); }}>
+                <Forward size={15} /><span>Переслать</span>
+              </button>
+            )}
             <button type="button" role="menuitem" className="msg-action-item" onClick={() => { dismissMenu({ animate: true }); onCopy(message.content); }}>
               <Copy size={15} /><span>Копировать</span>
             </button>

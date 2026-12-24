@@ -91,10 +91,11 @@ describe("ConversationList", () => {
   });
 
   describe("header", () => {
-    it("renders the conversation search and new chat button", () => {
-      render(<ConversationList />);
-      expect(screen.getByRole("searchbox", { name: "Поиск диалогов" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Новый чат" })).toBeInTheDocument();
+    it("does not render the old sidebar search/new-chat row", () => {
+      const { container } = render(<ConversationList />);
+      expect(container.querySelector(".sidebar-top")).toBeNull();
+      expect(screen.queryByRole("searchbox", { name: "Поиск диалогов" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Новый чат" })).not.toBeInTheDocument();
     });
 
     it("does not render a global unread badge in the header", () => {
@@ -104,17 +105,19 @@ describe("ConversationList", () => {
     });
   });
 
-  describe("search", () => {
-    it("filters groups with a null other_username without crashing", async () => {
+  describe("entry motion", () => {
+    it("renders conversation rows immediately without cascade wrappers or hidden styles", () => {
       mockStore.conversations = [
-        mockConversation({ id: "group-1", is_group: true, group_name: "Ведьмы", other_username: null }),
-        mockConversation({ id: "dm-1", other_username: "alice" }),
+        mockConversation({ id: "conv-1", other_username: "alice" }),
+        mockConversation({ id: "conv-2", other_username: "bob", other_user_id: "other-2" }),
       ];
-      render(<ConversationList />);
-      const search = screen.getByRole("searchbox", { name: "Поиск диалогов" });
-      await userEvent.type(search, "ведь");
-      expect(screen.getByText("Ведьмы")).toBeInTheDocument();
-      expect(screen.queryByText("alice")).not.toBeInTheDocument();
+      const { container } = render(<ConversationList />);
+      const rows = container.querySelectorAll(".conversation-native-row");
+      expect(rows).toHaveLength(2);
+      rows.forEach((row) => {
+        expect((row as HTMLElement).style.opacity).toBe("");
+        expect((row as HTMLElement).style.transform).toBe("");
+      });
     });
   });
 
@@ -210,10 +213,23 @@ describe("ConversationList", () => {
       mockStore.conversations = conversations;
       mockStore.selectedConversationId = "conv-1";
       const { container } = render(<ConversationList />);
-      // The notes card is pinned on top; regular conversations follow it.
       const cards = container.querySelectorAll(".conversation-card:not(.notes-card)");
       expect(cards[0]!.className).toContain("is-active");
       expect(cards[1]!.className).not.toContain("is-active");
+    });
+
+    it("sorts notes among conversations by last message instead of pinning it on top", () => {
+      mockStore.conversations = [
+        mockConversation({ id: "notes-1", is_notes: true, last_message_at: "2025-06-02T12:00:00Z" }),
+        mockConversation({ id: "conv-new", other_username: "newbie", last_message_at: "2025-06-03T12:00:00Z" }),
+        mockConversation({ id: "conv-old", other_username: "oldie", last_message_at: "2025-06-01T12:00:00Z" }),
+      ];
+      const { container } = render(<ConversationList />);
+      const cards = [...container.querySelectorAll(".conversation-card")];
+      expect(cards).toHaveLength(3);
+      expect(cards[0]!.textContent).toContain("newbie");
+      expect(cards[1]!.classList.contains("notes-card")).toBe(true);
+      expect(cards[2]!.textContent).toContain("oldie");
     });
 
     it("shows unread count badge", () => {

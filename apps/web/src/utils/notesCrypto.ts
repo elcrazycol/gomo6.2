@@ -17,7 +17,7 @@ const IV_LENGTH = 12;
 export const NOTES_MARKER_PREFIX = NOTES_MARKER;
 
 /** Shown when a note cannot be decrypted (missing/wrong key on this device). */
-export const NOTES_LOCKED = "🔒 Заметки зашифрованы — ключ недоступен на этом устройстве";
+export const NOTES_LOCKED = "Заметки зашифрованы — ключ недоступен на этом устройстве";
 
 let cachedKey: CryptoKey | null = null;
 

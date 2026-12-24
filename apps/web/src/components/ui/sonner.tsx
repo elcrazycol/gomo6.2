@@ -10,6 +10,17 @@ const Toaster = ({ ...props }: ToasterProps) => {
     <Sonner
       theme={theme as ToasterProps["theme"]}
       className="toaster group"
+      // Notifications live under the fixed app header (not at the bottom,
+      // where they collided with the bottom nav / home indicator), fade out
+      // quickly, expose a real close button, and dismiss on a short swipe in
+      // any direction.
+      position="top-center"
+      offset={{ top: "calc(var(--app-header-height, 60px) + 12px)" }}
+      mobileOffset={{ top: "calc(var(--app-header-height, 60px) + 10px)", left: 12, right: 12 }}
+      duration={2200}
+      closeButton
+      swipeDirections={["top", "right", "bottom", "left"]}
+      containerAriaLabel="Уведомления"
       toastOptions={{
         classNames: {
           toast:

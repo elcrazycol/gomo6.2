@@ -98,6 +98,15 @@ func TestPresets_AreMutuallyExclusive(t *testing.T) {
 	if public.ProfileVisibility != AudienceEveryone || public.SearchUsers != true {
 		t.Fatalf("public preset should be open: %+v", public)
 	}
+	if !public.ShowForwardUsername {
+		t.Fatal("public preset should show @username in forwards by default")
+	}
+	if AnonymousPreset().ShowForwardUsername {
+		t.Fatal("anonymous preset must hide @username in forwards")
+	}
+	if !DefaultConfig().ShowForwardUsername {
+		t.Fatal("default config should show @username in forwards")
+	}
 	private := PrivatePreset()
 	if private.ProfileVisibility != AudienceFriends || private.DMPolicy != AudienceFriends || private.SearchUsers != false {
 		t.Fatalf("private preset should be friends-only: %+v", private)

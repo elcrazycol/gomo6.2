@@ -335,9 +335,17 @@ IntersectionObserver per row. Two rules make it reach the end of a chat:
   backend marks the whole *prefix* up to the reported message, so reporting one's
   own message is exactly the right thing to say.
 
+While the reader is following the tail, a new arrival is queued as the read line
+immediately (no rest wait); leaving the chat (back button / unmount), `pagehide` and
+`visibilitychange` flush the newest seen line right away instead of letting the
+debounce be cut short. The local read line is also mirrored in `localStorage` per
+account, so a reload (or a server list response that crossed the mark-read request)
+cannot reopen an old unread marker for messages this device already showed, and the
+server keeps `last_read_at` monotonic by timestamp as well as by message id.
+
 A failed request is retried (3s, monotonic — a newer line subsumes the older one)
-and the pending line is flushed on `pagehide` / `visibilitychange`, so a chat
-cannot be left unread by a lost request or a closed tab.
+and a stale failure can no longer resurrect an old line or postpone a newer one, so
+a chat cannot be left unread by a lost request or a closed tab.
 
 **Following.** `FOLLOW_SLACK` (100px) decides whether the reader is "with" the
 conversation: while following, the window follows the tail and arrivals glide in;

@@ -59,6 +59,7 @@ interface PrivacyConfig {
   search_engines: boolean;
   show_in_leaderboard: boolean;
   show_pass_level: boolean;
+  show_forward_username: boolean;
   wall_posts_policy: Audience;
   dm_policy: Audience;
   mentions_policy: Audience;
@@ -81,7 +82,7 @@ interface PrivacyResponse {
  * beyond the audience radios: the avatar screen owns the public avatar, the
  * stats screen owns the detailed/meter switches.
  */
-type Extra = "avatar" | "stats";
+type Extra = "avatar" | "stats" | "yesno";
 type Group = "profile" | "content" | "presence" | "interactions" | "search";
 
 interface FieldDef {
@@ -113,6 +114,7 @@ const FIELDS: FieldDef[] = [
   { key: "online_visibility", group: "presence" },
   { key: "last_seen_visibility", group: "presence" },
   { key: "dm_policy", group: "interactions" },
+  { key: "show_forward_username", group: "interactions", extra: "yesno" },
   { key: "wall_posts_policy", group: "interactions" },
   { key: "follows_policy", group: "interactions" },
   { key: "search_users", group: "search" },
@@ -208,6 +210,10 @@ const COPY = {
     theme_visibility_hint: "Цвета и оформление профиля.",
     show_in_leaderboard: "В лидерборде",
     show_in_leaderboard_hint: "Показывать вас в лидерборде Activity Pass. Если выключить, вы не будете видны в рейтинге сезона.",
+    show_forward_username: "Показывать @username при пересылке",
+    show_forward_username_hint: "Когда кто-то пересылает ваши сообщения, показывать ваш @username в шапке «Переслано от». Если выключить — останется просто «Переслано от». Уже отправленные пересылки не изменятся.",
+    yes: "Да",
+    no: "Нет",
     show_pass_level: "Уровень у никнейма",
     show_pass_level_hint: "Показывать кружок с уровнем Activity Pass слева от вашего никнейма. Если выключить, кружок исчезнет везде.",
     threads_visibility: "Записи",
@@ -338,6 +344,10 @@ const COPY = {
     theme_visibility_hint: "Profile colours and appearance.",
     show_in_leaderboard: "In the leaderboard",
     show_in_leaderboard_hint: "Show you on the Activity Pass leaderboard. When off, you are hidden from the season ranking.",
+    show_forward_username: "Show @username in forwards",
+    show_forward_username_hint: "When someone forwards your messages, show your @username in the “Forwarded from” header. When off, it just says “Forwarded from”. Already sent forwards do not change.",
+    yes: "Yes",
+    no: "No",
     show_pass_level: "Level next to nickname",
     show_pass_level_hint: "Show the Activity Pass level circle left of your nickname. When off, the circle disappears everywhere.",
     threads_visibility: "Posts",
@@ -772,13 +782,32 @@ export default function PrivacySettings() {
 
         {isBool ? (
           <div className="space-y-4 px-2 sm:px-3">
-            <Panel>
-              <SwitchRow
-                label={copy.allowed}
-                checked={value as boolean}
-                onChange={(next) => setBool(def.key, next)}
-              />
-            </Panel>
+            {def.extra === "yesno" ? (
+              <Panel>
+                <div role="radiogroup" aria-label={title}>
+                  <RadioRow
+                    checked={value === true}
+                    label={copy.yes}
+                    onSelect={() => setBool(def.key, true)}
+                  />
+                  <div className="border-t border-border">
+                    <RadioRow
+                      checked={value === false}
+                      label={copy.no}
+                      onSelect={() => setBool(def.key, false)}
+                    />
+                  </div>
+                </div>
+              </Panel>
+            ) : (
+              <Panel>
+                <SwitchRow
+                  label={copy.allowed}
+                  checked={value as boolean}
+                  onChange={(next) => setBool(def.key, next)}
+                />
+              </Panel>
+            )}
             {hint && <Hint>{hint}</Hint>}
           </div>
         ) : (
@@ -967,7 +996,11 @@ export default function PrivacySettings() {
                 <div key={field.key as string} className={cn(index > 0 && "border-t border-border")}>
                   <RowButton onClick={() => openField(field)}>
                     <span className="text-[15px] leading-snug">{copy[field.key as string] as string}</span>
-                    <Value>{rowValue(draft, field.key, copy)}</Value>
+                    <Value>
+                      {field.extra === "yesno"
+                        ? (draft[field.key] ? copy.yes : copy.no)
+                        : rowValue(draft, field.key, copy)}
+                    </Value>
                   </RowButton>
                 </div>
               ))}

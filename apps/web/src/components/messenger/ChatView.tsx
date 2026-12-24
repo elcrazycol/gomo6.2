@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Folder, Lock, MessageCircle, NotebookPen, Gift, FileUp } from "lucide-react";
+import { Folder, Lock, MessageCircle, StickyNote, Gift, FileUp } from "lucide-react";
 import { toast } from "sonner";
 import { PentagramLoader } from "@/components/PentagramLoader";
 import { isAnimatedAvatarUrl } from "@/components/UserAvatar";
@@ -19,7 +19,6 @@ import { useLanguageStore } from "@/stores/languageStore";
 import { formatTime, getUserColorClass } from "./utils";
 import { MessageBubble } from "./MessageBubble";
 import { MessageComposer } from "./MessageComposer";
-import { UserBadge } from "@/components/UserBadge";
 import { UserInfoPanel } from "./UserInfoPanel";
 import { parseGiftContent, GiftDetailDialog } from "./MessageContent";
 import { isVoiceUnheard } from "./voice";
@@ -28,6 +27,8 @@ import { NotesSettingsDialog } from "./NotesSettingsDialog";
 import { NotesOrganizeDialog } from "./NotesOrganizeDialog";
 import { NotesPinnedBanner } from "./NotesPinnedBanner";
 import { ChatTopbar } from "./ChatTopbar";
+import { ChatSelectionBar } from "./ChatSelectionBar";
+import { ForwardPickerDialog } from "./ForwardPickerDialog";
 import { PinnedMessagesBar } from "./PinnedMessagesBar";
 import { ChatSearchHeader, ChatSearchResults, useChatSearch } from "./ChatSearch";
 import { messengerApi } from "@/services/messengerApi";
@@ -53,6 +54,14 @@ import { optimisticAttachment, seedStagedPreviewCache } from "./chatViewStaging"
 import { ChatMediaPreviewLayer } from "./ChatMediaPreviewLayer";
 import { BotReplyKeyboard, BotReplyKeyboardRestore } from "./BotReplyKeyboard";
 import { replyMarkupOf } from "./core/botMarkup";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogFooter,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 interface Props {
   onBack: () => void;
@@ -85,6 +94,7 @@ export const ChatView = memo(function ChatView({
   const failPendingMessage = useMessengerStore((s) => s.failPendingMessage);
   const editMessage = useMessengerStore((s) => s.editMessage);
   const deleteMessage = useMessengerStore((s) => s.deleteMessage);
+  const forwardMessages = useMessengerStore((s) => s.forwardMessages);
   const togglePin = useMessengerStore((s) => s.togglePin);
   const toggleReaction = useMessengerStore((s) => s.toggleReaction);
   const markVoiceListened = useMessengerStore((s) => s.markVoiceListened);
@@ -177,6 +187,10 @@ export const ChatView = memo(function ChatView({
   const messageListRef = useRef<MessageListHandle>(null);
   // In-chat search: opened by a long press on the header capsule.
   const [searchOpen, setSearchOpen] = useState(false);
+  const handleBack = useCallback(() => {
+    messageListRef.current?.flushRead();
+    onBack();
+  }, [onBack]);
   const handleSearchJump = useCallback((messageId: string) => {
     setSearchOpen(false);
     // Close the results overlay first, then centre/flash the message in the
@@ -195,6 +209,120 @@ export const ChatView = memo(function ChatView({
   // Notes self-chat organization
   const [notesFolderFilter, setNotesFolderFilter] = useState<string | null>(null);
   const [organizeMessage, setOrganizeMessage] = useState<MessageView | null>(null);
+
+  // ── Multi-select mode (long-press a message) ───────────────────────────
+  // Selection lives in ChatView, not in the store: it is a view state of the
+  // open chat, like search. Any non-empty set turns the topbar into the
+  // selection toolbar and makes a tap toggle a message's check circle.
+  const [selectedMessageIds, setSelectedMessageIds] = useState<Set<string>>(() => new Set());
+  const [confirmDeleteSelected, setConfirmDeleteSelected] = useState(false);
+  const [forwardMessageIds, setForwardMessageIds] = useState<string[] | null>(null);
+  const selectionMode = selectedMessageIds.size > 0;
+  const selectedMessages = useMemo(
+    () => messages.filter((m) => selectedMessageIds.has(m.id) && !m.is_deleted && !m.deleting),
+    [messages, selectedMessageIds],
+  );
+  const canDeleteSelected = selectedMessages.length > 0
+    && selectedMessages.every((m) => m.sender_user_id === me?.id);
+
+  const clearSelection = useCallback(() => {
+    setSelectedMessageIds(new Set());
+    setConfirmDeleteSelected(false);
+    if (typeof window !== "undefined") window.getSelection?.()?.removeAllRanges?.();
+  }, []);
+
+  const handleStartSelection = useCallback((messageId: string) => {
+    if (!messageId) return;
+    if (typeof document !== "undefined") {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement) active.blur();
+    }
+    setSelectedMessageIds((prev) => {
+      if (prev.has(messageId)) return prev;
+      const next = new Set(prev);
+      next.add(messageId);
+      return next;
+    });
+  }, []);
+
+  const handleToggleSelection = useCallback((messageId: string) => {
+    setSelectedMessageIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(messageId)) next.delete(messageId);
+      else next.add(messageId);
+      return next;
+    });
+  }, []);
+
+  const handleDeleteSelected = useCallback(() => {
+    const ids = [...selectedMessageIds];
+    setConfirmDeleteSelected(false);
+    setSelectedMessageIds(new Set());
+    if (typeof window !== "undefined") window.getSelection?.()?.removeAllRanges?.();
+    ids.forEach((id) => { void deleteMessage(id); });
+  }, [deleteMessage, selectedMessageIds]);
+
+  const handleForwardSingle = useCallback((messageId: string) => {
+    if (!messageId) return;
+    setForwardMessageIds([messageId]);
+  }, []);
+
+  const handleForwardSend = useCallback(async (targetConversationIds: string[]) => {
+    const sourceId = conversation?.id;
+    const ids = forwardMessageIds ?? [];
+    if (!sourceId || ids.length === 0 || targetConversationIds.length === 0) return;
+
+    const settled = await Promise.allSettled(
+      targetConversationIds.map((targetId) => forwardMessages(sourceId, targetId, ids)),
+    );
+    const failures = settled.filter((result): result is PromiseRejectedResult => result.status === "rejected");
+    const successCount = settled.length - failures.length;
+
+    if (successCount > 0) {
+      setForwardMessageIds(null);
+      if (selectionMode) clearSelection();
+      const end = successCount === 1 ? "" : successCount < 5 ? "а" : "ов";
+      toast.success(
+        targetConversationIds.length === 1
+          ? "Сообщение переслано"
+          : `Переслано в ${successCount} чат${end}`,
+      );
+    }
+    if (failures.length > 0) {
+      const reason = failures[0].reason;
+      const message = reason instanceof Error && reason.message ? reason.message : "Не удалось переслать";
+      toast.error(message);
+      if (successCount === 0) throw reason instanceof Error ? reason : new Error(message);
+    }
+  }, [clearSelection, conversation?.id, forwardMessageIds, forwardMessages, selectionMode]);
+
+  // Leaving a conversation or hiding the selection must not leak the toolbar
+  // into the next chat.
+  useEffect(() => {
+    setSelectedMessageIds(new Set());
+    setConfirmDeleteSelected(false);
+    setForwardMessageIds(null);
+  }, [activeConversationId]);
+
+  // Selection takes over the header row; an open in-chat search panel would
+  // otherwise stay over the message list behind the selection toolbar.
+  useEffect(() => {
+    if (selectionMode) setSearchOpen(false);
+  }, [selectionMode]);
+
+  // A selected message that disappeared (remote delete, window change) must
+  // not keep the toolbar alive with a stale count.
+  useEffect(() => {
+    if (selectedMessageIds.size === 0) return;
+    const alive = new Set(messages.filter((m) => !m.is_deleted).map((m) => m.id));
+    let pruned = false;
+    const next = new Set<string>();
+    selectedMessageIds.forEach((id) => {
+      if (alive.has(id)) next.add(id);
+      else pruned = true;
+    });
+    if (pruned) setSelectedMessageIds(next);
+  }, [messages, selectedMessageIds]);
 
   const latestMessageId = messages[messages.length - 1]?.id;
   const latestMessageSentAt = messages[messages.length - 1]?.sent_at;
@@ -234,6 +362,11 @@ export const ChatView = memo(function ChatView({
         : undefined,
     });
   }, [conversation, navigate]);
+
+  const handleOpenUserProfile = useCallback((userId: string) => {
+    if (!userId) return;
+    navigate(`/profile/${userId}`);
+  }, [navigate]);
 
   // Folder chips for the notes chat (decrypted client-side).
   const noteFolders = useMemo(() => {
@@ -441,16 +574,20 @@ export const ChatView = memo(function ChatView({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !editingMessageId && !editingPhoto) {
+        if (selectionMode) {
+          clearSelection();
+          return;
+        }
         if (searchOpen) {
           closeSearch();
           return;
         }
-        onBack();
+        handleBack();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onBack, editingMessageId, editingPhoto, searchOpen, closeSearch]);
+  }, [handleBack, clearSelection, editingMessageId, editingPhoto, searchOpen, closeSearch, selectionMode]);
 
   // ── Staged media: paperclip / paste / drop → preview → send ──────────────
   // Picking files no longer uploads anything. They are staged locally (object
@@ -720,6 +857,24 @@ export const ChatView = memo(function ChatView({
     });
   }, []);
 
+  const handleCopySelected = useCallback(() => {
+    const text = selectedMessages
+      .map((message) => messengerTextToCopy(message.content))
+      .filter((part) => part.trim().length > 0)
+      .join("\n\n");
+    if (!text) return;
+    navigator.clipboard.writeText(text).catch(() => {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+    });
+  }, [selectedMessages]);
+
   const handleCancelReply = useCallback(() => setReplyToMessage(null), []);
 
     // Avoice note is already uploaded by the recorder; this only sends the
@@ -926,9 +1081,16 @@ export const ChatView = memo(function ChatView({
             </div>
           )}
           {isInlineBotMessage && (
-            <div className="msg-sender-name msg-inline-bot-sender">
-              <UserBadge userId={msg.sender_user_id} username={msg.sender_username || "bot"} disableLink />
-            </div>
+            <button
+              type="button"
+              className="msg-sender-name msg-inline-bot-sender"
+              onClick={() => handleBotSwitchInline(msg.sender_username || "bot", "")}
+              title={`Вставить @${msg.sender_username || "bot"}`}
+            >
+              <span>inline by</span>
+              {" "}
+              <span className="msg-inline-bot-username">@{msg.sender_username || "bot"}</span>
+            </button>
           )}
           <MessageBubble
             message={msg}
@@ -956,8 +1118,14 @@ export const ChatView = memo(function ChatView({
             onJumpToMessage={handleJumpToMessage}
             onBotCallback={handleBotCallback}
             onBotSwitchInline={handleBotSwitchInline}
+            onForward={conversation.is_notes || conversation.encryption_mode === "e2e" ? undefined : handleForwardSingle}
+            onOpenProfile={handleOpenUserProfile}
             quotedMessage={quoted}
             peerReadAt={peerReceipt?.read_at ?? null}
+            selectionMode={selectionMode}
+            isSelected={selectedMessageIds.has(msg.id)}
+            onToggleSelect={handleToggleSelection}
+            onStartSelection={handleStartSelection}
           />
         </div>
       );
@@ -977,8 +1145,14 @@ export const ChatView = memo(function ChatView({
       handleJumpToMessage,
       handleBotCallback,
       handleBotSwitchInline,
+      handleForwardSingle,
+      handleOpenUserProfile,
       toggleReaction,
       markVoiceListened,
+      selectionMode,
+      selectedMessageIds,
+      handleToggleSelection,
+      handleStartSelection,
     ],
   );
 
@@ -989,14 +1163,19 @@ export const ChatView = memo(function ChatView({
     () => pinnedMessages.map((pin) => pin.id).join(","),
     [pinnedMessages],
   );
+  const selectionKey = useMemo(
+    () => (selectionMode ? [...selectedMessageIds].sort().join(",") : ""),
+    [selectedMessageIds, selectionMode],
+  );
   const renderVersion = useMemo(
     () => ({
       pinned: pinnedVersion,
       group: conversation?.is_group ?? false,
       notes: conversation?.is_notes ?? false,
       me: me?.id ?? null,
+      selection: selectionKey,
     }),
-    [pinnedVersion, conversation?.is_group, conversation?.is_notes, me?.id],
+    [pinnedVersion, conversation?.is_group, conversation?.is_notes, me?.id, selectionKey],
   );
 
   if (!conversation || !me) {
@@ -1010,17 +1189,27 @@ export const ChatView = memo(function ChatView({
   }
 
   return (
-    <div className="chat-view-dnd-root" {...dragHandlers}>
+    <div className={`chat-view-dnd-root${selectionMode ? " has-selection" : ""}`} {...dragHandlers}>
       {/* Header group: topbar + pinned banner — one grid row */}
       <div className="chat-header-group">
-        {searchOpen ? (
+        {selectionMode ? (
+          <ChatSelectionBar
+            count={selectedMessageIds.size}
+            canDelete={canDeleteSelected}
+            canForward={!conversation.is_notes && conversation.encryption_mode !== "e2e"}
+            onClose={clearSelection}
+            onCopy={handleCopySelected}
+            onForward={() => setForwardMessageIds(selectedMessages.map((message) => message.id))}
+            onDelete={() => setConfirmDeleteSelected(true)}
+          />
+        ) : searchOpen ? (
           <ChatSearchHeader search={search} onClose={closeSearch} />
         ) : (
           <ChatTopbar
             conversation={conversation}
             connection={connection}
             typingUsername={typingUsername}
-            onBack={onBack}
+            onBack={handleBack}
             onOpenInfo={() => {
               if (conversation.is_notes) setShowNotesInfo(true);
               else setShowUserInfo(true);
@@ -1031,14 +1220,15 @@ export const ChatView = memo(function ChatView({
         )}
 
         {/* Pinned messages bar — below topbar, above messages. Notes keep their
-            own device-local pinned index/banner. */}
-        {!isNotesChat && pinnedMessages.length > 0 && (
+            own device-local pinned index/banner. Hidden in selection mode so
+            the toolbar has the whole header row. */}
+        {!selectionMode && !isNotesChat && pinnedMessages.length > 0 && (
           <PinnedMessagesBar pins={pinnedMessages} onJump={handleJumpToPinned} />
         )}
 
         {/* Pinned notes: ONE compact row (Telegram's pinned bar), never a
             section that pushes the conversation down. */}
-        {conversation.is_notes && pinnedNotes.length > 0 && (
+        {!selectionMode && conversation.is_notes && pinnedNotes.length > 0 && (
           <NotesPinnedBanner notes={pinnedNotes} onJump={handleJumpToPinnedNote} />
         )}
       </div>
@@ -1091,7 +1281,7 @@ export const ChatView = memo(function ChatView({
           conversation.is_notes ? (
             messages.length === 0 ? (
               <div className="empty-thread hero notes-empty">
-                <div className="notes-empty-icon"><NotebookPen size={22} /></div>
+                <div className="notes-empty-icon"><StickyNote size={24} strokeWidth={2} /></div>
                 <h2>Личные Заметки</h2>
                 <p>Пиши сюда всё, что хочешь сохранить. Каждая заметка шифруется прямо на твоём устройстве — сервер хранит только шифротекст и не может его прочитать.</p>
               </div>
@@ -1255,6 +1445,39 @@ export const ChatView = memo(function ChatView({
           onOpenChange={(v) => { if (!v) { setGiftDetailId(null); setGiftDetailRecipientId(null); } }}
         />
       )}
+
+      {/* Bulk delete confirmation: the toolbar closes only after an explicit
+          choice; selection is cleared immediately on confirm while each row
+          plays its own delete exit. */}
+      <AlertDialog open={confirmDeleteSelected} onOpenChange={setConfirmDeleteSelected}>
+        <AlertDialogContent
+          aria-describedby={undefined}
+          className="z-[150] w-auto min-w-[240px] max-w-[340px] gap-4 rounded-2xl p-5"
+        >
+          <AlertDialogTitle className="text-center text-[15px] font-semibold leading-5">
+            Удалить выбранные сообщения ({selectedMessages.length})?
+          </AlertDialogTitle>
+          <AlertDialogFooter className="flex-row justify-center gap-2 sm:space-x-0">
+            <AlertDialogAction
+              className="rounded-full bg-destructive px-4 text-destructive-foreground hover:bg-destructive/90"
+              onClick={handleDeleteSelected}
+            >
+              Удалить
+            </AlertDialogAction>
+            <AlertDialogCancel className="mt-0 rounded-full">
+              Отмена
+            </AlertDialogCancel>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Forward picker — multi-select chats, then forward every selected
+          message into each of them. */}
+      <ForwardPickerDialog
+        open={Boolean(forwardMessageIds)}
+        onClose={() => setForwardMessageIds(null)}
+        onSend={handleForwardSend}
+      />
 
       {/* Drag & drop attach overlay */}
       {isDraggingFiles && (

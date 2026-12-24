@@ -27,9 +27,16 @@ import { Gomo6Mark } from "@/components/Gomo6Mark";
 import { HeaderStoriesCompact } from "@/components/stories/HeaderStoriesCompact";
 import { Gavel, Settings, SkipBack, SkipForward, Play, Pause, Volume2, X, Search, ScrollText, Ticket } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { searchGlobal, type GlobalSearchResult } from "@/utils/globalSearch";
+import { searchGlobal, type GlobalSearchResult, type SearchUser } from "@/utils/globalSearch";
 import { TelegramSearchPanel } from "@/components/search/TelegramSearchPanel";
+import {
+  MessengerSearchPanel,
+  findMessengerConversations,
+  isMessengerNotesQuery,
+  normalizeMessengerQuery,
+} from "@/components/search/MessengerSearchPanel";
 import type { SearchCategory } from "@/utils/searchHistory";
+import { useMessengerStore } from "@/stores/messengerStore";
 import { useAuth } from "@/hooks/useAuth";
 import { useProfileInvalidation } from "@/hooks/useProfileInvalidation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -73,6 +80,7 @@ type NowPlayingState = {
 export const AppLayout = ({ children }: AppLayoutProps) => {
   const navigate = useNavigate();
   const location = useLocation();
+  const isMessengerPage = location.pathname.startsWith('/messages');
 
   // Page-level entrance: rise + expo fade, never scale. A scale on the whole
   // <main> (twenty cards with images) forces the GPU to re-rasterize the
@@ -245,6 +253,98 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
     },
     [closeSearch, swallowNextSearchClick, navigate],
   );
+
+  // ── Messenger-first header search ─────────────────────────────────────────
+  // On /messages the same header search (mobile capsule + desktop pill) opens
+  // chats, notes and users directly as conversations. The global search panel
+  // stays in charge on every other page.
+  const openMessengerConversation = useCallback(
+    (conversationId: string) => {
+      closeSearch();
+      navigate(`/messages?conversation=${encodeURIComponent(conversationId)}`);
+    },
+    [closeSearch, navigate],
+  );
+
+  const openNotesFromSearch = useCallback(async () => {
+    const store = useMessengerStore.getState();
+    const existing = store.conversations.find((conversation) => conversation.is_notes);
+    if (existing) {
+      openMessengerConversation(existing.id);
+      return;
+    }
+    closeSearch();
+    const id = await store.ensureNotesConversation();
+    if (id) navigate(`/messages?conversation=${encodeURIComponent(id)}`);
+  }, [closeSearch, navigate, openMessengerConversation]);
+
+  const openUserChatFromSearch = useCallback(
+    async (user: Pick<SearchUser, "id" | "username">) => {
+      const store = useMessengerStore.getState();
+      const username = user.username.toLowerCase();
+      const existing = store.conversations.find(
+        (conversation) =>
+          !conversation.is_group &&
+          !conversation.is_notes &&
+          (conversation.other_user_id === user.id ||
+            conversation.other_username?.toLowerCase() === username),
+      );
+      if (existing) {
+        openMessengerConversation(existing.id);
+        return;
+      }
+      closeSearch();
+      const id = await store.createConversation(user.id);
+      if (id) navigate(`/messages?conversation=${encodeURIComponent(id)}`);
+    },
+    [closeSearch, navigate, openMessengerConversation],
+  );
+
+  const submitMessengerSearch = async () => {
+    const term = searchQuery.trim();
+    if (!term) return;
+    if (isMessengerNotesQuery(term)) {
+      await openNotesFromSearch();
+      return;
+    }
+    const store = useMessengerStore.getState();
+    const localMatches = findMessengerConversations(store.conversations, term);
+    if (localMatches[0]) {
+      openMessengerConversation(localMatches[0].id);
+      return;
+    }
+    const q = normalizeMessengerQuery(term);
+    setSearchLoading(true);
+    try {
+      const results = await searchGlobal(term, {
+        users: 12,
+        boards: 1,
+        threads: 1,
+        posts: 1,
+        wall_posts: 1,
+      });
+      const exact = results.users.find(
+        (user) =>
+          user.username.toLowerCase() === q ||
+          user.display_name?.trim().toLowerCase() === q,
+      );
+      const target = exact ?? results.users[0];
+      if (target) {
+        await openUserChatFromSearch(target);
+        return;
+      }
+      if (term.length >= 2) {
+        const typeSuffix =
+          searchCategory && searchCategory !== "all"
+            ? `&type=${encodeURIComponent(searchCategory)}`
+            : "";
+        navigate(`/search?q=${encodeURIComponent(term)}${typeSuffix}`);
+        closeSearch();
+      }
+    } finally {
+      setSearchLoading(false);
+    }
+  };
 
   // ── Header hide/show animation ─────────────────────────────────────────────
   // The header is position:fixed, so the content below it is padded to
@@ -1218,6 +1318,10 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
 
   const submitSearch = (event?: FormEvent) => {
     if (event) event.preventDefault();
+    if (isMessengerPage) {
+      void submitMessengerSearch();
+      return;
+    }
     navigateToFullSearch();
   };
 
@@ -1283,10 +1387,23 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
     };
   }, []);
 
+  // Check if current page is special (no header/footer)
+  const isSpecialPage = location.pathname.startsWith('/auth');
+
   // Slide the chrome with one spring whenever a chrome-less surface opens or
   // closes (header → headerHeight up, bottom nav → off below, padding follows).
   // `animate()` keeps the interrupted direction change reversible mid-flight.
+  //
+  // The messenger mobile chat is the exception: its header never animates.
+  // On phones the chat panel is a full-screen layer ABOVE the header (see
+  // `.is-messenger-header` / `.chat-panel` in index.css and the mobile block
+  // in 04-media-panels.css): it slides over the header/list and reveals them
+  // on close, so there is no separate header motion or padding reflow.
   useEffect(() => {
+    if (isMessengerPage) {
+      chromePresence.set(1);
+      return;
+    }
     const reduce = typeof window !== "undefined"
       && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     const controls = animate(
@@ -1295,7 +1412,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
       reduce ? { duration: 0 } : SPRING.standard,
     );
     return () => controls.stop();
-  }, [hideMessengerChrome]);
+  }, [hideMessengerChrome, isMessengerPage]);
 
   // Focus main content on route change for keyboard users
   useEffect(() => {
@@ -1305,9 +1422,6 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
     }
   }, [location.pathname]);
 
-  // Check if current page is special (no header/footer)
-  const isSpecialPage = location.pathname.startsWith('/auth');
-  const isMessengerPage = location.pathname.startsWith('/messages');
   const isModernNavigation = navigationStyle === "modern";
   const hideChrome = isSpecialPage || hideMessengerChrome;
   const showBottomNavigation = !isSpecialPage && !hideMessengerChrome && !isModernNavigation;
@@ -1315,7 +1429,8 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
   // Measure the real header height (it grows with the mobile search row, wraps
   // on narrow screens, changes when fonts load...) so the content padding always
   // matches it exactly instead of a hardcoded guess. Re-measures when the
-  // header mounts/unmounts (messenger mobile chat toggles hideChrome).
+  // header mounts/unmounts on the special (auth) routes — the messenger chat
+  // keeps it mounted, so toggling that chrome must not force a layout read.
   useLayoutEffect(() => {
     const el = headerRef.current;
     if (!el) return;
@@ -1327,7 +1442,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [hideChrome]);
+  }, [isSpecialPage]);
 
   // Expose the header height as a CSS custom property so overlays
   // (e.g. wall-post page) can offset their content below the header.
@@ -1361,7 +1476,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
       <motion.header
         ref={headerRef}
         data-app-layout-header="true"
-        className="app-header-glass fixed top-0 left-0 right-0 z-50"
+        className={`app-header-glass fixed top-0 left-0 right-0 z-50${isMessengerPage ? " is-messenger-header" : ""}`}
         style={{ y: headerY, willChange: "transform" }}
       >
         <div className="max-w-6xl mx-auto px-4">
@@ -1388,7 +1503,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     onBlur={(e) => handleSearchBlur(e.relatedTarget)}
-                    placeholder={t('nav.searchPlaceholder')}
+                    placeholder={isMessengerPage ? 'Поиск: чат, @юзер, заметки...' : t('nav.searchPlaceholder')}
                     className="h-9 flex-1 pl-0 pr-1 border-0 bg-transparent shadow-none rounded-none focus-visible:ring-0 focus-visible:ring-offset-0 text-[15px]"
                     onFocus={() => {
                       if (searchQuery.trim().length >= 2) setSearchOpen(true);
@@ -1413,18 +1528,31 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
                 </div>
 
                 <div className="absolute top-full -left-4 -right-4 sm:left-0 sm:right-0 h-[calc(100dvh-52px)] sm:h-auto sm:max-h-[76vh] sm:mt-1.5 sm:rounded-2xl border-t sm:border border-border bg-background sm:bg-card text-foreground shadow-2xl z-50 overflow-hidden">
-                  <TelegramSearchPanel
-                    instanceId="mobile"
-                    query={searchQuery}
-                    loading={searchLoading}
-                    results={searchResults}
-                    category={searchCategory}
-                    onCategoryChange={setSearchCategory}
-                    onNavigateHref={handleSearchNavigateHref}
-                    onShowAllResults={navigateToFullSearch}
-                    inputRef={mobileSearchInputRef}
-                    className="h-full max-h-[calc(100dvh-52px)] sm:max-h-[76vh]"
-                  />
+                  {isMessengerPage ? (
+                    <MessengerSearchPanel
+                      query={searchQuery}
+                      users={searchResults.users}
+                      loading={searchLoading}
+                      onOpenConversation={openMessengerConversation}
+                      onOpenUser={(user) => void openUserChatFromSearch(user)}
+                      onOpenNotes={() => void openNotesFromSearch()}
+                      onShowGlobalSearch={() => navigateToFullSearch()}
+                      className="h-full max-h-[calc(100dvh-52px)] sm:max-h-[76vh]"
+                    />
+                  ) : (
+                    <TelegramSearchPanel
+                      instanceId="mobile"
+                      query={searchQuery}
+                      loading={searchLoading}
+                      results={searchResults}
+                      category={searchCategory}
+                      onCategoryChange={setSearchCategory}
+                      onNavigateHref={handleSearchNavigateHref}
+                      onShowAllResults={navigateToFullSearch}
+                      inputRef={mobileSearchInputRef}
+                      className="h-full max-h-[calc(100dvh-52px)] sm:max-h-[76vh]"
+                    />
+                  )}
                 </div>
               </motion.form>
             ) : null}
@@ -1485,7 +1613,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     onBlur={(e) => handleSearchBlur(e.relatedTarget)}
-                    placeholder={t('nav.searchPlaceholder')}
+                    placeholder={isMessengerPage ? 'Поиск: чат, @юзер, заметки...' : t('nav.searchPlaceholder')}
                     className="h-9 w-full pl-0 pr-1 py-0 border-0 bg-transparent shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
                     onFocus={() => {
                       if (searchQuery.trim().length >= 2) setSearchOpen(true);
@@ -1524,18 +1652,31 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
 
               {desktopSearchExpanded && (
                 <div className="absolute top-12 right-0 w-[520px] rounded-2xl border border-border bg-card text-card-foreground shadow-2xl z-50 overflow-hidden">
-                  <TelegramSearchPanel
-                    instanceId="desktop"
-                    query={searchQuery}
-                    loading={searchLoading}
-                    results={searchResults}
-                    category={searchCategory}
-                    onCategoryChange={setSearchCategory}
-                    onNavigateHref={handleSearchNavigateHref}
-                    onShowAllResults={navigateToFullSearch}
-                    inputRef={desktopSearchInputRef}
-                    className="max-h-[min(74vh,600px)]"
-                  />
+                  {isMessengerPage ? (
+                    <MessengerSearchPanel
+                      query={searchQuery}
+                      users={searchResults.users}
+                      loading={searchLoading}
+                      onOpenConversation={openMessengerConversation}
+                      onOpenUser={(user) => void openUserChatFromSearch(user)}
+                      onOpenNotes={() => void openNotesFromSearch()}
+                      onShowGlobalSearch={() => navigateToFullSearch()}
+                      className="max-h-[min(74vh,600px)]"
+                    />
+                  ) : (
+                    <TelegramSearchPanel
+                      instanceId="desktop"
+                      query={searchQuery}
+                      loading={searchLoading}
+                      results={searchResults}
+                      category={searchCategory}
+                      onCategoryChange={setSearchCategory}
+                      onNavigateHref={handleSearchNavigateHref}
+                      onShowAllResults={navigateToFullSearch}
+                      inputRef={desktopSearchInputRef}
+                      className="max-h-[min(74vh,600px)]"
+                    />
+                  )}
                 </div>
               )}
             </div>

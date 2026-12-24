@@ -30,22 +30,8 @@ main.is-messenger-page {
   border: 1px solid oklch(var(--border));
   border-radius: var(--radius);
   background: oklch(var(--background));
-  /* Page entrance: opacity only. No transform on the shell — any ancestor
-     transform temporarily becomes a containing block for fixed elements
-     (hover-card portals, the floating date) and this surface scrolls itself;
-     a bare fade reads as the page arriving without risking the scroll system. */
-  animation: messenger-arrive 0.25s ease-out both;
-}
-
-@keyframes messenger-arrive {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .messenger-app {
-    animation: none;
-  }
+  /* No page-level entrance animation: entering the messenger must paint the
+     cached conversation list and the open chat on the very first frame. */
 }
 
 .messenger-shell {
@@ -60,7 +46,7 @@ main.is-messenger-page {
 .sidebar-panel {
   position: relative;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: 0;
   min-height: 0;
   background: oklch(var(--card));
@@ -72,6 +58,7 @@ main.is-messenger-page {
   z-index: 4;
   inset: 0;
   background: rgb(0 0 0 / 0.28);
+  opacity: 0;
   pointer-events: none;
 }
 

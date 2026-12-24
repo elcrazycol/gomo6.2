@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { createRef } from "react";
+import { StrictMode, createRef } from "react";
 import { MessageList, type MessageListHandle, type MessageRenderExtras } from "./MessageList";
 import {
   __resetMessageScrollAnchorsForTests,
@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   loadMoreMessages: vi.fn(async () => {}),
   flushPendingOlderMessages: vi.fn(() => false),
   queueMarkRead: vi.fn(),
+  flushReadReceipts: vi.fn(),
   store: null as unknown as {
     getState: () => { messages: MessageView[] };
     setState: (patch: Record<string, unknown>) => void;
@@ -42,6 +43,7 @@ vi.mock("@/stores/messengerStore", async () => {
     getConversationReadThrough: () => null,
     useMessengerStore,
     queueMarkRead: (...args: unknown[]) => h.queueMarkRead(...args),
+    flushReadReceipts: () => h.flushReadReceipts(),
   };
 });
 
@@ -102,19 +104,22 @@ const triggerSentinel = (selector: string) => {
 // contract ("write 1e7, land on the newest row") is testable.
 const ROW = 60;
 const VIEWPORT = 600;
+/** Per-row height overrides for the edited-message growth tests. */
+const rowHeights = new Map<HTMLElement, number>();
+const rowHeight = (el: Element) => rowHeights.get(el as HTMLElement) ?? ROW;
 let viewportHeight = VIEWPORT;
 /** Viewport coordinate of the scroller's top edge (a pinned banner moves it). */
 let scrollerTop = 0;
 let scrollTopValue = 0;
 
-const itemsIn = (node: HTMLElement) => node.querySelectorAll(".message-item").length;
-const contentHeight = (node: HTMLElement) => itemsIn(node) * ROW + 2; // + the two 1px sentinels
+const contentHeight = (node: HTMLElement) =>
+  Array.from(node.querySelectorAll<HTMLElement>(".message-item")).reduce((sum, el) => sum + rowHeight(el), 0) + 2; // + the two 1px sentinels
 
 const itemOffsetTop = (node: HTMLElement) => {
   let top = 0;
   let sibling = node.previousElementSibling;
   while (sibling) {
-    if (sibling.classList.contains("message-item")) top += ROW;
+    if (sibling.classList.contains("message-item")) top += rowHeight(sibling);
     sibling = sibling.previousElementSibling;
   }
   return top;
@@ -185,7 +190,7 @@ function installLayout() {
   Object.defineProperty(proto, "offsetHeight", {
     configurable: true,
     get(this: HTMLElement) {
-      return this.classList.contains("message-item") ? ROW : 0;
+      return this.classList.contains("message-item") ? rowHeight(this) : 0;
     },
   });
   Object.defineProperty(proto, "offsetTop", {
@@ -197,12 +202,15 @@ function installLayout() {
         let top = 0;
         let sibling = this.previousElementSibling;
         while (sibling) {
-          if (sibling.classList.contains("message-item")) top += ROW;
+          if (sibling.classList.contains("message-item")) top += rowHeight(sibling);
           sibling = sibling.previousElementSibling;
         }
         return top;
       }
-      if (this.classList.contains("fab-trigger")) return itemsIn(this.closest(".message-scroll")!) * ROW + 2;
+      if (this.classList.contains("fab-trigger")) {
+        return Array.from(this.closest(".message-scroll")!.querySelectorAll<HTMLElement>(".message-item"))
+          .reduce((sum, el) => sum + rowHeight(el), 0) + 2;
+      }
       return 0;
     },
   });
@@ -220,15 +228,16 @@ function installLayout() {
               let top = 0;
               let sibling = this.previousElementSibling;
               while (sibling) {
-                if (sibling.classList.contains("message-item")) top += ROW;
+                if (sibling.classList.contains("message-item")) top += rowHeight(sibling);
                 sibling = sibling.previousElementSibling;
               }
               return top;
             })()
           : this.classList.contains("fab-trigger") && scroller
-            ? itemsIn(scroller) * ROW + 2
+            ? Array.from(scroller.querySelectorAll<HTMLElement>(".message-item"))
+                .reduce((sum, el) => sum + rowHeight(el), 0) + 2
             : 0;
-      const height = isScroller ? viewportHeight : this.classList.contains("message-item") ? ROW : 0;
+      const height = isScroller ? viewportHeight : this.classList.contains("message-item") ? rowHeight(this) : 0;
       const top = isScroller ? scrollerTop : contentTop - (scroller ? scrollTopValue : 0);
       return { top, bottom: top + height, height, left: 0, right: 0, width: 0, x: 0, y: top, toJSON: () => ({}) };
     },
@@ -377,6 +386,7 @@ const settle = async () => {
 beforeEach(() => {
   cleanup();
   captured.length = 0;
+  rowHeights.clear();
   observers.length = 0;
   scrollTopValue = 0;
   viewportHeight = VIEWPORT;
@@ -387,6 +397,7 @@ beforeEach(() => {
   h.flushPendingOlderMessages.mockClear();
   h.flushPendingOlderMessages.mockImplementation(() => false);
   h.queueMarkRead.mockClear();
+  h.flushReadReceipts.mockClear();
   __resetMessageScrollAnchorsForTests();
   __resetFasterdomForTests();
   __setScrollDiagnosticsEnabled(false);
@@ -823,6 +834,60 @@ describe("MessageList — jump", () => {
   });
 });
 
+describe("MessageList — edited messages", () => {
+  it("scrolls enough to keep a fully visible edited message above the bottom edge", async () => {
+    const initial = longList(30);
+    setStore({ messages: initial });
+    const { container } = await mountList();
+    const scroller = scrollerOf(container);
+    const target = rows(container).find((row) => row.dataset.messageId === "m20")!;
+    expect(target).toBeTruthy();
+
+    await scrollTo(container, 1100); // m20 is fully visible: top 100, bottom 160
+    expect(target.getBoundingClientRect().top).toBe(100);
+
+    // The bot edit grows the row (m20 becomes taller) and changes its body.
+    rowHeights.set(target, 540);
+    setStore({
+      messages: initial.map((message) =>
+        message.id === "m20"
+          ? { ...message, content: "much longer edited message", is_edited: true }
+          : message,
+      ),
+    });
+    await flushCommit();
+
+    // Bottom lands flush at the visible bottom (600) — not hidden below it.
+    expect(target.getBoundingClientRect().bottom).toBeCloseTo(VIEWPORT, 0);
+    expect(scroller.scrollTop).toBeCloseTo(1140, 0);
+  });
+
+  it("does not move the list when an off-screen message is edited", async () => {
+    const initial = longList(30);
+    setStore({ messages: initial });
+    const { container } = await mountList();
+    const scroller = scrollerOf(container);
+    const offscreen = rows(container).find((row) => row.dataset.messageId === "m2")!;
+    await scrollTo(container, 1100);
+    expect(offscreen.getBoundingClientRect().bottom).toBeLessThan(0);
+
+    rowHeights.set(offscreen, 540);
+    setStore({
+      messages: initial.map((message) =>
+        message.id === "m2"
+          ? { ...message, content: "edited far above", is_edited: true }
+          : message,
+      ),
+    });
+    await flushCommit();
+
+    // Off-screen growth above the viewport is ordinary anchoring, not the
+    // keep-visible path (the reader stays on the same visible messages).
+    expect(offscreen.getBoundingClientRect().bottom).toBeLessThan(0);
+    expect(Math.abs(scroller.scrollTop - 1100)).toBeGreaterThanOrEqual(0);
+  });
+});
+
 describe("MessageList — floating date", () => {
   /** Two days, enough rows to scroll between them. */
   const twoDays = () => [
@@ -1226,6 +1291,42 @@ describe("MessageList — read line", () => {
     expect(messageId).toBe("mine");
   });
 
+  it("marks a live realtime message (localStatus: sent) read at the bottom", async () => {
+    setStore({
+      messages: [
+        ...longList(30, "a").map((message) => ({ ...message, localStatus: undefined })),
+        makeMessage("live-incoming", {
+          sender_user_id: "u2",
+          sent_at: "2026-08-08T12:05:00.000Z",
+          localStatus: "sent",
+        }),
+      ],
+    });
+
+    await mountList();
+    await settle();
+
+    expect(h.queueMarkRead).toHaveBeenCalledWith("c1", "live-incoming", "2026-08-08T12:05:00.000Z");
+  });
+
+  it("marks the reader's own confirmed message (localStatus: sent) read", async () => {
+    setStore({
+      messages: [
+        ...longList(30, "a").map((message) => ({ ...message, localStatus: undefined })),
+        makeMessage("live-own", {
+          sender_user_id: "me",
+          sent_at: "2026-08-08T12:06:00.000Z",
+          localStatus: "sent",
+        }),
+      ],
+    });
+
+    await mountList();
+    await settle();
+
+    expect(h.queueMarkRead).toHaveBeenCalledWith("c1", "live-own", "2026-08-08T12:06:00.000Z");
+  });
+
   it("skips a deleted newest message", async () => {
     setStore({
       messages: [
@@ -1281,6 +1382,57 @@ describe("MessageList — read line", () => {
     await settle();
 
     expect(h.queueMarkRead).not.toHaveBeenCalled();
+  });
+
+  it("queues a new tail immediately while following, before the rest debounce", async () => {
+    const base = longList(30);
+    setStore({ messages: base });
+    await mountList();
+    await settle();
+    h.queueMarkRead.mockClear();
+
+    const arrival = makeMessage("m30", { sent_at: "2026-08-08T12:01:00.000Z" });
+    setStore({ messages: [...base, arrival] });
+    await flushCommit();
+
+    expect(h.queueMarkRead).toHaveBeenCalledWith("c1", "m30", arrival.sent_at);
+  });
+
+  it("flushes the pending read line on pagehide and on unmount", async () => {
+    setStore({ messages: longList(30) });
+    const { unmount } = await mountList();
+    h.flushReadReceipts.mockClear();
+
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    expect(h.flushReadReceipts).toHaveBeenCalledTimes(1);
+
+    h.flushReadReceipts.mockClear();
+    unmount();
+    expect(h.flushReadReceipts).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not mark an unread chat read on a StrictMode mount at its old marker", async () => {
+    const messages = [
+      ...longList(6, "old"),
+      ...longList(10, "new").map((message) => ({ ...message, sent_at: "2026-08-09T09:00:00.000Z" })),
+      makeMessage("mine-new", { sender_user_id: "me", sent_at: "2026-08-09T09:02:00.000Z" }),
+    ];
+    setStore({ messages });
+
+    await act(async () => {
+      render(
+        <StrictMode>
+          <MessageList renderMessage={renderMessage} unreadBoundaryAt="2026-08-08T12:00:00.000Z" />
+        </StrictMode>,
+      );
+    });
+    await flushCommit();
+
+    const queuedIds = h.queueMarkRead.mock.calls.map((call) => call[1]);
+    expect(queuedIds).not.toContain("mine-new");
+    expect(queuedIds).not.toContain("new9");
   });
 
   it("reports further down when the reader scrolls to the bottom", async () => {

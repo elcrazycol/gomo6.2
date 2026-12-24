@@ -6,6 +6,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { MobileMenu } from "@/components/MobileMenu";
 import { ProfileCacheProvider } from "@/contexts/ProfileCacheContext";
 import { resetProfileSummaryLoader } from "@/utils/profileSummaryLoader";
+import { useMessengerStore } from "@/stores/messengerStore";
 
 const mockFetch = vi.fn();
 vi.stubGlobal("fetch", (...args: unknown[]) => mockFetch(...args));
@@ -33,10 +34,10 @@ const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false 
 const defineWindowWidth = (width: number) =>
   Object.defineProperty(window, "innerWidth", { value: width, writable: true, configurable: true });
 
-const renderMenu = (user: MenuUser) =>
+const renderMenu = (user: MenuUser, path = "/") =>
   render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[path]}>
         <ProfileCacheProvider>
           <MobileMenu user={user} isModerator={false} />
         </ProfileCacheProvider>
@@ -48,6 +49,8 @@ describe("MobileMenu", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetProfileSummaryLoader();
+    useMessengerStore.setState({ selectedConversationId: null });
+    document.body.classList.remove("messenger-mobile-chat-active", "app-surface-active");
     mockFetch.mockResolvedValue({
       ok: true,
       status: 200,
@@ -140,6 +143,49 @@ describe("MobileMenu", () => {
     // No committed open — the role is dropped after the close settle timer.
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument(), { timeout: 1000 });
     expect(dialog.style.transform).toBe("");
+  });
+
+  it("allows starting the edge swipe further from the right edge", async () => {
+    defineWindowWidth(390);
+    renderMenu({ id: "user-1" } as MenuUser);
+
+    act(() => {
+      // 60px from the right edge: outside the old 44px strip, inside the new 72px.
+      window.dispatchEvent(touchEvent("touchstart", 330));
+      window.dispatchEvent(touchEvent("touchmove", 300));
+    });
+
+    await screen.findByRole("dialog");
+  });
+
+  it("does not open the side menu by edge swipe inside an open chat", async () => {
+    defineWindowWidth(390);
+    useMessengerStore.setState({ selectedConversationId: "conv-1" });
+    renderMenu({ id: "user-1" } as MenuUser, "/messages?conversation=conv-1");
+
+    act(() => {
+      window.dispatchEvent(touchEvent("touchstart", 378));
+      window.dispatchEvent(touchEvent("touchmove", 300));
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    useMessengerStore.setState({ selectedConversationId: null });
+  });
+
+  it("does not open by edge swipe while the mobile chat body class is active", async () => {
+    defineWindowWidth(390);
+    document.body.classList.add("messenger-mobile-chat-active");
+    renderMenu({ id: "user-1" } as MenuUser);
+
+    act(() => {
+      window.dispatchEvent(touchEvent("touchstart", 378));
+      window.dispatchEvent(touchEvent("touchmove", 300));
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    document.body.classList.remove("messenger-mobile-chat-active");
   });
 
   it("does not open on a vertical scroll from the edge", async () => {
