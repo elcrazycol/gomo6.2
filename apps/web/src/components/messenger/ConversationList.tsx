@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BellOff, Gift, Link2, MessageCircle, StickyNote, UserPlus } from "lucide-react";
 import { PentagramLoader } from "@/components/PentagramLoader";
 import { UserBadge } from "@/components/UserBadge";
@@ -9,6 +9,7 @@ import { ConversationListSkeleton } from "@/components/skeletons/ContentSkeleton
 import { formatConversationDate, formatPresence, getGroupInitials, getInitials } from "./utils";
 import { messengerConversationPreview } from "./messengerRichTextUtils";
 import { useMessengerConnection } from "@/hooks/useMessengerConnection";
+import { ConversationActionsDialog } from "./ConversationActionsDialog";
 import type { ConversationView } from "./types";
 
 interface Props {
@@ -19,19 +20,97 @@ interface Props {
   isCollapsed?: boolean;
 }
 
+const LONG_PRESS_MS = 450;
+const LONG_PRESS_MOVE_CANCEL_PX = 10;
+
+/** Long-press / right-click handler for a chat row. */
+function useConversationLongPress(onLongPress?: () => void) {
+  const timerRef = useRef<number | null>(null);
+  const originRef = useRef<{ x: number; y: number } | null>(null);
+  const firedRef = useRef(false);
+
+  const clear = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    originRef.current = null;
+  }, []);
+
+  useEffect(() => clear, [clear]);
+
+  const onPointerDown = useCallback((event: React.PointerEvent<HTMLButtonElement>) => {
+    if (!onLongPress) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    clear();
+    firedRef.current = false;
+    originRef.current = { x: event.clientX, y: event.clientY };
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      firedRef.current = true;
+      onLongPress();
+    }, LONG_PRESS_MS);
+  }, [clear, onLongPress]);
+
+  const onPointerMove = useCallback((event: React.PointerEvent<HTMLButtonElement>) => {
+    const origin = originRef.current;
+    if (!origin) return;
+    if (
+      Math.abs(event.clientX - origin.x) > LONG_PRESS_MOVE_CANCEL_PX ||
+      Math.abs(event.clientY - origin.y) > LONG_PRESS_MOVE_CANCEL_PX
+    ) {
+      clear();
+    }
+  }, [clear]);
+
+  const onPointerEnd = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    originRef.current = null;
+  }, []);
+
+  const onClickCapture = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
+    if (!firedRef.current) return;
+    firedRef.current = false;
+    event.preventDefault();
+    event.stopPropagation();
+  }, []);
+
+  const onContextMenu = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
+    if (!onLongPress) return;
+    event.preventDefault();
+    onLongPress();
+  }, [onLongPress]);
+
+  return {
+    onPointerDown,
+    onPointerMove,
+    onPointerUp: onPointerEnd,
+    onPointerCancel: onPointerEnd,
+    onPointerLeave: onPointerEnd,
+    onClickCapture,
+    onContextMenu,
+  };
+}
+
 const ConversationCard = memo(function ConversationCard({
   conversation,
   isSelected,
   onSelect,
+  onLongPress,
   isCollapsed,
   myUserId,
 }: {
   conversation: ConversationView;
   isSelected: boolean;
   onSelect: () => void;
+  onLongPress?: () => void;
   isCollapsed: boolean;
   myUserId: string | null;
 }) {
+  const longPress = useConversationLongPress(onLongPress);
   const language = useLanguageStore((state) => state.language);
   void language;
   const prefetchConversation = useMessengerStore((s) => s.prefetchConversation);
@@ -54,6 +133,7 @@ const ConversationCard = memo(function ConversationCard({
       type="button"
       className={`conversation-card${isSelected ? " is-active" : ""}${unread > 0 ? " has-unread" : ""}`}
       onClick={onSelect}
+      {...longPress}
       // Warm the last snapshot of this chat while the pointer travels to it, so
       // the click can paint the messages in the same frame (no skeleton).
       onPointerEnter={() => { if (!isSelected) void prefetchConversation(conversation.id); }}
@@ -156,6 +236,7 @@ const NotesCard = memo(function NotesCard({
   creating,
   myUserId,
   onOpen,
+  onLongPress,
 }: {
   notes: ConversationView | null;
   isSelected: boolean;
@@ -163,7 +244,9 @@ const NotesCard = memo(function NotesCard({
   creating: boolean;
   myUserId: string | null;
   onOpen: () => void;
+  onLongPress?: () => void;
 }) {
+  const longPress = useConversationLongPress(onLongPress);
   const unread = notes?.unread_count ?? 0;
   const lastMessageIsMine = Boolean(myUserId && notes && notes.last_message_sender_id === myUserId);
 
@@ -172,6 +255,7 @@ const NotesCard = memo(function NotesCard({
       type="button"
       className={`conversation-card notes-card${isSelected ? " is-active" : ""}${creating ? " is-creating" : ""}${unread > 0 ? " has-unread" : ""}`}
       onClick={onOpen}
+      {...longPress}
       title={isCollapsed ? "Заметки" : undefined}
       aria-label="Заметки — личный зашифрованный чат"
     >
@@ -253,7 +337,11 @@ export const ConversationList = memo(function ConversationList({
   const selectConversation = useMessengerStore((s) => s.selectConversation);
   const connection = useMessengerConnection();
   const initLoading = useMessengerStore((s) => s.isInitialLoading);
+  const deleteConversation = useMessengerStore((s) => s.deleteConversation);
+  const clearConversationHistory = useMessengerStore((s) => s.clearConversationHistory);
   const [notesCreating, setNotesCreating] = useState(false);
+  const [actionsTarget, setActionsTarget] = useState<ConversationView | null>(null);
+  const [actionBusy, setActionBusy] = useState<"delete" | "clear" | null>(null);
 
   const notesConversation = useMemo(() => conversations.find((c) => c.is_notes) ?? null, [conversations]);
 
@@ -291,6 +379,22 @@ export const ConversationList = memo(function ConversationList({
     if (convId) handleSelect(convId);
   }, [notesConversation, handleSelect]);
 
+  const handleDeleteChat = useCallback(async () => {
+    if (!actionsTarget || actionBusy) return;
+    setActionBusy("delete");
+    const ok = await deleteConversation(actionsTarget.id);
+    setActionBusy(null);
+    if (ok) setActionsTarget(null);
+  }, [actionBusy, actionsTarget, deleteConversation]);
+
+  const handleClearHistory = useCallback(async () => {
+    if (!actionsTarget || actionBusy) return;
+    setActionBusy("clear");
+    const ok = await clearConversationHistory(actionsTarget.id);
+    setActionBusy(null);
+    if (ok) setActionsTarget(null);
+  }, [actionBusy, actionsTarget, clearConversationHistory]);
+
   return (
     <>
       {initLoading && conversations.length === 0 ? (
@@ -304,21 +408,24 @@ export const ConversationList = memo(function ConversationList({
         >
           {listItems.map((item) =>
             item.kind === "notes" ? (
-              <NotesCard
-                key="__notes__"
-                notes={notesConversation}
-                isSelected={Boolean(notesConversation && selectedId === notesConversation.id)}
-                isCollapsed={isCollapsed}
-                creating={notesCreating}
-                myUserId={myUserId}
-                onOpen={handleOpenNotes}
-              />
+              <ConversationRowWrapper key="__notes__">
+                <NotesCard
+                  notes={notesConversation}
+                  isSelected={Boolean(notesConversation && selectedId === notesConversation.id)}
+                  isCollapsed={isCollapsed}
+                  creating={notesCreating}
+                  myUserId={myUserId}
+                  onOpen={handleOpenNotes}
+                  onLongPress={notesConversation ? () => setActionsTarget(notesConversation) : undefined}
+                />
+              </ConversationRowWrapper>
             ) : (
               <ConversationRowWrapper key={item.conversation.id}>
                 <ConversationCard
                   conversation={item.conversation}
                   isSelected={item.conversation.id === selectedId}
                   onSelect={() => handleSelect(item.conversation.id)}
+                  onLongPress={() => setActionsTarget(item.conversation)}
                   isCollapsed={isCollapsed}
                   myUserId={myUserId}
                 />
@@ -348,6 +455,15 @@ export const ConversationList = memo(function ConversationList({
           )}
         </div>
       )}
+
+      <ConversationActionsDialog
+        open={Boolean(actionsTarget)}
+        conversation={actionsTarget}
+        busy={actionBusy}
+        onClose={() => { if (!actionBusy) setActionsTarget(null); }}
+        onDelete={() => void handleDeleteChat()}
+        onClear={() => void handleClearHistory()}
+      />
 
       {/* Telegram's chat-list footer: a quiet spinner while the socket is
           reconnecting. It floats over the empty space at the bottom-left and

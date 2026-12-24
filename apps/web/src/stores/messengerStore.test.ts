@@ -26,6 +26,8 @@ vi.mock("@/services/messengerApi", () => ({
     deleteMessage: vi.fn(),
     markRead: vi.fn(),
     markDelivered: vi.fn(),
+    deleteConversation: vi.fn(),
+    clearConversationHistory: vi.fn(),
     getOrCreateConversation: vi.fn(),
     getOrCreateNotes: vi.fn(),
     togglePin: vi.fn(),
@@ -1321,6 +1323,59 @@ describe("messengerStore", () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+  });
+
+  describe("conversation lifecycle actions", () => {
+    it("deleteConversation calls the API and removes the chat locally (both sides)", async () => {
+      vi.mocked(messengerApi.deleteConversation).mockResolvedValue({ deleted: true });
+      useMessengerStore.setState({
+        me: { id: "u1", username: "test" },
+        conversations: [mockConv({ id: "conv-1" }), mockConv({ id: "conv-2" })],
+        selectedConversationId: "conv-1",
+        messages: [mockMsg({ id: "msg-1" })],
+        hasMoreMessages: true,
+      });
+
+      const ok = await useMessengerStore.getState().deleteConversation("conv-1");
+
+      expect(ok).toBe(true);
+      expect(messengerApi.deleteConversation).toHaveBeenCalledWith("conv-1");
+      const state = useMessengerStore.getState();
+      expect(state.conversations.map((c) => c.id)).toEqual(["conv-2"]);
+      expect(state.selectedConversationId).toBeNull();
+      expect(state.messages).toEqual([]);
+    });
+
+    it("clearConversationHistory keeps the chat row but empties its messages and preview", async () => {
+      vi.mocked(messengerApi.clearConversationHistory).mockResolvedValue({ cleared: true });
+      useMessengerStore.setState({
+        me: { id: "u1", username: "test" },
+        conversations: [mockConv({ id: "conv-1", unread_count: 2, last_message_preview: "old" })],
+        selectedConversationId: "conv-1",
+        messages: [mockMsg({ id: "msg-1" })],
+        pinnedMessages: [mockMsg({ id: "msg-1" })],
+        hasMoreMessages: true,
+      });
+
+      const ok = await useMessengerStore.getState().clearConversationHistory("conv-1");
+
+      expect(ok).toBe(true);
+      expect(messengerApi.clearConversationHistory).toHaveBeenCalledWith("conv-1");
+      const state = useMessengerStore.getState();
+      expect(state.conversations).toHaveLength(1);
+      expect(state.conversations[0]).toMatchObject({
+        id: "conv-1",
+        last_message_at: null,
+        last_message_preview: null,
+        last_message_sender_id: null,
+        pinned_message_id: null,
+        unread_count: 0,
+        last_read_at: null,
+      });
+      expect(state.messages).toEqual([]);
+      expect(state.pinnedMessages).toEqual([]);
+      expect(state.hasMoreMessages).toBe(false);
     });
   });
 

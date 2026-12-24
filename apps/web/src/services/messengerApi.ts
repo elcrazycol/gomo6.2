@@ -264,6 +264,21 @@ export const messengerApi = {
     return req<ReceiptRow[]>(`/conversations/${conversationId}/receipts`);
   },
 
+  // ── Conversation lifecycle ───────────────────────────────────────────
+  /** Delete the conversation for every member (gone from both sides). */
+  async deleteConversation(conversationId: string): Promise<{ deleted: boolean }> {
+    return req(`/conversations/${conversationId}`, {
+      method: "DELETE",
+    });
+  },
+
+  /** Remove all messages but keep the conversation itself (empty chat). */
+  async clearConversationHistory(conversationId: string): Promise<{ cleared: boolean }> {
+    return req(`/conversations/${conversationId}/messages`, {
+      method: "DELETE",
+    });
+  },
+
   // ── Leave ────────────────────────────────────────────────────────────
   async leaveConversation(conversationId: string): Promise<{ left: boolean }> {
     return req(`/conversations/${conversationId}/leave`, {

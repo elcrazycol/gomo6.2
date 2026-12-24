@@ -105,6 +105,30 @@ describe("MessageBubble — tap menu and selection", () => {
     await screen.findByRole("menu");
   });
 
+  it("opens the action panel on a real touch tap (no swipe, no swallowed click)", async () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("pointer: coarse"),
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+    try {
+      renderInChat(<MessageBubble message={createMessage()} {...defaultProps} />);
+      const inner = innerOf();
+      fireEvent.pointerDown(inner, { pointerType: "touch", pointerId: 1, button: 0, clientX: 100, clientY: 100 });
+      fireEvent.pointerUp(inner, { pointerType: "touch", pointerId: 1, button: 0, clientX: 100, clientY: 100 });
+      fireEvent.click(screen.getByText("Hello, world!"));
+      await screen.findByRole("menu");
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
+
   it("leaves clicks on interactive controls alone (quote jump does not open the menu)", async () => {
     const onJumpToMessage = vi.fn();
     const quoted = createMessage({ id: "q1", content: "quoted text" });

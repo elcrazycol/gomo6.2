@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { ConversationList } from "./ConversationList";
@@ -27,12 +27,16 @@ vi.mock("@/utils/storage", () => ({
 
 const mockSelectConversation = vi.fn();
 const mockPrefetchConversation = vi.fn().mockResolvedValue(undefined);
+const mockDeleteConversation = vi.fn().mockResolvedValue(true);
+const mockClearConversationHistory = vi.fn().mockResolvedValue(true);
 const mockSetError = vi.fn();
 const mockStore = {
   conversations: [] as any[],
   selectedConversationId: null as string | null,
   selectConversation: mockSelectConversation,
   prefetchConversation: mockPrefetchConversation,
+  deleteConversation: mockDeleteConversation,
+  clearConversationHistory: mockClearConversationHistory,
   error: null as string | null,
   setError: mockSetError,
   isInitialLoading: false,
@@ -113,7 +117,7 @@ describe("ConversationList", () => {
       ];
       const { container } = render(<ConversationList />);
       const rows = container.querySelectorAll(".conversation-native-row");
-      expect(rows).toHaveLength(2);
+      expect(rows).toHaveLength(3);
       rows.forEach((row) => {
         expect((row as HTMLElement).style.opacity).toBe("");
         expect((row as HTMLElement).style.transform).toBe("");
@@ -338,6 +342,66 @@ describe("ConversationList", () => {
       render(<ConversationList />);
       const badges = screen.getAllByTestId("user-badge");
       expect(badges).toHaveLength(2);
+    });
+
+    it("opens the actions menu on long press and clears history", async () => {
+      vi.useFakeTimers();
+      try {
+        mockStore.conversations = conversations;
+        const { container } = render(<ConversationList />);
+        const card = container.querySelector<HTMLElement>(".conversation-card:not(.notes-card)")!;
+
+        fireEvent.pointerDown(card, { pointerType: "touch", clientX: 10, clientY: 10, button: 0 });
+        act(() => { vi.advanceTimersByTime(500); });
+
+        const clearButton = screen.getByRole("button", { name: "Очистить историю" });
+        const deleteButton = screen.getByRole("button", { name: "Удалить чат" });
+        expect(deleteButton).toBeInTheDocument();
+
+        await act(async () => { fireEvent.click(clearButton); });
+        expect(mockClearConversationHistory).toHaveBeenCalledWith("conv-1");
+        expect(mockDeleteConversation).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("deletes a chat from the long-press actions menu", async () => {
+      vi.useFakeTimers();
+      try {
+        mockStore.conversations = conversations;
+        const { container } = render(<ConversationList />);
+        const card = container.querySelector<HTMLElement>(".conversation-card:not(.notes-card)")!;
+
+        fireEvent.pointerDown(card, { pointerType: "touch", clientX: 10, clientY: 10, button: 0 });
+        act(() => { vi.advanceTimersByTime(500); });
+        await act(async () => {
+          fireEvent.click(screen.getByRole("button", { name: "Удалить чат" }));
+        });
+
+        expect(mockDeleteConversation).toHaveBeenCalledWith("conv-1");
+        expect(mockClearConversationHistory).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("does not open the menu on a short tap", async () => {
+      vi.useFakeTimers();
+      try {
+        mockStore.conversations = conversations;
+        const { container } = render(<ConversationList />);
+        const card = container.querySelector<HTMLElement>(".conversation-card:not(.notes-card)")!;
+
+        fireEvent.pointerDown(card, { pointerType: "touch", clientX: 10, clientY: 10, button: 0 });
+        act(() => { vi.advanceTimersByTime(200); });
+        fireEvent.pointerUp(card, { pointerType: "touch", clientX: 10, clientY: 10, button: 0 });
+        act(() => { vi.advanceTimersByTime(400); });
+
+        expect(screen.queryByRole("button", { name: "Удалить чат" })).not.toBeInTheDocument();
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 });

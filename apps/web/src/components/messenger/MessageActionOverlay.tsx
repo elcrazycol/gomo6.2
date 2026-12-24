@@ -53,6 +53,13 @@ export function MessageActionOverlay({
       // if it would fall under the chat bottom, put it above; if neither side
       // fits, clamp it over the bubble itself (the message never moves).
       const panelHeight = panel.offsetHeight;
+      // The reaction bar floats above the bubble (bottom: 100% + 6px), so the
+      // flipped panel must clear the whole reactions row plus the same 8px
+      // breathing gap — otherwise it sits right on top of the reactions.
+      const reactionBar = anchor.querySelector<HTMLElement>(".msg-reaction-bar");
+      const reactionsOffset = reactionBar && reactionBar.offsetHeight > 0
+        ? reactionBar.offsetHeight + 6
+        : 0;
       const areaTop = base.top + EDGE_BREATH;
       const areaBottom = base.bottom - EDGE_BREATH;
       const belowAbsTop = rect.bottom + 8;
@@ -60,9 +67,9 @@ export function MessageActionOverlay({
         panel.style.top = `${rect.height + 8}px`;
         return;
       }
-      const aboveAbsTop = rect.top - 8 - panelHeight;
+      const aboveAbsTop = rect.top - reactionsOffset - 8 - panelHeight;
       if (aboveAbsTop >= areaTop) {
-        panel.style.top = `${-panelHeight - 8}px`;
+        panel.style.top = `${-panelHeight - 8 - reactionsOffset}px`;
         return;
       }
       const clampedAbsTop = Math.max(areaTop, Math.min(belowAbsTop, areaBottom - panelHeight));
@@ -73,9 +80,20 @@ export function MessageActionOverlay({
     // One more pass after fonts/layout settle (and on resize while open).
     const raf = requestAnimationFrame(place);
     window.addEventListener("resize", place);
+    // The reaction bar can expand in place ("more" grid) after opening; its
+    // height change must move a flipped panel above it, not under it.
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      observer = new ResizeObserver(place);
+      const panel = anchor.querySelector<HTMLElement>(".msg-action-panel");
+      const bar = anchor.querySelector<HTMLElement>(".msg-reaction-bar");
+      if (panel) observer.observe(panel);
+      if (bar) observer.observe(bar);
+    }
     return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", place);
+      observer?.disconnect();
     };
   }, [hostEl, portalEl, isMine, closing]);
 
