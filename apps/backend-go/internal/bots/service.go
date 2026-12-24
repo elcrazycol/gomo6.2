@@ -13,7 +13,7 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/url"
+	neturl "net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -613,9 +613,16 @@ func (s *Service) EnqueueCallbackQuery(ctx context.Context, ev CallbackEvent) (s
 
 // AnswerCallbackQuery resolves a pending callback and publishes the toast/alert
 // to the user's personal messenger stream.
-func (s *Service) AnswerCallbackQuery(ctx context.Context, botID, callbackID, text string, showAlert bool) error {
+func (s *Service) AnswerCallbackQuery(ctx context.Context, botID, callbackID, text string, showAlert bool, url string) error {
 	if callbackID == "" {
 		return errors.New("callback_query_id is required")
+	}
+	url = strings.TrimSpace(url)
+	if url != "" {
+		parsed, err := neturl.Parse(url)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" {
+			return errors.New("url must be http(s)")
+		}
 	}
 	var userID string
 	err := s.db.QueryRowContext(ctx, `
@@ -635,6 +642,7 @@ func (s *Service) AnswerCallbackQuery(ctx context.Context, botID, callbackID, te
 				"callback_query_id": callbackID,
 				"text":              text,
 				"show_alert":        showAlert,
+				"url":               url,
 			},
 		})
 	}
@@ -884,7 +892,7 @@ func validateWebhookURL(raw string) error {
 	if raw == "" {
 		return errors.New("url is required")
 	}
-	u, err := url.Parse(raw)
+	u, err := neturl.Parse(raw)
 	if err != nil {
 		return errors.New("invalid url")
 	}

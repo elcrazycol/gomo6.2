@@ -742,7 +742,8 @@ func (h *Handler) Handle(c *gin.Context) {
 		}
 		text := strParam(params, "text")
 		showAlert := boolParam(params, "show_alert")
-		if err := h.bots.AnswerCallbackQuery(ctx, bc.ID, callbackID, text, showAlert); err != nil {
+		url := strParam(params, "url")
+		if err := h.bots.AnswerCallbackQuery(ctx, bc.ID, callbackID, text, showAlert, url); err != nil {
 			writeError(c, http.StatusBadRequest, err.Error())
 			return
 		}
