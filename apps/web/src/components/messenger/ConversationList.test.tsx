@@ -118,6 +118,22 @@ describe("ConversationList", () => {
     });
   });
 
+  describe("entry motion", () => {
+    it("renders conversation rows immediately without cascade wrappers or hidden styles", () => {
+      mockStore.conversations = [
+        mockConversation({ id: "conv-1", other_username: "alice" }),
+        mockConversation({ id: "conv-2", other_username: "bob", other_user_id: "other-2" }),
+      ];
+      const { container } = render(<ConversationList />);
+      const rows = container.querySelectorAll(".conversation-native-row");
+      expect(rows).toHaveLength(2);
+      rows.forEach((row) => {
+        expect((row as HTMLElement).style.opacity).toBe("");
+        expect((row as HTMLElement).style.transform).toBe("");
+      });
+    });
+  });
+
   describe("connection state", () => {
     it("shows no banner and no pill while the socket is live", () => {
       mockConnection.status = "connected";
