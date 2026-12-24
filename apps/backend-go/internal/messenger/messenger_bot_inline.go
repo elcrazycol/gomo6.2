@@ -53,6 +53,20 @@ func (h *MessengerHandler) InlineQuery(c *gin.Context) {
 		httpx.ServerError(c, "find inline bot", err)
 		return
 	}
+	if cached, cacheErr := h.botUpdates.FindCachedInlineQuery(c.Request.Context(), botID, claims.UserID, req.Query, req.Offset); cacheErr == nil && cached != nil {
+		results := cached.Results
+		if len(results) == 0 {
+			results = json.RawMessage(`[]`)
+		}
+		c.JSON(http.StatusOK, models.SuccessResponse(gin.H{
+			"inline_query_id": cached.ID,
+			"results":         results,
+			"next_offset":     cached.NextOffset,
+			"cache_time":      cached.CacheTime,
+			"is_personal":     cached.IsPersonal,
+		}))
+		return
+	}
 	h.botUpdates.CleanupInlineQueries(c.Request.Context())
 	queryID := bots.InlineQueryID()
 	if err := h.botUpdates.EnqueueInlineQuery(c.Request.Context(), botID, queryID, claims.UserID, claims.Username, req.Query, req.Offset); err != nil {

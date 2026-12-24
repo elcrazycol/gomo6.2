@@ -223,6 +223,38 @@ func (s *Service) GetInlineQuery(ctx context.Context, queryID string) (*PendingI
 	return &q, nil
 }
 
+// FindCachedInlineQuery returns a recently answered query for the same bot,
+// user, query and offset whose cache_time has not expired. Returns (nil, nil)
+// when there is no usable cached answer.
+func (s *Service) FindCachedInlineQuery(ctx context.Context, botID, userID, query, offset string) (*PendingInlineQuery, error) {
+	var q PendingInlineQuery
+	var results []byte
+	var nextOffset sql.NullString
+	err := s.db.QueryRowContext(ctx, `
+		SELECT q.id::text, q.bot_id::text, b.user_id::text, b.username,
+		       q.results, q.next_offset, q.cache_time, q.is_personal
+		FROM bot_inline_queries q
+		JOIN bots b ON b.id = q.bot_id
+		WHERE q.bot_id = $1 AND q.user_id = $2 AND q.query = $3 AND q.offset_val = $4
+		  AND q.answered_at IS NOT NULL
+		  AND q.cache_time > 0
+		  AND q.answered_at + (q.cache_time * INTERVAL '1 second') > NOW()
+		  AND q.created_at > NOW() - INTERVAL '1 hour'
+		ORDER BY q.answered_at DESC
+		LIMIT 1
+	`, botID, userID, query, offset).Scan(&q.ID, &q.BotID, &q.BotUserID, &q.BotUsername, &results, &nextOffset, &q.CacheTime, &q.IsPersonal)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	q.Results = json.RawMessage(results)
+	q.NextOffset = nextOffset.String
+	q.Answered = true
+	return &q, nil
+}
+
 // InlineQueryID returns a fresh query id.
 func InlineQueryID() string { return uuid.NewString() }
 
