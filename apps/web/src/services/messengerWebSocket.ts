@@ -321,7 +321,20 @@ class MessengerWebSocket {
     const data = this.getMessageData(msg);
     if (!data) return;
     const text = typeof data.text === "string" ? data.text.trim() : "";
-    if (!text) return;
+    const rawUrl = typeof data.url === "string" ? data.url.trim() : "";
+    const url = /^https?:\/\//i.test(rawUrl) ? rawUrl : "";
+    if (!text && !url) return;
+    if (url) {
+      const options = {
+        action: {
+          label: "Открыть",
+          onClick: () => window.open(url, "_blank", "noopener,noreferrer"),
+        },
+      };
+      if (data.show_alert === true) toast.error(text || "Открыть ссылку", options);
+      else toast(text || "Открыть ссылку", options);
+      return;
+    }
     if (data.show_alert === true) toast.error(text);
     else toast(text);
   }
