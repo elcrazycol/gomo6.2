@@ -423,21 +423,10 @@
     pointer-events: auto;
   }
 
-  /* While the chat pushes in/out, drop the blurred strips inside it (chat
-     header + composer melt) and use a flat tint instead. A backdrop-filter
-     inside a translating full-screen layer is re-blurred every frame, which
-     is the difference between a fluid push and a slideshow. */
-  .messenger-shell[data-chat-sliding] .chat-header-group::before,
-  .messenger-shell[data-chat-sliding] .composer::before,
-  .messenger-shell[data-chat-sliding] .chat-sticky-date {
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
-  }
-
-  .messenger-shell[data-chat-sliding] .chat-header-group::before,
-  .messenger-shell[data-chat-sliding] .composer::before {
-    background-color: oklch(var(--background) / 0.9);
-  }
+  /* The frosted chat header/composer strips stay applied for the whole push
+     (including the first frame of the slide): toggling backdrop-filter off
+     during the transition and back on at the end made the blur snap over the
+     messages right after the panel settled. */
 
   /* ── Floating composer (Telegram's phone layout) ──────────────────────────
      A full-width strip glued to the screen edge reads as "cut off" on a
