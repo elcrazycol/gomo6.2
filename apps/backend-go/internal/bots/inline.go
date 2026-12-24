@@ -233,3 +233,53 @@ const InlineQueryWait = 2500 * time.Millisecond
 func (s *Service) CleanupInlineQueries(ctx context.Context) {
 	_, _ = s.db.ExecContext(ctx, `DELETE FROM bot_inline_queries WHERE created_at < NOW() - INTERVAL '1 hour'`)
 }
+
+// EnqueueChosenInlineResult notifies the bot that the user picked one of its
+// inline results and the message was sent.
+func (s *Service) EnqueueChosenInlineResult(ctx context.Context, botID, resultID, userID, username, query, conversationID, messageID string) error {
+	var botUserID, botUsername, webhookURL, webhookSecret string
+	var allowedRaw []byte
+	err := s.db.QueryRowContext(ctx, `
+		SELECT b.user_id, b.username, COALESCE(b.webhook_url, ''), COALESCE(b.webhook_secret, ''), COALESCE(b.allowed_updates, '[]'::jsonb)
+		FROM bots b WHERE b.id = $1 AND b.is_active = true
+	`, botID).Scan(&botUserID, &botUsername, &webhookURL, &webhookSecret, &allowedRaw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errors.New("bot not found or inactive")
+	}
+	if err != nil {
+		return err
+	}
+	allowed := parseAllowedUpdates(allowedRaw)
+	if !allowsUpdate(allowed, "chosen_inline_result") {
+		return nil
+	}
+	payload := map[string]any{
+		"chosen_inline_result": map[string]any{
+			"result_id":       resultID,
+			"from":            map[string]any{"id": userID, "is_bot": false, "username": username, "first_name": username},
+			"query":           query,
+			"message_id":      messageID,
+			"conversation_id": conversationID,
+		},
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	var updateID int64
+	if err := s.db.QueryRowContext(ctx, `
+		INSERT INTO bot_updates (bot_id, update_type, payload, expires_at)
+		VALUES ($1, 'chosen_inline_result', $2::jsonb, NOW() + ($3 * INTERVAL '1 second'))
+		RETURNING id
+	`, botID, string(body), int64(UpdateRetention.Seconds())).Scan(&updateID); err != nil {
+		return err
+	}
+	update := map[string]any{"update_id": updateID}
+	for k, v := range payload {
+		update[k] = v
+	}
+	if webhookURL != "" {
+		go s.deliverWebhook(context.Background(), botID, botUserID, botUsername, webhookURL, webhookSecret, update)
+	}
+	return nil
+}

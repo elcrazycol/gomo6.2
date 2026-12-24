@@ -137,16 +137,16 @@ func (h *MessengerHandler) SendInlineResult(c *gin.Context) {
 		c.JSON(http.StatusForbidden, models.ErrorResponse("Inline results are only available in private 1:1 chats"))
 		return
 	}
-	var botUserID, botUsername string
+	var botID, botUserID, botUsername, inlineQueryText string
 	var resultsRaw []byte
 	err := h.db.QueryRowContext(c.Request.Context(), `
-		SELECT b.user_id::text, b.username, q.results
+		SELECT q.bot_id::text, b.user_id::text, b.username, q.query, q.results
 		FROM bot_inline_queries q
 		JOIN bots b ON b.id = q.bot_id AND b.is_active = true
 		WHERE q.id = $1 AND q.user_id = $2
 		  AND q.answered_at IS NOT NULL
 		  AND q.created_at > NOW() - INTERVAL '1 hour'
-	`, req.InlineQueryID, claims.UserID).Scan(&botUserID, &botUsername, &resultsRaw)
+	`, req.InlineQueryID, claims.UserID).Scan(&botID, &botUserID, &botUsername, &inlineQueryText, &resultsRaw)
 	if errors.Is(err, sql.ErrNoRows) {
 		c.JSON(http.StatusNotFound, models.ErrorResponse("Inline query not found or expired"))
 		return
@@ -184,6 +184,9 @@ func (h *MessengerHandler) SendInlineResult(c *gin.Context) {
 		}
 		httpx.ServerError(c, "send inline result", err)
 		return
+	}
+	if h.botUpdates != nil {
+		_ = h.botUpdates.EnqueueChosenInlineResult(c.Request.Context(), botID, req.ResultID, claims.UserID, claims.Username, inlineQueryText, conversationID, msg.ID)
 	}
 	c.JSON(http.StatusOK, models.SuccessResponse(msg))
 }
