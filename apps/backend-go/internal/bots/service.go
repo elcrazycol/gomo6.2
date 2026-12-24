@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gomo6/backend/internal/websocket"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -65,6 +66,7 @@ var botCommandRe = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
 type Service struct {
 	db           *sql.DB
 	redis        *redis.Client
+	hub          *websocket.Hub
 	client       *http.Client
 	pollInterval time.Duration
 }
@@ -76,6 +78,19 @@ func NewService(db *sql.DB, redisClient *redis.Client) *Service {
 		client:       newSafeHTTPClient(),
 		pollInterval: 200 * time.Millisecond,
 	}
+}
+
+// SetHub wires presence broadcasting for active bots.
+func (s *Service) SetHub(h *websocket.Hub) { s.hub = h }
+
+// TouchOnline marks the bot online while its process is actively polling or
+// calling the Bot API. The presence sweeper flips it offline after PresenceTTL
+// when the script stops.
+func (s *Service) TouchOnline(userID, username string) {
+	if s == nil || s.hub == nil || userID == "" {
+		return
+	}
+	s.hub.MarkBotOnline(userID, username)
 }
 
 // SetPollInterval is for tests: keeps long-poll waits short.
@@ -197,10 +212,10 @@ func (s *Service) EnqueueMessageEvent(ctx context.Context, ev MessageEvent) erro
 	if ev.UpdateType == "" {
 		ev.UpdateType = "message"
 	}
-	var botID, webhookURL, webhookSecret string
+	var botID, botUserID, botUsername, webhookURL, webhookSecret string
 	var allowedRaw []byte
 	err := s.db.QueryRowContext(ctx, `
-		SELECT b.id, COALESCE(b.webhook_url, ''), COALESCE(b.webhook_secret, ''), COALESCE(b.allowed_updates, '[]'::jsonb)
+		SELECT b.id, b.user_id, b.username, COALESCE(b.webhook_url, ''), COALESCE(b.webhook_secret, ''), COALESCE(b.allowed_updates, '[]'::jsonb)
 		FROM chat_members cm
 		JOIN bots b ON b.user_id = cm.user_id
 		JOIN chat_conversations c ON c.id = cm.conversation_id
@@ -211,7 +226,7 @@ func (s *Service) EnqueueMessageEvent(ctx context.Context, ev MessageEvent) erro
 		  AND COALESCE(c.is_notes, false) = false
 		  AND COALESCE(c.is_service, false) = false
 		LIMIT 1
-	`, ev.ConversationID, ev.SenderUserID).Scan(&botID, &webhookURL, &webhookSecret, &allowedRaw)
+	`, ev.ConversationID, ev.SenderUserID).Scan(&botID, &botUserID, &botUsername, &webhookURL, &webhookSecret, &allowedRaw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -280,7 +295,7 @@ func (s *Service) EnqueueMessageEvent(ctx context.Context, ev MessageEvent) erro
 		update[k] = v
 	}
 	if webhookURL != "" {
-		go s.deliverWebhook(context.Background(), botID, webhookURL, webhookSecret, update)
+		go s.deliverWebhook(context.Background(), botID, botUserID, botUsername, webhookURL, webhookSecret, update)
 	}
 	return nil
 }
@@ -544,7 +559,7 @@ func (s *Service) GetWebhookInfo(ctx context.Context, botID string) (*WebhookInf
 	return &info, nil
 }
 
-func (s *Service) deliverWebhook(ctx context.Context, botID, webhookURL, secret string, update map[string]any) {
+func (s *Service) deliverWebhook(ctx context.Context, botID, botUserID, botUsername, webhookURL, secret string, update map[string]any) {
 	payload, err := json.Marshal(update)
 	if err != nil {
 		return
@@ -570,6 +585,8 @@ func (s *Service) deliverWebhook(ctx context.Context, botID, webhookURL, secret 
 			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 				cancel()
 				_, _ = s.db.ExecContext(ctx, `UPDATE bots SET webhook_last_delivery_at = NOW(), webhook_last_error = NULL, webhook_last_error_at = NULL WHERE id = $1`, botID)
+				// A successful webhook delivery proves the bot process is alive.
+				s.TouchOnline(botUserID, botUsername)
 				return
 			}
 			lastErr = fmt.Sprintf("HTTP %d", resp.StatusCode)

@@ -40,6 +40,7 @@ type ProfileSummary struct {
 	AvatarURL       *string                `json:"avatar_url"`
 	NicknameEmojiID *string                `json:"nickname_emoji_id"`
 	IsAdmin         bool                   `json:"is_admin"`
+	IsBot           bool                   `json:"is_bot"`
 	Roles           []string               `json:"roles,omitempty"`
 	Customization   map[string]interface{} `json:"customization"`
 	// FeaturedBadge is the resolved display projection of the user's pinned
@@ -121,7 +122,8 @@ func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
 	}
 
 	rows, err := h.db.Query(`
-		SELECT u.id::text, u.public_id, u.username, u.display_name, u.avatar_url, u.nickname_emoji_id
+		SELECT u.id::text, u.public_id, u.username, u.display_name, u.avatar_url, u.nickname_emoji_id,
+		       EXISTS(SELECT 1 FROM bots b WHERE b.user_id = u.id AND b.is_active = true) AS is_bot
 		FROM users u
 		WHERE u.id = ANY($1::uuid[]) OR u.public_id = ANY($2::bigint[])
 		LIMIT $3`,
@@ -138,7 +140,7 @@ func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
 		var s ProfileSummary
 		var publicID sql.NullInt64
 		var displayName, avatarURL, nicknameEmojiID sql.NullString
-		if err := rows.Scan(&s.ID, &publicID, &s.Username, &displayName, &avatarURL, &nicknameEmojiID); err != nil {
+		if err := rows.Scan(&s.ID, &publicID, &s.Username, &displayName, &avatarURL, &nicknameEmojiID, &s.IsBot); err != nil {
 			httpx.ServerError(c, "handler error", err)
 			return
 		}
@@ -194,6 +196,7 @@ func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
 			summaries[i].NicknameEmojiID = nil
 			summaries[i].PublicID = nil
 			summaries[i].IsAdmin = false
+			summaries[i].IsBot = false
 			summaries[i].Roles = nil
 			continue
 		}

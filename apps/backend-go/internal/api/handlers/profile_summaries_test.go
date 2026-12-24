@@ -19,7 +19,7 @@ const (
 	summaryViewerID = "99999999-8888-7777-6666-555555555555"
 )
 
-var summaryUserColumns = []string{"id", "public_id", "username", "display_name", "avatar_url", "nickname_emoji_id"}
+var summaryUserColumns = []string{"id", "public_id", "username", "display_name", "avatar_url", "nickname_emoji_id", "is_bot"}
 
 func setupSummaryHandler(t *testing.T) (*ProfilesHandler, sqlmock.Sqlmock) {
 	t.Helper()
@@ -140,7 +140,7 @@ func TestGetProfileSummaries_UnknownUserIsEmpty200(t *testing.T) {
 func TestGetProfileSummaries_SelfIncludesRolesAndSanitizesCSS(t *testing.T) {
 	h, mock := setupSummaryHandler(t)
 
-	expectSummaryUsers(mock).AddRow(summaryTargetID, 42, "alice", "Alice", "https://cdn/a.png", "emoji-1")
+	expectSummaryUsers(mock).AddRow(summaryTargetID, 42, "alice", "Alice", "https://cdn/a.png", "emoji-1", false)
 	expectSummaryPrivacy(mock)
 	expectSummaryRoles(mock).AddRow(summaryTargetID, "admin").AddRow(summaryTargetID, "moderator")
 	expectSummaryCustomizations(mock).AddRow(customizationRow(summaryTargetID, "color: red; position: fixed; z-index: 999")...)
@@ -182,7 +182,7 @@ func TestGetProfileSummaries_SelfIncludesRolesAndSanitizesCSS(t *testing.T) {
 func TestGetProfileSummaries_GuestSkipsRoles(t *testing.T) {
 	h, mock := setupSummaryHandler(t)
 
-	expectSummaryUsers(mock).AddRow(summaryTargetID, 42, "alice", nil, nil, nil)
+	expectSummaryUsers(mock).AddRow(summaryTargetID, 42, "alice", nil, nil, nil, false)
 	expectSummaryPrivacy(mock)
 	// No user_roles query is expected for a guest — sqlmock fails the test if
 	// the handler issues one.
@@ -207,7 +207,7 @@ func TestGetProfileSummaries_GuestSkipsRoles(t *testing.T) {
 func TestGetProfileSummaries_AcceptsPublicID(t *testing.T) {
 	h, mock := setupSummaryHandler(t)
 
-	expectSummaryUsers(mock).AddRow(summaryTargetID, 42, "alice", nil, nil, nil)
+	expectSummaryUsers(mock).AddRow(summaryTargetID, 42, "alice", nil, nil, nil, false)
 	expectSummaryPrivacy(mock)
 	expectSummaryRoles(mock)
 	expectSummaryCustomizations(mock)
@@ -232,7 +232,7 @@ func TestGetProfileSummaries_AcceptsPublicID(t *testing.T) {
 func TestGetProfileSummaries_HiddenAvatarIsStripped(t *testing.T) {
 	h, mock := setupSummaryHandler(t)
 
-	expectSummaryUsers(mock).AddRow(summaryTargetID, 42, "alice", nil, "https://cdn/a.png", nil)
+	expectSummaryUsers(mock).AddRow(summaryTargetID, 42, "alice", nil, "https://cdn/a.png", nil, false)
 	expectSummaryPrivacy(mock).AddRow(summaryTargetID, true, true, false, true, "public", false, []byte("{}"), false, false)
 	// A private profile for a signed-in non-friend needs the friendship check.
 	mock.ExpectQuery(`FROM friendships`).
@@ -264,7 +264,7 @@ func TestGetProfileSummaries_HiddenAvatarIsStripped(t *testing.T) {
 func TestGetProfileSummaries_PrivateProfileKeepsBadgesWhenAudienceEveryone(t *testing.T) {
 	h, mock := setupSummaryHandler(t)
 
-	expectSummaryUsers(mock).AddRow(summaryTargetID, 42, "demo", "Demo", nil, nil)
+	expectSummaryUsers(mock).AddRow(summaryTargetID, 42, "demo", "Demo", nil, nil, false)
 	expectSummaryPrivacy(mock).AddRow(
 		summaryTargetID, true, true, true, true, "custom", false,
 		[]byte(`{"badges_visibility":"everyone","achievements_visibility":"everyone"}`), false, false,
@@ -331,7 +331,7 @@ func TestGetProfileSummaries_PrivateProfileKeepsBadgesWhenAudienceEveryone(t *te
 func TestGetProfileSummaries_IncludesLivePassLevel(t *testing.T) {
 	h, mock := setupSummaryHandler(t)
 
-	expectSummaryUsers(mock).AddRow(summaryTargetID, 42, "alice", "Alice", nil, nil)
+	expectSummaryUsers(mock).AddRow(summaryTargetID, 42, "alice", "Alice", nil, nil, false)
 	expectSummaryPrivacy(mock).AddRow(summaryTargetID, false, false, false, true, "public", false, []byte("{}"), false, false)
 	mock.ExpectQuery(`FROM pass_progress p`).WithArgs(sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"user_id", "xp", "config"}).

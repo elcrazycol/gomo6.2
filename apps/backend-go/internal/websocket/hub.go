@@ -1576,6 +1576,32 @@ func (h *Hub) TouchPresence(userID string) {
 	}
 }
 
+// MarkBotOnline refreshes a bot's presence while its script is actively
+// polling/calling the Bot API (or its webhook answers successfully). Bots have
+// no WebSocket connection, so their online state is driven by this heartbeat;
+// the normal presence sweeper expires them after PresenceTTL when they stop.
+func (h *Hub) MarkBotOnline(userID, username string) {
+	if h == nil || userID == "" {
+		return
+	}
+	wasOnline, _ := h.GetPresenceStatus(userID)
+	h.TouchPresence(userID)
+	if h.db != nil {
+		if _, err := h.db.Exec(
+			`UPDATE users SET is_online = true, last_seen_at = NOW() WHERE id = $1`, userID,
+		); err != nil {
+			logsafe.Printf("[Presence] failed to mark bot online %s: %v", userID, err)
+		}
+	}
+	if !wasOnline {
+		if h.presencePool != nil {
+			h.presencePool.Go(func() { h.broadcastUserStatus(userID, username, true) })
+		} else {
+			h.broadcastUserStatus(userID, username, true)
+		}
+	}
+}
+
 // GetPresenceStatus returns the online state of userID straight from Redis
 // (no DB involved): online when the presence score is fresher than
 // PresenceTTL; otherwise the cached last activity time (zero when the user was

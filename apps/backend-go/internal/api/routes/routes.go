@@ -281,6 +281,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	messengerHandler := messenger.NewMessengerHandler(db, wsHub)
 	messengerHandler.SetRedis(redis)
 	botsService := bots.NewService(db, redis)
+	botsService.SetHub(wsHub)
 	messengerHandler.SetBotUpdates(botsService)
 	// Login alerts through the @gomo6 service thread (phase 1 notifications).
 	// Wired here because messengerHandler is created at this point.

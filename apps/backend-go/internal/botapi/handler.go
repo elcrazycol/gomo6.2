@@ -231,6 +231,9 @@ func (h *Handler) Handle(c *gin.Context) {
 	params := parseParams(c)
 	bc := getBotCtx(c)
 	ctx := c.Request.Context()
+	if h.bots != nil {
+		h.bots.TouchOnline(bc.UserID, bc.Username)
+	}
 
 	switch method {
 	case "getMe":
@@ -282,6 +285,9 @@ func (h *Handler) Handle(c *gin.Context) {
 			timeout = n
 		}
 		updates, err := h.bots.GetUpdates(ctx, bc.ID, offset, limit, time.Duration(timeout)*time.Second)
+		if h.bots != nil {
+			h.bots.TouchOnline(bc.UserID, bc.Username)
+		}
 		if err != nil {
 			writeBridgeError(c, err)
 			return

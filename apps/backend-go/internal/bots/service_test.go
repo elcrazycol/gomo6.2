@@ -34,10 +34,10 @@ func TestEnqueueMessageEvent(t *testing.T) {
 	svc, mock := newTestService(t)
 	now := time.Now().UTC()
 
-	mock.ExpectQuery(`SELECT b\.id, COALESCE\(b\.webhook_url`).
+	mock.ExpectQuery(`SELECT b\.id, b\.user_id, b\.username, COALESCE\(b\.webhook_url`).
 		WithArgs(testConvID, testUserID).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "webhook_url", "webhook_secret", "allowed_updates"}).
-			AddRow(testBotID, "", "", []byte("[]")))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "user_id", "username", "webhook_url", "webhook_secret", "allowed_updates"}).
+			AddRow(testBotID, testUserID, "bot", "", "", []byte("[]")))
 	mock.ExpectQuery(`INSERT INTO bot_updates`).
 		WithArgs(testBotID, "message", sqlmock.AnyArg(), int64(UpdateRetention.Seconds())).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(42)))
@@ -58,7 +58,7 @@ func TestEnqueueMessageEvent(t *testing.T) {
 
 func TestEnqueueMessageEventNoBotIsNoop(t *testing.T) {
 	svc, mock := newTestService(t)
-	mock.ExpectQuery(`SELECT b\.id, COALESCE\(b\.webhook_url`).
+	mock.ExpectQuery(`SELECT b\.id, b\.user_id, b\.username, COALESCE\(b\.webhook_url`).
 		WithArgs(testConvID, testUserID).
 		WillReturnError(sql.ErrNoRows)
 
