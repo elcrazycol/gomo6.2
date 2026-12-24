@@ -506,8 +506,10 @@ export const MessageList = memo(
         const index = key === undefined ? undefined : indexByKeyRef.current.get(key);
         const message = index === undefined ? undefined : messagesRef.current[index];
         // A deleted (or currently leaving) message cannot carry a read marker;
-        // the prefix rule covers it.
-        if (message && !message.is_deleted && !message.deleting) {
+        // the prefix rule covers it. Optimistic messages (temp_*/localStatus)
+        // have no server row yet — marking them returns 404, so keep walking
+        // to the newest persisted message.
+        if (message && !message.is_deleted && !message.deleting && !message.localStatus && !message.id.startsWith("temp_")) {
           if (key != null && key !== lastReadKeyRef.current) {
             lastReadKeyRef.current = key;
             queueMarkRead(id, message.id, message.sent_at);

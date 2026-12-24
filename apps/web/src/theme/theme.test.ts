@@ -184,24 +184,30 @@ describe("applyTheme", () => {
 });
 
 describe("pre-boot script", () => {
-  it("knows the same theme ids as the registry", () => {
+  it("is loaded as an external script (CSP-safe)", () => {
     const html = readFileSync(resolve(process.cwd(), "index.html"), "utf8");
+    expect(html).toContain('<script src="/theme-boot.js"></script>');
+    expect(html).not.toContain("var THEMES = [");
+  });
+
+  it("knows the same theme ids as the registry", () => {
+    const html = readFileSync(resolve(process.cwd(), "public/theme-boot.js"), "utf8");
     const match = html.match(/var THEMES = \[([^\]]+)\]/);
-    expect(match, "THEMES array in index.html").not.toBeNull();
+    expect(match, "THEMES array in theme-boot.js").not.toBeNull();
     const ids = match![1].split(",").map((part) => part.trim().replace(/^"|"$/g, "")).filter(Boolean);
     expect(ids.sort()).toEqual([...THEME_IDS].sort());
   });
 
   it("defaults to the registry theme and mode preferences", () => {
-    const html = readFileSync(resolve(process.cwd(), "index.html"), "utf8");
+    const html = readFileSync(resolve(process.cwd(), "public/theme-boot.js"), "utf8");
     expect(html).toContain(`if (THEMES.indexOf(theme) === -1) theme = "${DEFAULT_THEME}";`);
     expect(html).toContain(`legacy === null ? "${DEFAULT_MODE_PREF}"`);
   });
 
   it("knows every single-mode theme and its mode", () => {
-    const html = readFileSync(resolve(process.cwd(), "index.html"), "utf8");
+    const html = readFileSync(resolve(process.cwd(), "public/theme-boot.js"), "utf8");
     const match = html.match(/var SINGLE = \{([^}]*)\}/);
-    expect(match, "SINGLE map in index.html").not.toBeNull();
+    expect(match, "SINGLE map in theme-boot.js").not.toBeNull();
     const entries = match![1]
       .split(",")
       .map((part) => part.trim())

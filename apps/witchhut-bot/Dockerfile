@@ -31,6 +31,7 @@ WORKDIR /app
 COPY --from=builder /app/package.json /app/package-lock.json ./
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/packages/bot-sdk/package.json ./packages/bot-sdk/package.json
+COPY --from=builder /app/packages/bot-sdk/node_modules ./packages/bot-sdk/node_modules
 COPY --from=builder /app/packages/bot-sdk/dist ./packages/bot-sdk/dist
 COPY --from=builder /app/apps/witchhut-bot/package.json ./apps/witchhut-bot/package.json
 COPY --from=builder /app/apps/witchhut-bot/dist ./apps/witchhut-bot/dist

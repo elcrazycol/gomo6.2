@@ -355,9 +355,9 @@ export const ConversationList = memo(function ConversationList({
     const q = searchQuery.toLowerCase();
     return regular.filter(
       (c) =>
-        c.other_username.toLowerCase().includes(q) ||
+        (c.other_username?.toLowerCase().includes(q) ?? false) ||
         (c.other_display_name?.toLowerCase().includes(q) ?? false) ||
-        (c.is_group && c.group_name?.toLowerCase().includes(q)),
+        (c.is_group && (c.group_name?.toLowerCase().includes(q) ?? false)),
     );
   }, [conversations, searchQuery]);
 
@@ -475,7 +475,7 @@ export const ConversationList = memo(function ConversationList({
       {connection !== "connected" && (
         <div className={`messenger-connection-pill is-${connection}`} role="status">
           <span className="messenger-connection-spinner" aria-hidden="true" />
-          <span>{connection === "offline" ? "Нет сети" : "Соединение…"}</span>
+          <span>{connection === "offline" ? "Нет соединения" : "Соединение…"}</span>
         </div>
       )}
     </>

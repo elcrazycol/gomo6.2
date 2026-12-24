@@ -1,4 +1,5 @@
 import { useEffect, useRef, useCallback, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { useMessengerConnection } from "@/hooks/useMessengerConnection";
 import { useSearchParams } from "react-router-dom";
 import { motion, animate, useReducedMotion, useTransform } from "motion/react";
 import { useMessengerStore, selectSelectedConversation } from "@/stores/messengerStore";
@@ -74,6 +75,7 @@ export const MessengerView = () => {
   const sidebarCollapsed = !isMobile && sidebarWidth === SIDEBAR_COLLAPSED_WIDTH;
 
   const conversation = useMessengerStore(selectSelectedConversation);
+  const connection = useMessengerConnection();
   const conversations = useMessengerStore((s) => s.conversations);
   const showMobileChat = Boolean(conversation) && (!isMobile || !sidebarOpen);
 
@@ -155,6 +157,37 @@ export const MessengerView = () => {
       eventManager.unsubscribeConversation(selectedConversationId);
     };
   }, [selectedConversationId]);
+
+  // If the realtime socket is down (blocked by a proxy/network), keep the
+  // open chat usable with a bounded REST delta poll instead of showing an
+  // endless "connecting" state. Only runs while disconnected.
+  useEffect(() => {
+    if (connection === "connected") return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+    let stopped = false;
+    const poll = async () => {
+      if (stopped || document.visibilityState === "hidden") return;
+      try {
+        const store = useMessengerStore.getState();
+        await store.loadConversations({ force: true });
+        const selected = useMessengerStore.getState().selectedConversationId;
+        if (selected) await useMessengerStore.getState().syncMessages(selected);
+      } catch {
+        // Best effort: the next tick retries.
+      }
+    };
+    const timer = window.setInterval(() => void poll(), 5000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void poll();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    void poll();
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [connection]);
 
   // ── Mobile detection ──────────────────────────────────────────────────
   useEffect(() => {

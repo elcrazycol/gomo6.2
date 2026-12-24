@@ -177,6 +177,12 @@ class WebSocketService {
     return this.socketState;
   }
 
+  /** Consecutive failed dials since the last successful open (read by the UI
+   *  connection pill to stop showing "connecting" forever when WS is blocked). */
+  get connectionAttempts(): number {
+    return this.reconnectAttempts;
+  }
+
   private setSocketState(next: SocketConnectionState): void {
     if (this.socketState === next) return;
     this.socketState = next;
@@ -375,7 +381,11 @@ class WebSocketService {
     this.reconnectAttempts++;
     const delay = Math.min(this.reconnectDelay * Math.pow(2, this.reconnectAttempts - 1), this.maxReconnectDelay);
     this.setSocketState("reconnecting");
-    
+    // The state may already be "reconnecting" from the close handler; notify
+    // anyway so the UI can react to the incremented failure count and leave
+    // the endless "connecting" label when WS is blocked.
+    this.notifyConnectionState();
+
     this.reconnectTimeout = setTimeout(() => {
       this.reconnectTimeout = null;
       void this.connect();
