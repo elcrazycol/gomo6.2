@@ -408,7 +408,9 @@
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 3;
+  /* Above the bot reply keyboard (z-index 4) so command/inline menus opened
+     upward from the composer are not covered by the keyboard. */
+  z-index: 5;
   /* Safe-area bottom: on iPhone with a home indicator the composer must clear
      the indicator. While the keyboard is open it sits exactly on the keyboard
      top and the indicator is behind the keyboard — the mobile rule below drops
