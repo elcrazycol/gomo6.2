@@ -1291,6 +1291,42 @@ describe("MessageList — read line", () => {
     expect(messageId).toBe("mine");
   });
 
+  it("marks a live realtime message (localStatus: sent) read at the bottom", async () => {
+    setStore({
+      messages: [
+        ...longList(30, "a").map((message) => ({ ...message, localStatus: undefined })),
+        makeMessage("live-incoming", {
+          sender_user_id: "u2",
+          sent_at: "2026-08-08T12:05:00.000Z",
+          localStatus: "sent",
+        }),
+      ],
+    });
+
+    await mountList();
+    await settle();
+
+    expect(h.queueMarkRead).toHaveBeenCalledWith("c1", "live-incoming", "2026-08-08T12:05:00.000Z");
+  });
+
+  it("marks the reader's own confirmed message (localStatus: sent) read", async () => {
+    setStore({
+      messages: [
+        ...longList(30, "a").map((message) => ({ ...message, localStatus: undefined })),
+        makeMessage("live-own", {
+          sender_user_id: "me",
+          sent_at: "2026-08-08T12:06:00.000Z",
+          localStatus: "sent",
+        }),
+      ],
+    });
+
+    await mountList();
+    await settle();
+
+    expect(h.queueMarkRead).toHaveBeenCalledWith("c1", "live-own", "2026-08-08T12:06:00.000Z");
+  });
+
   it("skips a deleted newest message", async () => {
     setStore({
       messages: [
