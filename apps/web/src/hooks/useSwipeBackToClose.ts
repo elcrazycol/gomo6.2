@@ -189,6 +189,16 @@ export function useSwipeBackToClose(options: {
       // The press-and-hold message panel owns the screen while it is open —
       // taps and drags belong to it, not to the peek-back gesture.
       if (closingRef.current || el.classList.contains("has-message-menu")) return;
+      // Selection mode: the gesture budget belongs to native text selection
+      // (and tapping checkboxes), not to closing the chat.
+      if (el.querySelector(".chat-view-dnd-root.has-selection")) return;
+      // Overlays above the chat own their own horizontal gesture. The mobile
+      // profile page is a fixed full-screen sheet inside the chat panel; its
+      // touch events used to bubble here and drag the chat behind it too.
+      const target = e.target instanceof Element ? e.target : null;
+      if (target?.closest(
+        ".user-info-panel, .user-info-panel-backdrop, .msg-action-panel, .msg-reaction-bar, .composer-attach-sheet, .emoji-panel, [data-no-swipe-close]",
+      )) return;
       // Only a single-finger, enabled (mobile + keyboard closed) gesture.
       if (!enabledRef.current || e.touches.length > 1) return;
       const t = e.touches[0];

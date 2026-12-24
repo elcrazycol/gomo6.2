@@ -84,6 +84,53 @@ describe("useSwipeBackToClose", () => {
     }
   });
 
+  it("ignores swipes that start inside the user-info panel or selection mode", () => {
+    const restore = mockReducedMotion(false);
+    try {
+      const onBack = vi.fn();
+      const { container } = render(<Harness open onBack={onBack} />);
+      const panel = container.querySelector<HTMLElement>(".chat-panel")!;
+      const info = document.createElement("aside");
+      info.className = "user-info-panel is-open";
+      const infoBody = document.createElement("div");
+      info.appendChild(infoBody);
+      panel.appendChild(info);
+
+      fireEvent.touchStart(infoBody, { touches: [{ clientX: 10, clientY: 10 }] });
+      fireEvent.touchMove(infoBody, { touches: [{ clientX: 180, clientY: 10 }] });
+      fireEvent.touchEnd(infoBody);
+      expect(panel.style.transform).toBe("");
+
+      // Swipe on the panel itself still works when no overlay owns it.
+      info.remove();
+      fireEvent.touchStart(panel, { touches: [{ clientX: 10, clientY: 10 }] });
+      fireEvent.touchMove(panel, { touches: [{ clientX: 180, clientY: 10 }] });
+      expect(panel.style.transform).not.toBe("");
+      fireEvent.touchEnd(panel);
+    } finally {
+      restore();
+    }
+  });
+
+  it("does not start a back-swipe while selection mode is active", () => {
+    const restore = mockReducedMotion(false);
+    try {
+      const onBack = vi.fn();
+      const { container } = render(<Harness open onBack={onBack} />);
+      const panel = container.querySelector<HTMLElement>(".chat-panel")!;
+      const root = document.createElement("div");
+      root.className = "chat-view-dnd-root has-selection";
+      panel.appendChild(root);
+
+      fireEvent.touchStart(root, { touches: [{ clientX: 10, clientY: 10 }] });
+      fireEvent.touchMove(root, { touches: [{ clientX: 180, clientY: 10 }] });
+      fireEvent.touchEnd(root);
+      expect(panel.style.transform).toBe("");
+    } finally {
+      restore();
+    }
+  });
+
   it("follows the finger and snaps back by handing control to the stylesheet", () => {
     const restore = mockReducedMotion(false);
     try {
