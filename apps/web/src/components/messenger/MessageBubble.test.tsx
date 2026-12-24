@@ -63,97 +63,156 @@ const defaultProps = {
   onCopy: noop,
 };
 
-describe("MessageBubble — touch double-tap", () => {
+function renderInChat(ui: ReactElement) {
+  return render(
+    <div className="chat-panel">
+      <div className="message-scroll">
+        <div className="message-list">
+          <div className="message-row">{ui}</div>
+        </div>
+      </div>
+    </div>,
+  );
+}
+
+describe("MessageBubble — tap menu and selection", () => {
   const rowOf = () => screen.getByText("Hello, world!").closest(".bubble-row")!;
-  const touchAt = (x: number, y: number) => {
-    fireEvent.pointerUp(rowOf(), { pointerType: "touch", clientX: x, clientY: y });
-  };
-  const onToggleReaction = vi.fn();
-  beforeEach(() => onToggleReaction.mockClear());
+  const innerOf = () => screen.getByText("Hello, world!").closest(".bubble-row-inner")!;
 
-  it("applies the quick reaction on a double tap, with the confirmation cue", () => {
-    const onReply = vi.fn();
-    render(
+  it("opens the action panel on a single tap on the message text", async () => {
+    const onToggleReaction = vi.fn();
+    renderInChat(
       <MessageBubble
         message={createMessage()}
         {...defaultProps}
-        onReply={onReply}
+        viewerId="u1"
         onToggleReaction={onToggleReaction}
       />,
     );
 
-    touchAt(100, 100);
-    touchAt(102, 103);
+    fireEvent.click(screen.getByText("Hello, world!"));
 
-    // Telegram's model: the double-tap is the reaction, the swipe is the reply.
-    expect(onToggleReaction).toHaveBeenCalledWith("msg-1", "❤️");
-    expect(onReply).not.toHaveBeenCalled();
-    expect(mockHaptics.success).toHaveBeenCalledTimes(1);
-    // …and the emoji floats over the bubble as the feedback.
-    expect(rowOf().querySelector(".reaction-float")?.textContent).toBe("❤️");
+    await screen.findByRole("menu");
+    // The real message stays in the list — no clone, no hiding.
+    expect(document.querySelector(".msg-action-popover .message-bubble")).toBeNull();
+    expect(screen.getByText("Hello, world!")).toBeInTheDocument();
+    expect(document.querySelector(".msg-reaction-bar")).not.toBeNull();
   });
 
-  it("uses the reader's last reaction as the quick one", () => {
-    localStorage.setItem("gomo6:reactions:recent", "🔥");
-    render(<MessageBubble message={createMessage()} {...defaultProps} onToggleReaction={onToggleReaction} />);
-
-    touchAt(100, 100);
-    touchAt(100, 100);
-
-    expect(onToggleReaction).toHaveBeenCalledWith("msg-1", "🔥");
+  it("opens the action panel from a tap on the empty horizontal part of the row", async () => {
+    renderInChat(<MessageBubble message={createMessage()} {...defaultProps} />);
+    fireEvent.click(rowOf());
+    await screen.findByRole("menu");
   });
 
-  it("does nothing on a double tap without a reaction handler", () => {
-    const onReply = vi.fn();
-    render(<MessageBubble message={createMessage()} {...defaultProps} onReply={onReply} />);
-
-    touchAt(100, 100);
-    touchAt(100, 100);
-
-    expect(onToggleReaction).not.toHaveBeenCalled();
-    expect(onReply).not.toHaveBeenCalled();
+  it("leaves clicks on interactive controls alone (quote jump does not open the menu)", async () => {
+    const onJumpToMessage = vi.fn();
+    const quoted = createMessage({ id: "q1", content: "quoted text" });
+    renderInChat(
+      <MessageBubble
+        message={createMessage({ parent_message_id: "q1" })}
+        {...defaultProps}
+        quotedMessage={quoted}
+        onJumpToMessage={onJumpToMessage}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Перейти к сообщению" }));
+    expect(onJumpToMessage).toHaveBeenCalledWith("q1");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
-  it("does not react when the two taps are too far apart in time", () => {
-    // A controllable clock: `Date.now` is read by plenty of other code during a
-    // render, so a once-per-call mock would be consumed by them.
-    let clock = 1_000;
-    const now = vi.spyOn(Date, "now").mockImplementation(() => clock);
-    render(<MessageBubble message={createMessage()} {...defaultProps} onToggleReaction={onToggleReaction} />);
+  it("enters selection mode on a long press instead of opening the menu", () => {
+    vi.useFakeTimers();
+    try {
+      const onStartSelection = vi.fn();
+      const onToggleReaction = vi.fn();
+      renderInChat(
+        <MessageBubble
+          message={createMessage()}
+          {...defaultProps}
+          onStartSelection={onStartSelection}
+          onToggleReaction={onToggleReaction}
+        />,
+      );
 
-    touchAt(100, 100);
-    clock = 1_500;
-    touchAt(100, 100);
+      fireEvent.pointerDown(innerOf(), {
+        pointerType: "touch",
+        pointerId: 1,
+        button: 0,
+        clientX: 100,
+        clientY: 100,
+      });
+      act(() => { vi.advanceTimersByTime(400); });
+      fireEvent.pointerUp(innerOf(), { pointerType: "touch", pointerId: 1, clientX: 100, clientY: 100 });
 
-    expect(onToggleReaction).not.toHaveBeenCalled();
-    now.mockRestore();
+      expect(onStartSelection).toHaveBeenCalledWith("msg-1");
+      expect(onToggleReaction).not.toHaveBeenCalled();
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it("does not react when the second tap is a drag", () => {
-    render(<MessageBubble message={createMessage()} {...defaultProps} onToggleReaction={onToggleReaction} />);
-
-    touchAt(100, 100);
-    touchAt(160, 100);
-
-    expect(onToggleReaction).not.toHaveBeenCalled();
-  });
-
-  it("leaves the mouse to the native double-click (reply)", () => {
-    const onReply = vi.fn();
-    render(
+  it("toggles selection on tap in selection mode and shows the check circle", () => {
+    const onToggleSelect = vi.fn();
+    const { rerender } = renderInChat(
       <MessageBubble
         message={createMessage()}
         {...defaultProps}
-        onReply={onReply}
-        onToggleReaction={onToggleReaction}
+        selectionMode
+        isSelected={false}
+        onToggleSelect={onToggleSelect}
       />,
     );
+    const check = screen.getByRole("checkbox", { name: "Выбрать сообщение" });
+    expect(check).toHaveAttribute("aria-checked", "false");
 
-    fireEvent.pointerUp(rowOf(), { pointerType: "mouse", clientX: 100, clientY: 100 });
-    fireEvent.pointerUp(rowOf(), { pointerType: "mouse", clientX: 100, clientY: 100 });
+    fireEvent.click(screen.getByText("Hello, world!"));
+    expect(onToggleSelect).toHaveBeenCalledWith("msg-1");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 
-    expect(onToggleReaction).not.toHaveBeenCalled();
-    expect(onReply).not.toHaveBeenCalled();
+    rerender(
+      <div className="chat-panel">
+        <div className="message-scroll">
+          <div className="message-list">
+            <div className="message-row">
+              <MessageBubble
+                message={createMessage()}
+                {...defaultProps}
+                selectionMode
+                isSelected
+                onToggleSelect={onToggleSelect}
+              />
+            </div>
+          </div>
+        </div>
+      </div>,
+    );
+    expect(screen.getByRole("checkbox", { name: "Снять выбор с сообщения" })).toHaveAttribute("aria-checked", "true");
+    expect(document.querySelector(".message-bubble.is-selected")).not.toBeNull();
+  });
+
+  it("hands the selected bubble's text to native selection (no click toggle while text is highlighted)", () => {
+    const onToggleSelect = vi.fn();
+    renderInChat(
+      <MessageBubble
+        message={createMessage()}
+        {...defaultProps}
+        selectionMode
+        isSelected
+        onToggleSelect={onToggleSelect}
+      />,
+    );
+    const textNode = screen.getByText("Hello, world!");
+    const range = document.createRange();
+    range.selectNodeContents(textNode);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+
+    fireEvent.click(textNode);
+    expect(onToggleSelect).not.toHaveBeenCalled();
+    selection.removeAllRanges();
   });
 });
 
@@ -786,7 +845,7 @@ describe("MessageBubble", () => {
     // floated group is landing back on the message.
     const leaving = document.querySelector(".msg-action-panel.is-closing");
     expect(leaving).not.toBeNull();
-    expect(document.querySelector(".msg-action-lift.is-closing")).not.toBeNull();
+    expect(document.querySelector(".msg-action-popover.is-closing")).not.toBeNull();
     expect(screen.queryByText("Вы хотите удалить это сообщение?")).not.toBeInTheDocument();
 
     // The question appears once the panel is gone.
@@ -851,20 +910,6 @@ describe("MessageBubble", () => {
     expect(onDelete).toHaveBeenCalledWith("msg-1");
   });
 
-  // A chat-panel harness so the scrim/host classes and dismissal wiring can be
-  // asserted the way they live in the real chat.
-  function renderInChat(ui: ReactElement) {
-    return render(
-      <div className="chat-panel">
-        <div className="message-scroll">
-          <div className="message-list">
-            <div className="message-row">{ui}</div>
-          </div>
-        </div>
-      </div>,
-    );
-  }
-
   it("anchors the action panel under the message and blurs the rest of the chat", async () => {
     const { container } = renderInChat(
       <MessageBubble message={createMessage()} {...defaultProps} />,
@@ -873,13 +918,13 @@ describe("MessageBubble", () => {
     const panel = await screen.findByRole("menu");
     expect(panel.className).toContain("msg-action-panel");
 
-    // The panel floats in the lifted overlay, next to a pixel-identical copy
-    // of the message; the in-list bubble is hidden in place (layout kept).
-    const lift = panel.parentElement;
-    expect(lift?.className).toContain("msg-action-lift");
-    expect(lift?.querySelector(".message-bubble")).not.toBeNull();
+    // The popover floats next to the real message; the bubble stays in place
+    // and is never cloned or hidden.
+    const popover = panel.parentElement;
+    expect(popover?.className).toContain("msg-action-popover");
+    expect(popover?.querySelector(".message-bubble")).toBeNull();
     const inListBubble = container.querySelector(".bubble-row .message-bubble");
-    expect(inListBubble?.className).toContain("is-menu-hidden");
+    expect(inListBubble?.className).not.toContain("is-menu-hidden");
 
     // The chat blurs (per-surface), and only this message's row is excluded.
     expect(container.querySelector(".chat-panel")?.className).toContain("has-message-menu");
@@ -904,7 +949,7 @@ describe("MessageBubble", () => {
     // The tap sends the group home instead of cutting it: the panel is still
     // mounted for the length of the exit, flagged as leaving…
     expect(document.querySelector(".msg-action-panel.is-closing")).not.toBeNull();
-    expect(document.querySelector(".msg-action-lift.is-closing")).not.toBeNull();
+    expect(document.querySelector(".msg-action-popover.is-closing")).not.toBeNull();
     // …the chat keeps its dim while the scrim plays its brighten-out (it is not
     // cut at the same frame the class would be dropped)…
     const chatPanel = container.querySelector(".chat-panel");
@@ -914,7 +959,7 @@ describe("MessageBubble", () => {
     // …and the copy is released once the message has landed.
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
     expect(container.querySelector(".chat-panel")?.className).not.toContain("has-message-menu");
-    expect(container.querySelector(".message-bubble.is-menu-hidden")).toBeNull();
+    expect(container.querySelector(".message-bubble")).not.toBeNull();
   });
 
   it("dismisses the panel on Escape and drops the scrim classes", async () => {
@@ -943,10 +988,10 @@ describe("MessageBubble", () => {
     fireEvent.scroll(container.querySelector(".message-scroll") as Element);
     // No return trip: unmounted in the same commit, no `.is-closing` frame.
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-    expect(document.querySelector(".msg-action-lift")).toBeNull();
+    expect(document.querySelector(".msg-action-popover")).toBeNull();
   });
 
-  it("floats exactly ONE copy of the message even under StrictMode double effects", async () => {
+  it("opens a single anchored popover without cloning the message under StrictMode", async () => {
     const { container } = renderInChat(
       <StrictMode>
         <MessageBubble message={createMessage()} {...defaultProps} />
@@ -954,9 +999,9 @@ describe("MessageBubble", () => {
     );
     fireEvent.contextMenu(screen.getByText("Hello, world!"));
     await screen.findByRole("menu");
-    // The overlay's layout effect deep-clones the bubble; React StrictMode
-    // runs effects twice, and the idempotent append must not stack copies.
-    expect(container.querySelectorAll(".msg-action-lift .message-bubble").length).toBe(1);
+    expect(container.querySelectorAll(".msg-action-popover").length).toBe(1);
+    expect(container.querySelectorAll(".msg-action-popover .message-bubble").length).toBe(0);
+    expect(container.querySelectorAll(".bubble-row .message-bubble").length).toBe(1);
   });
 
   it("keeps composer focus when the panel is dismissed by an outside tap", async () => {
@@ -1008,13 +1053,13 @@ describe("MessageBubble", () => {
     );
     fireEvent.contextMenu(screen.getByText("Hello, world!"));
     await screen.findByRole("menu");
-    expect(container.querySelectorAll(".msg-action-lift").length).toBe(1);
+    expect(container.querySelectorAll(".msg-action-popover").length).toBe(1);
 
     fireEvent.contextMenu(screen.getByText("Second"));
     // The chat owns a single `.has-message-menu` class: the first overlay must
     // already be gone when the second one mounts, never a lingering exit.
-    expect(container.querySelectorAll(".msg-action-lift").length).toBe(1);
-    expect(document.querySelector(".msg-action-lift.is-closing")).toBeNull();
+    expect(container.querySelectorAll(".msg-action-popover").length).toBe(1);
+    expect(document.querySelector(".msg-action-popover.is-closing")).toBeNull();
     expect(container.querySelector(".chat-panel")?.className).toContain("has-message-menu");
   });
 });

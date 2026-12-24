@@ -1,10 +1,15 @@
-/* ── Message action panel (press-and-hold / right-click) ──
-   Rendered inside the floated overlay (.msg-action-lift) BELOW the message
-   with a small offset. The chat blurs behind the group (per-surface blur
-   below); the group lives in the overlay layer, so it stays crisp. When the
-   panel would not fit inside the visible message area, the WHOLE group —
-   message and panel together — glides UP: the chat itself never scrolls and
-   the other messages never move. */
+/* ── Message action popover ──
+   One tap on a message opens this compact menu anchored over the bubble. The
+   message itself never moves or gets cloned: the popover is an absolute layer
+   inside .chat-panel, with the reaction bar above the bubble and the panel
+   below it (flipped/clamped by MessageActionOverlay if it would leave the
+   chat). */
+.msg-action-popover {
+  position: absolute;
+  z-index: 55;
+  pointer-events: none;
+}
+
 .msg-action-panel {
   position: absolute;
   top: calc(100% + 8px);
@@ -24,73 +29,20 @@
   user-select: none;
 }
 
-/* The floated group: positioned over the original bubble's slot in the chat
-   panel, held above the blurred surfaces. `transform` is written exactly once
-   per open (the lift, 0 → −overflow) and transitions smoothly — one eased
-   move, short enough to feel like the bubble was picked up, not a ride. */
-.msg-action-lift {
-  position: absolute;
-  z-index: 55;
-  pointer-events: none;
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform;
-}
-.msg-action-lift.is-mine > .msg-action-panel { right: 0; }
-.msg-action-lift:not(.is-mine) > .msg-action-panel { left: 0; }
-.msg-action-lift > .msg-action-panel { pointer-events: auto; }
-/* The reaction bar is real UI in the floated group (a sibling of the cloned
-   bubble), so it has to opt back into hit-testing like the panel does —
-   otherwise a press falls through to the scrim and dismisses the panel. */
-.msg-action-lift > .msg-reaction-bar { pointer-events: auto; }
-
-/* Inside the floated group the copy must re-flow EXACTLY as it does in the
-   list: the wrapper is pre-sized to the bubble's real width, so the bubble's
-   own percentage max-width (70% of the row) would shrink it. Force full
-   width inside the wrapper to reproduce the original wrap and height. */
-.msg-action-lift .message-bubble,
-.msg-action-lift .message-bubble.is-media-bubble {
-  width: 100%;
-  max-width: none;
-}
-
-/* While the panel is open the in-list bubble is hidden in place (the chat
-   keeps its layout — nothing shifts) and the overlay carries the visible
-   pixel-identical copy. */
-.message-bubble.is-menu-hidden { visibility: hidden; }
+.msg-action-popover.is-mine > .msg-action-panel { right: 0; }
+.msg-action-popover:not(.is-mine) > .msg-action-panel { left: 0; }
+.msg-action-popover > .msg-action-panel { pointer-events: auto; }
+/* The reaction bar is real UI in the popover, so it opts back into hit-testing. */
+.msg-action-popover > .msg-reaction-bar { pointer-events: auto; }
 
 /* Entrance, exit and every pose in between are springs driven by framer
-   (`MENU_PANEL_*` in MessageBubble.tsx): the panel drops in from above the
-   message and is let go the same way — fast movement first, a short fade only
-   at the tail. There is deliberately no opacity-only animation here: a menu
-   that dissolves in place reads as a 2000s tooltip, not as an object. */
-
-/* The exit clears hit-testing immediately, even while the spring is still
-   running: a press during the flight must reach the chat, not a dying panel. */
+   (`MENU_PANEL_*` in MessageBubble.tsx). */
 .msg-action-panel.is-closing,
 .msg-reaction-bar.is-closing {
   pointer-events: none;
 }
 
-/* The group lands on the bubble at the panel's tempo (the open lift takes
-   0.22s; the exit must not outlast the panel). */
-.msg-action-lift.is-closing {
-  transition-duration: 0.2s;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .msg-action-lift {
-    transition-duration: 1ms;
-  }
-
-  .msg-action-lift.is-closing {
-    transition-duration: 1ms;
-  }
-
-  .msg-action-lift .msg-action-lift-bubble .message-bubble,
-  .msg-action-lift.is-closing .msg-action-lift-bubble .message-bubble {
-    animation-duration: 1ms;
-  }
-
   .chat-panel.has-message-menu .chat-header-group,
   .chat-panel.has-message-menu .composer,
   .chat-panel.has-message-menu .notes-key-banner,
@@ -143,22 +95,7 @@
   background: oklch(var(--border));
 }
 
-/* Dim every chat surface except the selected message and its panel.
-   Per-SURFACE dimming, not a full-panel backdrop scrim: the surfaces are
-   separate stacking contexts (`.chat-messages-area` clips and isolates its
-   rows), so a panel-level scrim would sit above some of them and below others
-   depending on paint order. Dimming each sibling directly (excluding
-   .is-menu-host) keeps the selected message crisp in every stacking context,
-   mobile and desktop alike.
-
-   The blur is gone on purpose: the dim alone already drops the chat back,
-   and the selected bubble carries the weight (see the highlight rule below),
-   so the reader keeps the conversation around the message they grabbed —
-   soft and calm instead of frosted.
-
-   Dimming is done with OPACITY ONLY: `filter: none ⇄ brightness()` cannot be
-   interpolated by CSS, so the chat used to snap back in one frame the moment
-   the menu closed. Opacity interpolates on both edges. */
+/* Dim every chat surface except the selected message and its panel. */
 .chat-panel.has-message-menu :is(
   .chat-header-group,
   .composer,
@@ -172,12 +109,7 @@
   transition: opacity 0.18s ease;
 }
 
-/* The scrim's way home. It cannot be a TRANSITION: this class is removed when
-   the overlay unmounts, and CSS drops a transition in the same frame its own
-   rule stops matching — the chat used to snap back in a single frame. The
-   closing flag stays for the whole exit, so the surfaces play a short
-   brighten under the leaving panel and are already at full opacity when the
-   class finally goes away. */
+/* The scrim's way home (brighten out under the leaving panel). */
 .chat-panel.has-message-menu.is-menu-closing :is(
   .chat-header-group,
   .composer,
@@ -197,81 +129,35 @@
 /* Freeze touch scrolling while the panel is open. */
 .chat-panel.has-message-menu { touch-action: none; }
 
-/* The selected message's row keeps a class for the blur exclusion; the
-   visible copy floats in .msg-action-lift above everything. */
-.chat-panel.has-message-menu .message-row.is-menu-host,
 .chat-panel.has-message-menu .message-row.is-menu-host {
   position: relative;
   z-index: 55;
 }
 
-/* Mark the floated copy as the selected message: a firmer primary tint, a
-   crisp ring that reads on both light and dark palettes, and a soft elevation
-   so the bubble sits ABOVE the chat instead of merely recolouring.
-   The base is OPAQUE on purpose: the copy is lifted over the chat, and a
-   translucent bubble lets the blurred conversation behind it show through
-   (visible as doubled text once the blur is light). It is also the EXACT
-   surface the real bubble is composited on, with the same 11% primary wash,
-   because the highlight fades out just before the hand-off: a copy ending on
-   bare white would flash white for one frame when the real bubble returns.
-   The three-class selector outranks the later `.message-bubble.is-mine`
-   surface rules without `!important`. */
-.msg-action-lift .msg-action-lift-bubble .message-bubble {
-  --msg-selected-tint: 0.11;
-  background: oklch(var(--background));
-  box-shadow:
-    inset 0 0 0 100px oklch(var(--primary) / var(--msg-selected-tint)),
-    0 0 0 1.5px oklch(var(--primary) / 0.45),
-    0 10px 28px oklch(0 0 0 / 0.14);
-  /* The "selected" look is part of the gesture, not a state that appears:
-     the ring and elevation breathe in while the panel springs out, and
-     breathe out while the copy goes home. */
-  animation: msg-selected-in 0.16s ease-out both;
+/* Keep the tapped bubble readable above the dimmed siblings; it stays in place
+   under the popover (the panel can cover part of it when space is tight). */
+.chat-panel.has-message-menu .message-row.is-menu-host .message-bubble {
+  box-shadow: 0 0 0 1.5px oklch(var(--primary) / 0.28);
 }
 
-/* Received messages sit on the card surface, not on a primary wash. */
-.msg-action-lift .msg-action-lift-bubble .message-bubble:not(.is-mine) {
-  --msg-selected-tint: 0;
-  background: oklch(var(--card));
-}
-
-/* Exit: ring and elevation are gone by the time the copy lands, while the
-   fill settles on the real bubble's own colour — the hand-off changes
-   nothing, not even for a frame. */
-.msg-action-lift.is-closing .msg-action-lift-bubble .message-bubble {
-  animation: msg-selected-out 0.16s ease-in both;
-}
-
-@keyframes msg-selected-in {
-  from {
-    box-shadow:
-      inset 0 0 0 100px oklch(var(--primary) / 0),
-      0 0 0 1.5px oklch(var(--primary) / 0),
-      0 10px 28px oklch(0 0 0 / 0);
-  }
-}
-
-@keyframes msg-selected-out {
-  to {
-    box-shadow:
-      inset 0 0 0 100px oklch(var(--primary) / var(--msg-selected-tint)),
-      0 0 0 1.5px oklch(var(--primary) / 0),
-      0 10px 28px oklch(0 0 0 / 0);
-  }
-}
-
-/* Prevent text selection on message bubbles — use "Копировать" menu item instead */
+/* Prevent text selection on message bubbles by default. */
 .message-bubble {
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
 }
 
-/* Restore text selection inside messages even when panel has user-select:none */
-.chat-panel.is-open .message-content p,
-.chat-panel.is-open .message-content span {
+/* Selection mode (long press): the selected bubble becomes selectable text,
+   so a long press on the text brings the native selection handles + copy menu
+   instead of re-opening our panel. */
+.chat-panel.is-open .message-bubble.is-selected,
+.chat-panel.is-open .message-bubble.is-selected .message-content,
+.chat-panel.is-open .message-bubble.is-selected .message-content p,
+.chat-panel.is-open .message-bubble.is-selected .message-content span,
+.chat-panel.is-open .message-bubble.is-selected .message-content a {
   -webkit-user-select: text;
   user-select: text;
+  -webkit-touch-callout: default;
 }
 
 .chat-panel.is-open .message-meta,
@@ -280,12 +166,127 @@
   user-select: none;
 }
 
-/* Extra guard during long-press */
-.bubble-row-inner.is-long-press,
-.bubble-row-inner.is-long-press * {
-  -webkit-user-select: none;
-  user-select: none;
-  -webkit-touch-callout: none;
+/* ── Message selection mode (long press → check circles + toolbar) ── */
+.bubble-row {
+  position: relative;
+}
+
+.msg-select-check {
+  position: absolute;
+  z-index: 6;
+  left: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1.5px solid oklch(var(--border));
+  border-radius: 50%;
+  background: oklch(var(--card) / 0.92);
+  color: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.14s ease;
+}
+
+.msg-select-check:active {
+  transform: translateY(-50%) scale(0.9);
+}
+
+.msg-select-check.is-selected {
+  border-color: oklch(var(--primary));
+  background: oklch(var(--primary));
+  color: oklch(var(--primary-foreground));
+}
+
+.chat-view-dnd-root.has-selection .bubble-row:not(.is-mine) .bubble-row-inner {
+  padding-left: 38px;
+}
+
+/* Selected messages get the Telegram tinted plate + hairline ring. */
+.message-bubble.is-selected {
+  background: oklch(var(--primary) / 0.16);
+  border-color: oklch(var(--primary) / 0.45);
+  box-shadow: 0 0 0 1.5px oklch(var(--primary) / 0.35);
+}
+
+.message-bubble.is-mine.is-selected {
+  background: oklch(var(--primary) / 0.22);
+}
+
+/* Selection toolbar replacing the chat topbar. */
+.chat-selection-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--chat-topbar-height, 70px);
+  padding: 8px 12px;
+  box-sizing: border-box;
+  color: oklch(var(--foreground));
+}
+
+.chat-selection-count {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.chat-selection-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.chat-selection-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  padding: 0;
+  border: 1px solid oklch(var(--border) / 0.55);
+  border-radius: 50%;
+  background: oklch(var(--card) / 0.72);
+  color: oklch(var(--foreground));
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+
+.chat-selection-btn:hover,
+.chat-selection-btn:focus-visible {
+  background: oklch(var(--card));
+  border-color: oklch(var(--primary) / 0.35);
+  outline: none;
+}
+
+.chat-selection-btn:active {
+  transform: scale(0.94);
+}
+
+.chat-selection-btn.is-danger {
+  color: oklch(var(--destructive));
+}
+
+.chat-selection-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .chat-selection-bar {
+    padding-top: max(8px, env(safe-area-inset-top));
+  }
 }
 
 /* ── Composer reply preview ── */

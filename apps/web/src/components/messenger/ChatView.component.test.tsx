@@ -168,12 +168,27 @@ vi.mock("./MessageComposer", () => ({
 
 // MessageBubble mock exposes callbacks
 vi.mock("./MessageBubble", () => ({
-  MessageBubble: ({ message, onReply, onEdit, onDelete }: any) => (
-    <div data-testid="message-bubble">
+  MessageBubble: ({
+    message,
+    onReply,
+    onEdit,
+    onDelete,
+    selectionMode,
+    isSelected,
+    onToggleSelect,
+    onStartSelection,
+  }: any) => (
+    <div
+      data-testid={`message-bubble-${message.id}`}
+      data-selected={String(Boolean(isSelected))}
+      data-selection={String(Boolean(selectionMode))}
+    >
       <span>{message.content}</span>
       <button onClick={() => onReply(message)}>reply</button>
       <button onClick={() => onEdit(message.id, message.content)}>edit</button>
       <button onClick={() => onDelete(message.id)}>delete</button>
+      <button onClick={() => onStartSelection?.(message.id)}>longpress</button>
+      <button onClick={() => onToggleSelect?.(message.id)}>toggle-select</button>
     </div>
   ),
 }));
@@ -520,6 +535,75 @@ describe("ChatView", () => {
       fireEvent.click(screen.getByText("alice"));
       fireEvent.click(screen.getByText("close-panel"));
       expect(screen.queryByTestId("user-info-panel")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("selection mode", () => {
+    let writeText: ReturnType<typeof vi.fn>;
+
+    beforeEach(() => {
+      mockStore.me = { id: "me-1", username: "me" };
+      mockStore.conversations = [mockConversation()];
+      mockStore.selectedConversationId = "conv-1";
+      mockStore.messages = [
+        mockMessage({ id: "m1", content: "Первое" }),
+        mockMessage({ id: "m2", content: "Второе", sender_user_id: "me-1" }),
+      ];
+      writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText },
+      });
+    });
+
+    it("enters selection mode on long press and replaces the header with the toolbar", () => {
+      render(<ChatView {...defaultProps} />);
+      fireEvent.click(screen.getAllByText("longpress")[0]);
+      expect(screen.getByText("Выбрано 1")).toBeInTheDocument();
+      expect(screen.getByTestId("message-bubble-m1")).toHaveAttribute("data-selection", "true");
+      expect(screen.getByTestId("message-bubble-m1")).toHaveAttribute("data-selected", "true");
+      expect(screen.queryByText("alice")).not.toBeInTheDocument();
+    });
+
+    it("selects multiple messages and copies their text in conversation order", async () => {
+      render(<ChatView {...defaultProps} />);
+      fireEvent.click(screen.getAllByText("longpress")[1]);
+      fireEvent.click(screen.getAllByText("toggle-select")[0]);
+      expect(screen.getByText("Выбрано 2")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Копировать выбранные сообщения" }));
+      expect(writeText).toHaveBeenCalledWith("Первое\n\nВторое");
+    });
+
+    it("clears selection via the close button and Escape", () => {
+      const { unmount } = render(<ChatView {...defaultProps} />);
+      fireEvent.click(screen.getAllByText("longpress")[0]);
+      fireEvent.click(screen.getByRole("button", { name: "Отменить выбор" }));
+      expect(screen.queryByText(/Выбрано/)).not.toBeInTheDocument();
+      unmount();
+
+      render(<ChatView {...defaultProps} />);
+      fireEvent.click(screen.getAllByText("longpress")[0]);
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(screen.queryByText(/Выбрано/)).not.toBeInTheDocument();
+    });
+
+    it("deletes selected own messages only after confirmation", async () => {
+      render(<ChatView {...defaultProps} />);
+      fireEvent.click(screen.getAllByText("longpress")[1]);
+      fireEvent.click(screen.getByRole("button", { name: "Удалить выбранные сообщения" }));
+      expect(screen.getByText("Удалить выбранные сообщения (1)?")).toBeInTheDocument();
+      expect(mockStore.deleteMessage).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Удалить" }));
+      await waitFor(() => expect(mockStore.deleteMessage).toHaveBeenCalledWith("m2"));
+      expect(screen.queryByText(/Выбрано/)).not.toBeInTheDocument();
+    });
+
+    it("disables bulk delete when a selected message belongs to someone else", () => {
+      render(<ChatView {...defaultProps} />);
+      fireEvent.click(screen.getAllByText("longpress")[0]);
+      expect(screen.getByRole("button", { name: "Удалить выбранные сообщения" })).toBeDisabled();
     });
   });
 
