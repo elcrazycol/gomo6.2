@@ -32,6 +32,10 @@ type fakeBridge struct {
 	editedMarkupSet bool
 	mediaExisting   string
 	file            *messenger.BotExistingAttachment
+	copyTarget      string
+	copySource      string
+	copyMessageID   string
+	copyAsForward   bool
 }
 
 func (f *fakeBridge) BotSendMessage(_ context.Context, _, _, conversationID, content string, replyTo *string, clientID string, _ json.RawMessage) (*messenger.MessageResponse, error) {
@@ -89,6 +93,14 @@ func (f *fakeBridge) BotEditMessageMedia(_ context.Context, _, _, conversationID
 	f.editedMarkup = replyMarkup
 	f.editedMarkupSet = markupSet
 	return &messenger.MessageResponse{ID: messageID, ConversationID: conversationID, Content: f.editedContent, SentAt: "2026-01-01T00:00:00Z"}, nil
+}
+func (f *fakeBridge) BotCopyMessage(_ context.Context, _, _, target, source, messageID string, asForward bool, replyMarkup json.RawMessage) (*messenger.MessageResponse, error) {
+	f.copyTarget = target
+	f.copySource = source
+	f.copyMessageID = messageID
+	f.copyAsForward = asForward
+	f.editedMarkup = replyMarkup
+	return &messenger.MessageResponse{ID: "copied-1", ConversationID: target, Content: "copied", SentAt: "2026-01-01T00:00:00Z"}, nil
 }
 func (f *fakeBridge) BotResolveFileID(_ context.Context, _, fileID string) (*messenger.BotExistingAttachment, error) {
 	if f.file != nil {
@@ -454,5 +466,37 @@ func TestSendPhotoByFileID(t *testing.T) {
 	}
 	if bridge.mediaExisting != "f1" || bridge.mediaKind != "photo" {
 		t.Fatalf("unexpected sendPhoto: %#v", bridge)
+	}
+}
+
+func TestForwardMessage(t *testing.T) {
+	bridge := &fakeBridge{}
+	h := NewHandler(nil, bridge)
+	c, w := newTestContext("forwardMessage", map[string]any{
+		"chat_id": "target-1", "from_chat_id": "source-1", "message_id": "m-1",
+	})
+	h.Handle(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if !bridge.copyAsForward || bridge.copyTarget != "target-1" || bridge.copySource != "source-1" || bridge.copyMessageID != "m-1" {
+		t.Fatalf("unexpected forward: %#v", bridge)
+	}
+}
+
+func TestCopyMessage(t *testing.T) {
+	bridge := &fakeBridge{}
+	h := NewHandler(nil, bridge)
+	c, w := newTestContext("copyMessage", map[string]any{
+		"chat_id": "target-1", "from_chat_id": "source-1", "message_id": "m-1",
+		"reply_markup": map[string]any{"inline_keyboard": [][]map[string]any{{{"text": "Go", "callback_data": "go"}}}},
+	})
+	h.Handle(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	res := decode(t, w)["result"].(map[string]any)
+	if res["message_id"] != "copied-1" || bridge.copyAsForward || len(bridge.editedMarkup) == 0 {
+		t.Fatalf("unexpected copy: %#v / %#v", res, bridge)
 	}
 }

@@ -223,7 +223,11 @@ func (h *MessengerHandler) SendMessage(c *gin.Context) {
 		msg.Enc = &MessageEnc{V: encV, Alg: encAlg}
 	}
 	if len(req.Attachments) > 0 {
-		msg.Attachments = buildAttachmentResponse(req.Attachments)
+		if loaded, loadErr := h.getAttachmentsByMessageIDs(c, []string{msg.ID}); loadErr == nil && len(loaded[msg.ID]) > 0 {
+			msg.Attachments = loaded[msg.ID]
+		} else {
+			msg.Attachments = buildAttachmentResponse(req.Attachments)
+		}
 	}
 	normalizeMessageEnvelope(&msg)
 

@@ -28,6 +28,7 @@ type MessengerBridge interface {
 	BotEditMessageReplyMarkup(ctx context.Context, botUserID, botUsername, conversationID, messageID string, replyMarkup json.RawMessage) (*messenger.MessageResponse, error)
 	BotEditMessageCaption(ctx context.Context, botUserID, botUsername, conversationID, messageID, caption string, replyMarkup json.RawMessage, markupSet bool) (*messenger.MessageResponse, error)
 	BotEditMessageMedia(ctx context.Context, botUserID, botUsername, conversationID, messageID string, media messenger.BotMediaInput, caption *string, replyMarkup json.RawMessage, markupSet bool) (*messenger.MessageResponse, error)
+	BotCopyMessage(ctx context.Context, botUserID, botUsername, targetConversationID, sourceConversationID, messageID string, asForward bool, replyMarkup json.RawMessage) (*messenger.MessageResponse, error)
 	BotResolveFileID(ctx context.Context, botUserID, fileID string) (*messenger.BotExistingAttachment, error)
 	BotDownloadFile(ctx context.Context, botUserID, fileID string) ([]byte, *messenger.BotExistingAttachment, error)
 	BotDeleteMessage(ctx context.Context, botUserID, botUsername, conversationID, messageID string) error
@@ -549,6 +550,45 @@ func (h *Handler) Handle(c *gin.Context) {
 			return
 		}
 		writeOK(c, messageResult(msg, bc))
+
+	case "forwardMessage":
+		chatID := strParam(params, "chat_id")
+		fromChatID := strParam(params, "from_chat_id")
+		messageID := strParam(params, "message_id")
+		if chatID == "" || fromChatID == "" || messageID == "" {
+			writeError(c, http.StatusBadRequest, "chat_id, from_chat_id and message_id are required")
+			return
+		}
+		msg, err := h.messenger.BotCopyMessage(ctx, bc.UserID, bc.Username, chatID, fromChatID, messageID, true, nil)
+		if err != nil {
+			writeBridgeError(c, err)
+			return
+		}
+		writeOK(c, messageResult(msg, bc))
+
+	case "copyMessage":
+		chatID := strParam(params, "chat_id")
+		fromChatID := strParam(params, "from_chat_id")
+		messageID := strParam(params, "message_id")
+		if chatID == "" || fromChatID == "" || messageID == "" {
+			writeError(c, http.StatusBadRequest, "chat_id, from_chat_id and message_id are required")
+			return
+		}
+		markup, markupSet, err := inlineMarkupParam(params, "reply_markup")
+		if err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		var replyMarkup json.RawMessage
+		if markupSet {
+			replyMarkup = markup
+		}
+		msg, err := h.messenger.BotCopyMessage(ctx, bc.UserID, bc.Username, chatID, fromChatID, messageID, false, replyMarkup)
+		if err != nil {
+			writeBridgeError(c, err)
+			return
+		}
+		writeOK(c, gin.H{"message_id": msg.ID})
 
 	case "editMessageText":
 		chatID := strParam(params, "chat_id")

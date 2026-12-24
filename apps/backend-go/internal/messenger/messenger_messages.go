@@ -684,8 +684,9 @@ func (h *MessengerHandler) validateAttachments(c *gin.Context, userID string, at
 				return err
 			}
 		}
+		allowForeign := c.GetBool("allow_bot_forward_attachments")
 		if att.URL == "" || strings.Contains(att.URL, "://") ||
-			!strings.HasPrefix(att.URL, userID+"/messenger/") {
+			(!allowForeign && !strings.HasPrefix(att.URL, userID+"/messenger/")) {
 			return fmt.Errorf("attachment is not owned by the sender")
 		}
 		if err := storage.ValidateObjectKey(att.URL); err != nil {

@@ -204,7 +204,11 @@ func (h *MessengerHandler) botEditMessage(ctx context.Context, botUserID, botUse
 		}
 		var newAttachments []Attachment
 		if patch.MediaChanged {
-			newAttachments = buildAttachmentResponse(patch.Attachments)
+			if loaded, loadErr := h.getAttachmentsByMessageIDs(c, []string{messageID}); loadErr == nil && len(loaded[messageID]) > 0 {
+				newAttachments = loaded[messageID]
+			} else {
+				newAttachments = buildAttachmentResponse(patch.Attachments)
+			}
 		}
 		h.broadcastMessageEditedWith(messageID, plainContent, conversationID, false, false, 0, "", json.RawMessage(broadcastPayload), newAttachments, true, patch.MediaChanged)
 	}

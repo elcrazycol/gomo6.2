@@ -155,7 +155,7 @@ func (h *MessengerHandler) invokeBotHandler(
 	body any,
 	userID, username string,
 ) (*models.APIResponse, int, error) {
-	return h.invokeBotHandlerOpts(ctx, handler, method, path, params, body, userID, username, false)
+	return h.invokeBotHandlerOpts(ctx, handler, method, path, params, body, userID, username, nil)
 }
 
 func (h *MessengerHandler) invokeBotHandlerOpts(
@@ -165,7 +165,7 @@ func (h *MessengerHandler) invokeBotHandlerOpts(
 	params gin.Params,
 	body any,
 	userID, username string,
-	allowInline bool,
+	flags map[string]bool,
 ) (*models.APIResponse, int, error) {
 	var reader *bytes.Reader
 	if body != nil {
@@ -187,8 +187,10 @@ func (h *MessengerHandler) invokeBotHandlerOpts(
 	c.Params = params
 	c.Set("claims", &auth.Claims{UserID: userID, Username: username})
 	c.Set("is_bot", true)
-	if allowInline {
-		c.Set("allow_bot_inline_send", true)
+	for key, enabled := range flags {
+		if enabled {
+			c.Set(key, true)
+		}
 	}
 	handler(c)
 
@@ -296,7 +298,7 @@ func (h *MessengerHandler) BotSendInlineMessage(ctx context.Context, botUserID, 
 	}
 	resp, _, err := h.invokeBotHandlerOpts(ctx, h.SendMessage, http.MethodPost,
 		"/api/v1/messenger/conversations/"+conversationID+"/messages",
-		gin.Params{{Key: "id", Value: conversationID}}, body, botUserID, botUsername, true)
+		gin.Params{{Key: "id", Value: conversationID}}, body, botUserID, botUsername, map[string]bool{"allow_bot_inline_send": true})
 	if err != nil {
 		return nil, err
 	}
