@@ -1,0 +1,584 @@
+package bots
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+)
+
+const (
+	// UpdateRetention is how long undelivered updates stay readable.
+	UpdateRetention    = 72 * time.Hour
+	maxWebhookAttempts = 3
+)
+
+// DefaultAllowedUpdates is the Phase 1 update set. An empty allowed_updates
+// stored for a bot means "all supported types".
+var DefaultAllowedUpdates = []string{"message", "edited_message", "message_deleted", "my_chat_member"}
+
+var supportedUpdateTypes = map[string]bool{
+	"message": true, "edited_message": true, "message_deleted": true, "my_chat_member": true,
+}
+
+// Bot is the subset of a bot row the Bot API and update router need.
+type Bot struct {
+	ID             string
+	OwnerID        string
+	UserID         string
+	Username       string
+	DisplayName    string
+	Description    string
+	WebhookURL     string
+	WebhookSecret  string
+	AllowedUpdates []string
+	LastUpdateID   int64
+	IsActive       bool
+}
+
+// Service owns the update queue and webhook delivery.
+type Service struct {
+	db           *sql.DB
+	redis        *redis.Client
+	client       *http.Client
+	pollInterval time.Duration
+}
+
+func NewService(db *sql.DB, redisClient *redis.Client) *Service {
+	return &Service{
+		db:           db,
+		redis:        redisClient,
+		client:       newSafeHTTPClient(),
+		pollInterval: 200 * time.Millisecond,
+	}
+}
+
+// SetPollInterval is for tests: keeps long-poll waits short.
+func (s *Service) SetPollInterval(d time.Duration) {
+	if d > 0 {
+		s.pollInterval = d
+	}
+}
+
+// MessageEvent describes a messenger event that may become a bot update.
+type MessageEvent struct {
+	ConversationID string
+	SenderUserID   string
+	SenderUsername string
+	UpdateType     string // message | edited_message | message_deleted
+	MessageID      string
+	Content        string
+	SentAt         time.Time
+	ReplyTo        *string
+	EditedAt       *string
+}
+
+// MessageObjectInput builds a Bot API Message object for a 1:1 chat.
+type MessageObjectInput struct {
+	ID             string
+	ConversationID string
+	SenderID       string
+	SenderUsername string
+	Text           string
+	SentAt         time.Time
+	ReplyTo        *string
+	EditedAt       *string
+	IsBotSender    bool
+}
+
+// BuildMessageObject returns the clean Bot API message shape used in updates
+// and method responses. Text is stripped of the messenger wire formatting.
+func BuildMessageObject(in MessageObjectInput) map[string]any {
+	sent := in.SentAt
+	if sent.IsZero() {
+		sent = time.Now().UTC()
+	}
+	from := map[string]any{
+		"id":       in.SenderID,
+		"is_bot":   in.IsBotSender,
+		"username": in.SenderUsername,
+	}
+	if !in.IsBotSender {
+		from["first_name"] = in.SenderUsername
+	}
+	msg := map[string]any{
+		"message_id":      in.ID,
+		"conversation_id": in.ConversationID,
+		"date":            sent.Unix(),
+		"chat": map[string]any{
+			"id":   in.ConversationID,
+			"type": "private",
+			"user": from,
+		},
+		"from": from,
+		"text": WireToPlain(in.Text),
+		"type": "text",
+	}
+	if in.ReplyTo != nil && *in.ReplyTo != "" {
+		msg["reply_to_message_id"] = *in.ReplyTo
+	}
+	if in.EditedAt != nil && *in.EditedAt != "" {
+		msg["edited_at"] = *in.EditedAt
+	}
+	return msg
+}
+
+func parseAllowedUpdates(raw []byte) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	var out []string
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil
+	}
+	return out
+}
+
+func allowsUpdate(allowed []string, updateType string) bool {
+	if len(allowed) == 0 {
+		return true
+	}
+	for _, item := range allowed {
+		if item == updateType {
+			return true
+		}
+	}
+	return false
+}
+
+// EnqueueMessageEvent finds the active bot in a 1:1 conversation (if any) and
+// appends one update. No-op for groups, notes, service threads, or messages
+// sent by the bot itself.
+func (s *Service) EnqueueMessageEvent(ctx context.Context, ev MessageEvent) error {
+	if s == nil || s.db == nil || ev.ConversationID == "" || ev.SenderUserID == "" {
+		return nil
+	}
+	if ev.UpdateType == "" {
+		ev.UpdateType = "message"
+	}
+	var botID, webhookURL, webhookSecret string
+	var allowedRaw []byte
+	err := s.db.QueryRowContext(ctx, `
+		SELECT b.id, COALESCE(b.webhook_url, ''), COALESCE(b.webhook_secret, ''), COALESCE(b.allowed_updates, '[]'::jsonb)
+		FROM chat_members cm
+		JOIN bots b ON b.user_id = cm.user_id
+		JOIN chat_conversations c ON c.id = cm.conversation_id
+		WHERE cm.conversation_id = $1
+		  AND cm.user_id <> $2
+		  AND b.is_active = true
+		  AND COALESCE(c.is_group, false) = false
+		  AND COALESCE(c.is_notes, false) = false
+		  AND COALESCE(c.is_service, false) = false
+		LIMIT 1
+	`, ev.ConversationID, ev.SenderUserID).Scan(&botID, &webhookURL, &webhookSecret, &allowedRaw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	allowed := parseAllowedUpdates(allowedRaw)
+	if !allowsUpdate(allowed, ev.UpdateType) {
+		return nil
+	}
+
+	var payload map[string]any
+	switch ev.UpdateType {
+	case "message":
+		payload = map[string]any{
+			"message": BuildMessageObject(MessageObjectInput{
+				ID:             ev.MessageID,
+				ConversationID: ev.ConversationID,
+				SenderID:       ev.SenderUserID,
+				SenderUsername: ev.SenderUsername,
+				Text:           ev.Content,
+				SentAt:         ev.SentAt,
+				ReplyTo:        ev.ReplyTo,
+			}),
+		}
+	case "edited_message":
+		payload = map[string]any{
+			"edited_message": BuildMessageObject(MessageObjectInput{
+				ID:             ev.MessageID,
+				ConversationID: ev.ConversationID,
+				SenderID:       ev.SenderUserID,
+				SenderUsername: ev.SenderUsername,
+				Text:           ev.Content,
+				SentAt:         ev.SentAt,
+				ReplyTo:        ev.ReplyTo,
+				EditedAt:       ev.EditedAt,
+			}),
+		}
+	case "message_deleted":
+		payload = map[string]any{
+			"message_deleted": map[string]any{
+				"message_id":      ev.MessageID,
+				"conversation_id": ev.ConversationID,
+				"chat":            map[string]any{"id": ev.ConversationID, "type": "private"},
+			},
+		}
+	default:
+		return fmt.Errorf("unsupported bot update type %q", ev.UpdateType)
+	}
+
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	var updateID int64
+	if err := s.db.QueryRowContext(ctx, `
+		INSERT INTO bot_updates (bot_id, update_type, payload, expires_at)
+		VALUES ($1, $2, $3::jsonb, NOW() + ($4 * INTERVAL '1 second'))
+		RETURNING id
+	`, botID, ev.UpdateType, string(body), int64(UpdateRetention.Seconds())).Scan(&updateID); err != nil {
+		return err
+	}
+
+	update := map[string]any{"update_id": updateID}
+	for k, v := range payload {
+		update[k] = v
+	}
+	if webhookURL != "" {
+		go s.deliverWebhook(context.Background(), botID, webhookURL, webhookSecret, update)
+	}
+	return nil
+}
+
+// GetUpdates implements long polling. An offset > 0 confirms everything below
+// it (deletes confirmed rows and advances last_update_id).
+func (s *Service) GetUpdates(ctx context.Context, botID string, offset int64, limit int, timeout time.Duration) ([]map[string]any, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > 100 {
+		limit = 100
+	}
+	if offset > 0 {
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM bot_updates WHERE bot_id = $1 AND id < $2`, botID, offset); err != nil {
+			return nil, err
+		}
+		if _, err := s.db.ExecContext(ctx, `UPDATE bots SET last_update_id = GREATEST(last_update_id, $2) WHERE id = $1`, botID, offset-1); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM bot_updates WHERE bot_id = $1 AND expires_at < NOW()`, botID); err != nil {
+		return nil, err
+	}
+
+	deadline := time.Now().Add(timeout)
+	for {
+		updates, err := s.fetchUpdates(ctx, botID, limit)
+		if err != nil {
+			return nil, err
+		}
+		if len(updates) > 0 || timeout <= 0 || time.Now().After(deadline) {
+			return updates, nil
+		}
+		select {
+		case <-ctx.Done():
+			return []map[string]any{}, nil
+		case <-time.After(s.pollInterval):
+		}
+	}
+}
+
+func (s *Service) fetchUpdates(ctx context.Context, botID string, limit int) ([]map[string]any, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT u.id, u.payload
+		FROM bot_updates u
+		JOIN bots b ON b.id = u.bot_id
+		WHERE u.bot_id = $1
+		  AND u.id > b.last_update_id
+		  AND u.expires_at > NOW()
+		ORDER BY u.id ASC
+		LIMIT $2
+	`, botID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	updates := []map[string]any{}
+	for rows.Next() {
+		var id int64
+		var payload []byte
+		if err := rows.Scan(&id, &payload); err != nil {
+			return nil, err
+		}
+		var body map[string]any
+		if err := json.Unmarshal(payload, &body); err != nil {
+			continue
+		}
+		body["update_id"] = id
+		updates = append(updates, body)
+	}
+	return updates, rows.Err()
+}
+
+func generateSecret() (string, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buf), nil
+}
+
+func validateAllowedUpdates(allowed []string) ([]string, error) {
+	if len(allowed) == 0 {
+		return []string{}, nil
+	}
+	out := make([]string, 0, len(allowed))
+	seen := map[string]bool{}
+	for _, raw := range allowed {
+		item := strings.TrimSpace(raw)
+		if !supportedUpdateTypes[item] {
+			return nil, fmt.Errorf("unsupported allowed_update %q", item)
+		}
+		if !seen[item] {
+			seen[item] = true
+			out = append(out, item)
+		}
+	}
+	return out, nil
+}
+
+// SetWebhook stores a bot webhook configuration. Returns the secret token
+// (generated when the caller did not supply one).
+func (s *Service) SetWebhook(ctx context.Context, botID, webhookURL, secret string, allowed []string, dropPending bool) (string, error) {
+	webhookURL = strings.TrimSpace(webhookURL)
+	if err := validateWebhookURL(webhookURL); err != nil {
+		return "", err
+	}
+	allowed, err := validateAllowedUpdates(allowed)
+	if err != nil {
+		return "", err
+	}
+	secret = strings.TrimSpace(secret)
+	if secret == "" {
+		secret, err = generateSecret()
+		if err != nil {
+			return "", err
+		}
+	}
+	if len(secret) > 256 {
+		return "", errors.New("secret_token is too long")
+	}
+	allowedJSON, err := json.Marshal(allowed)
+	if err != nil {
+		return "", err
+	}
+	if _, err := s.db.ExecContext(ctx, `
+		UPDATE bots
+		SET webhook_url = $2, webhook_secret = $3, allowed_updates = $4::jsonb,
+		    webhook_last_error = NULL, webhook_last_error_at = NULL
+		WHERE id = $1
+	`, botID, webhookURL, secret, string(allowedJSON)); err != nil {
+		return "", err
+	}
+	if dropPending {
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM bot_updates WHERE bot_id = $1`, botID); err != nil {
+			return "", err
+		}
+	}
+	return secret, nil
+}
+
+func (s *Service) DeleteWebhook(ctx context.Context, botID string, dropPending bool) error {
+	if _, err := s.db.ExecContext(ctx, `UPDATE bots SET webhook_url = NULL, webhook_secret = NULL, webhook_last_error = NULL, webhook_last_error_at = NULL WHERE id = $1`, botID); err != nil {
+		return err
+	}
+	if dropPending {
+		_, err := s.db.ExecContext(ctx, `DELETE FROM bot_updates WHERE bot_id = $1`, botID)
+		return err
+	}
+	return nil
+}
+
+// WebhookInfo is the getWebhookInfo result.
+type WebhookInfo struct {
+	URL                  string   `json:"url"`
+	HasCustomCertificate bool     `json:"has_custom_certificate"`
+	PendingUpdateCount   int      `json:"pending_update_count"`
+	LastErrorDate        *int64   `json:"last_error_date,omitempty"`
+	LastErrorMessage     *string  `json:"last_error_message,omitempty"`
+	LastDeliveryDate     *int64   `json:"last_delivery_date,omitempty"`
+	AllowedUpdates       []string `json:"allowed_updates"`
+}
+
+func (s *Service) GetWebhookInfo(ctx context.Context, botID string) (*WebhookInfo, error) {
+	var info WebhookInfo
+	var urlRaw sql.NullString
+	var allowedRaw []byte
+	var lastErr sql.NullString
+	var lastErrAt, lastDelivery sql.NullTime
+	var pending int
+	err := s.db.QueryRowContext(ctx, `
+		SELECT COALESCE(b.webhook_url, ''), COALESCE(b.allowed_updates, '[]'::jsonb),
+		       b.webhook_last_error, b.webhook_last_error_at, b.webhook_last_delivery_at,
+		       (SELECT COUNT(*) FROM bot_updates u WHERE u.bot_id = b.id AND u.expires_at > NOW())
+		FROM bots b WHERE b.id = $1
+	`, botID).Scan(&urlRaw, &allowedRaw, &lastErr, &lastErrAt, &lastDelivery, &pending)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errors.New("bot not found")
+	}
+	if err != nil {
+		return nil, err
+	}
+	info.URL = urlRaw.String
+	info.PendingUpdateCount = pending
+	info.AllowedUpdates = parseAllowedUpdates(allowedRaw)
+	if info.AllowedUpdates == nil {
+		info.AllowedUpdates = []string{}
+	}
+	if lastErr.Valid {
+		info.LastErrorMessage = &lastErr.String
+	}
+	if lastErrAt.Valid {
+		ts := lastErrAt.Time.Unix()
+		info.LastErrorDate = &ts
+	}
+	if lastDelivery.Valid {
+		ts := lastDelivery.Time.Unix()
+		info.LastDeliveryDate = &ts
+	}
+	return &info, nil
+}
+
+func (s *Service) deliverWebhook(ctx context.Context, botID, webhookURL, secret string, update map[string]any) {
+	payload, err := json.Marshal(update)
+	if err != nil {
+		return
+	}
+	var lastErr string
+	for attempt := 1; attempt <= maxWebhookAttempts; attempt++ {
+		reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		req, reqErr := http.NewRequestWithContext(reqCtx, http.MethodPost, webhookURL, bytes.NewReader(payload))
+		if reqErr != nil {
+			cancel()
+			lastErr = reqErr.Error()
+			break
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("User-Agent", "gomo6-bot-api/1.0")
+		if secret != "" {
+			req.Header.Set("X-Gomo6-Bot-Secret", secret)
+		}
+		resp, doErr := s.client.Do(req)
+		if doErr == nil {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+			_ = resp.Body.Close()
+			if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+				cancel()
+				_, _ = s.db.ExecContext(ctx, `UPDATE bots SET webhook_last_delivery_at = NOW(), webhook_last_error = NULL, webhook_last_error_at = NULL WHERE id = $1`, botID)
+				return
+			}
+			lastErr = fmt.Sprintf("HTTP %d", resp.StatusCode)
+		} else {
+			lastErr = doErr.Error()
+		}
+		cancel()
+		if attempt < maxWebhookAttempts {
+			select {
+			case <-time.After(time.Duration(attempt) * time.Second):
+			case <-ctx.Done():
+				return
+			}
+		}
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE bots SET webhook_last_error = $2, webhook_last_error_at = NOW() WHERE id = $1`, botID, lastErr); err != nil {
+		log.Printf("[bots] webhook error persist failed for %s: %v", botID, err)
+	}
+}
+
+// ─── Webhook URL validation + SSRF-safe dialer ──────────────────────────────
+
+func validateWebhookURL(raw string) error {
+	if raw == "" {
+		return errors.New("url is required")
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return errors.New("invalid url")
+	}
+	if u.Scheme != "https" {
+		return errors.New("webhook url must use https")
+	}
+	if u.Hostname() == "" || u.User != nil {
+		return errors.New("invalid webhook host")
+	}
+	ips, err := net.LookupIP(u.Hostname())
+	if err != nil || len(ips) == 0 {
+		return errors.New("webhook host could not be resolved")
+	}
+	for _, ip := range ips {
+		if !isPublicIP(ip) {
+			return errors.New("webhook host must resolve to a public address")
+		}
+	}
+	return nil
+}
+
+func isPublicIP(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsMulticast() || ip.IsUnspecified() || ip.IsInterfaceLocalMulticast() {
+		return false
+	}
+	// CGNAT 100.64.0.0/10 and IPv4-mapped forms are not covered by IsPrivate.
+	if v4 := ip.To4(); v4 != nil {
+		if v4[0] == 100 && v4[1] >= 64 && v4[1] <= 127 {
+			return false
+		}
+	}
+	return true
+}
+
+func newSafeHTTPClient() *http.Client {
+	transport := &http.Transport{
+		Proxy:               nil,
+		DialContext:         safeWebhookDialContext,
+		TLSHandshakeTimeout: 5 * time.Second,
+		MaxIdleConns:        8,
+		IdleConnTimeout:     30 * time.Second,
+	}
+	return &http.Client{
+		Timeout:   10 * time.Second,
+		Transport: transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
+func safeWebhookDialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	for _, addr := range ips {
+		if !isPublicIP(addr.IP) {
+			continue
+		}
+		dialer := &net.Dialer{Timeout: 5 * time.Second}
+		return dialer.DialContext(ctx, network, net.JoinHostPort(addr.IP.String(), port))
+	}
+	return nil, errors.New("no public address for webhook host")
+}
