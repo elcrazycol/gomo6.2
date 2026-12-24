@@ -657,20 +657,43 @@ describe("AppLayout", () => {
   });
 
   describe("messenger chrome", () => {
-    it("hides the header when messenger mobile chat is active", async () => {
+    it("hides the messenger header via the CSS class without a spring animation", async () => {
+      mockLocation.pathname = "/messages";
       renderLayout();
+      const header = screen.getByTestId("motion-header");
+      expect(header).toHaveClass("is-messenger-header");
+      expect(header).not.toHaveClass("is-chrome-hidden");
+      mockAnimate.mockClear();
+
       document.body.classList.add("messenger-mobile-chat-active");
       fireEvent(window, new CustomEvent("gomo6:messenger-mobile-chat"));
-      // The header no longer unmounts — the chrome slides away with an
-      // animated presence value (0 = gone) so the exit is one shared spring.
+
       await waitFor(() => {
-        expect(mockAnimate).toHaveBeenCalledWith(expect.anything(), 0, expect.anything());
+        expect(header).toHaveClass("is-chrome-hidden");
+      });
+      // The compositor owns this transition now — no chromePresence spring and
+      // no main-padding animation on the messenger page.
+      expect(mockAnimate).not.toHaveBeenCalledWith(expect.anything(), 0, expect.anything());
+
+      document.body.classList.remove("messenger-mobile-chat-active");
+      fireEvent(window, new CustomEvent("gomo6:messenger-mobile-chat"));
+      await waitFor(() => {
+        expect(header).not.toHaveClass("is-chrome-hidden");
       });
     });
 
     it("shows the header when messenger mobile chat is not active", () => {
       renderLayout();
       expect(screen.getByTestId("motion-header")).toBeInTheDocument();
+    });
+
+    it("still slides chrome-less app surfaces with the shared presence spring", async () => {
+      renderLayout();
+      document.body.classList.add("app-surface-active");
+      fireEvent(window, new CustomEvent("gomo6:app-surface"));
+      await waitFor(() => {
+        expect(mockAnimate).toHaveBeenCalledWith(expect.anything(), 0, expect.anything());
+      });
     });
   });
 });

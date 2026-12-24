@@ -16,6 +16,9 @@ html[data-navigation-style="modern"] {
   display: none;
   padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
   pointer-events: none;
+  transform: translate3d(0, 0, 0);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), opacity 120ms linear;
+  will-change: transform, opacity;
 }
 
 .mobile-bottom-nav__rail {
@@ -182,6 +185,10 @@ html[data-navigation-style="modern"] {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .mobile-bottom-nav {
+    transition: none;
+  }
+
   .mobile-bottom-nav__item {
     transition: none;
   }
@@ -193,10 +200,15 @@ html[data-navigation-style="modern"] {
 }
 
 /* The nav stays mounted; when a chrome-less surface (messenger mobile chat,
-   full-bleed channel chat) is open framer slides it below the viewport and
-   drops it with opacity (the translate lives in the component so it shares the
-   same spring as the header). Here only the pointer cutout follows, applied
-   while the slide is still visible so a stray tap can't catch a leaving rail. */
+   full-bleed channel chat) is open CSS moves it below the viewport on the
+   compositor. The pointer cutout applies while it is still leaving so a stray
+   tap can't catch a half-hidden rail. */
 .mobile-bottom-nav.is-chrome-hidden {
+  transform: translate3d(0, 112%, 0);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.mobile-bottom-nav.is-chrome-hidden .mobile-bottom-nav__rail {
   pointer-events: none;
 }

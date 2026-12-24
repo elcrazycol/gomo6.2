@@ -1283,10 +1283,24 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
     };
   }, []);
 
+  // Check if current page is special (no header/footer)
+  const isSpecialPage = location.pathname.startsWith('/auth');
+  const isMessengerPage = location.pathname.startsWith('/messages');
+
   // Slide the chrome with one spring whenever a chrome-less surface opens or
   // closes (header → headerHeight up, bottom nav → off below, padding follows).
   // `animate()` keeps the interrupted direction change reversible mid-flight.
+  //
+  // The messenger mobile chat is the exception: its header hide/show is a
+  // pure CSS transform transition (see `.is-messenger-header` in index.css).
+  // Driving it from JS + animating the main padding re-laid out the tree on
+  // every frame, which is what made the chat push stutter. Here we keep the
+  // shared chrome values at rest and let the compositor move the header.
   useEffect(() => {
+    if (isMessengerPage) {
+      chromePresence.set(1);
+      return;
+    }
     const reduce = typeof window !== "undefined"
       && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     const controls = animate(
@@ -1295,7 +1309,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
       reduce ? { duration: 0 } : SPRING.standard,
     );
     return () => controls.stop();
-  }, [hideMessengerChrome]);
+  }, [hideMessengerChrome, isMessengerPage]);
 
   // Focus main content on route change for keyboard users
   useEffect(() => {
@@ -1305,9 +1319,6 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
     }
   }, [location.pathname]);
 
-  // Check if current page is special (no header/footer)
-  const isSpecialPage = location.pathname.startsWith('/auth');
-  const isMessengerPage = location.pathname.startsWith('/messages');
   const isModernNavigation = navigationStyle === "modern";
   const hideChrome = isSpecialPage || hideMessengerChrome;
   const showBottomNavigation = !isSpecialPage && !hideMessengerChrome && !isModernNavigation;
@@ -1315,7 +1326,8 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
   // Measure the real header height (it grows with the mobile search row, wraps
   // on narrow screens, changes when fonts load...) so the content padding always
   // matches it exactly instead of a hardcoded guess. Re-measures when the
-  // header mounts/unmounts (messenger mobile chat toggles hideChrome).
+  // header mounts/unmounts on the special (auth) routes — the messenger chat
+  // keeps it mounted, so toggling that chrome must not force a layout read.
   useLayoutEffect(() => {
     const el = headerRef.current;
     if (!el) return;
@@ -1327,7 +1339,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [hideChrome]);
+  }, [isSpecialPage]);
 
   // Expose the header height as a CSS custom property so overlays
   // (e.g. wall-post page) can offset their content below the header.
@@ -1361,7 +1373,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
       <motion.header
         ref={headerRef}
         data-app-layout-header="true"
-        className="app-header-glass fixed top-0 left-0 right-0 z-50"
+        className={`app-header-glass fixed top-0 left-0 right-0 z-50${isMessengerPage ? " is-messenger-header" : ""}${isMessengerPage && hideMessengerChrome ? " is-chrome-hidden" : ""}`}
         style={{ y: headerY, willChange: "transform" }}
       >
         <div className="max-w-6xl mx-auto px-4">
