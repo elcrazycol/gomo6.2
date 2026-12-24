@@ -216,6 +216,37 @@ describe("MessageBubble — tap menu and selection", () => {
   });
 });
 
+describe("MessageBubble — forward header", () => {
+  it("renders @username as a clickable profile link", () => {
+    const onOpenProfile = vi.fn();
+    render(
+      <MessageBubble
+        message={createMessage({
+          payload: { forward_from: { id: "user-9", username: "bob", first_name: "Bob" } },
+        })}
+        {...defaultProps}
+        onOpenProfile={onOpenProfile}
+      />,
+    );
+    expect(screen.getByText("Переслано от")).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: "@bob" });
+    expect(link).toHaveAttribute("href", "/profile/user-9");
+    fireEvent.click(link);
+    expect(onOpenProfile).toHaveBeenCalledWith("user-9");
+  });
+
+  it("renders just «Переслано от» when the original author hid their username", () => {
+    render(
+      <MessageBubble
+        message={createMessage({ payload: { forward_sender_hidden: true } })}
+        {...defaultProps}
+      />,
+    );
+    expect(screen.getByText("Переслано от")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+});
+
 describe("MessageBubble — voice messages", () => {
   const voice: MessageView["attachments"] = [{
     url: "u1/messenger/voice.webm",

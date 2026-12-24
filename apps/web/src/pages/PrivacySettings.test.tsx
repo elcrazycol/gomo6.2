@@ -50,6 +50,7 @@ const settings = {
   search_engines: true,
   show_in_leaderboard: true,
   show_pass_level: true,
+  show_forward_username: true,
   wall_posts_policy: "everyone",
   dm_policy: "everyone",
   mentions_policy: "everyone",
@@ -145,6 +146,31 @@ describe("PrivacySettings", () => {
       const body = lastBody();
       expect(body.preset).toBe("custom");
       expect(body.settings?.flair_visibility).toBe("friends");
+    });
+  });
+
+  it("toggles showing @username in forwards with Да/Нет and saves it", async () => {
+    const user = userEvent.setup();
+    requestMock.mockResolvedValueOnce({ success: true, data: payload });
+    requestMock.mockResolvedValue({
+      success: true,
+      data: { ...payload, preset: "custom", settings: { ...settings, show_forward_username: false } },
+    });
+
+    renderPage();
+    await waitFor(() => expect(screen.getByText("Приватность")).toBeInTheDocument());
+    const row = screen.getByRole("button", { name: /Показывать @username при пересылке/ });
+    expect(row).toHaveTextContent("Да");
+
+    await user.click(row);
+    expect(screen.getByRole("radio", { name: "Да" })).toBeChecked();
+    await user.click(screen.getByRole("radio", { name: "Нет" }));
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+
+    await waitFor(() => {
+      const body = lastBody();
+      expect(body.preset).toBe("custom");
+      expect(body.settings?.show_forward_username).toBe(false);
     });
   });
 

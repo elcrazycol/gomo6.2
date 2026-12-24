@@ -19,7 +19,6 @@ import { useLanguageStore } from "@/stores/languageStore";
 import { formatTime, getUserColorClass } from "./utils";
 import { MessageBubble } from "./MessageBubble";
 import { MessageComposer } from "./MessageComposer";
-import { UserBadge } from "@/components/UserBadge";
 import { UserInfoPanel } from "./UserInfoPanel";
 import { parseGiftContent, GiftDetailDialog } from "./MessageContent";
 import { isVoiceUnheard } from "./voice";
@@ -359,6 +358,11 @@ export const ChatView = memo(function ChatView({
         : undefined,
     });
   }, [conversation, navigate]);
+
+  const handleOpenUserProfile = useCallback((userId: string) => {
+    if (!userId) return;
+    navigate(`/profile/${userId}`);
+  }, [navigate]);
 
   // Folder chips for the notes chat (decrypted client-side).
   const noteFolders = useMemo(() => {
@@ -1073,9 +1077,16 @@ export const ChatView = memo(function ChatView({
             </div>
           )}
           {isInlineBotMessage && (
-            <div className="msg-sender-name msg-inline-bot-sender">
-              <UserBadge userId={msg.sender_user_id} username={msg.sender_username || "bot"} disableLink />
-            </div>
+            <button
+              type="button"
+              className="msg-sender-name msg-inline-bot-sender"
+              onClick={() => handleBotSwitchInline(msg.sender_username || "bot", "")}
+              title={`Вставить @${msg.sender_username || "bot"}`}
+            >
+              <span>inline by</span>
+              {" "}
+              <span className="msg-inline-bot-username">@{msg.sender_username || "bot"}</span>
+            </button>
           )}
           <MessageBubble
             message={msg}
@@ -1104,6 +1115,7 @@ export const ChatView = memo(function ChatView({
             onBotCallback={handleBotCallback}
             onBotSwitchInline={handleBotSwitchInline}
             onForward={conversation.is_notes || conversation.encryption_mode === "e2e" ? undefined : handleForwardSingle}
+            onOpenProfile={handleOpenUserProfile}
             quotedMessage={quoted}
             peerReadAt={peerReceipt?.read_at ?? null}
             selectionMode={selectionMode}
@@ -1130,6 +1142,7 @@ export const ChatView = memo(function ChatView({
       handleBotCallback,
       handleBotSwitchInline,
       handleForwardSingle,
+      handleOpenUserProfile,
       toggleReaction,
       markVoiceListened,
       selectionMode,

@@ -502,6 +502,29 @@ describe("ChatView", () => {
       expect(screen.queryByText("Ошибка сети")).not.toBeInTheDocument();
     });
 
+    it("renders inline by @bot as a clickable line that inserts the mention into the composer", async () => {
+      const focus = vi.fn();
+      const composerRef = {
+        current: {
+          focus,
+          insertText: vi.fn(),
+          clear: vi.fn(),
+          insertEmoji: vi.fn(),
+          getEditor: () => null,
+        },
+      };
+      mockStore.messages = [
+        mockMessage({ id: "m-bot", sender_user_id: "bot-1", sender_username: "demo_bot", content: "результат" }),
+      ];
+      render(<ChatView {...defaultProps} composerRef={composerRef as any} />);
+
+      const line = screen.getByRole("button", { name: /inline by @demo_bot/ });
+      fireEvent.click(line);
+
+      await waitFor(() => expect(mockComposerProps.draft).toBe("@demo_bot "));
+      await waitFor(() => expect(focus).toHaveBeenCalled());
+    });
+
     it("replaces the composer with an unblock panel when I blocked the peer", async () => {
       mockStore.conversations = [mockConversation({ blocked_by_me: true, other_user_id: "other-1", other_username: "alice" })];
       render(<ChatView {...defaultProps} />);

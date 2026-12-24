@@ -151,6 +151,8 @@ interface Props {
   onBotSwitchInline?: (botUsername: string, query: string) => void;
   /** Opens the forward picker for this message. */
   onForward?: (messageId: string) => void;
+  /** Navigates to a user's profile (forward header username). */
+  onOpenProfile?: (userId: string) => void;
   /** Selection mode: rows show check circles and taps toggle selection. */
   selectionMode?: boolean;
   isSelected?: boolean;
@@ -183,6 +185,7 @@ export const MessageBubble = memo(function MessageBubble({
   onBotCallback,
   onBotSwitchInline,
   onForward,
+  onOpenProfile,
   selectionMode = false,
   isSelected = false,
   onToggleSelect,
@@ -674,8 +677,9 @@ export const MessageBubble = memo(function MessageBubble({
   const isShareMessage = message.type === "share" || (message.content?.startsWith("__SHARE__") ?? false);
   const forwardRaw = message.payload?.forward_from;
   const forwardFrom = forwardRaw && typeof forwardRaw === "object"
-    ? forwardRaw as { username?: string; first_name?: string }
+    ? forwardRaw as { id?: string; username?: string; first_name?: string; is_bot?: boolean }
     : null;
+  const forwardSenderHidden = message.payload?.forward_sender_hidden === true;
   const botMarkup = replyMarkupOf(message);
   const inlineKeyboard = botMarkup?.inline_keyboard ?? null;
   const hasInlineKeyboard = Boolean(inlineKeyboard && inlineKeyboard.length > 0);
@@ -829,9 +833,32 @@ export const MessageBubble = memo(function MessageBubble({
             );
           })()}
 
-          {forwardFrom && (
+          {(forwardFrom || forwardSenderHidden) && (
             <div className="message-forward-header">
-              Переслано от {forwardFrom.username ? `@${forwardFrom.username}` : (forwardFrom.first_name || "пользователя")}
+              <span>Переслано от</span>
+              {forwardFrom?.username ? (
+                <>
+                  {" "}
+                  <a
+                    href={forwardFrom.id ? `/profile/${forwardFrom.id}` : `/profile/${forwardFrom.username}`}
+                    className="message-forward-username"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      if (forwardFrom.id && onOpenProfile) {
+                        event.preventDefault();
+                        onOpenProfile(forwardFrom.id);
+                      }
+                    }}
+                  >
+                    @{forwardFrom.username}
+                  </a>
+                </>
+              ) : forwardFrom?.first_name ? (
+                <>
+                  {" "}
+                  <span className="message-forward-name">{forwardFrom.first_name}</span>
+                </>
+              ) : null}
             </div>
           )}
 
