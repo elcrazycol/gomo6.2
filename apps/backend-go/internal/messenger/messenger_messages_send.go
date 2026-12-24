@@ -205,9 +205,12 @@ func (h *MessengerHandler) SendMessage(c *gin.Context) {
 
 	// Persist only attachment references that were validated before the message
 	// insert. A client cannot attach an arbitrary URL or another user's key.
+	var insertedAttachments []Attachment
 	if len(req.Attachments) > 0 {
-		if err := h.insertAttachments(tx, msg.ID, req.Attachments); err != nil {
-			httpx.ServerError(c, "insert attachments", err)
+		var insErr error
+		insertedAttachments, insErr = h.insertAttachments(tx, msg.ID, req.Attachments)
+		if insErr != nil {
+			httpx.ServerError(c, "insert attachments", insErr)
 			return
 		}
 	}
@@ -223,8 +226,8 @@ func (h *MessengerHandler) SendMessage(c *gin.Context) {
 		msg.Enc = &MessageEnc{V: encV, Alg: encAlg}
 	}
 	if len(req.Attachments) > 0 {
-		if loaded, loadErr := h.getAttachmentsByMessageIDs(c, []string{msg.ID}); loadErr == nil && len(loaded[msg.ID]) > 0 {
-			msg.Attachments = loaded[msg.ID]
+		if len(insertedAttachments) > 0 {
+			msg.Attachments = insertedAttachments
 		} else {
 			msg.Attachments = buildAttachmentResponse(req.Attachments)
 		}

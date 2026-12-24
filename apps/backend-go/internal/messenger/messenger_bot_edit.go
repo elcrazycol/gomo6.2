@@ -120,6 +120,7 @@ func (h *MessengerHandler) botEditMessage(ctx context.Context, botUserID, botUse
 	}
 
 	var oldKeys []string
+	var insertedAttachments []Attachment
 	if patch.MediaChanged {
 		rows, loadErr := tx.QueryContext(ctx, `SELECT url, meta FROM message_attachments WHERE message_id = $1`, messageID)
 		if loadErr != nil {
@@ -151,9 +152,11 @@ func (h *MessengerHandler) botEditMessage(ctx context.Context, botUserID, botUse
 			return nil, delErr
 		}
 		if len(patch.Attachments) > 0 {
-			if insErr := h.insertAttachments(tx, messageID, patch.Attachments); insErr != nil {
+			inserted, insErr := h.insertAttachments(tx, messageID, patch.Attachments)
+			if insErr != nil {
 				return nil, insErr
 			}
+			insertedAttachments = inserted
 			msgType = "media"
 		} else {
 			msgType = "text"
@@ -204,8 +207,8 @@ func (h *MessengerHandler) botEditMessage(ctx context.Context, botUserID, botUse
 		}
 		var newAttachments []Attachment
 		if patch.MediaChanged {
-			if loaded, loadErr := h.getAttachmentsByMessageIDs(c, []string{messageID}); loadErr == nil && len(loaded[messageID]) > 0 {
-				newAttachments = loaded[messageID]
+			if len(insertedAttachments) > 0 {
+				newAttachments = insertedAttachments
 			} else {
 				newAttachments = buildAttachmentResponse(patch.Attachments)
 			}

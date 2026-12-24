@@ -704,15 +704,22 @@ func (h *MessengerHandler) validateAttachments(c *gin.Context, userID string, at
 }
 
 // insertAttachments inserts attachments for a message in a transaction
-func (h *MessengerHandler) insertAttachments(tx *sql.Tx, messageID string, attachments []AttachmentInput) error {
+func (h *MessengerHandler) insertAttachments(tx *sql.Tx, messageID string, attachments []AttachmentInput) ([]Attachment, error) {
+	out := make([]Attachment, 0, len(attachments))
 	for i, att := range attachments {
-		_, err := tx.Exec(`
+		var id string
+		err := tx.QueryRow(`
 			INSERT INTO message_attachments (message_id, url, type, name, size, mime, meta, sort_order)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-		`, messageID, att.URL, att.Type, att.Name, att.Size, att.Mime, att.Meta, i)
+			RETURNING id
+		`, messageID, att.URL, att.Type, att.Name, att.Size, att.Mime, att.Meta, i).Scan(&id)
 		if err != nil {
-			return err
+			return nil, err
 		}
+		out = append(out, Attachment{
+			ID: id, URL: att.URL, Type: att.Type, Name: att.Name, Size: att.Size,
+			Mime: att.Mime, Meta: att.Meta, SortOrder: i,
+		})
 	}
-	return nil
+	return out, nil
 }
