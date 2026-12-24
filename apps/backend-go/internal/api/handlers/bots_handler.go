@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"fmt"
 	"log"
 	"net/http"
 	"regexp"
@@ -15,7 +16,7 @@ import (
 	"github.com/gomo6/backend/internal/search"
 )
 
-var botUsernameRegex = regexp.MustCompile(`^[a-zA-Z0-9_]+_bot$`)
+var botUsernameRegex = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_]*bot$`)
 
 type BotsHandler struct {
 	db            *sql.DB
@@ -107,7 +108,7 @@ func (h *BotsHandler) CreateBot(c *gin.Context) {
 
 	req.Username = strings.TrimSpace(req.Username)
 	if !botUsernameRegex.MatchString(req.Username) {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse("Username must end with _bot and contain only letters, numbers, and underscores"))
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("Username must end with bot and contain only letters, numbers, and underscores"))
 		return
 	}
 
@@ -149,10 +150,15 @@ func (h *BotsHandler) CreateBot(c *gin.Context) {
 	// Create user account for bot
 	var botUserID string
 	botEmail := req.Username + "@bot.gomo6"
+	botDisplayName := req.Username
+	if req.DisplayName != nil && strings.TrimSpace(*req.DisplayName) != "" {
+		botDisplayName = strings.TrimSpace(*req.DisplayName)
+	}
+	walletAddr := fmt.Sprintf("GM6-%s-%s", randomBase36(4), randomBase36(4))
 	err = tx.QueryRow(`
-		INSERT INTO users (id, username, email, password_hash, domain, is_anonymous)
-		VALUES (gen_random_uuid(), $1, $2, $3, 'bot.gomo6', false)
-		RETURNING id`, req.Username, botEmail, hex.EncodeToString([]byte(randHex(32)))).Scan(&botUserID)
+		INSERT INTO users (id, username, display_name, email, password_hash, domain, wallet_address, is_anonymous)
+		VALUES (gen_random_uuid(), $1, $2, $3, $4, 'bot.gomo6', $5, false)
+		RETURNING id`, req.Username, botDisplayName, botEmail, hex.EncodeToString([]byte(randHex(32))), walletAddr).Scan(&botUserID)
 	if err != nil {
 		log.Printf("[CreateBot] INSERT users failed: %v", err)
 		if httpx.UniqueViolationConstraint(err) != "" {

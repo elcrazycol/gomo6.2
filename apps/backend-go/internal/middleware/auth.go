@@ -1,9 +1,7 @@
 package middleware
 
 import (
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"net/http"
 	"strings"
 
@@ -49,24 +47,12 @@ func AuthenticateRequest(c *gin.Context, authService *auth.AuthService, db *sql.
 		return false
 	}
 
-	// Try bot auth first (only for gomo6_bot_ tokens).
-	if db != nil && strings.HasPrefix(rawToken, "gomo6_bot_") {
-		h := sha256.Sum256([]byte(rawToken))
-		tokenHash := hex.EncodeToString(h[:])
-
-		var botID, ownerID, userID string
-		var isActive bool
-		err := db.QueryRow(
-			"SELECT id, owner_id, user_id, is_active FROM bots WHERE token_hash = $1", tokenHash,
-		).Scan(&botID, &ownerID, &userID, &isActive)
-
-		if err == nil && isActive {
-			c.Set("claims", &auth.Claims{UserID: userID})
-			c.Set("bot_id", botID)
-			c.Set("bot_owner_id", ownerID)
-			c.Set("is_bot", true)
-			return true
-		}
+	// Bot tokens are scoped to the Bot API only; they must never act as a
+	// full user session on the general REST surface.
+	if strings.HasPrefix(rawToken, "gomo6_bot_") {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "Bot tokens are only valid for the Bot API"})
+		c.Abort()
+		return false
 	}
 
 	claims, err := authService.ValidateToken(rawToken)
@@ -118,25 +104,10 @@ func OptionalAuthMiddlewareWithDB(authService *auth.AuthService, db *sql.DB) gin
 			return
 		}
 
-		// Try bot auth first
-		if db != nil && strings.HasPrefix(rawToken, "gomo6_bot_") {
-			h := sha256.Sum256([]byte(rawToken))
-			tokenHash := hex.EncodeToString(h[:])
-
-			var botID, ownerID, userID string
-			var isActive bool
-			err := db.QueryRow(
-				"SELECT id, owner_id, user_id, is_active FROM bots WHERE token_hash = $1", tokenHash,
-			).Scan(&botID, &ownerID, &userID, &isActive)
-
-			if err == nil && isActive {
-				c.Set("claims", &auth.Claims{UserID: userID})
-				c.Set("bot_id", botID)
-				c.Set("bot_owner_id", ownerID)
-				c.Set("is_bot", true)
-				c.Next()
-				return
-			}
+		// Bot tokens are handled by the dedicated Bot API group only.
+		if strings.HasPrefix(rawToken, "gomo6_bot_") {
+			c.Next()
+			return
 		}
 
 		claims, err := authService.ValidateToken(rawToken)

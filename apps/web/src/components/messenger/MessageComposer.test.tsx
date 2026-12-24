@@ -1061,3 +1061,143 @@ describe("MessageComposer", () => {
     });
   });
 });
+
+describe("bot command suggestions", () => {
+  function Controlled({
+    initial,
+    commands,
+    onSendCommand,
+    onInlineQuery,
+    onInlineResult,
+  }: {
+    initial: string;
+    commands: { command: string; description: string; takes_args?: boolean }[];
+    onSendCommand?: (command: string) => void;
+    onInlineQuery?: (username: string, query: string, offset?: string) => Promise<{ inline_query_id: string; results: import("./types").InlineQueryResult[]; next_offset?: string }>;
+    onInlineResult?: (inlineQueryId: string, result: import("./types").InlineQueryResult) => Promise<void>;
+  }) {
+    const [draft, setDraft] = useState(initial);
+    return (
+      <>
+        <span data-testid="draft-value">{draft}</span>
+        <MessageComposer
+          draft={draft}
+          setDraft={setDraft}
+          isSending={false}
+          onSend={vi.fn()}
+          composerRef={{ current: null }}
+          botCommands={commands}
+          onSendCommand={onSendCommand}
+          onInlineQuery={onInlineQuery}
+          onInlineResult={onInlineResult}
+        />
+      </>
+    );
+  }
+
+  const commands = [
+    { command: "start", description: "Начать" },
+    { command: "help", description: "Помощь", takes_args: true },
+    { command: "stats", description: "Статистика" },
+  ];
+
+  it("shows matching commands while typing / and inserts the chosen one", async () => {
+    render(<Controlled initial="/" commands={commands} />);
+    expect(screen.getByRole("listbox", { name: "Команды бота" })).toBeInTheDocument();
+    expect(screen.getByText("/start")).toBeInTheDocument();
+    expect(screen.getByText("/help")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("option", { name: /\/help/ }));
+    await waitFor(() => expect(screen.getByTestId("draft-value").textContent).toBe("/help "));
+    expect(screen.queryByRole("listbox", { name: "Команды бота" })).not.toBeInTheDocument();
+  });
+
+  it("filters commands by the typed prefix and hides after a space", () => {
+    const first = render(<Controlled initial="/he" commands={commands} />);
+    expect(screen.queryByText("/start")).not.toBeInTheDocument();
+    expect(screen.getByText("/help")).toBeInTheDocument();
+    first.unmount();
+
+    render(<Controlled initial="/help " commands={commands} />);
+    expect(screen.queryByRole("listbox", { name: "Команды бота" })).not.toBeInTheDocument();
+  });
+
+  it("sends a no-args command immediately instead of inserting a space", async () => {
+    const onSendCommand = vi.fn();
+    render(<Controlled initial="/" commands={commands} onSendCommand={onSendCommand} />);
+    fireEvent.click(screen.getByRole("option", { name: /\/start/ }));
+    await waitFor(() => expect(onSendCommand).toHaveBeenCalledWith("start"));
+    expect(screen.getByTestId("draft-value").textContent).toBe("");
+    expect(screen.queryByRole("listbox", { name: "Команды бота" })).not.toBeInTheDocument();
+  });
+
+  it("shows inline results for an @bot query and sends the chosen result", async () => {
+    const onInlineQuery = vi.fn().mockResolvedValue({
+      inline_query_id: "q1",
+      results: [
+        {
+          id: "r1",
+          type: "article",
+          title: "Эхо: тест",
+          description: "Отправить от бота",
+          input_message_content: { message_text: "<b>Инлайн:</b> тест", parse_mode: "HTML" },
+        },
+      ],
+    });
+    const onInlineResult = vi.fn().mockResolvedValue(undefined);
+    render(
+      <Controlled
+        initial="@demo_echo_bot тест"
+        commands={commands}
+        onInlineQuery={onInlineQuery}
+        onInlineResult={onInlineResult}
+      />,
+    );
+    await waitFor(() => expect(screen.getByRole("option", { name: /Эхо: тест/ })).toBeInTheDocument());
+    expect(screen.getByRole("listbox", { name: "Inline-подсказки" })).toBeInTheDocument();
+    expect(onInlineQuery).toHaveBeenCalledWith("demo_echo_bot", "тест");
+    fireEvent.click(screen.getByRole("option", { name: /Эхо: тест/ }));
+    await waitFor(() => expect(onInlineResult).toHaveBeenCalled());
+    expect(onInlineResult.mock.calls[0][0]).toBe("q1");
+    expect(onInlineResult.mock.calls[0][1].id).toBe("r1");
+  });
+
+  it("loads more inline results with next_offset and sends with the page query id", async () => {
+    const onInlineQuery = vi.fn()
+      .mockResolvedValueOnce({
+        inline_query_id: "q1",
+        results: [{ id: "r1", type: "article", title: "Первый", input_message_content: { message_text: "1" } }],
+        next_offset: "page2",
+      })
+      .mockResolvedValueOnce({
+        inline_query_id: "q2",
+        results: [{ id: "r2", type: "article", title: "Второй", input_message_content: { message_text: "2" } }],
+        next_offset: "",
+      });
+    const onInlineResult = vi.fn().mockResolvedValue(undefined);
+    render(
+      <Controlled
+        initial="@demo_echo_bot тест"
+        commands={commands}
+        onInlineQuery={onInlineQuery}
+        onInlineResult={onInlineResult}
+      />,
+    );
+    await waitFor(() => expect(screen.getByRole("option", { name: /Первый/ })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Показать ещё" }));
+    await waitFor(() => expect(screen.getByRole("option", { name: /Второй/ })).toBeInTheDocument());
+    expect(onInlineQuery).toHaveBeenLastCalledWith("demo_echo_bot", "тест", "page2");
+    fireEvent.click(screen.getByRole("option", { name: /Второй/ }));
+    await waitFor(() => expect(onInlineResult).toHaveBeenCalled());
+    expect(onInlineResult.mock.calls[0][0]).toBe("q2");
+    expect(onInlineResult.mock.calls[0][1].id).toBe("r2");
+  });
+
+  it("supports ArrowDown/Enter selection", async () => {
+    render(<Controlled initial="/" commands={commands} />);
+    const textarea = screen.getByTestId("rich-editor-textarea");
+    fireEvent.keyDown(textarea, { key: "ArrowDown" });
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    await waitFor(() => expect(screen.getByTestId("draft-value").textContent).toBe("/help "));
+  });
+});

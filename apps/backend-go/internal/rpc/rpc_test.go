@@ -908,14 +908,8 @@ func TestCreateGomoSub_DuplicateKeyOnInsert(t *testing.T) {
 	}
 }
 
-// setupRPCHandlerWithSyncStats creates an RPCHandler where recomputeStatsFn runs synchronously.
-// This avoids flaky time.Sleep calls in tests that need mock expectations for RecomputeUserProfileStats.
 func setupRPCHandlerWithSyncStats(t *testing.T) (*RPCHandler, sqlmock.Sqlmock) {
-	h, mock := setupRPCHandler(t)
-	h.recomputeStatsFn = func(db *sql.DB, userID string) {
-		db.Exec(`UPDATE users u SET post_count = s.pc, thread_count = s.tc, garma = s.g, updated_at = NOW() FROM (SELECT $1 AS id) s WHERE u.id = $1`, userID)
-	}
-	return h, mock
+	return setupRPCHandler(t)
 }
 
 // ─── CreatePostRPC ────────────────────────────────────────────────────────────
@@ -950,11 +944,6 @@ func TestCreatePostRPC_Success(t *testing.T) {
 	mock.ExpectExec(`UPDATE threads SET post_count = post_count \+ 1, updated_at = NOW\(\) WHERE id = \$1`).
 		WithArgs(threadID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-
-	// RecomputeUserProfileStats — runs synchronously via recomputeStatsFn
-	mock.ExpectExec(`(?s).*UPDATE users.*SET.*post_count.*FROM.*WHERE u.id = \$1`).
-		WithArgs("u1").
-		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	c, w := testutil.NewRPCPostContext(map[string]interface{}{
 		"thread_id": threadID,
@@ -1052,10 +1041,6 @@ func TestCreatePostRPC_InvalidatesBoardCache(t *testing.T) {
 	mock.ExpectExec(`UPDATE threads SET post_count = post_count \+ 1, updated_at = NOW\(\) WHERE id = \$1`).
 		WithArgs(threadID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-
-	mock.ExpectExec(`(?s).*UPDATE users.*SET.*post_count.*FROM.*WHERE u.id = \$1`).
-		WithArgs("u1").
-		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	c, w := testutil.NewRPCPostContext(map[string]interface{}{
 		"thread_id": threadID,
@@ -1166,11 +1151,6 @@ func TestCreatePostRPC_AttachmentsOnly(t *testing.T) {
 	mock.ExpectExec(`UPDATE threads SET post_count = post_count \+ 1, updated_at = NOW\(\) WHERE id = \$1`).
 		WithArgs(threadID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-
-	// RecomputeUserProfileStats — runs synchronously via recomputeStatsFn
-	mock.ExpectExec(`(?s).*UPDATE users.*SET.*post_count.*FROM.*WHERE u.id = \$1`).
-		WithArgs("u1").
-		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	c, w := testutil.NewRPCPostContext(map[string]interface{}{
 		"thread_id": threadID,
@@ -1322,11 +1302,6 @@ func TestCreateThreadRPC_Success(t *testing.T) {
 	// COMMIT transaction
 	mock.ExpectCommit()
 
-	// RecomputeUserProfileStats — runs synchronously via recomputeStatsFn
-	mock.ExpectExec(`(?s).*UPDATE users.*SET.*post_count.*FROM.*WHERE u.id = \$1`).
-		WithArgs("u1").
-		WillReturnResult(sqlmock.NewResult(0, 0))
-
 	c, w := testutil.NewRPCPostContext(map[string]interface{}{
 		"board_id": boardID,
 		"title":    "Test Title",
@@ -1433,10 +1408,6 @@ func TestCreateThreadRPC_MediaOnlyNoContent(t *testing.T) {
 		))
 	mock.ExpectCommit()
 
-	mock.ExpectExec(`(?s).*UPDATE users.*SET.*post_count.*FROM.*WHERE u.id = \$1`).
-		WithArgs("u1").
-		WillReturnResult(sqlmock.NewResult(0, 0))
-
 	c, w := testutil.NewRPCPostContext(map[string]interface{}{
 		"board_id": boardID,
 		"title":    "Media Only",
@@ -1477,10 +1448,6 @@ func TestCreateThreadRPC_NoTitleWithMedia(t *testing.T) {
 			now, now, false,
 		))
 	mock.ExpectCommit()
-
-	mock.ExpectExec(`(?s).*UPDATE users.*SET.*post_count.*FROM.*WHERE u.id = \$1`).
-		WithArgs("u1").
-		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	c, w := testutil.NewRPCPostContext(map[string]interface{}{
 		"board_id": boardID,
@@ -1533,11 +1500,6 @@ func TestCreateThreadRPC_SuccessWithPoll(t *testing.T) {
 
 	// COMMIT transaction
 	mock.ExpectCommit()
-
-	// RecomputeUserProfileStats — runs synchronously via recomputeStatsFn
-	mock.ExpectExec(`(?s).*UPDATE users.*SET.*post_count.*FROM.*WHERE u.id = \$1`).
-		WithArgs("u1").
-		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	c, w := testutil.NewRPCPostContext(map[string]interface{}{
 		"board_id": boardID,
@@ -1693,7 +1655,7 @@ func TestCreateThreadRPC_DBErrorOnInsert(t *testing.T) {
 			nil, nil, sqlmock.AnyArg(), sqlmock.AnyArg(), "localhost:8080").
 		WillReturnError(sqlmock.ErrCancelled)
 
-	// No COMMIT, no recomputeStats (error before commit)
+	// No COMMIT (error before commit)
 
 	c, w := testutil.NewRPCPostContext(map[string]interface{}{
 		"board_id": boardID,
@@ -1730,10 +1692,6 @@ func TestCreateThreadRPC_GlobalTopic_Success(t *testing.T) {
 		))
 
 	mock.ExpectCommit()
-
-	mock.ExpectExec(`(?s).*UPDATE users.*SET.*post_count.*FROM.*WHERE u.id = \$1`).
-		WithArgs("u1").
-		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	c, w := testutil.NewRPCPostContext(map[string]interface{}{
 		"title":   "Global topic",
@@ -1913,59 +1871,6 @@ func TestGetPostLikesBatch_InvalidUUIDsSkipped(t *testing.T) {
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
-}
-
-// ── unified stats: a reply must also refresh the thread author ──
-//
-// The thread author's garma includes "replies by others in my threads", so a
-// reply changes their number even though they did nothing. Only the commenter
-// used to be refreshed, leaving that term stale until the author's next action.
-func TestCreatePostRPC_RecomputesThreadAuthor(t *testing.T) {
-	h, mock := setupRPCHandler(t)
-	var got []string
-	h.recomputeStatsFn = func(_ *sql.DB, userID string) { got = append(got, userID) }
-
-	claims := &auth.Claims{UserID: "u1", Username: "testuser", Domain: "localhost:8080"}
-	threadID := "550e8400-e29b-41d4-a716-446655440000"
-	now := time.Now()
-
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM threads WHERE id = \$1\)`).
-		WithArgs(threadID).
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
-
-	mock.ExpectQuery(`(?s).*INSERT INTO posts.*RETURNING.*`).
-		WithArgs(threadID, "u1", "Test post content",
-			nil, nil, sqlmock.AnyArg(), sqlmock.AnyArg(), nil, false, nil, "localhost:8080").
-		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "thread_id", "user_id", "content", "content_json",
-			"image_url", "image_urls", "attachments", "reply_to", "is_private",
-			"private_recipient_id", "server_domain", "created_at", "is_remote",
-		}).AddRow(
-			"post-1", threadID, "u1", "Test post content", nil,
-			nil, nil, nil, nil, false,
-			nil, "localhost:8080", now, false,
-		))
-
-	mock.ExpectExec(`UPDATE threads SET post_count = post_count \+ 1, updated_at = NOW\(\) WHERE id = \$1`).
-		WithArgs(threadID).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-
-	mock.ExpectQuery(`SELECT user_id FROM threads WHERE id = \$1`).
-		WithArgs(threadID).
-		WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow("author-9"))
-
-	c, w := testutil.NewRPCPostContext(map[string]interface{}{
-		"thread_id": threadID,
-		"content":   "Test post content",
-	}, claims)
-	h.CreatePostRPC(c)
-
-	if w.Code != http.StatusCreated {
-		t.Fatalf("expected 201, got %d: %s", w.Code, w.Body.String())
-	}
-	if len(got) != 2 || got[0] != "u1" || got[1] != "author-9" {
-		t.Fatalf("expected recompute [u1 author-9] (commenter then thread author), got %v", got)
 	}
 }
 

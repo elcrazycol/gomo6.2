@@ -162,7 +162,7 @@ if req.DeviceID != "" && trustedDevicesJSON != nil && *trustedDevicesJSON != "" 
 **Проблема.** Тумблеры `private_hide_wall`, `private_hide_avatar`, `private_hide_stats` учитываются **только** когда `private_profile = true`. Для публичного профиля:
 
 - Стена (`profile_wall_posts`), включая фото из бакета `wall`, видна **всем аутентифицированным** (предикат: `private_profile = false` ⇒ видима; `private_hide_wall` вообще не участвует в предикате).
-- Аватар/статистика (garma, post_count, thread_count) не скрываются: в `GetProfile` они стираются только в ветке `shouldFilter` (т.е. для приватного профиля).
+- Аватар/статистика (aura, post_count, thread_count) не скрываются: в `GetProfile` они стираются только в ветке `shouldFilter` (т.е. для приватного профиля).
 
 Т.е. пользователь, который в настройках «спрятал стену», фактически не спрятал её. (Сравните: `private_hide_gifts`/`private_hide_achievements` работают и для публичных профилей — поведение непоследовательно.)
 

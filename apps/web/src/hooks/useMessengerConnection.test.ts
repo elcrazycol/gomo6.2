@@ -10,6 +10,7 @@ const { ws } = vi.hoisted(() => {
         handlers.set(type, handler);
         return () => handlers.delete(type);
       }),
+      ensureConnected: vi.fn(),
     },
   };
 });
@@ -26,6 +27,7 @@ describe("messenger connection status", () => {
     // The module wires the socket handlers once for the whole module lifetime;
     // the subscribed set is what each test owns.
     ws.connected = false;
+    ws.ensureConnected.mockClear();
   });
 
   it("starts in connecting (the socket may still be dialling)", () => {
@@ -50,6 +52,23 @@ describe("messenger connection status", () => {
     ws.connected = true;
     ws.handlers.get("connected")?.({});
     expect(getMessengerConnectionStatus()).toBe("connected");
+    unsubscribe();
+  });
+
+  it("asks the transport to dial as soon as the messenger subscribes", () => {
+    ws.connected = false;
+    ws.ensureConnected.mockClear();
+    const unsubscribe = subscribeMessengerConnection(() => {});
+    expect(ws.ensureConnected).toHaveBeenCalled();
+    unsubscribe();
+  });
+
+  it("does not redial while the socket is already live", () => {
+    ws.connected = true;
+    ws.ensureConnected.mockClear();
+    const unsubscribe = subscribeMessengerConnection(() => {});
+    expect(getMessengerConnectionStatus()).toBe("connected");
+    expect(ws.ensureConnected).not.toHaveBeenCalled();
     unsubscribe();
   });
 

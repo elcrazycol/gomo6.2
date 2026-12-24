@@ -9,6 +9,59 @@ export type ProfileSummary = {
   last_seen_at: string | null;
 };
 
+export type BotCommand = {
+  command: string;
+  description: string;
+  /** True: insert "/command " and wait for arguments. False: send immediately. */
+  takes_args?: boolean;
+};
+
+export type ConversationBotInfo = {
+  is_bot: boolean;
+  username?: string;
+  display_name?: string;
+  description?: string;
+  commands: BotCommand[];
+};
+
+export type BotInlineButton = {
+  text: string;
+  callback_data?: string;
+  url?: string;
+  switch_inline_query?: string;
+  switch_inline_query_current_chat?: string;
+};
+
+export type BotReplyButton = {
+  text: string;
+};
+
+export type BotReplyMarkup = {
+  inline_keyboard?: BotInlineButton[][];
+  reply_keyboard?: BotReplyButton[][];
+  resize_keyboard?: boolean;
+  one_time_keyboard?: boolean;
+  remove_keyboard?: boolean;
+};
+
+export type InlineQueryResult = {
+  id: string;
+  type: "article";
+  title: string;
+  description?: string;
+  thumb_url?: string;
+  input_message_content: { message_text: string; parse_mode?: "HTML" };
+  reply_markup?: BotReplyMarkup;
+};
+
+export type InlineQueryResponse = {
+  inline_query_id: string;
+  results: InlineQueryResult[];
+  next_offset: string;
+  cache_time: number;
+  is_personal: boolean;
+};
+
 export type ConversationView = {
   id: string;
   last_message_at: string | null;

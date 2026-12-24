@@ -12,7 +12,6 @@ import (
 	"github.com/gomo6/backend/internal/auth"
 	"github.com/gomo6/backend/internal/cache"
 	"github.com/gomo6/backend/internal/models"
-	"github.com/gomo6/backend/internal/profiles"
 	"github.com/gomo6/backend/internal/websocket"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
@@ -24,18 +23,12 @@ type LikesHandler struct {
 	hub       *websocket.Hub
 	achEngine *achievements.Engine
 	notif     *notifications.Service
-	// recomputeStatsFn refreshes the unified profile stats. It is a field (not a
-	// direct call to profiles.RecomputeUserProfileStats) so tests can inject a
-	// synchronous fake — the real implementation enqueues to background workers
-	// and would race a sqlmock DB. Mirrors RPCHandler.recomputeStatsFn.
-	recomputeStatsFn func(*sql.DB, string)
 }
 
 func NewLikesHandler(db *sql.DB, redis *redis.Client) *LikesHandler {
 	return &LikesHandler{
-		db:               db,
-		redis:            redis,
-		recomputeStatsFn: profiles.RecomputeUserProfileStats,
+		db:    db,
+		redis: redis,
 	}
 }
 
@@ -121,11 +114,6 @@ func (h *LikesHandler) LikePost(c *gin.Context) {
 
 	var postAuthor, threadID string
 	_ = h.db.QueryRow("SELECT user_id, thread_id FROM posts WHERE id = $1", postID).Scan(&postAuthor, &threadID)
-	// Unified stats: refresh the post author (likes_received) AND the liker
-	// (likes_given) — see the thread-like path above.
-	h.recomputeStatsFn(h.db, postAuthor)
-	h.recomputeStatsFn(h.db, userClaims.UserID)
-
 	// Create notification for post author (if not self-like)
 	if postAuthor != "" && postAuthor != userClaims.UserID && h.notif != nil {
 		params := &models.NotificationParams{Actor: userClaims.Username}
@@ -199,11 +187,6 @@ func (h *LikesHandler) UnlikePost(c *gin.Context) {
 
 	var postAuthor, threadID string
 	_ = h.db.QueryRow("SELECT user_id, thread_id FROM posts WHERE id = $1", postID).Scan(&postAuthor, &threadID)
-	// Unified stats: refresh the post author (likes_received) AND the liker
-	// (likes_given) — see the thread-like path above.
-	h.recomputeStatsFn(h.db, postAuthor)
-	h.recomputeStatsFn(h.db, userClaims.UserID)
-
 	// Invalidate cache for post and its thread
 	if h.redis != nil {
 		cache.InvalidateCacheForPostLike(h.redis, postID, threadID)

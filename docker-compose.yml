@@ -310,6 +310,24 @@ services:
       dockerfile: apps/dev-dashboard/Dockerfile
     restart: unless-stopped
 
+  # ── WitchHutBot (first-party BotFather-like bot) ─────────────────────────
+  # Long-polling bot process using the public Bot API. Optional: if the token
+  # is empty the process exits cleanly and the rest of the stack is unaffected.
+  # Seed the account + token with scripts/seed-witchhut-bot.sh.
+  witchhut-bot:
+    logging: *default-logging
+    image: ghcr.io/elcrazycol/gomo6-witchhut-bot:latest
+    build:
+      context: .
+      dockerfile: apps/witchhut-bot/Dockerfile
+    environment:
+      WITCHHUT_BOT_TOKEN: ${WITCHHUT_BOT_TOKEN:-}
+      GOMO6_API_BASE: http://backend:8080
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: on-failure
+
   # ── Caddy Reverse Proxy (TLS + routing + S3 CORS proxy) ─────────────────
   caddy:
     logging: *default-logging

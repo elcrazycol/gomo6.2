@@ -17,7 +17,6 @@ import (
 	"github.com/gomo6/backend/internal/models"
 	"github.com/gomo6/backend/internal/moderation"
 	"github.com/gomo6/backend/internal/privacy"
-	"github.com/gomo6/backend/internal/profiles"
 	"github.com/gomo6/backend/internal/search"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
@@ -608,6 +607,7 @@ func (h *PostsHandler) DeletePost(c *gin.Context) {
 	// staff may delete them. The moderation UI (ModerationPosts,
 	// ModeratorMenu) deletes foreign posts through this same endpoint, so
 	// moderator/admin roles must be allowed; anyone else gets 403.
+	moderatorDelete := false
 	if !authorID.Valid || authorID.String != userClaims.UserID {
 		isStaff, staffErr := isModeratorOrAdmin(h.db, userClaims.UserID)
 		if staffErr != nil {
@@ -618,21 +618,7 @@ func (h *PostsHandler) DeletePost(c *gin.Context) {
 			c.JSON(http.StatusForbidden, models.ErrorResponse("Only the author or a moderator can delete this post"))
 			return
 		}
-	}
-
-	// The post's likes and reply subtree cascade-delete with it (migration
-	// 107) — recompute the counters of every author whose replies disappear.
-	// Best-effort: a failure here must never fail the delete.
-	var replyAuthors []string
-	authorRows, authorErr := h.db.Query(`WITH RECURSIVE sub AS (SELECT id FROM posts WHERE id = $1 UNION ALL SELECT p.id FROM posts p JOIN sub s ON p.reply_to = s.id) SELECT DISTINCT user_id FROM posts WHERE id IN (SELECT id FROM sub) AND user_id IS NOT NULL`, id)
-	if authorErr == nil {
-		for authorRows.Next() {
-			var aid string
-			if err := authorRows.Scan(&aid); err == nil && aid != "" {
-				replyAuthors = append(replyAuthors, aid)
-			}
-		}
-		authorRows.Close()
+		moderatorDelete = true
 	}
 
 	query := `DELETE FROM posts WHERE id = $1`
@@ -653,17 +639,15 @@ func (h *PostsHandler) DeletePost(c *gin.Context) {
 	// explicitly so they cannot linger as orphan queue rows.
 	_ = moderation.PurgeReportsForTarget(c.Request.Context(), h.db, moderation.TargetPost, id)
 
+	// Deleting someone else's content is a moderation action: keep the
+	// append-only audit trail in step with the dedicated moderation endpoints.
+	if moderatorDelete {
+		moderation.LogContentDelete(c.Request.Context(), h.db, userClaims.UserID, moderation.TargetPost, id)
+	}
+
 	_, _ = h.db.Exec(`
 		UPDATE threads SET post_count = GREATEST(0, post_count - 1), updated_at = NOW() WHERE id = $1
 	`, threadID)
-	if authorID.Valid {
-		profiles.RecomputeUserProfileStats(h.db, authorID.String)
-	}
-	for _, aid := range replyAuthors {
-		if aid != authorID.String {
-			profiles.RecomputeUserProfileStats(h.db, aid)
-		}
-	}
 
 	// Invalidate cache for this thread's posts
 	if h.redis != nil {

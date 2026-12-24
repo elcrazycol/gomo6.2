@@ -19,12 +19,13 @@ import { HeaderIconButton, HeaderIconLink } from "@/components/HeaderIconButton"
 import { UnreadBadge } from "@/components/UnreadBadge";
 import { InkBar } from "@/components/ui/ink-bar";
 import { useUnclaimedCount } from "@/hooks/useUnclaimedRewards";
+import { usePassAttention } from "@/hooks/usePassAttention";
 import { Footer } from "@/components/Footer";
 import { CookieBanner } from "@/components/CookieBanner";
 import { GuestSignupBanner } from "@/components/GuestSignupBanner";
 import { Gomo6Mark } from "@/components/Gomo6Mark";
 import { HeaderStoriesCompact } from "@/components/stories/HeaderStoriesCompact";
-import { Settings, SkipBack, SkipForward, Play, Pause, Volume2, X, Search, ScrollText } from "lucide-react";
+import { Gavel, Settings, SkipBack, SkipForward, Play, Pause, Volume2, X, Search, ScrollText, Ticket } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { searchGlobal, type GlobalSearchResult } from "@/utils/globalSearch";
 import { TelegramSearchPanel } from "@/components/search/TelegramSearchPanel";
@@ -112,6 +113,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
   const { user } = useAuth(); // Use cached auth hook instead of local state
   // Claimable quest rewards for the header badge (0 for guests — no fetch).
   const unclaimedCount = useUnclaimedCount(user?.id);
+  const passAttention = usePassAttention(user?.id);
   const { loadProfile } = useProfileCache();
   const [isModerator, setIsModerator] = useState(false);
   const [isHeaderVisible, setIsHeaderVisible] = useState(true);
@@ -1090,9 +1092,19 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
       setIsModerator(false);
       return;
     }
+    let alive = true;
     loadProfile(user.id).then((data) => {
-      setIsModerator(data.isAdmin);
+      if (!alive) return;
+      // Moderation entry is for every staff role (helper/moderator/admin),
+      // not only admins — matches ModerationNavCard and /moderation gates.
+      const roles = data.roles ?? [];
+      setIsModerator(
+        data.isAdmin || roles.some((r) => r === "helper" || r === "moderator" || r === "admin"),
+      );
     });
+    return () => {
+      alive = false;
+    };
   }, [user?.id, loadProfile]);
 
   // Initialize centralized event manager for notifications + messenger
@@ -1549,6 +1561,18 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
                 <Settings className="h-4 w-4" />
               </HeaderIconLink>
             </div>
+            {user && isModerator && (
+              <div className="hidden lg:block">
+                <HeaderIconLink
+                  to="/moderation"
+                  label={t('nav.moderation')}
+                  title={t('nav.moderation')}
+                  active={location.pathname.startsWith("/moderation")}
+                >
+                  <Gavel className="h-4 w-4" />
+                </HeaderIconLink>
+              </div>
+            )}
             {user && <NotificationBell userId={user.id} />}
             {/* Quests moved into the side menu on phones; desktop has no side
                 menu, so keep a header entry there. */}
@@ -1562,6 +1586,27 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
                   badge={<UnreadBadge count={unclaimedCount} />}
                 >
                   <ScrollText className="h-4 w-4" />
+                </HeaderIconLink>
+              </div>
+            )}
+            {user && (
+              <div className="hidden lg:block">
+                <HeaderIconLink
+                  to="/pass"
+                  label={t('nav.pass')}
+                  title={t('nav.pass')}
+                  active={location.pathname.startsWith("/pass")}
+                  badge={
+                    passAttention.total > 0 ? (
+                      <span
+                        aria-hidden="true"
+                        data-testid="pass-attention-dot"
+                        className="absolute right-0.5 top-0.5 z-20 h-2 w-2 rounded-full bg-primary ring-2 ring-background"
+                      />
+                    ) : undefined
+                  }
+                >
+                  <Ticket className="h-4 w-4" />
                 </HeaderIconLink>
               </div>
             )}

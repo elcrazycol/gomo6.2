@@ -1,6 +1,7 @@
 import { useMessengerStore, queueMarkDelivered } from "@/stores/messengerStore";
 import { attachmentPreviewLabel } from "@/components/messenger/voice";
 import { wsService, type WebSocketMessage } from "@/services/websocket";
+import { toast } from "sonner";
 
 // ─── Messenger WebSocket — event handlers for chat-specific WS events ───────
 // No connection management. Transport is handled by wsService + eventManager.
@@ -92,6 +93,7 @@ class MessengerWebSocket {
       wsService.on("messenger_refresh", () => this.handleMessengerRefresh()),
       wsService.on("chat_typing", (msg) => this.handleTyping(msg)),
       wsService.on("group_updated", (msg) => this.handleGroupUpdated(msg)),
+      wsService.on("bot_callback_answer", (msg) => this.handleBotCallbackAnswer(msg)),
     );
   }
 
@@ -167,11 +169,18 @@ class MessengerWebSocket {
   private handleMessageEdited(msg: WebSocketMessage): void {
     const data = this.getMessageData(msg);
     if (!data) return;
-    useMessengerStore.getState().updateMessage(data.id as string, {
+    const updates: Record<string, unknown> = {
       content: data.content as string,
       is_edited: true,
       edited_at: (data.edited_at as string) ?? new Date().toISOString(),
-    });
+    };
+    if (data.payload && typeof data.payload === "object") {
+      updates.payload = data.payload;
+    }
+    if (Array.isArray(data.attachments)) {
+      updates.attachments = data.attachments;
+    }
+    useMessengerStore.getState().updateMessage(data.id as string, updates);
   }
 
   private handleNotesMeta(msg: WebSocketMessage): void {
@@ -306,6 +315,28 @@ class MessengerWebSocket {
       (d.username as string) ?? "",
       (d.is_typing as boolean) ?? true,
     );
+  }
+
+  private handleBotCallbackAnswer(msg: WebSocketMessage): void {
+    const data = this.getMessageData(msg);
+    if (!data) return;
+    const text = typeof data.text === "string" ? data.text.trim() : "";
+    const rawUrl = typeof data.url === "string" ? data.url.trim() : "";
+    const url = /^https?:\/\//i.test(rawUrl) ? rawUrl : "";
+    if (!text && !url) return;
+    if (url) {
+      const options = {
+        action: {
+          label: "Открыть",
+          onClick: () => window.open(url, "_blank", "noopener,noreferrer"),
+        },
+      };
+      if (data.show_alert === true) toast.error(text || "Открыть ссылку", options);
+      else toast(text || "Открыть ссылку", options);
+      return;
+    }
+    if (data.show_alert === true) toast.error(text);
+    else toast(text);
   }
 
   private handleGroupUpdated(_msg: WebSocketMessage): void {

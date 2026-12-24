@@ -48,6 +48,8 @@ const settings = {
   search_by_username: true,
   search_by_public_id: true,
   search_engines: true,
+  show_in_leaderboard: true,
+  show_pass_level: true,
   wall_posts_policy: "everyone",
   dm_policy: "everyone",
   mentions_policy: "everyone",
@@ -56,7 +58,7 @@ const settings = {
   replies_policy: "everyone",
   show_detailed_stats: false,
   stats_metrics: {
-    garma: false,
+    aura: false,
     posts: false,
     threads: false,
     postLikes: false,

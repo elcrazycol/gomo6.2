@@ -57,6 +57,8 @@ interface PrivacyConfig {
   search_by_username: boolean;
   search_by_public_id: boolean;
   search_engines: boolean;
+  show_in_leaderboard: boolean;
+  show_pass_level: boolean;
   wall_posts_policy: Audience;
   dm_policy: Audience;
   mentions_policy: Audience;
@@ -100,6 +102,8 @@ const FIELDS: FieldDef[] = [
   { key: "public_id_visibility", group: "profile" },
   { key: "badges_visibility", group: "profile" },
   { key: "theme_visibility", group: "profile" },
+  { key: "show_in_leaderboard", group: "profile" },
+  { key: "show_pass_level", group: "profile" },
   { key: "threads_visibility", group: "content" },
   { key: "replies_visibility", group: "content" },
   { key: "wall_visibility", group: "content" },
@@ -120,7 +124,7 @@ const FIELDS: FieldDef[] = [
 
 const GROUPS: Group[] = ["profile", "content", "presence", "interactions", "search"];
 
-const STAT_KEYS = ["garma", "posts", "comments", "likes", "time"] as const;
+const STAT_KEYS = ["aura", "posts", "comments", "likes", "time"] as const;
 
 type Copy = Record<string, string>;
 
@@ -163,7 +167,7 @@ const COPY = {
     detailed_stats: "Подробная статистика",
     detailed_stats_hint: "Графики и разбивка по метрикам.",
     stats_metrics: "Метрики",
-    stat_garma: "Гарма",
+    stat_aura: "Аура",
     stat_posts: "Посты",
     stat_comments: "Комментарии",
     stat_likes: "Апвоуты",
@@ -202,6 +206,10 @@ const COPY = {
     theme_visibility: "Тема профиля",
     theme_visibility_question: "Кто видит тему профиля",
     theme_visibility_hint: "Цвета и оформление профиля.",
+    show_in_leaderboard: "В лидерборде",
+    show_in_leaderboard_hint: "Показывать вас в лидерборде Activity Pass. Если выключить, вы не будете видны в рейтинге сезона.",
+    show_pass_level: "Уровень у никнейма",
+    show_pass_level_hint: "Показывать кружок с уровнем Activity Pass слева от вашего никнейма. Если выключить, кружок исчезнет везде.",
     threads_visibility: "Записи",
     threads_visibility_question: "Кто видит мои записи",
     threads_visibility_hint: "Треды, созданные вами.",
@@ -289,7 +297,7 @@ const COPY = {
     detailed_stats: "Detailed statistics",
     detailed_stats_hint: "Charts and per-metric breakdown.",
     stats_metrics: "Metrics",
-    stat_garma: "Garma",
+    stat_aura: "Aura",
     stat_posts: "Posts",
     stat_comments: "Comments",
     stat_likes: "Upvotes",
@@ -315,7 +323,7 @@ const COPY = {
     bio_visibility_hint: "Bio and rich description.",
     counters_visibility: "Counters",
     counters_visibility_question: "Who can see my counters",
-    counters_visibility_hint: "Posts, threads, likes, views, garma, subscribers, subscriptions, friends.",
+    counters_visibility_hint: "Posts, threads, likes, views, aura, subscribers, subscriptions, friends.",
     join_date_visibility: "Join date",
     join_date_visibility_question: "Who can see my join date",
     join_date_visibility_hint: "When the account was created.",
@@ -328,6 +336,10 @@ const COPY = {
     theme_visibility: "Profile theme",
     theme_visibility_question: "Who can see my profile theme",
     theme_visibility_hint: "Profile colours and appearance.",
+    show_in_leaderboard: "In the leaderboard",
+    show_in_leaderboard_hint: "Show you on the Activity Pass leaderboard. When off, you are hidden from the season ranking.",
+    show_pass_level: "Level next to nickname",
+    show_pass_level_hint: "Show the Activity Pass level circle left of your nickname. When off, the circle disappears everywhere.",
     threads_visibility: "Posts",
     threads_visibility_question: "Who can see my posts",
     threads_visibility_hint: "Threads you create.",
@@ -402,14 +414,14 @@ const rowValue = (config: PrivacyConfig, key: keyof PrivacyConfig, copy: Copy): 
 
 /** One flat list panel: rows separated by hairlines, no outer chrome. */
 const Panel = ({ children, className }: { children: ReactNode; className?: string }) => (
-  <div className={cn("overflow-hidden rounded-lg bg-surface", className)}>{children}</div>
+  <div className={cn("divide-y divide-border overflow-hidden border-y border-border", className)}>{children}</div>
 );
 
 const RowButton = ({ onClick, children }: { onClick?: () => void; children: ReactNode }) => (
   <button
     type="button"
     onClick={onClick}
-    className="flex min-h-[52px] w-full items-center justify-between gap-4 px-4 text-left transition-colors hover:bg-foreground/[0.03] active:bg-foreground/[0.05]"
+    className="flex min-h-[52px] w-full items-center justify-between gap-4 px-3 text-left transition-colors hover:bg-foreground/[0.03] active:bg-foreground/[0.05]"
   >
     {children}
   </button>
@@ -420,11 +432,11 @@ const Value = ({ children }: { children: ReactNode }) => (
 );
 
 const Question = ({ children }: { children: ReactNode }) => (
-  <h2 className="px-4 pb-2 text-[13px] font-semibold text-primary">{children}</h2>
+  <h2 className="px-1 pb-2 text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">{children}</h2>
 );
 
 const Hint = ({ children }: { children: ReactNode }) => (
-  <p className="bg-muted/60 px-4 py-3 text-[13px] leading-snug text-muted-foreground">{children}</p>
+  <p className="px-1 py-2 text-[13px] leading-snug text-muted-foreground">{children}</p>
 );
 
 const RadioRow = ({
@@ -441,7 +453,7 @@ const RadioRow = ({
     role="radio"
     aria-checked={checked}
     onClick={onSelect}
-    className="flex min-h-[52px] w-full items-center gap-4 px-4 text-left transition-colors hover:bg-foreground/[0.03] active:bg-foreground/[0.05]"
+    className="flex min-h-[52px] w-full items-center gap-4 px-3 text-left transition-colors hover:bg-foreground/[0.03] active:bg-foreground/[0.05]"
   >
     <span
       className={cn(
@@ -487,7 +499,7 @@ const SwitchRow = ({
   checked: boolean;
   onChange: (v: boolean) => void;
 }) => (
-  <div className="flex min-h-[52px] items-center justify-between gap-4 px-4">
+  <div className="flex min-h-[52px] items-center justify-between gap-4 px-3">
     <div className="min-w-0">
       <div className="text-[15px] leading-snug">{label}</div>
       {hint && <div className="mt-0.5 text-[12px] leading-snug text-muted-foreground">{hint}</div>}
@@ -496,7 +508,7 @@ const SwitchRow = ({
   </div>
 );
 
-const SectionGap = () => <div className="h-2.5" />;
+const SectionGap = () => <div className="h-5" />;
 
 /** Telegram's bottom action bar: two text buttons, no chrome. */
 const ActionBar = ({
@@ -512,7 +524,7 @@ const ActionBar = ({
   onCancel: () => void;
   onSave: () => void;
 }) => (
-  <div className="fixed inset-x-0 bottom-[var(--mobile-bottom-nav-space,5rem)] z-20 bg-surface lg:bottom-0">
+  <div className="fixed inset-x-0 bottom-[var(--mobile-bottom-nav-space,5rem)] z-20 border-t border-border bg-background lg:bottom-0">
     <div className="mx-auto flex w-full max-w-xl items-center justify-end gap-6 px-4 py-3">
       <button
         type="button"
@@ -562,7 +574,7 @@ export default function PrivacySettings() {
       if (!payload) throw new Error("empty response");
       const rawMetrics = payload.settings.stats_metrics || {};
       const normalizedMetrics: Record<string, boolean> = {
-        garma: Boolean(rawMetrics.garma),
+        aura: Boolean(rawMetrics.aura),
         posts: Boolean(rawMetrics.posts),
         comments: Boolean(rawMetrics.comments ?? rawMetrics.replies),
         likes: Boolean(rawMetrics.likes ?? rawMetrics.postLikes ?? rawMetrics.threadLikes),
@@ -674,7 +686,7 @@ export default function PrivacySettings() {
       if (!payload) throw new Error("empty response");
       const rawMetrics = payload.settings.stats_metrics || {};
       const normalizedMetrics: Record<string, boolean> = {
-        garma: Boolean(rawMetrics.garma),
+        aura: Boolean(rawMetrics.aura),
         posts: Boolean(rawMetrics.posts),
         comments: Boolean(rawMetrics.comments ?? rawMetrics.replies),
         likes: Boolean(rawMetrics.likes ?? rawMetrics.postLikes ?? rawMetrics.threadLikes),
@@ -759,7 +771,7 @@ export default function PrivacySettings() {
         <h1 className="px-4 pb-5 pt-1 text-[22px] font-semibold leading-tight">{title}</h1>
 
         {isBool ? (
-          <div className="space-y-2.5 px-2 sm:px-3">
+          <div className="space-y-4 px-2 sm:px-3">
             <Panel>
               <SwitchRow
                 label={copy.allowed}
@@ -770,7 +782,7 @@ export default function PrivacySettings() {
             {hint && <Hint>{hint}</Hint>}
           </div>
         ) : (
-          <div className="space-y-2.5 px-2 sm:px-3">
+          <div className="space-y-4 px-2 sm:px-3">
             <section>
               {question && <Question>{question}</Question>}
               <Panel>
@@ -801,7 +813,7 @@ export default function PrivacySettings() {
                     </span>
                   </RowButton>
                   {draft.public_avatar_url && (
-                    <div className="border-t border-border/50">
+                    <div className="border-t border-border">
                       <RowButton
                         onClick={() => setDraft((prev) => (prev ? { ...prev, public_avatar_url: "" } : prev))}
                       >
@@ -839,7 +851,7 @@ export default function PrivacySettings() {
                   <Question>{copy.stats_metrics}</Question>
                   <Panel className={cn(!draft.show_detailed_stats && "opacity-55")}>
                     {STAT_KEYS.map((key, index) => (
-                      <div key={key} className={cn(index > 0 && "border-t border-border/50")}>
+                      <div key={key} className={cn(index > 0 && "border-t border-border")}>
                         <SwitchRow
                           label={copy[`stat_${key}`] as string}
                           checked={draft.stats_metrics[key] === true}
@@ -884,7 +896,7 @@ export default function PrivacySettings() {
 
         <h1 className="px-4 pb-5 pt-1 text-[22px] font-semibold leading-tight">{copy.preset_row}</h1>
 
-        <div className="space-y-2.5 px-2 sm:px-3">
+        <div className="space-y-4 px-2 sm:px-3">
           <Panel>
             <div role="radiogroup" aria-label={copy.preset_row}>
               {PRESETS.map((preset) => (
@@ -942,7 +954,7 @@ export default function PrivacySettings() {
         </Panel>
 
         {(showWarning || draft.anonymous_mode) && (
-          <p className="mt-2.5 rounded-lg bg-warning/10 px-4 py-3 text-[13px] leading-snug text-warning">
+          <p className="mt-4 border-l border-warning px-3 py-3 text-[13px] leading-snug text-warning">
             {showWarning ? copy.warning : copy.anonymousWarning}
           </p>
         )}
@@ -952,7 +964,7 @@ export default function PrivacySettings() {
             <SectionGap />
             <Panel>
               {FIELDS.filter((field) => field.group === group).map((field, index) => (
-                <div key={field.key as string} className={cn(index > 0 && "border-t border-border/50")}>
+                <div key={field.key as string} className={cn(index > 0 && "border-t border-border")}>
                   <RowButton onClick={() => openField(field)}>
                     <span className="text-[15px] leading-snug">{copy[field.key as string] as string}</span>
                     <Value>{rowValue(draft, field.key, copy)}</Value>

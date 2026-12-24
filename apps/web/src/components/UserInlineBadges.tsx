@@ -1,6 +1,8 @@
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { AdminBadge } from "./AdminBadge";
+import { BotBadge } from "./BotBadge";
 import { NicknameEmoji } from "./NicknameEmoji";
 import { BadgeFace, badgeSearchText } from "./profile/BadgeFace";
 import {
@@ -138,6 +140,13 @@ export const INLINE_USER_BADGES: InlineUserBadgeDefinition[] = [
       ) : null,
   },
   {
+    id: "bot",
+    render: ({ summary, badgeSizeClassName }) =>
+      summary?.is_bot ? (
+        <BotBadge iconClassName={badgeSizeClassName ?? "h-[1em] w-[1em]"} />
+      ) : null,
+  },
+  {
     id: "admin",
     render: ({ userId, badgeSizeClassName }) => (
       // Same square size as the nickname emoji / featured badge — the admin
@@ -179,6 +188,180 @@ const useProfileSummaryForBadges = (userId: string): ProfileSummary | null => {
 
   return summary;
 };
+
+/**
+ * Activity Pass level circle shown LEFT of the nickname everywhere. Styled in
+ * the nickname's own colour (username_css `color`, or inherited currentColor),
+ * sized in `em` so it scales with the surrounding nickname. Renders nothing
+ * until the user has earned level 1 in the live season.
+ */
+export function UserLevelBadge({
+  userId,
+  nicknameStyle,
+  className,
+  sizeClassName,
+}: {
+  userId: string;
+  /** The nickname's own parsed username_css style (colour or gradient). */
+  nicknameStyle?: CSSProperties;
+  className?: string;
+  sizeClassName?: string;
+}) {
+  const { t } = useTranslation();
+  const summary = useProfileSummaryForBadges(userId);
+  const [open, setOpen] = useState(false);
+  const [tipPos, setTipPos] = useState<{ left: number; top: number; placed: boolean } | null>(null);
+  const anchorRef = useRef<HTMLSpanElement | null>(null);
+  const tipRef = useRef<HTMLSpanElement | null>(null);
+  const level = summary?.pass_level ?? 0;
+  const levelXP = summary?.pass_level_xp ?? 0;
+  const span = summary?.pass_level_span ?? 0;
+  const tooltipText =
+    span > 0
+      ? t("pass.tooltip", { level, xp: levelXP, span })
+      : t("pass.tooltipMaxed", { level });
+
+  const showTip = useCallback(() => {
+    const el = anchorRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    setTipPos({ left: rect.left + rect.width / 2, top: rect.top - 8, placed: false });
+    setOpen(true);
+  }, []);
+  const hideTip = useCallback(() => setOpen(false), []);
+
+  // After the tooltip mounts, clamp it inside the viewport and flip it below
+  // the badge when there is no room above (e.g. a header at the very top).
+  useLayoutEffect(() => {
+    if (!open || !tipRef.current || !anchorRef.current) return;
+    const anchor = anchorRef.current.getBoundingClientRect();
+    const tip = tipRef.current.getBoundingClientRect();
+    const left = Math.min(
+      window.innerWidth - tip.width - 8,
+      Math.max(8, anchor.left + anchor.width / 2 - tip.width / 2),
+    );
+    let top = anchor.top - tip.height - 8;
+    if (top < 8) top = anchor.bottom + 8;
+    setTipPos((prev) =>
+      prev && prev.placed && Math.abs(prev.left - left) < 0.5 && Math.abs(prev.top - top) < 0.5
+        ? prev
+        : { left, top, placed: true },
+    );
+  }, [open, tipPos, tooltipText]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDocDown = (event: PointerEvent) => {
+      if (anchorRef.current && !anchorRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onDocDown);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", hideTip, true);
+    window.addEventListener("resize", hideTip);
+    return () => {
+      document.removeEventListener("pointerdown", onDocDown);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", hideTip, true);
+      window.removeEventListener("resize", hideTip);
+    };
+  }, [open, hideTip]);
+
+  if (!userId || level <= 0) return null;
+
+  // Nicknames are often a gradient (background-clip: text + transparent fill),
+  // so a plain `color` would be invisible: a gradient nickname paints the
+  // circle with the same gradient and a white number, otherwise the circle
+  // wears the nickname colour (or the foreground colour when no CSS is set).
+  const bgImage = typeof nicknameStyle?.backgroundImage === "string" ? nicknameStyle.backgroundImage : "";
+  const isGradient = /gradient\(/i.test(bgImage);
+  const flatColor =
+    typeof nicknameStyle?.color === "string" && nicknameStyle.color !== "transparent"
+      ? nicknameStyle.color
+      : undefined;
+  const circleStyle: CSSProperties = isGradient
+    ? {
+        backgroundImage: bgImage,
+        color: "#ffffff",
+        borderColor: "transparent",
+        WebkitTextFillColor: "currentColor",
+        textShadow: "0 1px 2px rgba(0,0,0,0.35)",
+      }
+    : {
+        color: flatColor ?? "var(--foreground)",
+        WebkitTextFillColor: "currentColor",
+        backgroundColor: `color-mix(in srgb, ${flatColor ?? "var(--foreground)"} 14%, transparent)`,
+      };
+
+  return (
+    <>
+      <span
+        ref={anchorRef}
+        role="button"
+        tabIndex={0}
+        aria-label={tooltipText}
+        aria-expanded={open}
+        data-testid="pass-level-badge"
+        onPointerEnter={(event) => {
+          if (event.pointerType === "mouse") showTip();
+        }}
+        onPointerLeave={(event) => {
+          if (event.pointerType === "mouse") hideTip();
+        }}
+        onFocus={showTip}
+        onBlur={hideTip}
+        onClick={(event) => {
+          // The badge often sits inside a profile Link: tapping it must show
+          // the tooltip instead of navigating away.
+          event.preventDefault();
+          event.stopPropagation();
+          if (open) hideTip();
+          else showTip();
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            event.stopPropagation();
+            if (open) hideTip();
+            else showTip();
+          }
+        }}
+        className={cn(
+          "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-current font-extrabold leading-none tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+          sizeClassName ?? "h-[1.25em] w-[1.25em] text-[0.68em]",
+          className,
+        )}
+        style={circleStyle}
+      >
+        {level}
+      </span>
+      {open &&
+        tipPos &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <span
+            ref={tipRef}
+            role="tooltip"
+            style={{
+              position: "fixed",
+              left: tipPos.left,
+              top: tipPos.top,
+              transform: tipPos.placed ? undefined : "translate(-50%, -100%)",
+              zIndex: 9999,
+            }}
+            className="pointer-events-none whitespace-nowrap rounded-lg border border-border/60 bg-popover px-2.5 py-1 text-[11px] font-medium leading-none text-popover-foreground shadow-lg"
+          >
+            {tooltipText}
+          </span>,
+          document.body,
+        )}
+    </>
+  );
+}
 
 export interface UserInlineBadgesProps {
   userId: string;

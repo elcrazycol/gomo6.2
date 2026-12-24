@@ -39,7 +39,7 @@ const card = (overrides: Record<string, unknown> = {}) => ({
     display_name: "Спамер",
     created_at: "2026-01-01T00:00:00Z",
     is_online: false,
-    garma: 3,
+    aura: 3,
     posts: 5,
     threads: 1,
     wall_posts: 2,

@@ -15,7 +15,7 @@ import (
 
 const cardUserID = "880e8400-e29b-41d4-a716-446655440000"
 
-const staffRe = `SELECT EXISTS \(SELECT 1 FROM user_roles WHERE user_id = \$1 AND role IN \('moderator', 'admin'\)\)`
+const staffRe = `SELECT EXISTS \(SELECT 1 FROM user_roles WHERE user_id = \$1 AND role IN \('helper', 'moderator', 'curator', 'admin'\)\)`
 
 // ──────────────────────────── Sanctions ────────────────────────────
 
@@ -193,7 +193,7 @@ func TestGetUserActivity_Success(t *testing.T) {
 func cardUserRow() *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
 		"id", "username", "display_name", "avatar_url", "created_at", "is_online", "is_anonymous",
-		"garma", "posts", "threads", "wall_posts", "comments", "likes_received",
+		"aura", "posts", "threads", "wall_posts", "comments", "likes_received",
 	}).AddRow(cardUserID, "spammer", "Спамер", nil, time.Now(), false, false, 0, 5, 1, 2, 3, 0)
 }
 

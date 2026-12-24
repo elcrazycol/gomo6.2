@@ -50,7 +50,7 @@ function Stat({
 
 /**
  * Stats summary — rendered inside the "card" background variant or standalone.
- * A single X-style inline row (posts/comments, likes, views, garma) with
+ * A single X-style inline row (posts/comments, likes, views, aura) with
  * ActiEye pinned to the right edge of the same row.
  */
 export function ProfileStats({ profile, show, onOpenWall }: ProfileStatsProps) {
@@ -92,9 +92,9 @@ export function ProfileStats({ profile, show, onOpenWall }: ProfileStatsProps) {
         />
         <span className="text-muted-foreground/50 select-none">·</span>
         <Stat
-          value={formatCompactNumber(profile.garma)}
-          label={t("profile.karma")}
-          onClick={() => navigate(`/stats?metric=garma&user=${profile.id}`)}
+          value={formatCompactNumber(profile.aura)}
+          label={t("profile.aura")}
+          onClick={() => navigate(`/stats?metric=aura&user=${profile.id}`)}
         />
       </div>
       {/* ActiEye — круг, прижат к правому краю строки.

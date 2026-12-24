@@ -62,7 +62,8 @@ const (
 	// unblocks change avatars, previews and presence in one sweep. Routed to
 	// the user's own notifications_<id> room (always subscribed while signed
 	// in), never broadcast — the event carries no content.
-	MessageTypeMessengerRefresh = "messenger_refresh"
+	MessageTypeMessengerRefresh  = "messenger_refresh"
+	MessageTypeBotCallbackAnswer = "bot_callback_answer"
 
 	// GomoSub text-channel (chat) events — separate from the E2E messenger
 	// pipeline: this content is plaintext and moderatable by design.
@@ -595,6 +596,12 @@ func (h *Hub) dispatchRealtimeBroadcast(eventType string, payload interface{}, m
 		// Personal, content-free "refetch your conversations" hint.
 		if userID := extractRoomID(payload, "user_id"); userID != "" {
 			h.BroadcastToRoom(fmt.Sprintf("notifications_%s", userID), messageBytes)
+		}
+
+	case MessageTypeBotCallbackAnswer:
+		// answerCallbackQuery toast/alert goes to the user who tapped the button.
+		if userID := extractRoomID(payload, "user_id"); userID != "" {
+			h.BroadcastToRoom(fmt.Sprintf("messenger_user_%s", userID), messageBytes)
 		}
 
 	case MessageTypeNewReport, MessageTypeNewAppeal:
@@ -1573,6 +1580,32 @@ func (h *Hub) TouchPresence(userID string) {
 	pipe.Set(ctx, fmt.Sprintf(redisPresenceLastSeenKey, userID), now.Format(time.RFC3339), redisPresenceLastSeenTTL)
 	if _, err := pipe.Exec(ctx); err != nil {
 		logsafe.Printf("[Presence] touch failed for %s: %v", userID, err)
+	}
+}
+
+// MarkBotOnline refreshes a bot's presence while its script is actively
+// polling/calling the Bot API (or its webhook answers successfully). Bots have
+// no WebSocket connection, so their online state is driven by this heartbeat;
+// the normal presence sweeper expires them after PresenceTTL when they stop.
+func (h *Hub) MarkBotOnline(userID, username string) {
+	if h == nil || userID == "" {
+		return
+	}
+	wasOnline, _ := h.GetPresenceStatus(userID)
+	h.TouchPresence(userID)
+	if h.db != nil {
+		if _, err := h.db.Exec(
+			`UPDATE users SET is_online = true, last_seen_at = NOW() WHERE id = $1`, userID,
+		); err != nil {
+			logsafe.Printf("[Presence] failed to mark bot online %s: %v", userID, err)
+		}
+	}
+	if !wasOnline {
+		if h.presencePool != nil {
+			h.presencePool.Go(func() { h.broadcastUserStatus(userID, username, true) })
+		} else {
+			h.broadcastUserStatus(userID, username, true)
+		}
 	}
 }
 

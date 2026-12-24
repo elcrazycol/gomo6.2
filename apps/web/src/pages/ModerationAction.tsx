@@ -6,6 +6,8 @@ import { toast } from "sonner";
 
 import { apiClient } from "@/integrations/api/client";
 import { useModeratorGate } from "@/hooks/useModeratorGate";
+import { ModerationShell } from "@/components/moderation/ModerationShell";
+import { ACTION_LABELS, SANCTION_LABELS, TARGET_LABELS } from "@/components/moderation/meta";
 import { safeDate } from "@/utils/safeDate";
 import { cn } from "@/lib/utils";
 
@@ -52,39 +54,9 @@ interface ActionDetail {
   appeals: AppealItem[];
 }
 
-const ACTION_LABELS: Record<string, string> = {
-  resolve: "Жалоба решена",
-  reject: "Жалоба отклонена",
-  resolve_target: "Жалобы объекта закрыты",
-  delete_content: "Контент удалён",
-  note: "Заметка",
-  note_deleted: "Заметка удалена",
-  sanction_warn: "Предупреждение",
-  sanction_mute: "Запрет писать",
-  sanction_ban: "Блокировка",
-  unsanction: "Санкция снята",
-  appeal_accepted: "Апелляция принята",
-  appeal_rejected: "Апелляция отклонена",
-};
-
-const TARGET_LABELS: Record<string, string> = {
-  wall_post: "Запись на стене",
-  wall_comment: "Комментарий на стене",
-  thread: "Запись в сабе",
-  post: "Комментарий",
-  user: "Пользователь",
-  gomosub: "Саб",
-};
-
-const SANCTION_LABELS: Record<string, string> = {
-  warn: "Предупреждение",
-  mute: "Запрет писать",
-  ban: "Блокировка",
-};
-
 /** One audit entry in full (route /moderation/actions/:id). */
 const ModerationAction = () => {
-  const { canReadModeration } = useModeratorGate();
+  const { isModerator, isAdmin, canReadModeration } = useModeratorGate();
   const { actionId } = useParams<{ actionId: string }>();
   const [detail, setDetail] = useState<ActionDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -110,30 +82,29 @@ const ModerationAction = () => {
 
   if (loading && !detail) {
     return (
-      <div className="mx-auto max-w-3xl p-4">
-        <div className="flex items-center gap-2 text-muted-foreground">
+      <ModerationShell active="audit" isModerator={isModerator} isAdmin={isAdmin}>
+        <div className="flex items-center gap-2 rounded-xl border border-border/70 bg-surface px-4 py-8 text-muted-foreground">
           <Loader2 className="h-5 w-5 animate-spin" /> Загружаем…
         </div>
-      </div>
+      </ModerationShell>
     );
   }
   if (!detail) {
     return (
-      <div className="mx-auto max-w-3xl p-4">
-        <Link to="/moderation/audit" className="text-sm text-muted-foreground hover:text-primary">← Журнал</Link>
-        <p className="mt-4 text-muted-foreground">Действие не найдено</p>
-      </div>
+      <ModerationShell active="audit" isModerator={isModerator} isAdmin={isAdmin}>
+        <div className="rounded-xl border border-dashed border-border/70 bg-surface px-4 py-8 text-center">
+          <p className="text-muted-foreground">Действие не найдено</p>
+          <Link to="/moderation/audit" className="mt-2 inline-block text-sm text-primary hover:underline">← Журнал действий</Link>
+        </div>
+      </ModerationShell>
     );
   }
 
   const { action, target, report, sanctions, appeals } = detail;
 
   return (
-    <div className="bg-background min-h-screen">
-      <main className="mx-auto max-w-3xl space-y-4 p-4 pb-16">
-        <Link to="/moderation/audit" className="text-sm text-muted-foreground transition-colors hover:text-primary">
-          ← Журнал действий
-        </Link>
+    <ModerationShell active="audit" isModerator={isModerator} isAdmin={isAdmin}>
+      <div className="space-y-4">
 
         <section className="rounded-xl border border-border/70 bg-surface">
           <div className="flex items-center gap-2 border-b border-border/50 px-4 py-2.5">
@@ -232,8 +203,8 @@ const ModerationAction = () => {
             </div>
           </section>
         )}
-      </main>
-    </div>
+      </div>
+    </ModerationShell>
   );
 };
 

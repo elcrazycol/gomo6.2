@@ -132,8 +132,14 @@ var expectedRoutes = []string{
 	"POST /api/v1/quests/chests/:id/open",
 	"GET /api/v1/quests/daily",
 	"POST /api/v1/quests/daily/claim",
-	"POST /api/v1/quests/daily/restore",
-	"POST /api/v1/quests/daily/chests/:id/open",
+
+	// Activity Pass
+	"GET /api/v1/pass/season",
+	"GET /api/v1/pass/me",
+	"POST /api/v1/pass/claim",
+	"GET /api/v1/pass/leaderboard",
+	"GET /api/v1/pass/attention",
+	"POST /api/v1/pass/chests/:id/open",
 
 	// Push (PWA) — public VAPID key; subscribe/preferences are protected below
 	"GET /api/v1/push/vapid-public-key",
@@ -432,6 +438,9 @@ var expectedRoutes = []string{
 	"GET /api/v1/messenger/unread-count",
 	"GET /api/v1/messenger/conversations",
 	"GET /api/v1/messenger/conversations/:id/messages",
+	"GET /api/v1/messenger/conversations/:id/messages/search",
+	"GET /api/v1/messenger/conversations/:id/pins",
+	"GET /api/v1/messenger/conversations/:id/bot",
 	"GET /api/v1/messenger/conversations/:id/receipts",
 	"GET /api/v1/messenger/conversations/:id/attachments",
 	"GET /api/v1/messenger/blocks",
@@ -449,6 +458,9 @@ var expectedRoutes = []string{
 	"POST /api/v1/messenger/conversations/:id/read",
 	"POST /api/v1/messenger/conversations/:id/delivered",
 	"POST /api/v1/messenger/conversations/:id/pin",
+	"POST /api/v1/messenger/conversations/:id/bot-callback",
+	"POST /api/v1/messenger/conversations/:id/inline-result",
+	"POST /api/v1/messenger/inline-query",
 	"PUT /api/v1/messenger/conversations/:id/mute",
 	"DELETE /api/v1/messenger/conversations/:id/leave",
 	"POST /api/v1/messenger/conversations/:id/encryption",
@@ -618,6 +630,22 @@ var expectedRoutes = []string{
 	"DELETE /api/v1/bots/:id",
 	"POST /api/v1/bots/:id/toggle",
 	"POST /api/v1/bots/:id/regenerate-token",
+
+	// Bot API
+	"GET /api/v1/bot/file/:file_id",
+	"GET /api/v1/bot/:method",
+	"POST /api/v1/bot/:method",
+
+	// WitchHutBot management API
+	"GET /api/v1/witchhut/bots",
+	"POST /api/v1/witchhut/bots",
+	"GET /api/v1/witchhut/bots/:id",
+	"PUT /api/v1/witchhut/bots/:id",
+	"DELETE /api/v1/witchhut/bots/:id",
+	"POST /api/v1/witchhut/bots/:id/toggle",
+	"POST /api/v1/witchhut/bots/:id/regenerate-token",
+	"PUT /api/v1/witchhut/bots/:id/commands",
+	"POST /api/v1/witchhut/bots/:id/avatar",
 
 	// Integrations
 	"GET /api/v1/integrations/spotify/now-playing/:user_id",

@@ -1,7 +1,9 @@
 import type {
   Attachment,
   BlockedUser,
+  ConversationBotInfo,
   ConversationView,
+  InlineQueryResponse,
   GroupMember,
   MessageView,
   ReactionSummary,
@@ -253,12 +255,51 @@ export const messengerApi = {
     });
   },
 
-  // ── Pin ───────────────────────────────────────────────────────────────
-  async togglePin(conversationId: string, messageId: string): Promise<{ pinned_message_id: string | null }> {
+  // ── Pins ──────────────────────────────────────────────────────────────
+  async togglePin(conversationId: string, messageId: string): Promise<{
+    pinned: boolean;
+    pinned_message_id: string | null;
+    pinned_message_ids: string[];
+  }> {
     return req(`/conversations/${conversationId}/pin`, {
       method: "POST",
       body: JSON.stringify({ message_id: messageId }),
     });
+  },
+
+  async getPinnedMessages(conversationId: string): Promise<MessageView[]> {
+    return req<MessageView[]>(`/conversations/${conversationId}/pins`);
+  },
+
+  async getConversationBot(conversationId: string): Promise<ConversationBotInfo> {
+    return req<ConversationBotInfo>(`/conversations/${conversationId}/bot`);
+  },
+
+  async inlineQuery(username: string, query: string, offset = ""): Promise<InlineQueryResponse> {
+    return req<InlineQueryResponse>("/inline-query", {
+      method: "POST",
+      body: JSON.stringify({ username, query, offset }),
+    });
+  },
+
+  async sendInlineResult(conversationId: string, inlineQueryId: string, resultId: string): Promise<MessageView> {
+    return req<MessageView>(`/conversations/${conversationId}/inline-result`, {
+      method: "POST",
+      body: JSON.stringify({ inline_query_id: inlineQueryId, result_id: resultId }),
+    });
+  },
+
+  async sendBotCallback(conversationId: string, messageId: string, callbackData: string): Promise<{ callback_query_id: string }> {
+    return req(`/conversations/${conversationId}/bot-callback`, {
+      method: "POST",
+      body: JSON.stringify({ message_id: messageId, callback_data: callbackData }),
+    });
+  },
+
+  // ── Search ────────────────────────────────────────────────────────────
+  async searchMessages(conversationId: string, query: string, limit = 50): Promise<MessageView[]> {
+    const params = new URLSearchParams({ q: query, limit: String(limit) });
+    return req<MessageView[]>(`/conversations/${conversationId}/messages/search?${params.toString()}`);
   },
 
   // ── Unread count ──────────────────────────────────────────────────────

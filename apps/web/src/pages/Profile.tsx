@@ -64,7 +64,7 @@ const isDesktopViewport = () =>
   typeof window.matchMedia === "function" &&
   window.matchMedia("(min-width: 1024px)").matches;
 
-/** The stats row (posts/comments · likes · views · karma) is parked while the
+/** The stats row (posts/comments · likes · views · aura) is parked while the
  *  profile page is being redesigned — it will come back in a different place.
  *  Flip this to true to render it again; nothing else needs to change. */
 const SHOW_PROFILE_STATS_ROW = false;
@@ -148,12 +148,12 @@ const Profile = () => {
   // on every profile tab; this state drives the form inside ProfileWall.
   const [wallCreateOpen, setWallCreateOpen] = useState(false);
   const [wallPostsPolicy, setWallPostsPolicy] = useState<"everyone" | "friends" | "nobody">("everyone");
-  const [activeTab, setActiveTab] = useState<ProfileTab>('achievements');
+  const [activeTab, setActiveTab] = useState<ProfileTab>('wall');
   const [showThreadsTab, setShowThreadsTab] = useState(true);
   const [showProfileStats, setShowProfileStats] = useState(false);
   const [showDetailedStats, setShowDetailedStats] = useState(false);
   const [statsVisibility, setStatsVisibility] = useState<Record<string, boolean>>({
-    garma: false,
+    aura: false,
     posts: false,
     comments: false,
     likes: false,
@@ -266,7 +266,7 @@ const Profile = () => {
       setProfile({
         ...data,
         bio_json: (data as { bio_json?: unknown }).bio_json ?? undefined,
-        garma: data.garma ?? 0,
+        aura: data.aura ?? 0,
         drops: data.drops ?? 0,
         wall_post_count: data.wall_post_count ?? 0,
         comment_count: data.comment_count ?? 0,
@@ -322,7 +322,7 @@ const Profile = () => {
         {
           const raw = privacyData.stats_visibility || {};
           setStatsVisibility({
-            garma: Boolean(raw.garma),
+            aura: Boolean(raw.aura),
             posts: Boolean(raw.posts),
             comments: Boolean(raw.comments ?? raw.replies),
             likes: Boolean(raw.likes ?? raw.postLikes ?? raw.threadLikes),
@@ -671,12 +671,7 @@ const Profile = () => {
   // instead of content.
   const wallTabVisible = showProfileWall && (isNonFriendOnPrivate || canViewSection(privateHideWall));
 
-  // «Всё» combines the owner's threads and their wall, so it is offered (and is
-  // the landing tab) only when at least one of those surfaces actually carries
-  // content for this viewer. A wall that is visible merely as a "hidden" notice
-  // must not open an empty stream, so it does not count here.
   const wallContentVisible = wallTabVisible && !wallHiddenFromViewer;
-  const allTabVisible = threadsVisible || wallContentVisible;
 
   // The floating "Написать на стене" button is shown when this viewer may
   // actually leave a post: logged in, allowed on this wall, and the wall is
@@ -761,12 +756,18 @@ const Profile = () => {
       ? "max(1rem, calc(50vw - 512px))"
       : "max(1rem, calc(50vw - 304px))";
 
-  // Set default tab. «Всё» is the natural landing surface when it is visible
-  // (it is the owner's whole stream); otherwise fall back to the wall, then to
-  // achievements for a profile that exposes neither threads nor a wall.
+  // Set the landing tab: the wall when visible, then posts, then comments.
+  // Keep the current section when it is still visible across privacy updates.
   useEffect(() => {
-    setActiveTab(allTabVisible ? 'all' : showProfileWall ? 'wall' : 'achievements');
-  }, [allTabVisible, showProfileWall]);
+    setActiveTab((current) => {
+      if (current === 'wall' && wallTabVisible) return current;
+      if (current === 'threads' && threadsVisible) return current;
+      if (current === 'comments') return current;
+      if (wallTabVisible) return 'wall';
+      if (threadsVisible) return 'threads';
+      return 'comments';
+    });
+  }, [wallTabVisible, threadsVisible]);
 
   useEffect(() => {
     if (userId) {
@@ -952,6 +953,7 @@ const Profile = () => {
       onOpenMessages={() => navigate(`/messages?user=${resolvedUserId}`)}
       blockedByMe={blockedByMe}
       onToggleBlock={() => void handleToggleBlock()}
+      showAura={statsSummaryAllowed}
       forumMode={forumMode}
       storyCount={storyCount}
       storyReadCount={storyReadCount}
@@ -990,18 +992,13 @@ const Profile = () => {
       onTabChange={(tab) => { setActiveTab(tab); setWallCreateOpen(false); }}
       userId={resolvedUserId}
       profile={profile}
-      isOwnProfile={isOwnProfile}
-      isEditing={editing.isEditing}
       panel={forumMode}
       currentUser={currentUser}
       currentUsername={currentUserUsername}
       currentUserColor={currentUserColor}
-      allTabVisible={allTabVisible}
       wallTabVisible={wallTabVisible}
       showThreadsTab={showThreadsTab}
-      canViewAchievements={canViewSection(privateHideAchievements)}
       canViewThreads={canViewThreads}
-      canViewGifts={canViewSection(privateHideGifts)}
       showProfileWall={showProfileWall}
       allowWallPostsFromOthers={allowWallPostsFromOthers}
       wallHiddenFromViewer={wallHiddenFromViewer}
@@ -1009,16 +1006,7 @@ const Profile = () => {
       wallRefreshKey={wallRefreshKey}
       wallCreateOpen={wallCreateOpen}
       onWallCreateOpenChange={setWallCreateOpen}
-      badges={data.badges}
-      badgesLoaded={data.badgesLoaded}
-      featuredBadge={customization?.featured_badge ?? null}
-      onFeaturedBadgeSaved={handleFeaturedBadgeSaved}
       onBarPinnedChange={setWallBarPinned}
-      giftCatalog={data.giftCatalog}
-      onGiftSent={() => {
-        data.incrementGiftCount();
-        loadProfile();
-      }}
     />
   );
 

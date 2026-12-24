@@ -4063,7 +4063,7 @@ export interface components {
             domain: string;
             avatar_url?: string | null;
             bio?: string | null;
-            garma?: number | null;
+            aura?: number | null;
             post_count?: number | null;
             thread_count?: number | null;
             is_online: boolean;

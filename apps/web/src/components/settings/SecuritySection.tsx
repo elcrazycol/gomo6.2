@@ -105,7 +105,7 @@ export const SecuritySection = ({ userId }: SecuritySectionProps) => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* ── Пароль ────────────────────────────────────────────────────── */}
       <SettingGroup divided={false}>
         <SettingRow
@@ -128,7 +128,7 @@ export const SecuritySection = ({ userId }: SecuritySectionProps) => {
         description={t("settings.twoFactorDescription")}
         divided={false}
       >
-        <div className="px-4 py-4 sm:px-5">
+        <div className="px-1 py-4">
           <TwoFASection userId={userId} />
         </div>
       </SettingGroup>
@@ -145,7 +145,7 @@ export const SecuritySection = ({ userId }: SecuritySectionProps) => {
         description={t("settings.passkeysDescription")}
         divided={false}
       >
-        <div className="px-4 pb-4 sm:px-5">
+        <div className="px-1 pb-4">
           <PasskeysSettings withHeader={false} />
         </div>
       </SettingGroup>
@@ -162,7 +162,7 @@ export const SecuritySection = ({ userId }: SecuritySectionProps) => {
         description={t("settings.sessionsDescription")}
         divided={false}
       >
-        <div className="px-4 pb-4 sm:px-5">
+        <div className="px-1 pb-4">
           <SessionsSettings withHeader={false} />
         </div>
       </SettingGroup>

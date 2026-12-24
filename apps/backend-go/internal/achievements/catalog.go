@@ -13,7 +13,7 @@
 //     the code sync. The `achievements` table is the mirror the frontend reads.
 //   - Names/descriptions are i18n keys (achievements.<key>.<level>.name …); the
 //     frontend localizes them.
-//   - Awards are NOT a currency: no garma, no rewards anywhere.
+//   - Awards are NOT a currency: no aura, no rewards anywhere.
 //   - Rarity is not a field — it is the computed share of owners.
 //   - The messenger NEVER emits achievement events — private conversations are
 //     out of scope by design.

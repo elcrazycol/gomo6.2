@@ -7,7 +7,7 @@ import { EmojiPanel, type EmojiKeyboardTransitionInfo } from "@/components/emoji
 import { GomoRichEditor, type GomoRichEditorHandle } from "@/components/GomoRichEditor";
 import { RichContentRenderer } from "@/components/RichContentRenderer";
 import { PublishButton } from "@/components/PublishButton";
-import { getPublishButtonStyle } from "@/lib/publishButtonStyle";
+import { usePublishButtonStyle } from "@/lib/publishButtonStyle";
 import { Lightbox, type LightboxItem } from "@/components/Lightbox";
 import { SquareUploadProgress } from "@/components/SquareUploadProgress";
 import {
@@ -135,8 +135,8 @@ export const CreateWallPost = ({
   const [attachments, setAttachments] = useState<AttachmentMeta[]>(() => normalizeAttachments(editingPost));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [editorResetKey, setEditorResetKey] = useState(0);
-  // Publish button style — read once on mount (user picks it in Settings → Appearance).
-  const [publishButtonStyle] = useState(getPublishButtonStyle);
+  // Publish button style — reacts live to Settings → Appearance.
+  const publishButtonStyle = usePublishButtonStyle();
   const [showPreview, setShowPreview] = useState(false);
   // Files currently uploading — rendered optimistically until the server replies.
   const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);

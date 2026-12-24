@@ -13,9 +13,12 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gomo6/backend/internal/achievements"
 	"github.com/gomo6/backend/internal/activity"
+	"github.com/gomo6/backend/internal/activitypass"
 	"github.com/gomo6/backend/internal/api/handlers"
 	"github.com/gomo6/backend/internal/auth"
 	"github.com/gomo6/backend/internal/authz"
+	"github.com/gomo6/backend/internal/botapi"
+	"github.com/gomo6/backend/internal/bots"
 
 	"github.com/gomo6/backend/internal/config"
 	"github.com/gomo6/backend/internal/crudengine"
@@ -30,7 +33,6 @@ import (
 	"github.com/gomo6/backend/internal/notifications"
 	"github.com/gomo6/backend/internal/oauth"
 	"github.com/gomo6/backend/internal/privacy"
-	"github.com/gomo6/backend/internal/profiles"
 	"github.com/gomo6/backend/internal/push"
 	"github.com/gomo6/backend/internal/rpc"
 	"github.com/gomo6/backend/internal/search"
@@ -177,6 +179,31 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	// maintenance runs at startup and every 6h, so no pg_cron is needed.
 	activityRecorder := activity.New(db)
 	achEngine.SetActivityRecorder(activityRecorder)
+	// Activity Pass: XP is derived from the activity ledger (sink on each
+	// committed event) and from daily quest claims (engine pass sink). The
+	// first boot of a season replays the season's history once.
+	passService := activitypass.New(db)
+	activityRecorder.SetSink(func(userID, eventType, sourceID string, at time.Time) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := passService.RecordEvent(ctx, userID, eventType, sourceID, at); err != nil {
+			logsafe.Printf("[pass] record %s for %s failed: %v", eventType, userID, err)
+		}
+	})
+	achEngine.SetPassSink(func(ctx context.Context, userID, sourceType, sourceID string, points int, at time.Time) error {
+		_, err := passService.RecordEventPoints(ctx, userID, sourceType, sourceID, points, at)
+		return err
+	})
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		applied, err := passService.InitialBackfill(ctx, time.Now())
+		if err != nil {
+			log.Printf("[pass] initial backfill failed: %v", err)
+		} else if applied > 0 {
+			log.Printf("[pass] initial backfill applied %d awards", applied)
+		}
+	}()
 	if err := activity.MaintainPartitions(context.Background(), db, 6); err != nil {
 		log.Printf("[activity] partition maintenance failed: %v", err)
 	}
@@ -189,16 +216,6 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			}
 		}
 	}()
-
-	// Unified stats snapshot: interactions only MARK a user dirty (O(1),
-	// in-memory — see profiles.RecomputeUserProfileStats); a sweep recomputes
-	// them in one batched statement every 2 minutes, with a full reconciliation
-	// hourly. This replaces the per-interaction heavy UPDATE that used to run on
-	// the request path, and the per-view recompute that used to run while
-	// reading a profile.
-	go profiles.StatsSweepLoop(context.Background(), db, 2*time.Minute, time.Hour, func(err error) {
-		log.Printf("[stats] sweep failed: %v", err)
-	})
 
 	profilesHandler := handlers.NewProfilesHandler(db)
 	profilesHandler.SetRedis(redis)
@@ -263,6 +280,9 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	userSettingsHandler := handlers.NewUserSettingsHandler(db)
 	messengerHandler := messenger.NewMessengerHandler(db, wsHub)
 	messengerHandler.SetRedis(redis)
+	botsService := bots.NewService(db, redis)
+	botsService.SetHub(wsHub)
+	messengerHandler.SetBotUpdates(botsService)
 	// Login alerts through the @gomo6 service thread (phase 1 notifications).
 	// Wired here because messengerHandler is created at this point.
 	// Best-effort: SendServiceNotification logs its own failures, never fatal.
@@ -318,6 +338,8 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	friendsHandler.SetAchievementEngine(achEngine)
 	// Quest surface (progress, idempotent claims, chest inventory).
 	questsHandler := handlers.NewQuestsHandler(db, achEngine)
+	// Activity Pass surface (season, own progress, claims, leaderboard).
+	passHandler := handlers.NewPassHandler(db, passService, achEngine)
 	emojiPacksHandler := handlers.NewEmojiPacksHandler(db)
 	var storageHandler *storageHandlers.StorageHandler
 	storageClient, err := stor.NewStorageClient()
@@ -329,6 +351,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		storageHandler.StartOrphanCleanup()
 	}
 	messengerHandler.SetStorage(storageClient)
+	botsService.SetStorage(storageClient)
 	// Stories: 24h photo/video/text stories for users and GomoSubs.
 	storiesHandler := stories.NewHandler(db, wsHub)
 	if storageClient != nil {
@@ -574,7 +597,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		// their own.
 		rest.GET("/users/:id/customization", profilesHandler.GetUserCustomization)
 
-		// Profile statistics (public): snapshot totals, the garma breakdown and
+		// Profile statistics (public): maintained totals, the aura breakdown and
 		// the daily activity series from the append-only ledger. One request
 		// replaces the ~10 the stats page used to make. Visibility follows the
 		// profile rules (private profile / private_hide_stats) and the detailed
@@ -733,8 +756,15 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			// settles yesterday, so reads write).
 			protected.GET("/quests/daily", questsHandler.GetDaily)
 			protected.POST("/quests/daily/claim", questsHandler.ClaimDaily)
-			protected.POST("/quests/daily/restore", questsHandler.RestoreDailyStreak)
-			protected.POST("/quests/daily/chests/:id/open", questsHandler.OpenDailyChest)
+
+			// Activity Pass: free seasonal progression fed by the activity
+			// ledger and daily quests; drops + chests rewards.
+			protected.GET("/pass/season", passHandler.GetSeason)
+			protected.GET("/pass/me", passHandler.GetMe)
+			protected.POST("/pass/claim", passHandler.Claim)
+			protected.GET("/pass/leaderboard", passHandler.GetLeaderboard)
+			protected.GET("/pass/attention", passHandler.GetAttention)
+			protected.POST("/pass/chests/:id/open", passHandler.OpenChest)
 
 			// Custom sidebar tabs (synced across devices).
 			protected.GET("/sidebar_tabs", sidebarTabsHandler.GetTabs)
@@ -882,6 +912,8 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			protected.POST("/admin/awards/revoke", awardsAdminHandler.RevokeAward)
 			protected.GET("/admin/awards/grants", awardsAdminHandler.ListAwardGrants)
 
+			protected.POST("/messenger/inline-query", middleware.ValidateCSRFMiddleware(), messengerHandler.InlineQuery)
+
 			// -- Messenger (clean API) --
 			// Read-only endpoints — higher rate limit (300 req/min)
 			messengerRead := protected.Group("")
@@ -893,6 +925,9 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 				messengerRead.GET("/messenger/unread-count", messengerHandler.GetUnreadCount)
 				messengerRead.GET("/messenger/conversations", messengerHandler.ListConversations)
 				messengerRead.GET("/messenger/conversations/:id/messages", messengerHandler.GetMessages)
+				messengerRead.GET("/messenger/conversations/:id/messages/search", messengerHandler.SearchMessages)
+				messengerRead.GET("/messenger/conversations/:id/pins", messengerHandler.ListPinnedMessages)
+				messengerRead.GET("/messenger/conversations/:id/bot", messengerHandler.GetConversationBotInfo)
 				messengerRead.GET("/messenger/conversations/:id/receipts", messengerHandler.GetReceipts)
 				messengerRead.GET("/messenger/conversations/:id/attachments", messengerHandler.ListSharedAttachments)
 				messengerRead.GET("/messenger/blocks", messengerHandler.ListBlockedUsers)
@@ -920,6 +955,8 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 				messengerWrite.POST("/messenger/conversations/:id/read", messengerHandler.MarkRead)
 				messengerWrite.POST("/messenger/conversations/:id/delivered", messengerHandler.MarkDelivered)
 				messengerWrite.POST("/messenger/conversations/:id/pin", messengerHandler.TogglePin)
+				messengerWrite.POST("/messenger/conversations/:id/bot-callback", messengerHandler.SendBotCallback)
+				messengerWrite.POST("/messenger/conversations/:id/inline-result", messengerHandler.SendInlineResult)
 				messengerWrite.PUT("/messenger/conversations/:id/mute", messengerHandler.SetMuted)
 				messengerWrite.DELETE("/messenger/conversations/:id/leave", messengerHandler.LeaveConversation)
 				messengerWrite.POST("/messenger/conversations/:id/encryption", messengerHandler.UpdateEncryptionMode)
@@ -1350,6 +1387,37 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		bots.DELETE("/:id", botsHandler.DeleteBot)
 		bots.POST("/:id/toggle", botsHandler.ToggleBot)
 		bots.POST("/:id/regenerate-token", botsHandler.RegenerateToken)
+	}
+
+	// Bot API v1 (token auth: Authorization: Bearer gomo6_bot_...)
+	botAPIHandler := botapi.NewHandler(botsService, messengerHandler)
+	botAPI := api.Group("/bot")
+	botAPI.Use(middleware.BotAuthMiddleware(db, redis))
+	{
+		botAPI.GET("/file/:file_id", botAPIHandler.DownloadFile)
+		botAPI.GET("/:method", botAPIHandler.Handle)
+		botAPI.POST("/:method", botAPIHandler.Handle)
+	}
+
+	// WitchHutBot management API (BotFather-like first-party bot).
+	witchUsername := os.Getenv("WITCHHUT_BOT_USERNAME")
+	if witchUsername == "" {
+		witchUsername = "witchhutbot"
+	}
+	witchHutHandler := handlers.NewWitchHutHandler(db, botsService, searchIndexer)
+	witchHutHandler.SetStorage(storageClient)
+	witchHut := api.Group("/witchhut")
+	witchHut.Use(middleware.BotAuthMiddleware(db, redis), handlers.RequireBotUsername(witchUsername))
+	{
+		witchHut.GET("/bots", witchHutHandler.ListBots)
+		witchHut.POST("/bots", witchHutHandler.CreateBot)
+		witchHut.GET("/bots/:id", witchHutHandler.GetBot)
+		witchHut.PUT("/bots/:id", witchHutHandler.UpdateBot)
+		witchHut.DELETE("/bots/:id", witchHutHandler.DeleteBot)
+		witchHut.POST("/bots/:id/toggle", witchHutHandler.ToggleBot)
+		witchHut.POST("/bots/:id/regenerate-token", witchHutHandler.RegenerateToken)
+		witchHut.PUT("/bots/:id/commands", witchHutHandler.SetCommands)
+		witchHut.POST("/bots/:id/avatar", witchHutHandler.SetAvatar)
 	}
 
 	// Integrations (Spotify, etc.)

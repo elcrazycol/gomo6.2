@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { AlertTriangle, BarChart3, Flag, Gauge, Gavel, Loader2, Scale, ScrollText, Tags, Users } from "lucide-react";
+import { AlertTriangle, Flag, Gauge, Loader2, Scale, ScrollText } from "lucide-react";
 import { toast } from "sonner";
 
 import { apiClient } from "@/integrations/api/client";
 import { useModeratorGate } from "@/hooks/useModeratorGate";
+import { ModerationShell } from "@/components/moderation/ModerationShell";
 
 interface Stats {
   open_reports: number;
@@ -30,12 +30,32 @@ const humanDuration = (seconds: number): string => {
   return `${days} д.`;
 };
 
-function StatCard({ label, value, hint, icon }: { label: string; value: string; hint?: string; icon: React.ReactNode }) {
+function StatCard({
+  label,
+  value,
+  hint,
+  icon,
+  accent,
+}: {
+  label: string;
+  value: string;
+  hint?: string;
+  icon: React.ReactNode;
+  accent?: "default" | "warn" | "good";
+}) {
   return (
-    <div className="rounded-xl border border-border/70 bg-surface px-4 py-3">
+    <div
+      className={
+        accent === "warn"
+          ? "rounded-xl border border-orange-500/30 bg-orange-500/[0.04] px-4 py-3"
+          : accent === "good"
+            ? "rounded-xl border border-emerald-500/30 bg-emerald-500/[0.04] px-4 py-3"
+            : "rounded-xl border border-border/70 bg-surface px-4 py-3"
+      }
+    >
       <div className="flex items-center gap-2 text-xs text-muted-foreground">{icon}{label}</div>
-      <div className="mt-1 text-2xl font-bold leading-none">{value}</div>
-      {hint && <div className="mt-1 text-[11px] text-muted-foreground">{hint}</div>}
+      <div className="mt-1.5 text-2xl font-bold leading-none tabular-nums">{value}</div>
+      {hint && <div className="mt-1.5 text-[11px] text-muted-foreground">{hint}</div>}
     </div>
   );
 }
@@ -73,78 +93,24 @@ const ModerationDashboard = () => {
   if (!canReadModeration) return null;
 
   return (
-    <div className="bg-background min-h-screen">
-      <main className="mx-auto max-w-3xl space-y-5 p-4 pb-16">
-        <header>
-          <h1 className="flex items-center gap-2 text-2xl font-bold">
-            <Gavel className="h-5 w-5 text-primary" />
-            Модерация
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {isModerator ? "Полный доступ" : "Только просмотр (роль helper)"}
-          </p>
-        </header>
-
-        <div className="flex flex-wrap gap-2">
-          <Link
-            to="/moderation/reports"
-            className="inline-flex items-center gap-2 rounded-lg border border-border/70 bg-surface px-4 py-2.5 text-sm font-medium transition-colors hover:border-primary/40 hover:text-primary"
-          >
-            <Flag className="h-4 w-4" />
-            Очередь жалоб
-          </Link>
-          <Link
-            to="/moderation/appeals"
-            className="inline-flex items-center gap-2 rounded-lg border border-border/70 bg-surface px-4 py-2.5 text-sm font-medium transition-colors hover:border-primary/40 hover:text-primary"
-          >
-            <Scale className="h-4 w-4" />
-            Апелляции
-          </Link>
-          <Link
-            to="/moderation/staff"
-            className="inline-flex items-center gap-2 rounded-lg border border-border/70 bg-surface px-4 py-2.5 text-sm font-medium transition-colors hover:border-primary/40 hover:text-primary"
-          >
-            <Users className="h-4 w-4" />
-            Персонал
-          </Link>
-          <Link
-            to="/moderation/audit"
-            className="inline-flex items-center gap-2 rounded-lg border border-border/70 bg-surface px-4 py-2.5 text-sm font-medium transition-colors hover:border-primary/40 hover:text-primary"
-          >
-            <ScrollText className="h-4 w-4" />
-            Журнал действий
-          </Link>
-          <Link
-            to="/moderation/feed-stats"
-            className="inline-flex items-center gap-2 rounded-lg border border-border/70 bg-surface px-4 py-2.5 text-sm font-medium transition-colors hover:border-primary/40 hover:text-primary"
-          >
-            <BarChart3 className="h-4 w-4" />
-            Статистика ленты
-          </Link>
-          {isAdmin && (
-            <Link
-              to="/moderation/tags"
-              className="inline-flex items-center gap-2 rounded-lg border border-border/70 bg-surface px-4 py-2.5 text-sm font-medium transition-colors hover:border-primary/40 hover:text-primary"
-            >
-              <Tags className="h-4 w-4" />
-              Серые теги
-            </Link>
-          )}
+    <ModerationShell active="overview" isModerator={isModerator} isAdmin={isAdmin}>
+      {loading ? (
+        <div className="flex items-center gap-2 rounded-xl border border-border/70 bg-surface px-4 py-8 text-muted-foreground">
+          <Loader2 className="h-5 w-5 animate-spin" /> Загружаем сводку…
         </div>
-
-        {loading ? (
-          <div className="flex items-center gap-2 text-muted-foreground">
-            <Loader2 className="h-5 w-5 animate-spin" /> Загружаем…
-          </div>
-        ) : !stats ? (
-          <p className="text-muted-foreground">Сводка недоступна</p>
-        ) : (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      ) : !stats ? (
+        <p className="rounded-xl border border-dashed border-border/70 bg-surface px-4 py-8 text-center text-sm text-muted-foreground">
+          Сводка недоступна
+        </p>
+      ) : (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             <StatCard
               label="Открытых жалоб"
               value={String(stats.open_reports)}
               hint={`${stats.open_targets} объект(ов) в очереди`}
               icon={<Flag className="h-3.5 w-3.5" />}
+              accent={stats.open_reports > 0 ? "warn" : "good"}
             />
             <StatCard
               label="Самая старая жалоба"
@@ -158,17 +124,26 @@ const ModerationDashboard = () => {
               hint="за последние 7 дней"
               icon={<Gauge className="h-3.5 w-3.5" />}
             />
-            <StatCard label="Жалоб сегодня" value={String(stats.reports_today)} icon={<Flag className="h-3.5 w-3.5" />} />
-            <StatCard label="Действий сегодня" value={String(stats.actions_today)} icon={<ScrollText className="h-3.5 w-3.5" />} />
+            <StatCard
+              label="Жалоб сегодня"
+              value={String(stats.reports_today)}
+              icon={<Flag className="h-3.5 w-3.5" />}
+            />
+            <StatCard
+              label="Действий сегодня"
+              value={String(stats.actions_today)}
+              icon={<ScrollText className="h-3.5 w-3.5" />}
+            />
             <StatCard
               label="Апелляций в ожидании"
               value={String(stats.open_appeals)}
               icon={<Scale className="h-3.5 w-3.5" />}
+              accent={stats.open_appeals > 0 ? "warn" : "default"}
             />
           </div>
-        )}
-      </main>
-    </div>
+        </>
+      )}
+    </ModerationShell>
   );
 };
 

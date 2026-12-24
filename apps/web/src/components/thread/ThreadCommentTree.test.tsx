@@ -4,6 +4,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { toast } from "sonner";
 import { VotesCacheProvider } from "@/contexts/VotesCacheContext";
 import { ThreadCommentTree } from "./ThreadCommentTree";
+import { invalidateByPrefix } from "@/integrations/api/queryCache";
 
 const { mockFrom, mockRpc, mockAuth, mockFetch, mockVotesBatch, mockVotesSet } = vi.hoisted(() => ({
   mockFrom: vi.fn(),
@@ -156,6 +157,56 @@ describe("ThreadCommentTree", () => {
         expect.objectContaining({ method: "POST", body: expect.stringContaining("Мой ответ") }),
       );
     });
+  });
+
+  it("shows a newly created comment immediately and invalidates the cached posts list first", async () => {
+    const user = userEvent.setup();
+    const order: string[] = [];
+    (invalidateByPrefix as ReturnType<typeof vi.fn>).mockImplementation(() => order.push("invalidate"));
+    const postsData = [post()];
+    mockFrom.mockImplementation((table: string) => {
+      if (table === "posts") {
+        order.push("posts:read");
+        return postsChain([...postsData]);
+      }
+      return postsChain([]);
+    });
+    mockFetch.mockImplementation((url: string, init?: RequestInit) => {
+      if (String(url).startsWith("/api/rpc/create_post")) {
+        postsData.push(
+          post({
+            id: "p-new",
+            user_id: "me",
+            content: "Свежий ответ",
+            created_at: "2026-08-01T10:05:00Z",
+            updated_at: "2026-08-01T10:05:00Z",
+          }),
+        );
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ data: { id: "p-new" } }) });
+      }
+      if (String(url).startsWith("/api/v1/profiles?id=in.")) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({
+            data: [
+              { id: "u1", username: "lesha", display_name: "Lesha", avatar_url: null, is_anonymous: false },
+              { id: "me", username: "me", display_name: "Me", avatar_url: null, is_anonymous: false },
+            ],
+          }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ data: {} }) });
+    });
+
+    renderTree();
+    await waitFor(() => expect(screen.getByText("Первый пост")).toBeInTheDocument());
+    await user.type(screen.getByPlaceholderText("Напишите ответ"), "Свежий ответ");
+    await user.click(screen.getAllByRole("button", { name: /^Ответить$/ })[0]);
+
+    await waitFor(() => expect(screen.getByText("Свежий ответ")).toBeInTheDocument());
+    expect(invalidateByPrefix).toHaveBeenCalledWith("/api/v1/posts");
+    expect(order.indexOf("invalidate")).toBeGreaterThan(-1);
+    expect(order.indexOf("invalidate")).toBeLessThan(order.lastIndexOf("posts:read"));
   });
 
   it("does not call create_post for an empty reply", async () => {

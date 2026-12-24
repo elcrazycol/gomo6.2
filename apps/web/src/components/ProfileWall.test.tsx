@@ -1144,7 +1144,7 @@ describe("ProfileWall", () => {
 
   // ─── WallPostCard: pinned indicator ─────────────────────────────────────────
 
-  it("shows pinned badge for pinned posts", async () => {
+  it("shows a small pin next to the date for pinned posts", async () => {
     setupApiMocks({
       posts: [createMockPost({ id: "post-1", content: "Pinned post", is_pinned: true })],
     });
@@ -1160,8 +1160,9 @@ describe("ProfileWall", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText("Закреплено")).toBeInTheDocument();
+      expect(screen.getByLabelText("Закреплено")).toBeInTheDocument();
     });
+    expect(screen.queryByText("Закреплено")).not.toBeInTheDocument();
   });
 
   // ─── WallPostCard: like wiring ──────────────────────────────────────────────

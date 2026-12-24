@@ -20,7 +20,9 @@ export const formatCompactNumber = (value: number): string => {
   let scaled: number;
   let suffix: string;
   if (abs < 1_000) {
-    return `${sign}${abs}`;
+    const rounded = Math.round(abs * 10) / 10;
+    const text = rounded.toLocaleString("ru-RU", { maximumFractionDigits: 1 });
+    return `${sign}${text}`;
   }
   if (abs < 1_000_000) {
     scaled = abs / 1_000;

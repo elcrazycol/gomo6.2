@@ -23,6 +23,8 @@ COPY package.json package-lock.json turbo.json ./
 # scripts/ must be present before the install step.
 COPY scripts/ ./scripts/
 COPY apps/dev-dashboard/package.json ./apps/dev-dashboard/
+COPY apps/witchhut-bot/package.json ./apps/witchhut-bot/
+COPY packages/bot-sdk/package.json ./packages/bot-sdk/
 COPY apps/web/package.json ./apps/web/
 COPY apps/docs/package.json ./apps/docs/
 

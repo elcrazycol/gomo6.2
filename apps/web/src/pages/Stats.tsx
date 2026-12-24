@@ -32,7 +32,7 @@ interface StatsTotals {
   likes_received: number;
   likes_given: number;
   views_received: number;
-  garma: number;
+  aura: number;
   session_minutes: number;
 }
 
@@ -50,7 +50,7 @@ interface StatsPayload {
   stats_hidden: boolean;
   detailed: boolean;
   totals: StatsTotals | null;
-  garma_breakdown: BreakdownEntry[] | null;
+  aura_breakdown: BreakdownEntry[] | null;
   activity_daily: StatsDay[] | null;
   activity_days: number;
   activity_series: Record<string, StatsDay[]> | null;
@@ -67,16 +67,6 @@ const RANGES: { key: RangeKey; label: string }[] = [
   { key: "365", label: "1г" },
 ];
 
-// Garma weights — MUST match the server formula (profiles.snapshotStatsSQL and
-// the breakdown endpoint). The chart is the weighted sum of the server-provided
-// daily series, so it is exact where timestamps exist; session time and
-// achievement rewards have no per-day timestamps and are therefore not plotted.
-const GARMA_WEIGHTS: Record<string, number> = {
-  posts: 1,
-  comments: 0.5,
-  likes_received: 1,
-};
-
 interface MetricDef {
   key: string;
   label: string;
@@ -84,8 +74,10 @@ interface MetricDef {
   weights?: Record<string, number>;
 }
 
+// The aura series is the exact signed ledger delta per day (base + clamped
+// votes + reversals), so it needs no client-side weights.
 const METRICS: MetricDef[] = [
-  { key: "garma", label: "Гарма за активность", kinds: Object.keys(GARMA_WEIGHTS), weights: GARMA_WEIGHTS },
+  { key: "aura", label: "Аура", kinds: ["aura"] },
   { key: "posts", label: "Посты", kinds: ["posts"] },
   { key: "comments", label: "Комментарии", kinds: ["comments"] },
   { key: "likes", label: "Апвоуты полученные", kinds: ["likes_received"] },
@@ -94,10 +86,11 @@ const METRICS: MetricDef[] = [
 const BREAKDOWN_META: Record<string, { label: string; color: string }> = {
   posts: { label: "Посты", color: "#a855f7" },
   comments: { label: "Комментарии", color: "#f97316" },
-  likes_received: { label: "Апвоуты", color: "#22c55e" },
-  session_time: { label: "Время на сайте", color: "#0ea5e9" },
-  achievements: { label: "Достижения", color: "#eab308" },
+  post_votes: { label: "Голоса за посты", color: "#22c55e" },
+  comment_votes: { label: "Голоса за комментарии", color: "#0ea5e9" },
 };
+
+const fmtAura = (value: number) => (Number.isInteger(value) ? String(value) : value.toFixed(1));
 
 interface Point {
   ts: number;
@@ -136,7 +129,7 @@ export default function Stats() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [range, setRange] = useState<RangeKey>("30");
-  const [metric, setMetric] = useState("garma");
+  const [metric, setMetric] = useState("aura");
   const [mode, setMode] = useState<Mode>("cumulative");
 
   // Resolve who to view (query param, else the signed-in user).
@@ -194,7 +187,7 @@ export default function Stats() {
   }, [data, metric, mode]);
 
   const breakdown = useMemo(() => {
-    const rows = data?.garma_breakdown || [];
+    const rows = data?.aura_breakdown || [];
     return rows
       .map((e) => ({
         key: e.key,
@@ -202,7 +195,7 @@ export default function Stats() {
         color: BREAKDOWN_META[e.key]?.color ?? "oklch(var(--primary))",
         value: e.value,
       }))
-      .filter((e) => e.value > 0);
+      .filter((e) => Math.abs(e.value) > 0.001);
   }, [data]);
 
   const breakdownSum = useMemo(() => breakdown.reduce((s, e) => s + e.value, 0), [breakdown]);
@@ -252,11 +245,11 @@ export default function Stats() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           <Card>
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm text-muted-foreground">Гарма</CardTitle>
+              <CardTitle className="text-sm text-muted-foreground">Аура</CardTitle>
             </CardHeader>
             <CardContent className="flex items-center gap-2 text-2xl font-bold">
               <TrendingUp className="h-5 w-5 text-primary" />
-              {totals.garma}
+              {fmtAura(totals.aura)}
             </CardContent>
           </Card>
           <Card>
@@ -322,7 +315,7 @@ export default function Stats() {
               <div>
                 <CardTitle>Динамика</CardTitle>
                 <p className="text-sm text-muted-foreground">
-                  Честные данные по датам событий. Гарма за активность не включает время на сайте и награды за достижения.
+                  Точные данные по датам событий. Аура — это посты, комментарии и взвешенные голоса; время на сайте и награды в неё не входят.
                 </p>
               </div>
               <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
@@ -397,12 +390,12 @@ export default function Stats() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Вклад в гарму</CardTitle>
+              <CardTitle>Вклад в ауру</CardTitle>
               <p className="text-sm text-muted-foreground">
                 Точные слагаемые формулы: {breakdownSum.toFixed(1)}
-                {totals ? ` → гарма ${Math.floor(breakdownSum)}` : ""}.
-                {totals && Math.floor(breakdownSum) !== totals.garma
-                  ? " Итог подтянется фоновым снапшотом (≈2 мин)."
+                {totals ? ` → аура ${fmtAura(totals.aura)}` : ""}.
+                {totals && Math.abs(breakdownSum - totals.aura) > 0.05
+                  ? " Итог обновляется триггерами и может чуть отставать на сотые."
                   : ""}
               </p>
             </CardHeader>
@@ -416,7 +409,7 @@ export default function Stats() {
                       <CartesianGrid strokeDasharray="3 3" strokeOpacity={0.2} />
                       <XAxis type="number" />
                       <YAxis type="category" dataKey="label" width={160} />
-                      <RechartsTooltip formatter={(v: number) => v.toFixed(2)} />
+                      <RechartsTooltip formatter={(v: number) => (Number.isInteger(v) ? v : v.toFixed(2))} />
                       <Bar dataKey="value">
                         {breakdown.map((entry, index) => (
                           <Cell key={`cell-${index}`} fill={entry.color} />
@@ -432,7 +425,7 @@ export default function Stats() {
       )}
 
       <p className="text-xs text-muted-foreground">
-        Итоги обновляются фоновым снапшотом (≈2 мин). Данные сформированы {format(new Date(data.computed_at), "dd.MM.yyyy HH:mm")}.
+        Данные сформированы {format(new Date(data.computed_at), "dd.MM.yyyy HH:mm")}.
       </p>
     </div>
   );

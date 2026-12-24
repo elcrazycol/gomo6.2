@@ -560,14 +560,6 @@ func upsertProfileCustomization(data map[string]interface{}) (query string, args
 
 // ─── AfterWrite hooks ───────────────────────────────────────────────────────
 
-// afterUserSessionTimeWrite keeps the unified profile stats in sync when
-// session minutes accumulate via upsert or are corrected via PUT.
-func afterUserSessionTimeWrite(h *Engine, c *gin.Context, method string, result map[string]interface{}) {
-	if uid := profiles.RowUserID(result["user_id"]); uid != "" {
-		profiles.RecomputeUserProfileStats(h.db, uid)
-	}
-}
-
 // afterPrivacySettingsWrite tears down live WebSocket subscriptions when a
 // privacy_settings write restricts previously-public content (see
 // revokeSubscriptionsAfterPrivacyChange — the wall/now-playing room teardown

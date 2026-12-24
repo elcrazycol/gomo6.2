@@ -378,11 +378,6 @@ func TestDeleteThread_Success(t *testing.T) {
 		WithArgs("t1").
 		WillReturnRows(sqlmock.NewRows([]string{"user_id", "board_id"}).AddRow("u1", "b1"))
 
-	// Authors of the thread's posts (for counter recompute) — none here.
-	mock.ExpectQuery(`SELECT DISTINCT user_id FROM posts WHERE thread_id = \$1.*`).
-		WithArgs("t1").
-		WillReturnRows(sqlmock.NewRows([]string{"user_id"}))
-
 	// Delete thread
 	mock.ExpectExec(`DELETE FROM threads WHERE id = \$1`).
 		WithArgs("t1").
@@ -474,13 +469,12 @@ func TestDeleteThread_ModeratorAllowed(t *testing.T) {
 		WithArgs("u2").
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
 
-	mock.ExpectQuery(`SELECT DISTINCT user_id FROM posts WHERE thread_id = \$1.*`).
-		WithArgs("t1").
-		WillReturnRows(sqlmock.NewRows([]string{"user_id"}))
-
 	mock.ExpectExec(`DELETE FROM threads WHERE id = \$1`).
 		WithArgs("t1").
 		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectExec(`INSERT INTO moderation_actions`).
+		WithArgs("u2", "thread", "t1").
+		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	handler.DeleteThread(c)
 
@@ -504,6 +498,22 @@ func TestDeleteThread_NotAuthenticated(t *testing.T) {
 
 // ──────────────────────────── UpdateThread ────────────────────────────
 
+const updateThreadSelect = `SELECT user_id, title, content, content_json, image_url, image_urls, attachments, board_id\s+FROM threads WHERE id = \$1`
+
+func updateThreadStoredRow() *sqlmock.Rows {
+	return sqlmock.NewRows([]string{
+		"user_id", "title", "content", "content_json", "image_url", "image_urls", "attachments", "board_id",
+	}).AddRow("u1", "Thread Title", "Old content", nil, nil, "[]", "[]", "b1")
+}
+
+func updateThreadResultRows() *sqlmock.Rows {
+	return sqlmock.NewRows([]string{
+		"id", "board_id", "user_id", "title", "content", "content_json",
+		"image_url", "image_urls", "post_count", "server_domain",
+		"created_at", "updated_at", "is_remote",
+	})
+}
+
 func TestUpdateThread_Success(t *testing.T) {
 	handler, mock := setupThreadsHandler(t)
 
@@ -514,25 +524,21 @@ func TestUpdateThread_Success(t *testing.T) {
 	threadID := "550e8400-e29b-41d4-a716-446655440000"
 	c, w := newPUTContext("/api/v1/threads/"+threadID, body, claims, map[string]string{"id": threadID})
 
-	// Check ownership
-	mock.ExpectQuery(`SELECT user_id FROM threads WHERE id = \$1`).
+	mock.ExpectQuery(updateThreadSelect).
 		WithArgs(threadID).
-		WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow("u1"))
+		WillReturnRows(updateThreadStoredRow())
 
-	// Update
-	updateRow := sqlmock.NewRows([]string{
-		"id", "board_id", "user_id", "title", "content", "content_json",
-		"image_url", "image_urls", "post_count", "server_domain",
-		"created_at", "updated_at", "is_remote",
-	}).AddRow(
+	mock.ExpectBegin()
+	updateRow := updateThreadResultRows().AddRow(
 		threadID, "b1", "u1", "Thread Title", "Updated content!", nil,
 		nil, "[]", 5, "localhost:8080",
 		time.Now(), time.Now(), false,
 	)
 
-	mock.ExpectQuery(`UPDATE threads SET content.*updated_at = NOW\(\).*WHERE id = \$[0-9]+.*RETURNING`).
-		WithArgs("Updated content!", nil, threadID).
+	mock.ExpectQuery(`UPDATE threads SET title = \$1, content = \$2, content_json = \$3,.*updated_at = NOW\(\).*WHERE id = \$7.*RETURNING`).
+		WithArgs("Thread Title", "Updated content!", nil, nil, nil, nil, threadID).
 		WillReturnRows(updateRow)
+	mock.ExpectCommit()
 
 	handler.UpdateThread(c)
 
@@ -559,7 +565,7 @@ func TestUpdateThread_NotFound(t *testing.T) {
 	threadID := "550e8400-e29b-41d4-a716-446655440000"
 	c, w := newPUTContext("/api/v1/threads/"+threadID, body, claims, map[string]string{"id": threadID})
 
-	mock.ExpectQuery(`SELECT user_id FROM threads WHERE id = \$1`).
+	mock.ExpectQuery(updateThreadSelect).
 		WithArgs(threadID).
 		WillReturnError(sql.ErrNoRows)
 
@@ -580,9 +586,9 @@ func TestUpdateThread_Forbidden(t *testing.T) {
 	threadID := "550e8400-e29b-41d4-a716-446655440000"
 	c, w := newPUTContext("/api/v1/threads/"+threadID, body, claims, map[string]string{"id": threadID})
 
-	mock.ExpectQuery(`SELECT user_id FROM threads WHERE id = \$1`).
+	mock.ExpectQuery(updateThreadSelect).
 		WithArgs(threadID).
-		WillReturnRows(sqlmock.NewRows([]string{"user_id"}).AddRow("u1"))
+		WillReturnRows(updateThreadStoredRow())
 
 	handler.UpdateThread(c)
 
@@ -604,6 +610,116 @@ func TestUpdateThread_InvalidID(t *testing.T) {
 
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400, got %d", w.Code)
+	}
+}
+
+// Editing may change the title, replace the document/attachments and re-sync
+// hashtags in one write. External media is still rejected like on create.
+func TestUpdateThread_TitleMediaAndTags(t *testing.T) {
+	handler, mock := setupThreadsHandler(t)
+
+	claims := &auth.Claims{UserID: "u1", Username: "testuser"}
+	doc := map[string]interface{}{"type": "doc", "content": []interface{}{map[string]interface{}{"type": "paragraph"}}}
+	body := map[string]interface{}{
+		"title":        "New title",
+		"content":      "Body with #meme",
+		"content_json": doc,
+		"image_urls":   []string{"u1/photo.png"},
+		"attachments": []interface{}{map[string]interface{}{
+			"id": "att_1", "url": "/storage/v1/object/content/u1/photo.png", "type": "image",
+		}},
+		"tags": []string{"meme"},
+	}
+	threadID := "550e8400-e29b-41d4-a716-446655440000"
+	c, w := newPUTContext("/api/v1/threads/"+threadID, body, claims, map[string]string{"id": threadID})
+
+	mock.ExpectQuery(updateThreadSelect).
+		WithArgs(threadID).
+		WillReturnRows(updateThreadStoredRow())
+
+	mock.ExpectBegin()
+	updateRow := updateThreadResultRows().AddRow(
+		threadID, nil, "u1", "New title", "Body with #meme", []byte(`{"type":"doc"}`),
+		"u1/photo.png", `["u1/photo.png"]`, 5, "localhost:8080",
+		time.Now(), time.Now(), false,
+	)
+	mock.ExpectQuery(`UPDATE threads SET title = \$1, content = \$2, content_json = \$3,.*updated_at = NOW\(\).*WHERE id = \$7.*RETURNING`).
+		WithArgs("New title", "Body with #meme", sqlmock.AnyArg(), "u1/photo.png", sqlmock.AnyArg(), sqlmock.AnyArg(), threadID).
+		WillReturnRows(updateRow)
+	mock.ExpectExec(`DELETE FROM thread_tags WHERE thread_id = \$1`).
+		WithArgs(threadID).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	// AttachTx resolves the trusted tag and links it.
+	mock.ExpectQuery(`SELECT id, slug, name, status, merged_into FROM tags WHERE slug = \$1`).
+		WithArgs("meme").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "slug", "name", "status", "merged_into"}).
+			AddRow("tag-1", "meme", "meme", "trusted", nil))
+	mock.ExpectExec(`INSERT INTO thread_tags \(thread_id, tag_id\) VALUES \(\$1, \$2\) ON CONFLICT DO NOTHING`).
+		WithArgs(threadID, "tag-1").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`UPDATE threads t`).
+		WithArgs(threadID).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	handler.UpdateThread(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d. Body: %s", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Data models.Thread `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("failed to unmarshal: %v", err)
+	}
+	if resp.Data.Title != "New title" {
+		t.Fatalf("expected updated title, got %q", resp.Data.Title)
+	}
+}
+
+func TestUpdateThread_RejectsExternalMedia(t *testing.T) {
+	handler, mock := setupThreadsHandler(t)
+
+	claims := &auth.Claims{UserID: "u1", Username: "testuser"}
+	body := map[string]interface{}{
+		"title":      "Title",
+		"content":    "Body",
+		"image_urls": []string{"https://example.com/pixel.png"},
+	}
+	threadID := "550e8400-e29b-41d4-a716-446655440000"
+	c, w := newPUTContext("/api/v1/threads/"+threadID, body, claims, map[string]string{"id": threadID})
+
+	mock.ExpectQuery(updateThreadSelect).
+		WithArgs(threadID).
+		WillReturnRows(updateThreadStoredRow())
+
+	handler.UpdateThread(c)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d. Body: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestUpdateThread_RejectsEmptyTitleWithoutMedia(t *testing.T) {
+	handler, mock := setupThreadsHandler(t)
+
+	claims := &auth.Claims{UserID: "u1", Username: "testuser"}
+	body := map[string]interface{}{
+		"title":   "   ",
+		"content": "Body",
+	}
+	threadID := "550e8400-e29b-41d4-a716-446655440000"
+	c, w := newPUTContext("/api/v1/threads/"+threadID, body, claims, map[string]string{"id": threadID})
+
+	mock.ExpectQuery(updateThreadSelect).
+		WithArgs(threadID).
+		WillReturnRows(updateThreadStoredRow())
+
+	handler.UpdateThread(c)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d. Body: %s", w.Code, w.Body.String())
 	}
 }
 

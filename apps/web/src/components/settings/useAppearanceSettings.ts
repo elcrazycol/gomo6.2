@@ -37,7 +37,6 @@ import {
   setNavigationStyle as persistNavigationStyle,
   type NavigationStyle,
 } from "@/lib/navigationStyle";
-import { applyCustomFont, getStoredCustomFont, storeCustomFont } from "@/lib/customFont";
 import { getStoriesRailHidden, setStoriesRailHidden as persistStoriesRailHidden } from "@/lib/storiesRailPref";
 
 /**
@@ -49,7 +48,6 @@ import { getStoriesRailHidden, setStoriesRailHidden as persistStoriesRailHidden 
 
 export const useAppearanceSettings = (userId?: string | null) => {
   const [prefs, setPrefs] = useState(() => getStoredPrefs());
-  const [customFont, setCustomFont] = useState(() => getStoredCustomFont());
   const [publishStyle, setPublishStyleState] = useState<PublishButtonStyle>(getPublishButtonStyle);
   const [headerBehavior, setHeaderBehaviorState] = useState<HeaderBehavior>(getHeaderBehavior);
   const [transitionStyle, setTransitionStyleState] = useState<TransitionStyle>(getTransitionStyle);
@@ -76,12 +74,6 @@ export const useAppearanceSettings = (userId?: string | null) => {
   // Re-resolve when the OS scheme flips while the preference is "system".
   useEffect(() => watchSystemMode(() => applyTheme(colorTheme, modePref)), [colorTheme, modePref]);
 
-  // Restore the saved font on mount.
-  useEffect(() => {
-    const saved = getStoredCustomFont();
-    if (saved) applyCustomFont(saved);
-  }, []);
-
   const setColorTheme = useCallback((next: string) => {
     const updated = setStoredPrefs({ theme: next });
     setPrefs(updated);
@@ -99,26 +91,6 @@ export const useAppearanceSettings = (userId?: string | null) => {
     if (pool.length === 0) return;
     setColorTheme(pool[Math.floor(Math.random() * pool.length)].id);
   }, [colorTheme, setColorTheme]);
-
-  const setFont = useCallback((fontName: string) => {
-    setCustomFont(fontName);
-    storeCustomFont(fontName);
-    if (fontName.trim()) {
-      syncSharedAppearanceCookies();
-      if (userId) {
-        void api.auth.getSession().then(({ data }) => {
-          const token = data.session?.access_token;
-          void fetch("/api/v1/user_settings_changes", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-            body: JSON.stringify({ user_id: userId, setting_name: "custom_font" }),
-          }).catch(() => undefined);
-        });
-      }
-    } else {
-      syncSharedAppearanceCookies();
-    }
-  }, [userId]);
 
   const setPublishStyle = useCallback((next: PublishButtonStyle) => {
     setPublishStyleState(next);
@@ -169,7 +141,6 @@ export const useAppearanceSettings = (userId?: string | null) => {
   const resetAppearance = useCallback(() => {
     setColorTheme(DEFAULT_THEME);
     setModePref(DEFAULT_MODE_PREF);
-    setFont("");
     setPublishStyle("gradient-pill");
     setHeaderBehavior("fixed");
     setTransitionStyle("fade");
@@ -180,13 +151,12 @@ export const useAppearanceSettings = (userId?: string | null) => {
     setStoriesRailHidden(false);
     setAutoplayMode("always");
     toast.success("Внешний вид сброшен к значениям по умолчанию");
-  }, [setColorTheme, setModePref, setFont, setPublishStyle, setHeaderBehavior, setTransitionStyle, setMrRandomCount, setProfileViewMode, setNicknameClickBehavior, setNavigationStyle, setStoriesRailHidden, setAutoplayMode]);
+  }, [setColorTheme, setModePref, setPublishStyle, setHeaderBehavior, setTransitionStyle, setMrRandomCount, setProfileViewMode, setNicknameClickBehavior, setNavigationStyle, setStoriesRailHidden, setAutoplayMode]);
 
   return {
     colorTheme,
     modePref,
     isDarkMode,
-    customFont,
     publishStyle,
     headerBehavior,
     transitionStyle,
@@ -200,7 +170,6 @@ export const useAppearanceSettings = (userId?: string | null) => {
     setColorTheme,
     setModePref,
     randomTheme,
-    setFont,
     setPublishStyle,
     setHeaderBehavior,
     setTransitionStyle,

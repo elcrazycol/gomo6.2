@@ -4,7 +4,7 @@ import { Download, Palette, Plus, Save, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { SettingBlock, Segmented } from "./SettingRow";
+import { SETTING_SELECT_TRIGGER, SettingBlock, Segmented } from "./SettingRow";
 import {
   DEFAULT_THEME,
   applyInlineThemeTokens,
@@ -187,17 +187,17 @@ export const ThemeBuilder = ({ colorTheme, modePref, isDarkMode, setColorTheme }
         <Button
           variant={open ? "secondary" : "default"}
           size="sm"
-          className="h-9 gap-2 rounded-full"
+          className="h-9 gap-2 rounded-lg"
           onClick={() => setOpen((v) => !v)}
         >
           <Plus className="h-4 w-4" />
           {open ? t("settings2.builderClose") : t("settings2.builderOpen")}
         </Button>
-        <Button variant="ghost" size="sm" className="h-9 gap-2 rounded-full text-muted-foreground hover:text-foreground" onClick={handleExport}>
+        <Button variant="ghost" size="sm" className="h-9 gap-2 rounded-lg text-muted-foreground hover:text-foreground" onClick={handleExport}>
           <Download className="h-4 w-4" />
           {t("settings2.builderExport")}
         </Button>
-        <Button variant="ghost" size="sm" className="h-9 gap-2 rounded-full text-muted-foreground hover:text-foreground" onClick={() => setIoOpen((v) => !v)}>
+        <Button variant="ghost" size="sm" className="h-9 gap-2 rounded-lg text-muted-foreground hover:text-foreground" onClick={() => setIoOpen((v) => !v)}>
           <Upload className="h-4 w-4" />
           {t("settings2.builderImport")}
         </Button>
@@ -211,22 +211,22 @@ export const ThemeBuilder = ({ colorTheme, modePref, isDarkMode, setColorTheme }
             rows={5}
             spellCheck={false}
             placeholder={t("settings2.builderIoPlaceholder")}
-            className="w-full rounded-2xl border border-border/60 bg-surface p-3 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="w-full rounded-lg border border-border bg-transparent p-3 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
           />
-          <Button size="sm" variant="outline" className="h-8 gap-2 rounded-full bg-surface border-border/60" onClick={handleImport}>
+          <Button size="sm" variant="outline" className="h-8 gap-2 rounded-lg border-border" onClick={handleImport}>
             {t("settings2.builderImportApply")}
           </Button>
         </div>
       )}
 
       {open && (
-        <div className="space-y-4 rounded-2xl border border-border/50 bg-background/40 p-3">
+        <div className="space-y-4 rounded-lg border border-border p-3">
           <Input
             value={name}
             onChange={(event) => setName(event.target.value)}
             placeholder={t("settings2.builderName")}
             aria-label={t("settings2.builderName")}
-            className="h-10 rounded-[1.25rem] border-border/60 bg-surface"
+            className="h-10 rounded-lg border-border bg-transparent"
           />
 
           <div className="grid gap-3 sm:grid-cols-3">
@@ -254,7 +254,7 @@ export const ThemeBuilder = ({ colorTheme, modePref, isDarkMode, setColorTheme }
             <div className="space-y-1">
               <span className="block text-xs text-muted-foreground">{t("settings2.builderFont")}</span>
               <Select value={font} onValueChange={(v) => setFont(v as ThemeFont | "default")}>
-                <SelectTrigger aria-label={t("settings2.builderFont")} className="h-10 rounded-[1.25rem] border-border/60 bg-surface"><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-label={t("settings2.builderFont")} className={`${SETTING_SELECT_TRIGGER} w-full justify-between`}><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {FONTS.map((f) => (
                     <SelectItem key={f} value={f}>{t(`settings2.builderFont_${f}`)}</SelectItem>
@@ -265,7 +265,7 @@ export const ThemeBuilder = ({ colorTheme, modePref, isDarkMode, setColorTheme }
             <div className="space-y-1">
               <span className="block text-xs text-muted-foreground">{t("settings2.builderTexture")}</span>
               <Select value={texture} onValueChange={(v) => setTexture(v as ThemeTexture)}>
-                <SelectTrigger aria-label={t("settings2.builderTexture")} className="h-10 rounded-[1.25rem] border-border/60 bg-surface"><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-label={t("settings2.builderTexture")} className={`${SETTING_SELECT_TRIGGER} w-full justify-between`}><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {TEXTURES.map((tex) => (
                     <SelectItem key={tex} value={tex}>{t(`settings2.builderTexture_${tex}`)}</SelectItem>

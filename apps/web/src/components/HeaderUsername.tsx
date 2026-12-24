@@ -1,8 +1,7 @@
 import { useEffect, useState, memo } from "react";
 import { useNavigate } from "react-router-dom";
-import { ProfileHoverCard } from "./ProfileHoverCard";
 import { parseCssToStyle } from "@/utils/profileCustomization";
-import { UserInlineBadges } from "./UserInlineBadges";
+import { UserInlineBadges, UserLevelBadge } from "./UserInlineBadges";
 import { useProfileCache } from "@/contexts/ProfileCacheContext";
 import { profileUrl } from "@/utils/entityUrl";
 import { warmRouteIntent } from "@/lib/routeChunks";
@@ -50,27 +49,26 @@ export const HeaderUsername = memo(({ userId, className = "" }: HeaderUsernamePr
   const usernameClassName = `text-sm sm:text-base`;
 
   return (
-    <ProfileHoverCard userId={userId} showDrops>
-      <span
-        className={`inline-flex items-center gap-1 cursor-pointer ${className}`}
-        onClick={() => {
-          const to = profileUrl({ id: userId, public_id: profileData.public_id });
-          // A span, not a link — no hover intent to warm from.
-          warmRouteIntent(to);
-          navigate(to);
-        }}
-        style={{ userSelect: 'none' }}
-      >
-        <span className={`${usernameClassName} inline-block hover:text-foreground`} style={usernameStyle}>
-          {profileData.display_name?.trim() || profileData.username || 'Профиль'}
-        </span>
-        <UserInlineBadges
-          userId={userId}
-          emojiId={profileData.nickname_emoji_id}
-          className="contents"
-        />
+    <span
+      className={`inline-flex items-center gap-1 cursor-pointer ${className}`}
+      onClick={() => {
+        const to = profileUrl({ id: userId, public_id: profileData.public_id });
+        // A span, not a link — no hover intent to warm from.
+        warmRouteIntent(to);
+        navigate(to);
+      }}
+      style={{ userSelect: 'none' }}
+    >
+      <UserLevelBadge userId={userId} nicknameStyle={usernameStyle} />
+      <span className={`${usernameClassName} inline-block hover:text-foreground`} style={usernameStyle}>
+        {profileData.display_name?.trim() || profileData.username || 'Профиль'}
       </span>
-    </ProfileHoverCard>
+      <UserInlineBadges
+        userId={userId}
+        emojiId={profileData.nickname_emoji_id}
+        className="contents"
+      />
+    </span>
   );
 });
 

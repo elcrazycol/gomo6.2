@@ -182,7 +182,7 @@ export const ReplySnippet = ({ notification, fallbackMessage }: ReplySnippetProp
   }
 
   return (
-    <div className="pointer-events-none mt-2 rounded-xl border border-border/60 bg-muted/20 px-2.5 py-1.5">
+    <div className="pointer-events-none mt-2">
       {comments.map((comment, index) => (
         <div
           key={`${comment.id}-${index}`}

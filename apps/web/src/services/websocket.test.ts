@@ -225,6 +225,61 @@ describe("WebSocketService", () => {
       expect(wsService.rooms).toEqual([]);
       expect(MockWebSocket.instances[0]!.onclose).toBeNull();
     });
+
+    it("reconnects immediately after an explicit disconnect", () => {
+      apiClient.setToken("test-token");
+      wsService.connect();
+      MockWebSocket.instances[0]!.simulateOpen();
+
+      wsService.disconnect();
+      wsService.connect();
+
+      expect(MockWebSocket.instances).toHaveLength(2);
+    });
+
+    it("replays a debounced connect instead of dropping it", () => {
+      apiClient.setToken("test-token");
+      wsService.connect();
+      const ws = MockWebSocket.instances[0]!;
+      ws.simulateOpen();
+
+      ws.simulateClose(1006);
+      // Quick follow-up while the min-interval window is still hot.
+      wsService.connect();
+      vi.advanceTimersByTime(1000);
+
+      expect(MockWebSocket.instances.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it("aborts a hung handshake and retries", () => {
+      apiClient.setToken("test-token");
+      wsService.connect();
+      expect(MockWebSocket.instances).toHaveLength(1);
+
+      // The socket never opens or closes.
+      vi.advanceTimersByTime(10000);
+      vi.advanceTimersByTime(1000);
+
+      expect(MockWebSocket.instances.length).toBeGreaterThanOrEqual(2);
+    });
+
+    it("notifies connection-state subscribers and exposes explicit states", () => {
+      apiClient.setToken("test-token");
+      const listener = vi.fn();
+      const unsubscribe = wsService.subscribeConnectionState(listener);
+
+      expect(["idle", "closed"]).toContain(wsService.connectionState);
+      wsService.connect();
+      expect(wsService.connectionState).toBe("connecting");
+      MockWebSocket.instances[0]!.simulateOpen();
+      expect(wsService.connectionState).toBe("authenticating");
+      MockWebSocket.instances[0]!.simulateMessage({ type: "connected", data: {}, timestamp: Date.now() });
+      expect(wsService.connectionState).toBe("connected");
+      wsService.disconnect();
+      expect(wsService.connectionState).toBe("closed");
+      expect(listener.mock.calls.length).toBeGreaterThanOrEqual(4);
+      unsubscribe();
+    });
   });
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -645,6 +700,7 @@ describe("WebSocketService", () => {
       wsService.connect();
       const ws = MockWebSocket.instances[0]!;
       ws.simulateOpen();
+      ws.simulateMessage({ type: "connected", data: {}, timestamp: Date.now() });
 
       const countBefore = ws.sentMessages.length;
       vi.advanceTimersByTime(30000);
@@ -652,6 +708,34 @@ describe("WebSocketService", () => {
       const messages = ws.sentMessages.slice(countBefore).map((m) => JSON.parse(m));
       const pingMsg = messages.find((m: { type: string }) => m.type === "ping");
       expect(pingMsg).toBeDefined();
+    });
+
+    it("pong acknowledges the heartbeat and keeps the socket alive", () => {
+      apiClient.setToken("test-token");
+      wsService.connect();
+      const ws = MockWebSocket.instances[0]!;
+      ws.simulateOpen();
+      ws.simulateMessage({ type: "connected", data: {}, timestamp: Date.now() });
+
+      vi.advanceTimersByTime(30000);
+      ws.simulateMessage({ type: "pong", data: {}, timestamp: Date.now() });
+      vi.advanceTimersByTime(9000);
+      expect(ws.readyState).toBe(MockWebSocket.OPEN);
+      expect(MockWebSocket.instances).toHaveLength(1);
+    });
+
+    it("a missing pong closes a half-open socket and reconnects", () => {
+      apiClient.setToken("test-token");
+      wsService.connect();
+      const ws = MockWebSocket.instances[0]!;
+      ws.simulateOpen();
+      ws.simulateMessage({ type: "connected", data: {}, timestamp: Date.now() });
+
+      vi.advanceTimersByTime(30000); // ping sent, ack watchdog armed
+      vi.advanceTimersByTime(10000); // no pong -> forced close
+      expect(ws.readyState).toBe(MockWebSocket.CLOSED);
+      vi.advanceTimersByTime(1100); // backoff schedules a fresh dial
+      expect(MockWebSocket.instances.length).toBeGreaterThanOrEqual(2);
     });
 
     it("ping not sent when disconnected", () => {

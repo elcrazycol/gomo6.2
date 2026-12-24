@@ -1,11 +1,9 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, Folder, Lock, MessageCircle, NotebookPen, Pin, Gift, FileUp } from "lucide-react";
+import { Folder, Lock, MessageCircle, NotebookPen, Gift, FileUp } from "lucide-react";
 import { toast } from "sonner";
 import { PentagramLoader } from "@/components/PentagramLoader";
-import { UserBadge } from "@/components/UserBadge";
-import { isAnimatedAvatarUrl, UserAvatar } from "@/components/UserAvatar";
+import { isAnimatedAvatarUrl } from "@/components/UserAvatar";
 import { giftImageUrl, storageUrl } from "@/utils/storage";
 import { toViewportRect } from "@/utils/domRect";
 import {
@@ -18,9 +16,10 @@ import {
   useMessengerStore,
 } from "@/stores/messengerStore";
 import { useLanguageStore } from "@/stores/languageStore";
-import { formatPresence, formatTime, getGroupInitials, getInitials, getUserColorClass } from "./utils";
+import { formatTime, getUserColorClass } from "./utils";
 import { MessageBubble } from "./MessageBubble";
 import { MessageComposer } from "./MessageComposer";
+import { UserBadge } from "@/components/UserBadge";
 import { UserInfoPanel } from "./UserInfoPanel";
 import { parseGiftContent, GiftDetailDialog } from "./MessageContent";
 import { isVoiceUnheard } from "./voice";
@@ -28,12 +27,13 @@ import { MessageList, type MessageListHandle, type MessageRenderExtras } from ".
 import { NotesSettingsDialog } from "./NotesSettingsDialog";
 import { NotesOrganizeDialog } from "./NotesOrganizeDialog";
 import { NotesPinnedBanner } from "./NotesPinnedBanner";
+import { ChatTopbar } from "./ChatTopbar";
+import { PinnedMessagesBar } from "./PinnedMessagesBar";
+import { ChatSearchHeader, ChatSearchResults, useChatSearch } from "./ChatSearch";
 import { messengerApi } from "@/services/messengerApi";
 import { useMessengerConnection } from "@/hooks/useMessengerConnection";
 import { hasNotesKey } from "@/utils/notesCrypto";
-import { attachmentMetaOf, uploadStagedAttachment } from "./attachmentUpload";
-import { cacheAttachmentUrl } from "./attachmentBlobCache";
-import { MediaSendPreview } from "./MediaSendPreview";
+import { uploadStagedAttachment } from "./attachmentUpload";
 import { releaseStaged, stageFile, stageFiles, validatePickedFiles, type StagedAttachment } from "./mediaStaging";
 import { MAX_ALBUM_ATTACHMENTS } from "./attachmentAlbum";
 import {
@@ -41,49 +41,18 @@ import {
   rememberStagedBatch,
   takeStagedBatch,
 } from "./stagedSendRegistry";
-import { PhotoEditor } from "@/components/PhotoEditor";
 import { openVideoEditor } from "@/stores/videoEditorStore";
 import { useFileDrop } from "@/hooks/useFileDrop";
 import type { GomoRichEditorHandle } from "@/components/GomoRichEditor";
-import { isMessengerTextEmpty, messengerPlainPreview, messengerTextToCopy, messengerTextToPlain } from "./messengerRichTextUtils";
-import type { Attachment, MessageView } from "./types";
+import { isMessengerTextEmpty, messengerTextToCopy, messengerTextToPlain } from "./messengerRichTextUtils";
+import type { Attachment, BotCommand, BotReplyMarkup, InlineQueryResult, MessageView } from "./types";
 import { indexById } from "./core/messageModel";
 import { flushDrafts, readDraft, writeDraft } from "./core/drafts";
 import { dataUrlExtension, dataUrlToBlob } from "@/utils/dataUrl";
-
-/**
- * The optimistic attachment of a staged file: a `local:` placeholder URL (never
- * fetched), the local object URL the tile paints, and the ring's starting
- * progress. Images carry their measured dimensions so the bubble reserves the
- * right box before the server's variants exist.
- */
-function optimisticAttachment(item: StagedAttachment): Attachment {
-  return {
-    url: `local:${item.id}`,
-    type: item.type,
-    name: item.file.name,
-    size: item.file.size,
-    mime: item.file.type || "application/octet-stream",
-    ...(item.previewUrl ? { localPreviewUrl: item.previewUrl } : {}),
-    uploadProgress: 0,
-    ...(item.type === "image" && item.width && item.height
-      ? { meta: JSON.stringify({ width: item.width, height: item.height }) }
-      : {}),
-  };
-}
-
-/**
- * Hands the local object URL to the attachment blob cache under the server's
- * preview key, so the moment the optimistic bubble is replaced by the server
- * row the picture is already there — no second fetch, no flash.
- */
-function seedStagedPreviewCache(attachment: Attachment, item: StagedAttachment): void {
-  if (attachment.type !== "image" || !item.previewUrl) return;
-  const meta = attachmentMetaOf(attachment);
-  const previewKey = typeof meta.preview_key === "string" ? meta.preview_key : null;
-  if (!previewKey) return;
-  cacheAttachmentUrl(previewKey, item.previewUrl, item.file.size);
-}
+import { optimisticAttachment, seedStagedPreviewCache } from "./chatViewStaging";
+import { ChatMediaPreviewLayer } from "./ChatMediaPreviewLayer";
+import { BotReplyKeyboard, BotReplyKeyboardRestore } from "./BotReplyKeyboard";
+import { replyMarkupOf } from "./core/botMarkup";
 
 interface Props {
   onBack: () => void;
@@ -123,7 +92,6 @@ export const ChatView = memo(function ChatView({
   const setConversationBlockedByMe = useMessengerStore((s) => s.setConversationBlockedByMe);
   const loadConversations = useMessengerStore((s) => s.loadConversations);
 
-  const [pinnedText, setPinnedText] = useState<string | null>(null);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editingContent, setEditingContent] = useState<string>("");
   // Erasures are journaled outside React state; this tick re-runs the banner
@@ -165,6 +133,10 @@ export const ChatView = memo(function ChatView({
     applyDraft(next, editingMessageId === null);
   }, [applyDraft, editingMessageId]);
   const [showUserInfo, setShowUserInfo] = useState(false);
+  const [botCommands, setBotCommands] = useState<BotCommand[]>([]);
+  // Reply keyboard can be collapsed by the reader; a different keyboard (or
+  // another chat) shows up again.
+  const [collapsedReplyKeyboardKey, setCollapsedReplyKeyboardKey] = useState<string | null>(null);
   const [showNotesInfo, setShowNotesInfo] = useState(false);
   const [giftDetailId, setGiftDetailId] = useState<string | null>(null);
   const [giftDetailRecipientId, setGiftDetailRecipientId] = useState<string | null>(null);
@@ -203,6 +175,23 @@ export const ChatView = memo(function ChatView({
   }, []);
   // Message-list handle: send-time follow and the pinned-message jump.
   const messageListRef = useRef<MessageListHandle>(null);
+  // In-chat search: opened by a long press on the header capsule.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const handleSearchJump = useCallback((messageId: string) => {
+    setSearchOpen(false);
+    // Close the results overlay first, then centre/flash the message in the
+    // already-mounted list (it pages older history on demand).
+    requestAnimationFrame(() => messageListRef.current?.scrollToMessage(messageId));
+  }, []);
+  const search = useChatSearch({ conversation, messages, onJump: handleSearchJump });
+  const openSearch = useCallback(() => {
+    search.reset();
+    setSearchOpen(true);
+  }, [search.reset]);
+  const closeSearch = useCallback(() => {
+    setSearchOpen(false);
+    search.reset();
+  }, [search.reset]);
   // Notes self-chat organization
   const [notesFolderFilter, setNotesFolderFilter] = useState<string | null>(null);
   const [organizeMessage, setOrganizeMessage] = useState<MessageView | null>(null);
@@ -210,6 +199,24 @@ export const ChatView = memo(function ChatView({
   const latestMessageId = messages[messages.length - 1]?.id;
   const latestMessageSentAt = messages[messages.length - 1]?.sent_at;
   const isNotesChat = Boolean(conversation?.is_notes);
+  const storedPinnedMessages = useMessengerStore((s) => s.pinnedMessages ?? []);
+  const pinnedMessages = useMemo(() => {
+    if (isNotesChat) return [] as MessageView[];
+    const pinnedById = new Map<string, MessageView>();
+    for (const pin of storedPinnedMessages) {
+      if (pin.is_deleted || pin.deleting || isMessageDeleted(pin.id)) continue;
+      pinnedById.set(pin.id, pin);
+    }
+    // Legacy / offline fallback: a single pin from the conversation row whose
+    // message is already in the loaded window.
+    const legacyId = conversation?.pinned_message_id;
+    if (legacyId && !pinnedById.has(legacyId) && !isMessageDeleted(legacyId)) {
+      const legacy = messageById.get(legacyId);
+      if (legacy && !legacy.is_deleted && !legacy.deleting) pinnedById.set(legacyId, legacy);
+    }
+    return [...pinnedById.values()];
+  }, [isNotesChat, storedPinnedMessages, conversation?.pinned_message_id, messageById, deletedMessagesVersion]);
+  const pinnedIdSet = useMemo(() => new Set(pinnedMessages.map((pin) => pin.id)), [pinnedMessages]);
 
   const openConversationProfile = useCallback((element: HTMLElement) => {
     if (!conversation?.other_user_id || conversation.is_group || conversation.is_notes) return;
@@ -258,6 +265,29 @@ export const ChatView = memo(function ChatView({
   // Notes are a normal chronological list — pinned notes included, exactly like
   // Telegram keeps a pinned message in its place in the history. The compact
   // banner above the list is only a shortcut. The folder chip filters the list.
+  const replyKeyboardMarkup = useMemo<BotReplyMarkup | null>(() => {
+    if (!conversation || conversation.is_notes || conversation.is_group) return null;
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const msg = messages[i];
+      if (msg.sender_user_id === me?.id) continue;
+      const markup = replyMarkupOf(msg);
+      if (!markup) continue;
+      if (markup.remove_keyboard) return null;
+      if (markup.reply_keyboard && markup.reply_keyboard.length > 0) return markup;
+    }
+    return null;
+  }, [conversation?.id, conversation?.is_notes, conversation?.is_group, messages, me?.id]);
+
+  const replyKeyboardKey = useMemo(() => {
+    if (!replyKeyboardMarkup?.reply_keyboard) return null;
+    return replyKeyboardMarkup.reply_keyboard
+      .map((row) => row.map((button) => button.text).join("|"))
+      .join("/");
+  }, [replyKeyboardMarkup]);
+  const replyKeyboardVisible = Boolean(
+    replyKeyboardMarkup && replyKeyboardKey && collapsedReplyKeyboardKey !== replyKeyboardKey,
+  );
+
   const visibleMessages = useMemo(() => {
     if (!isNotesChat) return messages;
     if (notesFolderFilter === null) return messages;
@@ -270,6 +300,26 @@ export const ChatView = memo(function ChatView({
     setNotesFolderFilter(null);
     setOrganizeMessage(null);
   }, [conversation?.id]);
+
+  // Bot command menu for the composer (1:1 chat with a *_bot peer).
+  useEffect(() => {
+    setBotCommands([]);
+    const conv = conversation;
+    if (!conv || conv.is_group || conv.is_notes) return;
+    if (!conv.other_username?.endsWith("bot")) return;
+    if (typeof messengerApi.getConversationBot !== "function") return;
+    let cancelled = false;
+    void messengerApi.getConversationBot(conv.id)
+      .then((info) => {
+        if (!cancelled && info?.is_bot) setBotCommands(info.commands ?? []);
+      })
+      .catch(() => {
+        // Bot metadata is an enhancement; the composer works without it.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [conversation?.id, conversation?.other_username, conversation?.is_group, conversation?.is_notes]);
 
   // The unread boundary is captured when the conversation is opened: while the
   // reader reads, their own read line advances and would take the marker away
@@ -315,6 +365,8 @@ export const ChatView = memo(function ChatView({
     setPreviewOpen(false);
     setPreviewCaption("");
     setPreviewCaptionDirty(false);
+    setSearchOpen(false);
+    setCollapsedReplyKeyboardKey(null);
   }, [activeConversationId]);
 
   // A message that disappears (deleted here or on another device) must not stay
@@ -344,22 +396,6 @@ export const ChatView = memo(function ChatView({
       queueMarkDelivered(conversation.id, lastOther.id, lastOther.sent_at);
     }
   }, [messages.length, latestMessageId, latestMessageSentAt, conversation?.id]);
-
-  // Pinned message fetch
-  useEffect(() => {
-    const pid = conversation?.pinned_message_id;
-    if (!pid) { setPinnedText(null); return; }
-    // A deleted pin has no text to show: hide the bar instead of a placeholder
-    // (the server clears pinned_message_id on its side; this covers the frame
-    // before the refreshed conversation lands).
-    if (isMessageDeleted(pid)) { setPinnedText(null); return; }
-    const found = messageById.get(pid);
-    if (found) {
-      setPinnedText(messengerPlainPreview(found.content));
-    } else {
-      setPinnedText("[Нажмите чтобы открыть]");
-    }
-  }, [conversation?.pinned_message_id, messageById, deletedMessagesVersion]);
 
   // Jump to the pinned message. The list pages older history on demand, so a
   // pin outside the loaded window still resolves.
@@ -396,22 +432,25 @@ export const ChatView = memo(function ChatView({
     }
   }, [unblocking, conversation, setConversationBlockedByMe, loadConversations]);
 
-  const handleJumpToPinned = useCallback(() => {
-    const pid = conversation?.pinned_message_id;
-    if (pid) messageListRef.current?.scrollToMessage(pid);
-  }, [conversation?.pinned_message_id]);
+  const handleJumpToPinned = useCallback((messageId: string) => {
+    if (messageId) messageListRef.current?.scrollToMessage(messageId);
+  }, []);
 
   // Escape key to go back to conversation list. Suppressed while the photo
   // editor is up: that screen owns Escape (it steps back a screen, then leaves).
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !editingMessageId && !editingPhoto) {
+        if (searchOpen) {
+          closeSearch();
+          return;
+        }
         onBack();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onBack, editingMessageId, editingPhoto]);
+  }, [onBack, editingMessageId, editingPhoto, searchOpen, closeSearch]);
 
   // ── Staged media: paperclip / paste / drop → preview → send ──────────────
   // Picking files no longer uploads anything. They are staged locally (object
@@ -691,6 +730,51 @@ export const ChatView = memo(function ChatView({
     if (sentId) setReplyToMessage(null);
   }, [sendMessage, replyToMessage]);
 
+  const sendTextImmediate = useCallback((text: string) => {
+    if (!conversation || !text) return;
+    if (sendLockRef.current) return;
+    sendLockRef.current = true;
+    window.setTimeout(() => { sendLockRef.current = false; }, 250);
+    const replyTo = replyToMessage?.id ?? undefined;
+    setDraft("");
+    setReplyToMessage(null);
+    requestAnimationFrame(() => messageListRef.current?.scrollToBottom());
+    const clientId = `c${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    void Promise.resolve(sendMessage(text, clientId, replyTo)).catch(() => "");
+  }, [conversation, replyToMessage, setDraft, sendMessage]);
+
+  const handleSendCommand = useCallback((command: string) => {
+    sendTextImmediate(`/${command.replace(/^\/+/, "")}`);
+  }, [sendTextImmediate]);
+
+  const handleBotCallback = useCallback((messageId: string, data: string) => {
+    if (!conversation) return;
+    void messengerApi.sendBotCallback(conversation.id, messageId, data).catch(() => {
+      toast.error("Не удалось отправить ответ боту");
+    });
+  }, [conversation]);
+
+  const handleBotSwitchInline = useCallback((botUsername: string, query: string) => {
+    const username = botUsername.replace(/^@/, "").trim();
+    if (!username) return;
+    applyDraft(query ? `@${username} ${query}` : `@${username} `);
+    requestAnimationFrame(() => composerRef.current?.focus());
+  }, [applyDraft, composerRef]);
+
+  const handleInlineQuery = useCallback(async (username: string, query: string, offset = "") => {
+    return messengerApi.inlineQuery(username, query, offset);
+  }, []);
+
+  const handleInlineResult = useCallback(async (inlineQueryId: string, result: InlineQueryResult) => {
+    if (!conversation) return;
+    try {
+      const message = await messengerApi.sendInlineResult(conversation.id, inlineQueryId, result.id);
+      if (message) useMessengerStore.getState().addMessage(message);
+    } catch {
+      toast.error("Не удалось отправить результат");
+    }
+  }, [conversation]);
+
   const handleSend = useCallback(() => {
     if (isMessengerTextEmpty(draft)) return;
     if (sendLockRef.current) return;
@@ -829,6 +913,10 @@ export const ChatView = memo(function ChatView({
         );
       }
 
+      const isInlineBotMessage = !conversation.is_group
+        && !conversation.is_notes
+        && msg.sender_user_id !== me.id
+        && msg.sender_user_id !== conversation.other_user_id;
       return (
         <div data-message-id={msg.id}>
           {dateLabel && <div className="date-separator"><span>{dateLabel}</span></div>}
@@ -837,11 +925,16 @@ export const ChatView = memo(function ChatView({
               {msg.sender_username}
             </div>
           )}
+          {isInlineBotMessage && (
+            <div className="msg-sender-name msg-inline-bot-sender">
+              <UserBadge userId={msg.sender_user_id} username={msg.sender_username || "bot"} disableLink />
+            </div>
+          )}
           <MessageBubble
             message={msg}
             isMine={msg.sender_user_id === me.id}
             isConsecutive={isGrouped}
-            isPinned={conversation.pinned_message_id === msg.id}
+            isPinned={pinnedIdSet.has(msg.id)}
             isGroup={conversation.is_group}
             notesControls={Boolean(conversation.is_notes)}
             onNotesOrganize={conversation.is_notes ? (m) => setOrganizeMessage(m) : undefined}
@@ -861,6 +954,8 @@ export const ChatView = memo(function ChatView({
             onReply={handleReply}
             onCopy={handleCopy}
             onJumpToMessage={handleJumpToMessage}
+            onBotCallback={handleBotCallback}
+            onBotSwitchInline={handleBotSwitchInline}
             quotedMessage={quoted}
             peerReadAt={peerReceipt?.read_at ?? null}
           />
@@ -871,6 +966,7 @@ export const ChatView = memo(function ChatView({
       conversation,
       me,
       language,
+      pinnedIdSet,
       handleStartEdit,
       deleteMessage,
       togglePin,
@@ -879,6 +975,8 @@ export const ChatView = memo(function ChatView({
       handleReply,
       handleCopy,
       handleJumpToMessage,
+      handleBotCallback,
+      handleBotSwitchInline,
       toggleReaction,
       markVoiceListened,
     ],
@@ -887,14 +985,18 @@ export const ChatView = memo(function ChatView({
   // Identity of the ambient render inputs: pinned id, group/notes flags, the
   // reader's own id. Message rows compare it to know whether they must
   // re-render even though their own message object did not change.
+  const pinnedVersion = useMemo(
+    () => pinnedMessages.map((pin) => pin.id).join(","),
+    [pinnedMessages],
+  );
   const renderVersion = useMemo(
     () => ({
-      pinned: conversation?.pinned_message_id ?? null,
+      pinned: pinnedVersion,
       group: conversation?.is_group ?? false,
       notes: conversation?.is_notes ?? false,
       me: me?.id ?? null,
     }),
-    [conversation?.pinned_message_id, conversation?.is_group, conversation?.is_notes, me?.id],
+    [pinnedVersion, conversation?.is_group, conversation?.is_notes, me?.id],
   );
 
   if (!conversation || !me) {
@@ -911,104 +1013,27 @@ export const ChatView = memo(function ChatView({
     <div className="chat-view-dnd-root" {...dragHandlers}>
       {/* Header group: topbar + pinned banner — one grid row */}
       <div className="chat-header-group">
-        <div
-          className="chat-topbar"
-          onClick={() => {
-            if (conversation.is_notes) setShowNotesInfo(true);
-            else setShowUserInfo(true);
-          }}
-        >
-          <div className="chat-topbar-main">
-            <button type="button" className="mobile-only messenger-back-button" onClick={(e) => { e.stopPropagation(); onBack(); }} aria-label="Назад">
-              <ArrowLeft size={16} />
-            </button>
-            {/* Avatar + name + status live in one capsule; the back button is
-                its own circle beside it (the composer's pill language, moved
-                to the header). */}
-            <div className="chat-topbar-pill">
-              {conversation.other_user_id && !conversation.is_group && !conversation.is_notes ? (
-                <button
-                  type="button"
-                  className="chat-topbar-profile-trigger"
-                  aria-label="Открыть профиль"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    openConversationProfile(event.currentTarget);
-                  }}
-                >
-                  <div className="avatar small">
-                    {conversation.other_avatar_url ? (
-                      <UserAvatar
-                        src={conversation.other_avatar_url}
-                        userId={conversation.other_user_id}
-                        alt={conversation.other_username || ""}
-                        className="w-full h-full"
-                      />
-                    ) : (
-                      <span>{getInitials(conversation.other_username || "")}</span>
-                    )}
-                  </div>
-                </button>
-              ) : (
-                <div className="avatar small">
-                  {conversation.is_notes ? (
-                    <div className="avatar notes-avatar">
-                      <span className="notes-avatar-icon"><NotebookPen size={18} /></span>
-                    </div>
-                  ) : (
-                    <span>{getGroupInitials(conversation.group_name)}</span>
-                  )}
-                </div>
-              )}
-              <div className="chat-topbar-info">
-                <div className="chat-topbar-username flex items-center gap-1">
-                  {conversation.is_notes ? (
-                    <span className="font-bold text-sm">Заметки</span>
-                  ) : conversation.is_group ? (
-                    <span className="font-bold text-sm">{conversation.group_name || "Группа"}</span>
-                  ) : (
-                    <UserBadge userId={conversation.other_user_id || ""} username={conversation.other_username || ""} displayName={conversation.other_display_name} emojiId={conversation.other_nickname_emoji_id} disableLink />
-                  )}
-                </div>
-                <p className="presence-copy">
-                  {connection !== "connected" && !conversation.is_notes ? (
-                    <span className={`presence-connection is-${connection}`}>
-                      <span className="presence-connection-dot" aria-hidden="true" />
-                      {connection === "offline" ? "Нет сети" : "Соединение…"}
-                    </span>
-                  ) : conversation.is_notes
-                    ? "Шифрование на устройстве"
-                    : conversation.encryption_mode === "e2e"
-                      ? "🔒 Сквозное шифрование"
-                      : typingUsername
-                      ? <em>{conversation.is_group ? "печатают..." : "печатает..."}</em>
-                      : conversation.is_group
-                        ? `${conversation.member_count} участник${conversation.member_count === 1 ? "" : conversation.member_count < 5 ? "а" : "ов"}`
-                        : formatPresence(
-                            conversation.other_is_online,
-                            conversation.other_last_seen_at,
-                            conversation.presence_hidden,
-                          )
-                  }
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
+        {searchOpen ? (
+          <ChatSearchHeader search={search} onClose={closeSearch} />
+        ) : (
+          <ChatTopbar
+            conversation={conversation}
+            connection={connection}
+            typingUsername={typingUsername}
+            onBack={onBack}
+            onOpenInfo={() => {
+              if (conversation.is_notes) setShowNotesInfo(true);
+              else setShowUserInfo(true);
+            }}
+            onOpenProfile={openConversationProfile}
+            onOpenSearch={openSearch}
+          />
+        )}
 
-        {/* Pinned message banner — below topbar, above messages */}
-        {conversation.pinned_message_id && pinnedText && (
-          <button
-            type="button"
-            className="pinned-message-banner"
-            onClick={handleJumpToPinned}
-            title="Перейти к закреплённому сообщению"
-          >
-            <div className="pinned-message-icon"><Pin size={12} /></div>
-            <div className="pinned-message-content">
-              <p className="pinned-message-text">{pinnedText}</p>
-            </div>
-          </button>
+        {/* Pinned messages bar — below topbar, above messages. Notes keep their
+            own device-local pinned index/banner. */}
+        {!isNotesChat && pinnedMessages.length > 0 && (
+          <PinnedMessagesBar pins={pinnedMessages} onJump={handleJumpToPinned} />
         )}
 
         {/* Pinned notes: ONE compact row (Telegram's pinned bar), never a
@@ -1020,6 +1045,9 @@ export const ChatView = memo(function ChatView({
 
       {/* Messages */}
       <div className="chat-messages-area">
+        {searchOpen && (
+          <ChatSearchResults search={search} conversation={conversation} meId={me.id} />
+        )}
         {conversation.is_notes && !hasNotesKey() && (messages.length > 0 || Boolean(conversation.last_message_at)) && (
           <div className="notes-key-banner">
             <Lock size={13} />
@@ -1133,57 +1161,58 @@ export const ChatView = memo(function ChatView({
         replySenderLabel={replyToMessage ? (replyToMessage.sender_user_id === me?.id ? "Вы" : "Собеседник") : undefined}
         onCancelReply={handleCancelReply}
         onAttachFiles={handleAttachFiles}
+        botCommands={botCommands}
+        onSendCommand={handleSendCommand}
+        onInlineQuery={!conversation.is_group && !conversation.is_notes ? handleInlineQuery : undefined}
+        onInlineResult={!conversation.is_group && !conversation.is_notes ? handleInlineResult : undefined}
         placeholder={conversation.is_notes ? "Запиши мысль..." : undefined}
       />
+      )}
+
+      {replyKeyboardMarkup && replyKeyboardVisible && (
+        <BotReplyKeyboard
+          markup={replyKeyboardMarkup}
+          onPress={sendTextImmediate}
+          onCollapse={() => setCollapsedReplyKeyboardKey(replyKeyboardKey)}
+        />
+      )}
+      {replyKeyboardMarkup && !replyKeyboardVisible && (
+        <BotReplyKeyboardRestore onShow={() => setCollapsedReplyKeyboardKey(null)} />
       )}
 
       {/* Staged media: the picked batch owns the screen until «Отправить».
           Unmounted while the photo editor is open — that screen is full-screen
           and owns Escape, so the preview must not also react to it. */}
-      {previewOpen && !editingPhoto && (
-        <MediaSendPreview
-          items={stagedItems}
-          caption={previewCaptionDirty ? previewCaption : messengerTextToPlain(draft)}
-          onCaptionChange={handlePreviewCaption}
-          onRemove={handleRemoveStaged}
-          onReorder={handleReorderStaged}
-          onEdit={handleEditStaged}
-          onAddMore={(files) => void handleAttachFiles(files)}
-          onSend={handleSendStaged}
-          onClose={handleClosePreview}
-          canSend={stagedItems.length > 0}
-        />
-      )}
-
-      {/* Photo editor opened from a preview tile. Portaled to the body: inside
-          the chat panel it would be trapped under the preview's own stacking
-          context. The hub screen is the first thing the reader sees — tools
-          open from there. */}
-      {editingPhoto?.previewUrl && createPortal(
-        <div className="msp-editor-layer">
-          <PhotoEditor
-            src={editingPhoto.previewUrl}
-            title={photoEditorTitle}
-            caption={previewCaptionDirty ? previewCaption : messengerTextToPlain(draft)}
-            onCaptionChange={handlePreviewCaption}
-            onApply={(dataUrl) => {
-              const item = editingPhoto;
-              setEditingPhoto(null);
-              void applyPhotoEdit(item, dataUrl);
-            }}
-            onCancel={() => setEditingPhoto(null)}
-            onSend={(dataUrl) => {
-              const item = editingPhoto;
-              setEditingPhoto(null);
-              void (async () => {
-                const next = dataUrl ? await applyPhotoEdit(item, dataUrl) : stagedItems;
-                handleSendStaged(next);
-              })();
-            }}
-          />
-        </div>,
-        document.body,
-      )}
+      <ChatMediaPreviewLayer
+        previewOpen={previewOpen}
+        editingPhoto={editingPhoto}
+        stagedItems={stagedItems}
+        previewCaption={previewCaption}
+        previewCaptionDirty={previewCaptionDirty}
+        draftPlain={messengerTextToPlain(draft)}
+        photoEditorTitle={photoEditorTitle}
+        onCaptionChange={handlePreviewCaption}
+        onRemove={handleRemoveStaged}
+        onReorder={handleReorderStaged}
+        onEdit={handleEditStaged}
+        onAddMore={(files) => void handleAttachFiles(files)}
+        onSend={handleSendStaged}
+        onClose={handleClosePreview}
+        onEditorApply={(dataUrl) => {
+          const item = editingPhoto;
+          setEditingPhoto(null);
+          if (item) void applyPhotoEdit(item, dataUrl);
+        }}
+        onEditorCancel={() => setEditingPhoto(null)}
+        onEditorSend={(dataUrl) => {
+          const item = editingPhoto;
+          setEditingPhoto(null);
+          void (async () => {
+            const next = dataUrl && item ? await applyPhotoEdit(item, dataUrl) : stagedItems;
+            handleSendStaged(next);
+          })();
+        }}
+      />
 
       {/* Notes security dialog (self-chat) */}
       <NotesSettingsDialog open={showNotesInfo} onOpenChange={setShowNotesInfo} conversationId={conversation.id} />

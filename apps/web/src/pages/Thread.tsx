@@ -35,7 +35,6 @@ import { getCurrentUserMeta } from "@/utils/currentUserMeta";
 import { recordContentView } from "@/utils/viewHistory";
 import { registerThreadView } from "@/hooks/usePostViewTracking";
 import { submitNotInterested } from "@/services/feedFeedback";
-import { GomoRichEditor } from "@/components/GomoRichEditor";
 import type { Thread as ThreadModel } from "@/types/forum";
 import { WallAttachments } from "@/components/WallAttachments";
 import { MediaAttachmentsProvider } from "@/components/editor/media/mediaViewContext";
@@ -45,6 +44,7 @@ import { isFeatureEnabled } from "@/lib/featureFlags";
 import { ActionButton } from "@/components/WallActionButton";
 import { ShareSheet } from "@/components/share/ShareSheet";
 import { ThreadCommentTree } from "@/components/thread/ThreadCommentTree";
+import { EditThreadComposer, type EditThreadPayload } from "@/components/EditThreadComposer";
 import type { AttachmentMeta } from "@/types/forum";
 import { entityParam } from "@/utils/entityUrl";
 import {
@@ -126,10 +126,8 @@ const Thread = () => {
   const [pollData, setPollData] = useState<PollData | null>(null);
   const [postCount, setPostCount] = useState(0);
 
-  // Thread-level editing.
+  // Thread-level editing (full-screen RichComposer, same as the create page).
   const [editingThread, setEditingThread] = useState(false);
-  const [editContent, setEditContent] = useState("");
-  const [editContentJson, setEditContentJson] = useState<unknown>(null);
 
   // Attachment gallery for the thread card.
   const [galleryItems, setGalleryItems] = useState<LightboxItem[] | null>(null);
@@ -304,24 +302,37 @@ const Thread = () => {
     };
   };
 
-  const handleEditThread = async () => {
-    if (!editContent.trim() || !resolvedThreadId) return;
+  const handleEditThread = async ({ title, json, text, attachments, tags }: EditThreadPayload): Promise<boolean> => {
+    if (!resolvedThreadId) return false;
     try {
       const headers = await authHeaders();
-      const res = await fetch(`/api/v1/threads?id=eq.${resolvedThreadId}`, {
+      const imageAttachments = attachments.filter((att) => att.type === "image");
+      const res = await fetch(`/api/v1/threads/${encodeURIComponent(resolvedThreadId)}`, {
         method: "PUT",
         headers,
-        body: JSON.stringify({ content: editContent.trim(), content_json: editContentJson }),
+        body: JSON.stringify({
+          title,
+          content: text,
+          content_json: json,
+          image_urls: imageAttachments.map((att) => att.url),
+          attachments: attachments.length ? attachments : null,
+          tags,
+        }),
       });
-      if (!res.ok) throw new Error("Не удалось сохранить изменения");
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        toast.error(errData.error || t("thread.postEditError"));
+        return false;
+      }
       toast.success(t("thread.postEdited"));
-      setEditingThread(false);
-      setEditContent("");
-      setEditContentJson(null);
-      queryClient.invalidateQueries({ queryKey: ["thread", threadId] });
       invalidateByPrefix("/api/v1/threads");
+      invalidateByPrefix("/api/v1/feed");
+      invalidateByPrefix("/api/v1/boards");
+      queryClient.invalidateQueries({ queryKey: ["thread", threadId] });
+      return true;
     } catch {
       toast.error(t("thread.postEditError"));
+      return false;
     }
   };
 
@@ -455,11 +466,7 @@ const Thread = () => {
                   {isOwner && (
                     <>
                       <DropdownMenuItem
-                        onClick={() => {
-                          setEditingThread(true);
-                          setEditContent(tx.content);
-                          setEditContentJson(tx.content_json ?? null);
-                        }}
+                        onClick={() => setEditingThread(true)}
                         className="cursor-pointer px-3 py-2 hover:bg-primary/15 hover:text-primary focus:bg-primary/15 focus:text-primary"
                         title="Изменить запись"
                       >
@@ -537,79 +544,49 @@ const Thread = () => {
               </div>
             )}
 
-            {/* Content / edit */}
-            {editingThread ? (
-              <div className="space-y-2">
-                <GomoRichEditor
-                  contentJson={editContentJson}
-                  legacyContent={editContent}
-                  onChange={({ json, text }) => {
-                    setEditContentJson(json);
-                    setEditContent(text);
-                  }}
-                  onSubmit={handleEditThread}
-                  placeholder={t("thread.messagePlaceholder")}
-                  minHeightClassName="min-h-[120px]"
+            {/* Content */}
+            <MediaAttachmentsProvider
+              value={{
+                attachments,
+                inlineMedia,
+                galleryKey: `thread-${thread.id}`,
+                hiddenMediaIds,
+                onImageClick: (items, idx) => {
+                  setGalleryItems(items);
+                  setGalleryIndex(idx);
+                },
+                autoPlayVideo: autoplayVideo,
+              }}
+            >
+              {coverId?.placements.includes("top") && <PostCover attachmentId={coverId.id} />}
+              <div className="break-words text-[15px] leading-[1.6]">
+                <ProcessedContent
+                  content={thread.content}
+                  contentJson={tx.content_json}
+                  currentUserId={user?.id || null}
+                  isAdmin={isAdmin}
+                  currentUsername={currentUserUsername}
+                  currentUserColor={currentUserColor}
+                  postAuthorId={thread.user_id}
+                  postAuthorPublicId={thread.user_public_id}
+                  authorUsername={tx.username}
                 />
-                <div className="flex gap-2">
-                  <Button onClick={handleEditThread} size="sm">{t("common.save")}</Button>
-                  <Button
-                    onClick={() => {
-                      setEditingThread(false);
-                      setEditContent("");
-                      setEditContentJson(null);
-                    }}
-                    variant="outline"
-                    size="sm"
-                  >
-                    Отмена
-                  </Button>
-                </div>
               </div>
-            ) : (
-              <MediaAttachmentsProvider
-                value={{
-                  attachments,
-                  inlineMedia,
-                  galleryKey: `thread-${thread.id}`,
-                  hiddenMediaIds,
-                  onImageClick: (items, idx) => {
+
+              {/* Attachments — legacy bottom gallery. With inline media on the
+                  photos already live inside the document (including spoilers). */}
+              {attachments.length > 0 && !inlineMedia && (
+                <WallAttachments
+                  attachments={attachments}
+                  galleryKey={`thread-${thread.id}`}
+                  onImageClick={(items, idx) => {
                     setGalleryItems(items);
                     setGalleryIndex(idx);
-                  },
-                  autoPlayVideo: autoplayVideo,
-                }}
-              >
-                {coverId?.placements.includes("top") && <PostCover attachmentId={coverId.id} />}
-                <div className="break-words text-[15px] leading-[1.6]">
-                  <ProcessedContent
-                    content={thread.content}
-                    contentJson={tx.content_json}
-                    currentUserId={user?.id || null}
-                    isAdmin={isAdmin}
-                    currentUsername={currentUserUsername}
-                    currentUserColor={currentUserColor}
-                    postAuthorId={thread.user_id}
-                    postAuthorPublicId={thread.user_public_id}
-                    authorUsername={tx.username}
-                  />
-                </div>
-
-                {/* Attachments — legacy bottom gallery. With inline media on the
-                    photos already live inside the document (including spoilers). */}
-                {attachments.length > 0 && !inlineMedia && (
-                  <WallAttachments
-                    attachments={attachments}
-                    galleryKey={`thread-${thread.id}`}
-                    onImageClick={(items, idx) => {
-                      setGalleryItems(items);
-                      setGalleryIndex(idx);
-                    }}
-                    autoPlayVideo={autoplayVideo}
-                  />
-                )}
-              </MediaAttachmentsProvider>
-            )}
+                  }}
+                  autoPlayVideo={autoplayVideo}
+                />
+              )}
+            </MediaAttachmentsProvider>
 
             {/* Poll */}
             {pollData && (
@@ -676,6 +653,18 @@ const Thread = () => {
           items={galleryItems}
           initialIndex={galleryIndex}
           onClose={() => setGalleryItems(null)}
+        />
+      )}
+
+      {editingThread && (
+        <EditThreadComposer
+          key={thread.id}
+          initialTitle={thread.title}
+          initialContentJson={tx.content_json ?? null}
+          initialLegacyContent={thread.content}
+          initialAttachments={attachments}
+          onSubmit={handleEditThread}
+          onClose={() => setEditingThread(false)}
         />
       )}
 

@@ -119,7 +119,7 @@ const NotificationsSettings = () => {
   const vapidReady = Boolean(prefs?.vapid_public_key);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <SettingGroup divided={false}>
         <SettingBlock
           id="set-push"
@@ -162,7 +162,7 @@ const NotificationsSettings = () => {
             {availableTypes.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t("notifTypes.noneYet")}</p>
             ) : (
-              <div className="divide-y divide-border/50">
+              <div className="divide-y divide-border">
                 {availableTypes.map((type) => {
                   const label = TYPE_LABELS[type];
                   const title = label ? t(label.key) : type;

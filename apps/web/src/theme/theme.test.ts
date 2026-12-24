@@ -40,7 +40,7 @@ const AA_PAIRS: Array<[string, string]> = [
 describe("theme registry", () => {
   it("ships the expected themes and default", () => {
     expect(THEME_IDS).toContain(DEFAULT_THEME);
-    expect(THEME_IDS.length).toBeGreaterThanOrEqual(12);
+    expect(THEME_IDS.length).toBe(17);
     expect(getTheme("does-not-exist").id).toBe(DEFAULT_THEME);
   });
 
@@ -149,8 +149,8 @@ describe("preference storage", () => {
   });
 
   it("round-trips prefs", () => {
-    setStoredPrefs({ theme: "mint", mode: "system" });
-    expect(getStoredPrefs()).toEqual({ theme: "mint", mode: "system" });
+    setStoredPrefs({ theme: "catppuccin", mode: "system" });
+    expect(getStoredPrefs()).toEqual({ theme: "catppuccin", mode: "system" });
   });
 
   it("falls back to the default for an unknown theme", () => {
@@ -168,16 +168,16 @@ describe("applyTheme", () => {
   });
 
   it("sets the attributes and the .dark class", () => {
-    const applied = applyTheme("ash", "dark");
+    const applied = applyTheme("nord", "dark");
     expect(applied.mode).toBe("dark");
-    expect(document.documentElement.dataset.theme).toBe("ash");
+    expect(document.documentElement.dataset.theme).toBe("nord");
     expect(document.documentElement.dataset.mode).toBe("dark");
     expect(document.documentElement.classList.contains("dark")).toBe(true);
   });
 
   it("removes the .dark class in light mode", () => {
-    applyTheme("ash", "dark");
-    applyTheme("ash", "light");
+    applyTheme("nord", "dark");
+    applyTheme("nord", "light");
     expect(document.documentElement.classList.contains("dark")).toBe(false);
     expect(document.documentElement.dataset.mode).toBe("light");
   });

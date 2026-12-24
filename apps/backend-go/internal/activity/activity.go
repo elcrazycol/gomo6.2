@@ -18,6 +18,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/gomo6/backend/internal/bg"
@@ -39,7 +40,8 @@ const (
 )
 
 const insertSQL = `INSERT INTO user_activity_events (user_id, event_type, target_type, target_id)
-	VALUES ($1, $2, $3, $4)`
+	VALUES ($1, $2, $3, $4)
+	RETURNING id, created_at`
 
 // Recorder writes activity events. Build it with New; a nil *Recorder is safe
 // everywhere Record is called (it is a no-op), so callers can wire it
@@ -47,6 +49,20 @@ const insertSQL = `INSERT INTO user_activity_events (user_id, event_type, target
 type Recorder struct {
 	db   *sql.DB
 	pool *bg.Pool
+	// sink, when set, receives each committed event's identity (row id, event
+	// type, timestamp) so downstream systems (Activity Pass XP) can derive
+	// progress from the same ledger without extra hooks in every handler.
+	sink func(userID, eventType, sourceID string, at time.Time)
+}
+
+// SetSink installs the post-insert callback. It runs inside the recorder's
+// worker, so a slow sink only delays activity writes (which are best-effort),
+// and a sink error is ignored here — the sink logs its own failures.
+func (r *Recorder) SetSink(fn func(userID, eventType, sourceID string, at time.Time)) {
+	if r == nil {
+		return
+	}
+	r.sink = fn
 }
 
 // New builds a recorder over db. A nil db returns a nil recorder.
@@ -77,11 +93,20 @@ func (r *Recorder) Record(userID, eventType, targetType, targetID string) {
 	if targetID != "" {
 		ti = targetID
 	}
+	sink := r.sink
 	r.pool.Go(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), insertTimeout)
 		defer cancel()
-		if _, err := r.db.ExecContext(ctx, insertSQL, userID, eventType, tt, ti); err != nil {
+		var (
+			id        int64
+			createdAt time.Time
+		)
+		if err := r.db.QueryRowContext(ctx, insertSQL, userID, eventType, tt, ti).Scan(&id, &createdAt); err != nil {
 			logsafe.Printf("[activity] insert %q for %s failed: %v", eventType, userID, err)
+			return
+		}
+		if sink != nil {
+			sink(userID, eventType, strconv.FormatInt(id, 10), createdAt)
 		}
 	})
 }

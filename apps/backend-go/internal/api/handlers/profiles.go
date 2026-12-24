@@ -156,7 +156,7 @@ func (h *ProfilesHandler) invalidateAuthorContentCache(c *gin.Context, userID st
 // @Router       /profiles [get]
 func (h *ProfilesHandler) GetProfiles(c *gin.Context) {
 	query := `
-		SELECT u.id, u.public_id, u.username, u.display_name, u.nickname_emoji_id, u.email, u.domain, u.avatar_url, u.avatar_animated, u.bio, u.bio_json, u.bio_attachments, u.flair, u.garma, u.post_count,
+		SELECT u.id, u.public_id, u.username, u.display_name, u.nickname_emoji_id, u.email, u.domain, u.avatar_url, u.avatar_animated, u.bio, u.bio_json, u.bio_attachments, u.flair, u.aura, u.post_count,
 		       u.thread_count, u.wall_post_count, u.comment_count, u.likes_received_count, u.likes_given_count, u.views_received_count,
 		       u.is_online, u.last_seen_at, u.created_at, u.is_remote, u.is_anonymous, u.is_service,
 		       COALESCE(pc.background_url, '') AS background_url,
@@ -301,7 +301,7 @@ func (h *ProfilesHandler) GetProfiles(c *gin.Context) {
 		var themeTokensJSON sql.NullString
 		err := rows.Scan(
 			&profile.ID, &profile.PublicID, &profile.Username, &profile.DisplayName, &profile.NicknameEmojiID, &profile.Email, &profile.Domain,
-			&profile.AvatarURL, &profile.AvatarAnimated, &profile.Bio, &bioJSON, &bioAttachmentsJSON, &profile.Flair, &profile.Garma, &profile.PostCount,
+			&profile.AvatarURL, &profile.AvatarAnimated, &profile.Bio, &bioJSON, &bioAttachmentsJSON, &profile.Flair, &profile.Aura, &profile.PostCount,
 			&profile.ThreadCount, &profile.WallPostCount, &profile.CommentCount, &profile.LikesReceivedCount, &profile.LikesGivenCount, &profile.ViewsReceivedCount,
 			&profile.IsOnline, &profile.LastSeen, &profile.CreatedAt,
 			&profile.IsRemote, &profile.IsAnonymous, &profile.IsService,
@@ -409,7 +409,7 @@ func (h *ProfilesHandler) GetProfile(c *gin.Context) {
 	}
 
 	query := `
-		SELECT u.id, u.public_id, u.username, u.display_name, u.nickname_emoji_id, u.email, u.domain, u.avatar_url, u.avatar_animated, u.bio, u.bio_json, u.bio_attachments, u.flair, u.garma, u.post_count,
+		SELECT u.id, u.public_id, u.username, u.display_name, u.nickname_emoji_id, u.email, u.domain, u.avatar_url, u.avatar_animated, u.bio, u.bio_json, u.bio_attachments, u.flair, u.aura, u.post_count,
 		       u.thread_count, u.wall_post_count, u.comment_count, u.likes_received_count, u.likes_given_count, u.views_received_count,
 		       u.is_online, u.last_seen_at, u.created_at, u.is_remote, u.is_anonymous, u.is_service,
 	       COALESCE(pc.background_url, '') AS background_url,
@@ -429,7 +429,7 @@ func (h *ProfilesHandler) GetProfile(c *gin.Context) {
 	var themeTokensJSON sql.NullString
 	err := h.db.QueryRow(query, param.Value).Scan(
 		&profile.ID, &profile.PublicID, &profile.Username, &profile.DisplayName, &profile.NicknameEmojiID, &profile.Email, &profile.Domain,
-		&profile.AvatarURL, &profile.AvatarAnimated, &profile.Bio, &bioJSON, &bioAttachmentsJSON, &profile.Flair, &profile.Garma, &profile.PostCount,
+		&profile.AvatarURL, &profile.AvatarAnimated, &profile.Bio, &bioJSON, &bioAttachmentsJSON, &profile.Flair, &profile.Aura, &profile.PostCount,
 		&profile.ThreadCount, &profile.WallPostCount, &profile.CommentCount, &profile.LikesReceivedCount, &profile.LikesGivenCount, &profile.ViewsReceivedCount,
 		&profile.IsOnline, &profile.LastSeen, &profile.CreatedAt,
 		&profile.IsRemote, &profile.IsAnonymous, &profile.IsService,
@@ -830,7 +830,7 @@ func anonymizeUser(p *models.User) {
 	p.Pronouns = nil
 	p.PublicID = nil
 	p.CreatedAt = time.Time{}
-	p.Garma = nil
+	p.Aura = nil
 	p.Drops = nil
 	p.PostCount = nil
 	p.ThreadCount = nil
@@ -878,7 +878,7 @@ func applyProfileVisibility(p *models.User, vis privacy.ProfileVisibility, viewe
 		p.Pronouns = nil
 	}
 	if !vis.AllowsFor(cfg.CountersVisibility, viewerID, p.ID) {
-		p.Garma = nil
+		p.Aura = nil
 		p.Drops = nil
 		p.PostCount = nil
 		p.ThreadCount = nil

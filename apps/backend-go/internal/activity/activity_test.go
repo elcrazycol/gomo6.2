@@ -42,9 +42,9 @@ func TestRecord_InsertsEvent(t *testing.T) {
 	db, mock := newMock(t)
 	rec := New(db)
 
-	mock.ExpectExec(`INSERT INTO user_activity_events`).
+	mock.ExpectQuery(`INSERT INTO user_activity_events`).
 		WithArgs("user-1", "like_given", "post", "550e8400-e29b-41d4-a716-446655440000").
-		WillReturnResult(sqlmock.NewResult(1, 1))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow(int64(1), time.Now()))
 
 	rec.Record("user-1", "like_given", "post", "550e8400-e29b-41d4-a716-446655440000")
 
@@ -57,9 +57,9 @@ func TestRecord_NullTargetsForUntargetedEvent(t *testing.T) {
 
 	// Empty target columns must bind as NULL, not "" (which would fail the
 	// target_id uuid cast).
-	mock.ExpectExec(`INSERT INTO user_activity_events`).
+	mock.ExpectQuery(`INSERT INTO user_activity_events`).
 		WithArgs("user-1", "daily_visit", nil, nil).
-		WillReturnResult(sqlmock.NewResult(1, 1))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow(int64(2), time.Now()))
 
 	rec.Record("user-1", "daily_visit", "", "")
 
@@ -99,4 +99,35 @@ func TestMaintainPartitions_NilDBIsNoOp(t *testing.T) {
 	if err := MaintainPartitions(context.Background(), nil, 6); err != nil {
 		t.Fatalf("nil db must be a no-op, got %v", err)
 	}
+}
+
+func TestRecord_InvokesSinkWithEventIdentity(t *testing.T) {
+	db, mock := newMock(t)
+	rec := New(db)
+	at := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	mock.ExpectQuery(`INSERT INTO user_activity_events`).
+		WithArgs("user-1", "entry_created", nil, nil).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow(int64(42), at))
+
+	got := make(chan struct {
+		user, typ, id string
+		at            time.Time
+	}, 1)
+	rec.SetSink(func(userID, eventType, sourceID string, at time.Time) {
+		got <- struct {
+			user, typ, id string
+			at            time.Time
+		}{userID, eventType, sourceID, at}
+	})
+	rec.Record("user-1", "entry_created", "", "")
+
+	select {
+	case g := <-got:
+		if g.user != "user-1" || g.typ != "entry_created" || g.id != "42" || !g.at.Equal(at) {
+			t.Fatalf("unexpected sink args: %+v", g)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("sink was not called")
+	}
+	waitFor(t, func() bool { return mock.ExpectationsWereMet() == nil })
 }

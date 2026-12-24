@@ -12,7 +12,7 @@ export interface Profile {
   bio?: string;
   bio_json?: unknown;
   flair?: string | null;
-  garma?: number;
+  aura?: number;
   post_count?: number;
   thread_count?: number;
   is_online?: boolean;

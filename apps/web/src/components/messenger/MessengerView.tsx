@@ -15,6 +15,7 @@ import { ChatView } from "./ChatView";
 import type { GomoRichEditorHandle } from "@/components/GomoRichEditor";
 import { SPRING } from "@/lib/motion";
 import "./messenger.css";
+import "./chatFeatures.css";
 
 const SIDEBAR_DEFAULT_WIDTH = 320;
 const SIDEBAR_MIN_WIDTH = 220;
@@ -59,6 +60,7 @@ export const MessengerView = () => {
 
   // Refs
   const composerRef = useRef<GomoRichEditorHandle | null>(null);
+  const handledBotStartRef = useRef<string | null>(null);
 
   // Mobile
   const [isMobile, setIsMobile] = useState(false);
@@ -72,6 +74,7 @@ export const MessengerView = () => {
   const sidebarCollapsed = !isMobile && sidebarWidth === SIDEBAR_COLLAPSED_WIDTH;
 
   const conversation = useMessengerStore(selectSelectedConversation);
+  const conversations = useMessengerStore((s) => s.conversations);
   const showMobileChat = Boolean(conversation) && (!isMobile || !sidebarOpen);
 
   // ChatIcon (always in header) manages store init + WS connect lifecycle.
@@ -115,6 +118,33 @@ export const MessengerView = () => {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isInitialLoading]);
+
+  // Deep link for bots: ?start=<payload> opens the chat and sends /start once.
+  useEffect(() => {
+    const start = searchParams.get("start");
+    if (!start || !conversation) return;
+    if (!conversation.other_username?.endsWith("bot")) return;
+    const key = `${conversation.id}:${start}`;
+    if (handledBotStartRef.current === key) return;
+    handledBotStartRef.current = key;
+    const payload = start.trim().slice(0, 64);
+    const text = payload ? `/start ${payload}` : "/start";
+    const clientId = `s${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    void useMessengerStore.getState().sendMessage(text, clientId).catch(() => {});
+    const next = new URLSearchParams(searchParams);
+    next.delete("start");
+    setSearchParams(next, { replace: true });
+  }, [conversation, searchParams, setSearchParams]);
+
+  // A conversation that vanished (deleted bot/account, left group, removed
+  // from chat) must not stay as a dead ?conversation= deep link.
+  useEffect(() => {
+    if (isInitialLoading) return;
+    const reqConv = searchParams.get("conversation");
+    if (!reqConv || conversations.length === 0) return;
+    if (conversations.some((c) => c.id === reqConv)) return;
+    setSearchParams({}, { replace: true });
+  }, [conversations, isInitialLoading, searchParams, setSearchParams]);
 
   // ── WS subscription ───────────────────────────────────────────────────
   useEffect(() => {
@@ -241,11 +271,15 @@ export const MessengerView = () => {
   const handleStartChat = useCallback(async (userId: string) => {
     const convId = await createConversation(userId);
     if (convId) {
-      setSearchParams({ conversation: convId, user: userId }, { replace: true });
+      const start = searchParams.get("start");
+      setSearchParams(
+        start ? { conversation: convId, user: userId, start } : { conversation: convId, user: userId },
+        { replace: true },
+      );
       selectConversation(convId);
       setSidebarOpen(false);
     }
-  }, [createConversation, setSearchParams, selectConversation]);
+  }, [createConversation, searchParams, setSearchParams, selectConversation]);
 
   const handleSelectConversation = useCallback((id: string) => {
     selectConversation(id);

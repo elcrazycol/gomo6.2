@@ -1,47 +1,44 @@
-import { lazy, Suspense, useLayoutEffect, useRef, useEffect, useState, type PointerEvent as ReactPointerEvent, type MouseEvent as ReactMouseEvent } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { AnimatePresence, motion, useReducedMotion, useSpring } from "motion/react";
-import { ChevronDown, Gift, Layers, LayoutGrid, MessageSquareText, Plus, Trophy, type LucideIcon } from "lucide-react";
-import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { LayoutGrid, MessageCircle, MessageSquareText, type LucideIcon } from "lucide-react";
+
 import { ProfileWall } from "@/components/ProfileWall";
-import { ProfileAlbumView } from "@/components/ProfileAlbumView";
 import {
   EASE_OUT_EXPO,
   morphOrigin,
-  morphTransition,
   pressFeedback,
   SPATIAL_OFFSET,
   springFor,
   SPRING,
   travelDirection,
 } from "@/lib/motion";
-import { useProfileAlbums } from "./useProfileAlbums";
-import { ProfileBadgeWall } from "@/components/profile/ProfileBadgeWall";
-import type { GiftCatalogItem } from "@/components/GiftCard";
-import type { Trophy as TrophyData } from "@/utils/trophies";
 import type { Profile } from "./types";
 
 // Heavy interaction-only components — split into separate chunks so the
-// profile page's initial JS is small on mobile. Loaded on first use (dialogs,
-// non-default tabs) instead of on every visit.
-const GiftsTab = lazy(() => import("@/components/GiftsTab").then((m) => ({ default: m.GiftsTab })));
+// profile page's initial JS is small on mobile. Loaded on first use.
 const ProfileThreadsTab = lazy(() => import("./ProfileThreadsTab").then((m) => ({ default: m.ProfileThreadsTab })));
-const ProfileAllTab = lazy(() => import("./ProfileAllTab").then((m) => ({ default: m.ProfileAllTab })));
+const ProfileCommentsTab = lazy(() => import("./ProfileCommentsTab").then((m) => ({ default: m.ProfileCommentsTab })));
 
-export type ProfileTab = "all" | "wall" | "achievements" | "threads" | "gifts";
+export type ProfileTab = "wall" | "threads" | "comments";
 
 /** Rendered left-to-right order of the tabs — the axis content travels along. */
-const TAB_ORDER: ProfileTab[] = ["all", "wall", "achievements", "threads", "gifts"];
+const TAB_ORDER: ProfileTab[] = ["wall", "threads", "comments"];
 
 export interface ProfileTabsProps {
   activeTab: ProfileTab;
   onTabChange: (tab: ProfileTab) => void;
   userId: string;
   profile: Profile;
-  isOwnProfile: boolean;
-  isEditing: boolean;
   /** Forum layout: the bar sits inside a surface panel — match its background
    *  and round the corners instead of the full-bleed page strip. */
   panel?: boolean;
@@ -52,12 +49,9 @@ export interface ProfileTabsProps {
   currentUsername: string;
   currentUserColor: string;
   // Section visibility — derived by the page from the owner's privacy flags.
-  allTabVisible: boolean;
   wallTabVisible: boolean;
   showThreadsTab: boolean;
-  canViewAchievements: boolean;
   canViewThreads: boolean;
-  canViewGifts: boolean;
   // Wall props
   showProfileWall: boolean;
   allowWallPostsFromOthers: boolean;
@@ -66,18 +60,8 @@ export interface ProfileTabsProps {
   wallRefreshKey: number;
   wallCreateOpen: boolean;
   onWallCreateOpenChange: (open: boolean) => void;
-  // Badge wall (earned milestone levels + hand-granted awards)
-  badges: TrophyData[];
-  badgesLoaded: boolean;
-  /** Owner-picked featured badge reference from profile_customization. */
-  featuredBadge?: string | null;
-  /** Apply the new featured badge to the page state immediately after save. */
-  onFeaturedBadgeSaved?: (ref: string) => void;
   /** Reports whether the tab bar has reached its pinned position under the app header. */
   onBarPinnedChange?: (pinned: boolean) => void;
-  // Gifts
-  giftCatalog: GiftCatalogItem[];
-  onGiftSent: () => void;
 }
 
 interface TabDef {
@@ -105,9 +89,6 @@ const TabButton = ({ tab, active, onClick, hideIndicator = false, indicatorId }:
     >
       {active && !hideIndicator && (
         <motion.span
-          // A fresh id per profile: entering a profile must paint the line
-          // under the first tab immediately, not fly it in from the previous
-          // profile's tab position (which is what a shared layoutId did).
           layoutId={indicatorId}
           initial={false}
           className="absolute bottom-0 left-2 right-2 h-[2.5px] rounded-full bg-gradient-to-r from-primary to-accent"
@@ -126,67 +107,6 @@ const TabButton = ({ tab, active, onClick, hideIndicator = false, indicatorId }:
         className="relative z-10 overflow-hidden whitespace-nowrap"
       >
         {tab.label}
-      </motion.span>
-    </motion.button>
-  );
-};
-
-/**
- * The «Всё» group button. The wall and the threads live inside one entry now:
- * tapping the active group again unfolds the «Всё / Стена / Записи» row below
- * the bar (see `subTabsOpen`), which is where the section is switched. Keeping
- * one group entry instead of three separate tabs is what decluttered the bar —
- * achievements/gifts/subscribers stay as their own tabs.
- */
-const GroupTabButton = ({
-  label,
-  active,
-  open,
-  onClick,
-  hideIndicator = false,
-  indicatorId,
-}: {
-  label: string;
-  active: boolean;
-  open: boolean;
-  onClick: () => void;
-  hideIndicator?: boolean;
-  indicatorId: string;
-}) => {
-  const Icon = Layers;
-  const reduceMotion = useReducedMotion();
-  return (
-    <motion.button
-      data-tab-key="all"
-      // The scrubbing underline captures the pointer on the ACTIVE tab
-      // (setPointerCapture), which retargets pointerup to the row — the browser
-      // then never synthesises a click on the button. This button is the only
-      // active tab with a real click action, so it opts out of scrubbing.
-      data-no-scrub
-      onClick={onClick}
-      aria-expanded={open}
-      {...pressFeedback(reduceMotion)}
-      transition={springFor("snappy", reduceMotion)}
-      className={`relative flex touch-pan-y items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-medium transition-colors ${
-        active ? "text-primary" : "text-muted-foreground hover:text-foreground"
-      }`}
-    >
-      {active && !hideIndicator && (
-        <motion.span
-          layoutId={indicatorId}
-          initial={false}
-          className="absolute bottom-0 left-2 right-2 h-[2.5px] rounded-full bg-gradient-to-r from-primary to-accent"
-          transition={{ type: "tween", duration: 0.2, ease: EASE_OUT_EXPO }}
-        />
-      )}
-      <Icon className="relative z-10 h-4 w-4 shrink-0" />
-      <span className="relative z-10 whitespace-nowrap">{label}</span>
-      <motion.span
-        className="relative z-10 inline-flex"
-        animate={{ rotate: open ? 180 : 0 }}
-        transition={springFor("snappy", reduceMotion)}
-      >
-        <ChevronDown className="h-3.5 w-3.5 opacity-70" />
       </motion.span>
     </motion.button>
   );
@@ -216,8 +136,6 @@ function ScrubIndicator({
     const tick = () => {
       const btn = rowRef.current?.querySelector<HTMLElement>(`[data-tab-key="${tabKey}"]`);
       if (btn) {
-        // Follow the label as it expands/collapses: the underline always ends
-        // up under the active tab, never under the finger.
         x.set(btn.offsetLeft + 8);
         width.set(btn.offsetWidth - 16);
       }
@@ -245,18 +163,14 @@ export function ProfileTabs({
   onTabChange,
   userId,
   profile,
-  isOwnProfile,
   panel = false,
   contentPanel = panel,
   currentUser,
   currentUsername,
   currentUserColor,
-  allTabVisible,
   wallTabVisible,
   showThreadsTab,
-  canViewAchievements,
   canViewThreads,
-  canViewGifts,
   showProfileWall,
   allowWallPostsFromOthers,
   wallHiddenFromViewer,
@@ -264,37 +178,17 @@ export function ProfileTabs({
   wallRefreshKey,
   wallCreateOpen,
   onWallCreateOpenChange,
-  badges,
-  badgesLoaded,
-  featuredBadge,
-  onFeaturedBadgeSaved,
   onBarPinnedChange,
-  giftCatalog,
-  onGiftSent,
 }: ProfileTabsProps) {
   const { t } = useTranslation();
   const reduceMotion = useReducedMotion();
 
-  // ── Group sub-tabs («Всё / Стена / Записи») ──────────────────────────────
-  // One entry in the bar holds the three content feeds; tapping it again
-  // unfolds the choice row underneath. The row stays open while the user is
-  // inside the group (so the current section is always visible) and closes as
-  // soon as another tab is opened — or when the group button is tapped again.
   const threadsVisible = showThreadsTab && canViewThreads;
-  const subTabs = [
-    allTabVisible && { key: "all" as ProfileTab, icon: Layers, label: t("profile.allContent") },
-    wallTabVisible && { key: "wall" as ProfileTab, icon: LayoutGrid, label: t("profile.wall") },
-    threadsVisible && { key: "threads" as ProfileTab, icon: MessageSquareText, label: t("profile.threads") },
-  ].filter(Boolean) as { key: ProfileTab; icon: LucideIcon; label: string }[];
-  const inGroup = activeTab === "all" || activeTab === "wall" || activeTab === "threads";
-  const [subTabsOpen, setSubTabsOpen] = useState(false);
-
-  // The choice row is closed by default and after every section switch: it only
-  // unfolds when the group button itself is tapped while the group is already
-  // active (i.e. «Всё» a second time).
-  useEffect(() => {
-    setSubTabsOpen(false);
-  }, [activeTab]);
+  const tabs: TabDef[] = [
+    ...(wallTabVisible ? [{ key: "wall" as ProfileTab, icon: LayoutGrid, label: t("profile.wall") }] : []),
+    ...(threadsVisible ? [{ key: "threads" as ProfileTab, icon: MessageSquareText, label: t("profile.threads") }] : []),
+    { key: "comments", icon: MessageCircle, label: t("profile.comments") },
+  ];
 
   // ── Tab scrubbing ────────────────────────────────────────────────────────
   // Grab the active tab and drag: the underline is pulled from under the
@@ -341,7 +235,7 @@ export function ProfileTabs({
         key: el.dataset.tabKey as ProfileTab,
         center: el.offsetLeft + el.offsetWidth / 2,
       }))
-      .filter((t) => t.key);
+      .filter((tab) => tab.key);
     setScrubKey(key);
     event.currentTarget.setPointerCapture?.(event.pointerId);
   };
@@ -387,22 +281,17 @@ export function ProfileTabs({
   };
 
   // Warm the lazy tab-body chunks as soon as the profile mounts, so opening a
-  // tab swaps its data in fully instead of popping the card/panel in a beat
-  // after the (already-loaded) list.
+  // tab swaps its data in fully instead of popping the content in a beat after
+  // the already-loaded list.
   useEffect(() => {
     void import("./ProfileThreadsTab");
-    void import("./ProfileAllTab");
-    void import("@/components/GiftsTab");
+    void import("./ProfileCommentsTab");
   }, []);
 
-  // Content switches (tabs, album pick) swap the body, so the destination is
-  // positioned at the tab bar: its document offset is captured at click time
-  // (everything above the bar — profile header/stats/bio — never changes, so
-  // the offset is stable across tabs) and the viewport snaps there once the
-  // new content rendered. That puts the bar at the top of the viewport with
-  // the new tab's content starting right under it. The snap is skipped when
-  // the user was still above the bar (page-top zone): there the content just
-  // swaps in place.
+  // Content switches swap the body, so the destination is positioned at the
+  // tab bar: its document offset is captured at click time (everything above
+  // the bar — profile header/stats/bio — never changes, so the offset is stable
+  // across tabs) and the viewport snaps there once the new content rendered.
   const stickyBarRef = useRef<HTMLDivElement | null>(null);
   const tabBodyWrapRef = useRef<HTMLDivElement | null>(null);
   const barSnapTargetRef = useRef<number | null>(null);
@@ -410,26 +299,15 @@ export function ProfileTabs({
   // ── Glass-on-stick ───────────────────────────────────────────────────────
   // The tab bar pours glass in from the top the instant it pins under the app
   // header, and pours it back out when it releases (see .profile-tabbar--stuck
-  // in index.css). "Stuck" is exactly when the bar's top has reached its own
-  // sticky offset, i.e. its computed `top` (which follows --app-header-pad as
-  // the header hides/shows), so no extra geometry bookkeeping is needed.
+  // in index.css).
   const [barStuck, setBarStuck] = useState(false);
 
-  // Separate from the delayed "glass" pin above: the bar is visually at the
-  // top as soon as its flow top reaches the sticky offset (before the 65%
-  // pop-out threshold). The profile page uses this to hide its scroll-to-wall
-  // shortcut once the user has arrived at the tab bar.
   const barAtTopRef = useRef(false);
   const onBarPinnedChangeRef = useRef(onBarPinnedChange);
   useEffect(() => {
     onBarPinnedChangeRef.current = onBarPinnedChange;
   }, [onBarPinnedChange]);
 
-  // ── Plain sticky pin (no pop-out animation) ─────────────────────────────
-  // The bar is simply sticky under the app header: the moment its flow top
-  // reaches the sticky offset it attaches there and stays put. No delayed pin,
-  // no spring — CSS sticky alone holds it, so there is no per-scroll transform
-  // work and no jump.
   const stuckRef = useRef(false);
   const bodyMarginRef = useRef(0);
 
@@ -440,15 +318,10 @@ export function ProfileTabs({
     if (bodyEl) bodyMarginRef.current = parseFloat(getComputedStyle(bodyEl).marginTop) || 0;
 
     const update = () => {
-      // Read the offset straight from the inline custom property AppLayout keeps
-      // in sync: cheaper than getComputedStyle (no style recalc) and identical.
       const pad =
         parseFloat(document.documentElement.style.getPropertyValue("--app-header-pad")) || 0;
       const rect = bar.getBoundingClientRect();
       const h = rect.height;
-      // The bar is sticky, so its own rect reports the pinned position once it
-      // attaches. The non-sticky body wrapper directly follows the bar's layout
-      // box, so (body top − its margin − bar height) is the honest flow top.
       const body = tabBodyWrapRef.current;
       const flowTop = body
         ? body.getBoundingClientRect().top - bodyMarginRef.current - h
@@ -470,8 +343,6 @@ export function ProfileTabs({
     };
 
     // Scroll/resize are coalesced through rAF: at most one rect read per frame.
-    // visibilitychange runs synchronously (rAF is paused in a hidden tab and
-    // would leave the stuck state stale on return).
     let rafId = 0;
     const scheduleUpdate = () => {
       if (rafId) return;
@@ -483,16 +354,9 @@ export function ProfileTabs({
     update();
     window.addEventListener("scroll", scheduleUpdate, { passive: true });
     window.addEventListener("resize", scheduleUpdate);
-    // A tab that was hidden while the page settled can come back with the bar
-    // already pinned; refresh once on the way in (no scroll event fires then).
     document.addEventListener("visibilitychange", update);
-    // Content above the bar (bio, stats, async posts) can change height without
-    // a scroll event, which would otherwise leave the state stale.
     const ro = new ResizeObserver(scheduleUpdate);
     ro.observe(document.body);
-    // The app header slides away on scroll and writes --app-header-pad frame by
-    // frame; while the bar is pinned it must follow that edge even when no
-    // scroll events arrive. Mutation bursts are coalesced into one update.
     const mo = new MutationObserver(scheduleUpdate);
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
 
@@ -510,12 +374,6 @@ export function ProfileTabs({
     const bar = stickyBarRef.current;
     const body = tabBodyWrapRef.current;
     if (!bar || !body) return;
-    // A stuck sticky element reports its PINNED position through both
-    // getBoundingClientRect() (top ≈ 0) and offsetTop (≈ scrollY), so neither
-    // can locate it in the document flow while the bar is stuck. The body
-    // wrapper is never sticky — its document top is stable — and the bar
-    // directly precedes it, so the bar's natural top is the wrapper's top
-    // minus the bar's height.
     const barHeight = bar.getBoundingClientRect().height;
     const bodyDocTop = body.getBoundingClientRect().top + window.scrollY;
     const barDocTop = bodyDocTop - barHeight;
@@ -529,70 +387,9 @@ export function ProfileTabs({
     }
   };
 
-  // ── Profile albums (wall tab) ────────────────────────────────────────────
-  // Albums are collections of wall posts; visibility follows the wall. The
-  // albums list loads when the wall tab is open; management is owner-only.
-  const {
-    albums,
-    loadAlbums,
-    createAlbum,
-    renameAlbum,
-    deleteAlbum,
-    addPosts,
-    removePost,
-  } = useProfileAlbums(userId, activeTab === "wall" && wallTabVisible);
-  const [albumsOpen, setAlbumsOpen] = useState(false);
-  const [selectedAlbumId, setSelectedAlbumId] = useState<string | null>(null);
-  const [creatingAlbum, setCreatingAlbum] = useState(false);
-  const [newAlbumName, setNewAlbumName] = useState("");
-
-  const showAlbumsRow = activeTab === "wall" && wallTabVisible && (albumsOpen || selectedAlbumId !== null);
-
-  // The chevron next to «Стена» toggles the album row; closing it also resets
-  // the selection back to «Все» so the wall view never hides the selector.
-  const toggleAlbumsRow = () => {
-    if (albumsOpen || selectedAlbumId !== null) {
-      snapToBar();
-      setAlbumsOpen(false);
-      setSelectedAlbumId(null);
-    } else {
-      setAlbumsOpen(true);
-    }
-  };
-
-  const submitCreateAlbum = async () => {
-    const name = newAlbumName.trim();
-    if (!name) {
-      toast.error(t("profile.albumNameRequired"));
-      return;
-    }
-    try {
-      const created = await createAlbum(name);
-      setNewAlbumName("");
-      setCreatingAlbum(false);
-      setAlbumsOpen(true);
-      if (created) setSelectedAlbumId(created.id);
-      toast.success(t("profile.albumCreated"));
-    } catch (error) {
-      console.error("Error creating album:", error);
-      toast.error(t("profile.albumCreateError"));
-    }
-  };
-
-  const handleRenameAlbum = async (albumId: string, name: string) => {
-    await renameAlbum(albumId, name);
-  };
-
-  const handleDeleteAlbum = async (albumId: string) => {
-    await deleteAlbum(albumId);
-    if (selectedAlbumId === albumId) setSelectedAlbumId(null);
-  };
-
   // Keep the app header in its current hide/show state while the swapped
   // content settles: the snap's synthetic scroll would otherwise read as a
   // user scroll and pop the header back in, dropping the pinned tab bar.
-  // Then snap to the bar (when the user was in the pinned zone) so the new
-  // tab opens with the bar at the top and its content from the very top.
   useLayoutEffect(() => {
     window.dispatchEvent(new Event("gomo6:profile-content-switch"));
     const target = barSnapTargetRef.current;
@@ -600,33 +397,19 @@ export function ProfileTabs({
     barSnapTargetRef.current = null;
     const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
     window.scrollTo(0, Math.min(target, max));
-  }, [activeTab, selectedAlbumId]);
-
-  // Minimalist row items — same visual language as the tabs above: icon +
-  // label, active one tinted with the primary color, no pills/borders.
-  const albumRowClass = (active: boolean) =>
-    `inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-colors ${
-      active ? "text-primary" : "text-muted-foreground hover:text-foreground"
-    }`;
-
-  const selectedAlbum = selectedAlbumId ? albums.find((a) => a.id === selectedAlbumId) || null : null;
+  }, [activeTab]);
 
   // ── Directed content swap ────────────────────────────────────────────────
   // The tabs are an ordered row, so switching one has a spatial direction: the
   // new body arrives from the side the bar travelled towards. The offset is
   // deliberately small (14px) — enough to read as «this came from there»
-  // without the content sliding across the screen. The body is keyed by tab +
-  // album, so a swap mounts a fresh motion element and its `initial` runs.
-  const bodyKey = `${activeTab}:${selectedAlbumId ?? "all"}`;
+  // without the content sliding across the screen.
+  const bodyKey = activeTab;
   // One shared layout id per profile: tab switches inside a profile still slide,
   // but a different profile starts a new element (no fly-in on entry).
   const indicatorId = `profile-tabs-indicator-${userId}`;
-  // The previous position is kept in a ref and updated AFTER the render that
-  // mounts the new body, so that render still knows which way it travelled.
   const previousPositionRef = useRef(activeTab);
   const bodyDirection = travelDirection(TAB_ORDER.indexOf(previousPositionRef.current), TAB_ORDER.indexOf(activeTab));
-  // The first paint comes from the page-level enter animation; don't stack a
-  // second one on top of it.
   const hasPaintedRef = useRef(false);
 
   useEffect(() => {
@@ -638,9 +421,6 @@ export function ProfileTabs({
   }, [activeTab]);
 
   const bodyEnter = (() => {
-    // First paint comes from the page-level enter; a swap is opacity + a hint
-    // of travel. No scale: scaling the whole tab body forces a re-raster of
-    // every card and photo inside it for the duration of the gesture.
     if (!hasPaintedRef.current || reduceMotion) {
       return { initial: false as const, animate: { opacity: 1, x: 0 } };
     }
@@ -660,261 +440,47 @@ export function ProfileTabs({
           (offset comes from --app-header-pad, kept in sync by AppLayout). */}
       <motion.div
         ref={stickyBarRef}
-        // Full-bleed on phones (the same -mx-4 / sm:mx-0 breakout the post
-        // stream below uses), so the bar and its hairline reach the screen
-        // edges instead of stopping at the page column's padding. The inner
-        // row keeps px-4, so the tabs stay aligned with the content.
         className={`profile-tabbar sticky z-30 ${panel ? "profile-tabbar--panel overflow-hidden border border-border/60" : "-mx-4 border-b border-border sm:mx-0 !mt-0"}${barStuck && !panel ? " profile-tabbar--stuck" : ""}`}
         style={{ top: "var(--app-header-pad, 0px)" }}
       >
-        {/* One background layer behind the content: an opaque strip while the
-            bar travels with the page, frosted once it pins. It sits on the bar
-            itself (not in the scroller below) so a horizontal tab scroll can't
-            drag it sideways, and it is a child element rather than the sticky
-            bar itself because Chrome drops a backdrop-filter sitting on a
-            sticky element while a Radix portal is open — which used to make the
-            whole bar vanish. The switch is instant on purpose: the bar pins over
-            the profile header (a flat block of colour), so a wipe would not be
-            visible there and would only add per-frame cost. */}
         <span className="profile-tabbar__bg" aria-hidden="true" />
         <div className="relative z-10 overflow-x-auto">
-        <div
-          ref={scrubRowRef}
-          className="relative flex gap-1 min-w-max px-0 py-1"
-          onPointerDown={startScrub}
-          onPointerMove={moveScrub}
-          onPointerUp={endScrub}
-          onPointerCancel={endScrub}
-          onClickCapture={handleScrubClickCapture}
-        >
-          {/* The three content feeds (Всё / Стена / Записи) are one entry; a
-              single visible section needs no switcher and stays a plain tab. */}
-          {subTabs.length > 1 && (
-            <GroupTabButton
-              indicatorId={indicatorId}
-              label={t("profile.allContent")}
-              active={inGroup}
-              open={subTabsOpen}
-              onClick={() => {
-                // Coming from another tab: enter the group, row stays folded.
-                // Already inside: the second tap unfolds the choice row.
-                if (inGroup) setSubTabsOpen((open) => !open);
-                else switchTab("all");
-              }}
-              hideIndicator={!!scrubKey}
-            />
-          )}
-          {subTabs.length === 1 && (
-            <TabButton
-              indicatorId={indicatorId}
-              tab={subTabs[0]}
-              active={activeTab === subTabs[0].key}
-              onClick={() => switchTab(subTabs[0].key)}
-              hideIndicator={!!scrubKey}
-            />
-          )}
-          {canViewAchievements && (
-            <TabButton
-              indicatorId={indicatorId}
-              tab={{
-                key: "achievements",
-                icon: Trophy,
-                label: t("profile.achievements"),
-              }}
-              active={activeTab === 'achievements'}
-              onClick={() => switchTab('achievements')}
-              hideIndicator={!!scrubKey}
-            />
-          )}
-          {canViewGifts && (
-            <TabButton
-              indicatorId={indicatorId}
-              tab={{
-                key: "gifts",
-                icon: Gift,
-                label: t("profile.gifts"),
-              }}
-              active={activeTab === 'gifts'}
-              onClick={() => switchTab('gifts')}
-              hideIndicator={!!scrubKey}
-            />
-          )}
-          {scrubKey && scrubInitialRef.current && (
-            <ScrubIndicator
-              rowRef={scrubRowRef}
-              tabKey={scrubKey}
-              initial={scrubInitialRef.current}
-            />
-          )}
-        </div>
-        </div>
-
-        {/* Group row: «Всё / Стена / Записи», unfolded from under the bar.
-            Stays open while the user is inside the group so the current feed
-            is always readable; albums are reachable from the wall chip. */}
-        <AnimatePresence initial={false}>
-          {subTabsOpen && inGroup && subTabs.length > 1 && (
-            <motion.div
-              key="sub-tabs-row"
-              initial={reduceMotion ? false : { height: 0, opacity: 0, filter: "blur(6px)" }}
-              animate={{ height: "auto", opacity: 1, filter: "blur(0px)" }}
-              exit={{ height: 0, opacity: 0, filter: "blur(4px)" }}
-              transition={morphTransition(reduceMotion, springFor("reveal", reduceMotion))}
-              style={morphOrigin({ y: 0 })}
-              className="relative z-10 overflow-hidden"
-            >
-              <div className="flex flex-wrap items-center gap-0.5 border-t border-border/60 px-2.5 pb-1.5 pt-0.5 sm:px-1.5">
-                {subTabs.map((tab) => {
-                  const Icon = tab.icon;
-                  return (
-                    <button
-                      key={tab.key}
-                      data-no-scrub
-                      onClick={() => switchTab(tab.key)}
-                      className={albumRowClass(activeTab === tab.key)}
-                      aria-pressed={activeTab === tab.key}
-                    >
-                      <Icon className="h-3.5 w-3.5" />
-                      {tab.label}
-                    </button>
-                  );
-                })}
-                {activeTab === "wall" && (albums.length > 0 || isOwnProfile) && (
-                  <button
-                    data-no-scrub
-                    onClick={toggleAlbumsRow}
-                    className={albumRowClass(albumsOpen || selectedAlbumId !== null)}
-                    title={t("profile.albums")}
-                  >
-                    <LayoutGrid className="h-3.5 w-3.5" />
-                    {t("profile.albums")}
-                    <motion.span
-                      className="inline-flex"
-                      animate={{ rotate: albumsOpen || selectedAlbumId !== null ? 180 : 0 }}
-                      transition={springFor("snappy", reduceMotion)}
-                    >
-                      <ChevronDown className="h-3.5 w-3.5" />
-                    </motion.span>
-                  </button>
-                )}
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Album row: «Все» + album chips + create. Drops below the tab
-            buttons inside the sticky bar when opened — the row unfolds from
-            the bar itself (height + blur morph), not by popping into place. */}
-        <AnimatePresence initial={false}>
-        {showAlbumsRow && (
-          <motion.div
-            key="albums-row"
-            initial={reduceMotion ? false : { height: 0, opacity: 0, filter: "blur(6px)" }}
-            animate={{ height: "auto", opacity: 1, filter: "blur(0px)" }}
-            exit={{ height: 0, opacity: 0, filter: "blur(4px)" }}
-            transition={morphTransition(reduceMotion, springFor("reveal", reduceMotion))}
-            style={morphOrigin({ y: 0 })}
-            className="relative z-10 overflow-hidden"
+          <div
+            ref={scrubRowRef}
+            className="relative flex gap-1 min-w-max px-0 py-1"
+            onPointerDown={startScrub}
+            onPointerMove={moveScrub}
+            onPointerUp={endScrub}
+            onPointerCancel={endScrub}
+            onClickCapture={handleScrubClickCapture}
           >
-          <div className="flex flex-wrap items-center gap-0.5 border-t border-border/60 px-2.5 pb-1.5 pt-0.5 sm:px-1.5">
-            <button
-              onClick={() => {
-                snapToBar();
-                setSelectedAlbumId(null);
-              }}
-              className={albumRowClass(selectedAlbumId === null)}
-            >
-              <LayoutGrid className="h-3.5 w-3.5" />
-              {t("profile.allPosts")}
-            </button>
-            {albums.map((album) => (
-              <button
-                key={album.id}
-                onClick={() => {
-                  snapToBar();
-                  setSelectedAlbumId(album.id);
-                }}
-                className={albumRowClass(selectedAlbumId === album.id)}
-              >
-                <span className="max-w-40 truncate">{album.name}</span>
-              </button>
+            {tabs.map((tab) => (
+              <TabButton
+                key={tab.key}
+                indicatorId={indicatorId}
+                tab={tab}
+                active={activeTab === tab.key}
+                onClick={() => switchTab(tab.key)}
+                hideIndicator={!!scrubKey}
+              />
             ))}
-            {isOwnProfile && !creatingAlbum && (
-              <button
-                onClick={() => setCreatingAlbum(true)}
-                className="inline-flex items-center rounded-md px-2 py-1.5 text-muted-foreground transition-colors hover:text-primary"
-                title={t("profile.createAlbum")}
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </button>
+            {scrubKey && scrubInitialRef.current && (
+              <ScrubIndicator
+                rowRef={scrubRowRef}
+                tabKey={scrubKey}
+                initial={scrubInitialRef.current}
+              />
             )}
           </div>
-          </motion.div>
-        )}
-        </AnimatePresence>
+        </div>
       </motion.div>
-
-      {/* Create-album dialog — modal so it works on phones too (full-width
-          sheet instead of the cramped inline input row). */}
-      <Dialog open={creatingAlbum} onOpenChange={setCreatingAlbum}>
-        <DialogContent className="gap-5 overflow-hidden rounded-2xl border-border/70 bg-card p-5 shadow-2xl sm:max-w-md sm:p-6">
-          <DialogHeader className="text-left">
-            <DialogTitle className="text-base">{t("profile.createAlbum")}</DialogTitle>
-            <DialogDescription>
-              {t("profile.albumCreateHint")}
-            </DialogDescription>
-          </DialogHeader>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              submitCreateAlbum();
-            }}
-            className="space-y-5"
-          >
-            <input
-              autoFocus
-              value={newAlbumName}
-              onChange={(e) => setNewAlbumName(e.target.value)}
-              placeholder={t("profile.albumNamePlaceholder")}
-              maxLength={80}
-              className="h-12 w-full rounded-xl border border-border/60 bg-muted/30 px-4 text-sm outline-none transition-[border-color,box-shadow,background-color] placeholder:text-muted-foreground/70 focus:border-primary/50 focus:bg-background focus:ring-4 focus:ring-primary/10"
-            />
-            <DialogFooter className="gap-2 sm:gap-2.5">
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => {
-                  setCreatingAlbum(false);
-                  setNewAlbumName("");
-                }}
-                className="rounded-lg px-5 hover:bg-muted"
-              >
-                {t("common.cancel")}
-              </Button>
-              <Button
-                type="submit"
-                className="rounded-lg px-6 shadow-sm"
-              >
-                {t("common.save")}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
 
       {/* Tab Content — one always-mounted wrapper. Short tabs hold a
           viewport-tall minimum height (min-h-[100dvh]) so the tab bar can
-          always pin at the top after a switch; switching positions the view
-          at the bar (see snapToBar), so the new tab opens with the bar at
-          the top and its content visible from the very start. An open album
-          shows the album view instead of the full wall. */}
+          always pin at the top after a switch. */}
       <div
         ref={tabBodyWrapRef}
         data-profile-tab={activeTab}
-        // Social layout: the body joins the bar with no gap, and its -1px pull
-        // lets the feed's own top hairline sit exactly on the bar's bottom
-        // border instead of stacking a second line right under it. Forum panels
-        // keep their spacing and surface.
         className={`min-h-[100dvh]${contentPanel ? " surface-panel mt-3 rounded-xl border border-border/60 p-3 shadow-sm" : " !-mt-px"}`}
       >
         <motion.div
@@ -924,38 +490,7 @@ export function ProfileTabs({
           transition={bodyTransition}
           style={morphOrigin({ y: 0 })}
         >
-        {activeTab === 'all' && allTabVisible && (
-          <Suspense fallback={null}>
-            <ProfileAllTab
-              key={userId}
-              profileUserId={userId}
-              profileUsername={profile.username}
-              includeThreads={showThreadsTab && canViewThreads}
-              includeWall={wallTabVisible && !wallHiddenFromViewer}
-              currentUserId={currentUser?.id || null}
-              currentUsername={currentUsername}
-              currentUserColor={currentUserColor}
-            />
-          </Suspense>
-        )}
-
-        {activeTab === 'wall' && wallTabVisible && (
-          <div>
-          {selectedAlbum ? (
-            <ProfileAlbumView
-              album={selectedAlbum}
-              profileUserId={userId}
-              currentUserId={currentUser?.id || null}
-              currentUsername={currentUsername}
-              currentUserColor={currentUserColor}
-              isOwnProfile={isOwnProfile}
-              onAddPosts={(postIds) => addPosts(selectedAlbum.id, postIds)}
-              onRemovePost={(postId) => removePost(selectedAlbum.id, postId)}
-              onRenameAlbum={(name) => handleRenameAlbum(selectedAlbum.id, name)}
-              onDeleteAlbum={() => handleDeleteAlbum(selectedAlbum.id)}
-              onAlbumPostsChanged={loadAlbums}
-            />
-          ) : (
+          {activeTab === "wall" && wallTabVisible && (
             <ProfileWall
               profileUserId={userId}
               currentUserId={currentUser?.id || null}
@@ -969,48 +504,31 @@ export function ProfileTabs({
               onCreateOpenChange={onWallCreateOpenChange}
             />
           )}
-        </div>
-      )}
 
-      {activeTab === 'achievements' && canViewAchievements && badgesLoaded && (
-        <div>
-          <ProfileBadgeWall
-            userId={userId}
-            isOwnProfile={isOwnProfile}
-            badges={badges}
-            loaded={badgesLoaded}
-            featuredBadge={featuredBadge}
-            onFeaturedSaved={onFeaturedBadgeSaved}
-          />
-        </div>
-      )}
+          {activeTab === "threads" && threadsVisible && (
+            <Suspense fallback={null}>
+              <ProfileThreadsTab
+                key={userId}
+                userId={userId}
+                currentUser={currentUser}
+                currentUsername={currentUsername}
+                currentUserColor={currentUserColor}
+              />
+            </Suspense>
+          )}
 
-      {activeTab === 'threads' && showThreadsTab && canViewThreads && (
-        <Suspense fallback={null}>
-          <ProfileThreadsTab
-            key={userId}
-            userId={userId}
-            currentUser={currentUser}
-            currentUsername={currentUsername}
-            currentUserColor={currentUserColor}
-          />
-        </Suspense>
-      )}
-
-      {activeTab === 'gifts' && canViewGifts && (
-        <div>
-          <Suspense fallback={null}>
-            <GiftsTab
-              userId={userId}
-              isOwnProfile={isOwnProfile}
-              giftCatalog={giftCatalog}
-              recipientUsername={profile.username}
-              onGiftSent={onGiftSent}
-            />
-          </Suspense>
-        </div>
-      )}
-
+          {activeTab === "comments" && (
+            <Suspense fallback={null}>
+              <ProfileCommentsTab
+                key={userId}
+                userId={userId}
+                profile={profile}
+                currentUser={currentUser}
+                currentUsername={currentUsername}
+                currentUserColor={currentUserColor}
+              />
+            </Suspense>
+          )}
         </motion.div>
       </div>
     </>

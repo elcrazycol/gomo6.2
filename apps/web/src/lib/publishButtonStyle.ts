@@ -1,6 +1,8 @@
+import { useSyncExternalStore } from "react";
+
 /**
- * Publish button style — user picks one in Settings → Appearance, and the
- * g-sub composer renders the publish button in that style.
+ * Publish button style — user picks one in Settings → Appearance, and every
+ * publish button across the app renders in that style.
  */
 
 export type PublishButtonStyle = "gradient-pill" | "send-circle" | "text-link" | "neon-pill" | "icon-pill";
@@ -16,10 +18,37 @@ export const PUBLISH_BUTTON_STYLES: { id: PublishButtonStyle; label: string; des
 ];
 
 export const getPublishButtonStyle = (): PublishButtonStyle => {
-  const saved = localStorage.getItem(PUBLISH_BUTTON_STYLE_KEY);
-  return PUBLISH_BUTTON_STYLES.some((s) => s.id === saved) ? (saved as PublishButtonStyle) : "gradient-pill";
+  try {
+    const saved = window.localStorage.getItem(PUBLISH_BUTTON_STYLE_KEY);
+    return PUBLISH_BUTTON_STYLES.some((s) => s.id === saved) ? (saved as PublishButtonStyle) : "gradient-pill";
+  } catch {
+    return "gradient-pill";
+  }
 };
 
+export const PUBLISH_BUTTON_STYLE_EVENT = "gomo6:publish-button-style";
+
 export const setPublishButtonStyle = (style: PublishButtonStyle): void => {
-  localStorage.setItem(PUBLISH_BUTTON_STYLE_KEY, style);
+  try {
+    window.localStorage.setItem(PUBLISH_BUTTON_STYLE_KEY, style);
+  } catch {
+    /* storage unavailable */
+  }
+  window.dispatchEvent(new CustomEvent(PUBLISH_BUTTON_STYLE_EVENT));
 };
+
+const subscribe = (onChange: () => void): (() => void) => {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === PUBLISH_BUTTON_STYLE_KEY) onChange();
+  };
+  window.addEventListener(PUBLISH_BUTTON_STYLE_EVENT, onChange);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    window.removeEventListener(PUBLISH_BUTTON_STYLE_EVENT, onChange);
+    window.removeEventListener("storage", onStorage);
+  };
+};
+
+/** Live publish button style — updates everywhere the moment settings change. */
+export const usePublishButtonStyle = (): PublishButtonStyle =>
+  useSyncExternalStore(subscribe, getPublishButtonStyle, () => "gradient-pill");

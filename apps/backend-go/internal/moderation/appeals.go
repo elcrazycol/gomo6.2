@@ -33,18 +33,27 @@ type AppealItem struct {
 	DecidedBy      string     `json:"decided_by,omitempty"`
 	DecidedAt      *time.Time `json:"decided_at,omitempty"`
 	CreatedAt      *time.Time `json:"created_at"`
+	// SanctionIssuedBy names the moderator who issued the sanction under
+	// appeal; SanctionIssuedByID is used server-side to enforce the
+	// independent-review rule (the issuer may not decide the appeal).
+	SanctionIssuedBy   string `json:"sanction_issued_by,omitempty"`
+	SanctionIssuedByID string `json:"-"`
+	// CanDecide is false when the caller issued the sanction being appealed.
+	CanDecide bool `json:"can_decide"`
 }
 
 const appealSelectColumns = `
 	a.id::text, a.sanction_id::text, a.user_id::text, COALESCE(u.username, ''),
 	a.body, a.status, s.kind, s.reason, a.decision_note,
-	COALESCE(d.username, ''), a.decided_at, a.created_at`
+	COALESCE(d.username, ''), a.decided_at, a.created_at,
+	COALESCE(issuer.username, ''), COALESCE(s.issued_by::text, '')`
 
 const appealFromJoin = `
 	FROM sanction_appeals a
 	JOIN user_sanctions s ON s.id = a.sanction_id
 	LEFT JOIN users u ON u.id = a.user_id
-	LEFT JOIN users d ON d.id = a.decided_by`
+	LEFT JOIN users d ON d.id = a.decided_by
+	LEFT JOIN users issuer ON issuer.id = s.issued_by`
 
 // SubmitAppeal — POST /api/v1/moderation/appeals {sanction_id, body}.
 // Any authenticated user may appeal their OWN, still-active sanction, once.
@@ -178,6 +187,14 @@ func (h *Handler) ListAppeals(c *gin.Context) {
 		return
 	}
 	items := h.queryAppeals(c, where, args, limit, offset)
+	// Independent review: the moderator who issued the sanction cannot decide
+	// its appeal. Helper viewers see the same flag; their action controls are
+	// hidden client-side and rejected server-side anyway.
+	if claims := httpx.EnsureAuth(c); claims != nil {
+		for i := range items {
+			items[i].CanDecide = items[i].SanctionIssuedByID != claims.UserID
+		}
+	}
 
 	c.JSON(http.StatusOK, models.SuccessResponse(gin.H{
 		"items": items, "total": total, "limit": limit, "offset": offset,
@@ -201,7 +218,8 @@ func (h *Handler) queryAppeals(c *gin.Context, where string, args []interface{},
 	for rows.Next() {
 		var it AppealItem
 		if err := rows.Scan(&it.ID, &it.SanctionID, &it.UserID, &it.Username, &it.Body, &it.Status,
-			&it.SanctionKind, &it.SanctionReason, &it.DecisionNote, &it.DecidedBy, &it.DecidedAt, &it.CreatedAt); err != nil {
+			&it.SanctionKind, &it.SanctionReason, &it.DecisionNote, &it.DecidedBy, &it.DecidedAt, &it.CreatedAt,
+			&it.SanctionIssuedBy, &it.SanctionIssuedByID); err != nil {
 			httpx.ServerError(c, "scan appeal", err)
 			return out
 		}
@@ -248,6 +266,11 @@ func (h *Handler) decideAppeal(c *gin.Context, status string) {
 			UPDATE sanction_appeals
 			SET status = $1, decided_by = $2, decided_at = NOW(), decision_note = NULLIF($3, '')
 			WHERE id = $4 AND status = 'open'
+			  AND NOT EXISTS (
+			      SELECT 1 FROM user_sanctions s
+			      WHERE s.id = sanction_appeals.sanction_id
+			        AND s.issued_by::text = $2
+			  )
 			RETURNING user_id::text, sanction_id::text`,
 			status, claims.UserID, note, id).Scan(&userID, &sanctionID); err != nil {
 			return err
@@ -263,6 +286,22 @@ func (h *Handler) decideAppeal(c *gin.Context, status string) {
 		return insertAction(ctx, tx, claims.UserID, "appeal_"+status, TargetUser, userID, "", "", note)
 	})
 	if err == sql.ErrNoRows {
+		// Distinguish an already-handled/missing appeal from the independent
+		// review rule: the moderator who issued the sanction cannot judge it.
+		var appealStatus, issuedBy string
+		lookupErr := h.db.QueryRowContext(ctx, `
+			SELECT a.status, COALESCE(s.issued_by::text, '')
+			FROM sanction_appeals a
+			JOIN user_sanctions s ON s.id = a.sanction_id
+			WHERE a.id = $1`, id).Scan(&appealStatus, &issuedBy)
+		if lookupErr == nil && appealStatus == "open" && issuedBy == claims.UserID {
+			c.JSON(http.StatusForbidden, gin.H{
+				"success": false,
+				"error":   "Апелляцию должен рассмотреть другой модератор",
+				"code":    "appeal_own_decision",
+			})
+			return
+		}
 		c.JSON(http.StatusConflict, gin.H{
 			"success": false, "error": "Апелляция не найдена или уже рассмотрена", "code": "appeal_not_open",
 		})

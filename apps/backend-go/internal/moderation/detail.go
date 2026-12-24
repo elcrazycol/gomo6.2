@@ -228,7 +228,8 @@ func (h *Handler) loadAppealsForSanctions(ctx context.Context, ids []string) []A
 	for rows.Next() {
 		var it AppealItem
 		if err := rows.Scan(&it.ID, &it.SanctionID, &it.UserID, &it.Username, &it.Body, &it.Status,
-			&it.SanctionKind, &it.SanctionReason, &it.DecisionNote, &it.DecidedBy, &it.DecidedAt, &it.CreatedAt); err != nil {
+			&it.SanctionKind, &it.SanctionReason, &it.DecisionNote, &it.DecidedBy, &it.DecidedAt, &it.CreatedAt,
+			&it.SanctionIssuedBy, &it.SanctionIssuedByID); err != nil {
 			return out
 		}
 		out = append(out, it)

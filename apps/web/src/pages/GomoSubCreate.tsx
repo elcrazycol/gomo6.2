@@ -66,10 +66,10 @@ const GomoSubCreate = () => {
 
   const [allowedRules, setAllowedRules] = useState<string[]>([""]);
   const [forbiddenRules, setForbiddenRules] = useState<string[]>([""]);
-  const [garma, setGarma] = useState<number>(0);
+  const [aura, setAura] = useState<number>(0);
   const [profileCreatedAt, setProfileCreatedAt] = useState<string | null>(null);
 
-  const garmaOk = useMemo(() => garma >= 10, [garma]);
+  const auraOk = useMemo(() => aura >= 10, [aura]);
   const slugOk = useCallback(
     () => SLUG_REGEX.test(form.slug.trim()) && !RESERVED_SLUGS.includes(form.slug.trim()),
     [form.slug],
@@ -78,8 +78,8 @@ const GomoSubCreate = () => {
     if (!profileCreatedAt) return false;
     return Date.now() - new Date(profileCreatedAt).getTime() >= 14 * 24 * 60 * 60 * 1000;
   }, [profileCreatedAt]);
-  // TODO: uncomment to restore garma (&gt;=10) and account age (&gt;2 weeks) checks
-  // const canProceed = garmaOk && ageOk && guideRead;
+  // TODO: uncomment to restore aura (&gt;=10) and account age (&gt;2 weeks) checks
+  // const canProceed = auraOk && ageOk && guideRead;
   const canProceed = guideRead;
 
   useEffect(() => {
@@ -88,10 +88,10 @@ const GomoSubCreate = () => {
       if (!session?.user) return;
       const { data } = await api
         .from("profiles")
-        .select("garma, created_at")
+        .select("aura, created_at")
         .eq("id", session.user.id)
         .single();
-      setGarma((data?.garma as number) ?? 0);
+      setAura((data?.aura as number) ?? 0);
       setProfileCreatedAt((data?.created_at as string) ?? null);
     };
     load();
@@ -183,9 +183,9 @@ const GomoSubCreate = () => {
       navigate("/auth");
       return;
     }
-    // TODO: uncomment to restore garma & age checks
-    // if (!(garmaOk && ageOk)) {
-    //   toast.error("Для создания нужно >=10 gармы и аккаунт старше 2 недель");
+    // TODO: uncomment to restore aura & age checks
+    // if (!(auraOk && ageOk)) {
+    //   toast.error("Для создания нужно 10+ ауры и аккаунт старше 2 недель");
     //   return;
     // }
 
@@ -356,7 +356,7 @@ const GomoSubCreate = () => {
                   <ChevronRight aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground/50" />
                 </button>
                 {[
-                  { ok: garmaOk, done: "10+ gармы", note: `Текущая gарма: ${garma}` },
+                  { ok: auraOk, done: "10+ ауры", note: `Текущая аура: ${aura}` },
                   { ok: ageOk, done: "Аккаунт старше 2 недель", note: profileCreatedAt ? `Создан: ${new Date(profileCreatedAt).toLocaleDateString()}` : "Нет данных" },
                 ].map((req) => (
                   <div

@@ -1,8 +1,10 @@
 import { useMemo, useState } from "react";
 import type { LucideIcon } from "lucide-react";
-import { Bell, Lock, Palette, Plug, Search, ShieldCheck, UserRound, X } from "lucide-react";
+import { Bell, Globe, Lock, Palette, Plug, Search, ShieldCheck, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
+import { LANGUAGES } from "@/i18n/languages";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 
 /**
  * Settings navigation model + the search box shared by the desktop sidebar and
@@ -11,7 +13,6 @@ import { cn } from "@/lib/utils";
  */
 
 export type SettingsSectionId =
-  | "profile"
   | "appearance"
   | "notifications"
   | "privacy"
@@ -27,7 +28,6 @@ export interface SettingsSection {
 
 export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: "appearance", labelKey: "settings.appearance", descriptionKey: "settings2.secAppearanceDesc", icon: Palette },
-  { id: "profile", labelKey: "settings.profile", descriptionKey: "settings2.secProfileDesc", icon: UserRound },
   { id: "notifications", labelKey: "settings.notifications", descriptionKey: "settings2.secNotificationsDesc", icon: Bell },
   { id: "privacy", labelKey: "settings.privacy", descriptionKey: "settings2.secPrivacyDesc", icon: Lock },
   { id: "security", labelKey: "settings.security", descriptionKey: "settings2.secSecurityDesc", icon: ShieldCheck },
@@ -50,11 +50,9 @@ export interface SearchEntry {
 const APPEARANCE_ENTRIES: SearchEntry[] = [
   { section: "appearance", anchor: "set-mode", view: "themes", labelKey: "settings.darkMode", keywords: "режим светлый тёмный тема dark light system режим" },
   { section: "appearance", anchor: "set-theme", view: "themes", labelKey: "settings.themes", keywords: "тема тёмный режим dark theme оформление цвет галерея" },
-  { section: "appearance", anchor: "set-font", view: "text", labelKey: "settings.font", keywords: "шрифт шрифты font google fonts текст" },
-  { section: "appearance", anchor: "set-language", view: "text", labelKey: "settings.language", keywords: "язык language locale" },
   { section: "appearance", anchor: "set-autoplay", view: "interface", labelKey: "settings.autoplayMedia", keywords: "автовоспроизведение gif видео медиа" },
   { section: "appearance", anchor: "set-header", view: "interface", labelKey: "settings2.headerBehavior", keywords: "хедер шапка header скролл" },
-  { section: "appearance", anchor: "set-navigation", view: "navigation", labelKey: "settings2.navigationStyle", keywords: "навигация меню нижняя панель сайдбар drawer swipe свайп" },
+  { section: "appearance", anchor: "set-navigation", view: "interface", labelKey: "settings2.navigationStyle", keywords: "навигация меню нижняя панель сайдбар drawer swipe свайп" },
   { section: "appearance", anchor: "set-transitions", view: "interface", labelKey: "settings2.transitions", keywords: "анимация переходы transition" },
   { section: "appearance", anchor: "set-mrrandom", view: "interface", labelKey: "settings2.mrRandom", keywords: "рандом сайдбар записи random" },
   { section: "appearance", anchor: "set-publish", view: "interface", labelKey: "settings2.publishButton", keywords: "кнопка публикации publish" },
@@ -69,12 +67,6 @@ const SECURITY_ENTRIES: SearchEntry[] = [
   { section: "security", anchor: "set-two-factor", labelKey: "settings.twoFactor", keywords: "2fa двухфакторная totp аутентификатор код" },
   { section: "security", anchor: "set-passkeys", labelKey: "settings2.passkeysTitle", keywords: "passkey passkeys ключ webauthn биометрия" },
   { section: "security", anchor: "set-sessions", labelKey: "settings.devicesAndSessions", keywords: "сессии устройства sessions devices выход" },
-];
-
-const PROFILE_ENTRIES: SearchEntry[] = [
-  { section: "profile", anchor: "set-profile-main", labelKey: "settings.profileStudio", keywords: "студия профиль studio дизайн тема никнейм" },
-  { section: "profile", anchor: "set-profile-main", labelKey: "settings.mainCustomization", keywords: "кастомизация профиль аватар био никнейм customization" },
-  { section: "profile", anchor: "set-placeholders", labelKey: "settings.profilePlaceholders", keywords: "плейсхолдеры placeholders заглушка аватар наведение" },
 ];
 
 const NOTIFICATION_ENTRIES: SearchEntry[] = [
@@ -94,7 +86,6 @@ export const SETTINGS_SEARCH_INDEX: SearchEntry[] = [
   })),
   ...APPEARANCE_ENTRIES,
   ...SECURITY_ENTRIES,
-  ...PROFILE_ENTRIES,
   ...NOTIFICATION_ENTRIES,
   ...INTEGRATION_ENTRIES,
 ];
@@ -138,7 +129,7 @@ export const SettingsSearch = ({ className, onNavigate }: SettingsSearchProps) =
         onBlur={() => window.setTimeout(() => setFocused(false), 120)}
         placeholder={t("settings2.searchPlaceholder")}
         aria-label={t("settings2.searchPlaceholder")}
-        className="h-10 w-full rounded-xl border border-border/60 bg-background/50 pl-9 pr-9 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary/50 focus:bg-background/80"
+        className="h-10 w-full rounded-lg border border-border bg-transparent pl-9 pr-9 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary/50"
       />
       {query && (
         <button
@@ -152,7 +143,7 @@ export const SettingsSearch = ({ className, onNavigate }: SettingsSearchProps) =
       )}
 
       {open && (
-        <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-xl border border-border/60 bg-popover/95 p-1 shadow-2xl backdrop-blur-xl">
+        <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-lg border border-border bg-popover p-1 shadow-lg">
           {results.map((entry) => (
             <button
               key={`${entry.section}:${entry.anchor ?? "root"}`}
@@ -170,5 +161,45 @@ export const SettingsSearch = ({ className, onNavigate }: SettingsSearchProps) =
         </div>
       )}
     </div>
+  );
+};
+
+interface SettingsLanguageRowProps {
+  value: string;
+  onChange: (code: string) => void;
+}
+
+/** Flat language row: opens the language dropdown in place. */
+export const SettingsLanguageRow = ({ value, onChange }: SettingsLanguageRowProps) => {
+  const { t } = useTranslation();
+  const current = LANGUAGES.find((item) => item.code === value);
+
+  return (
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger
+        aria-label={t("settings.language")}
+        className={cn(
+          "flex h-auto w-full items-center gap-3 rounded-none border-0 bg-transparent px-1 py-2.5 text-left text-sm font-medium shadow-none",
+          "focus:outline-none focus:ring-0 focus-visible:ring-2 focus-visible:ring-ring/60",
+          "[&>span]:line-clamp-none [&>svg]:h-4 [&>svg]:w-4 [&>svg]:shrink-0 [&>svg]:opacity-50",
+        )}
+      >
+        <Globe className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1 truncate text-left">{t("settings.language")}</span>
+        <span className="shrink-0 text-xs font-normal text-muted-foreground">
+          {current ? `${current.flag} ${current.nativeName}` : value}
+        </span>
+      </SelectTrigger>
+      <SelectContent>
+        {LANGUAGES.map((item) => (
+          <SelectItem key={item.code} value={item.code}>
+            <span className="inline-flex items-center gap-2">
+              <span>{item.flag}</span>
+              <span>{item.nativeName}</span>
+            </span>
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 };

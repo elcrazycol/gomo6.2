@@ -23,6 +23,7 @@ interface WallCommentTreeProps {
 }
 
 interface NodeContext {
+  highlightId?: string | null;
   currentUserId: string | null;
   postUserId: string;
   currentUsername: string;
@@ -101,7 +102,11 @@ const WallCommentNode = ({
     ) : undefined;
 
   return (
-    <div data-wall-comment-node="true" data-comment-id={comment.id} className="py-2">
+    <div
+      data-wall-comment-node="true"
+      data-comment-id={comment.id}
+      className={`py-2 transition-colors duration-700 ${ctx.highlightId === comment.id ? "bg-primary/[0.07]" : ""}`}
+    >
       <CommentCore
         authorId={comment.user_id}
         authorPublicId={comment.author?.public_id}
@@ -221,6 +226,7 @@ export const WallCommentTree = ({
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [sort, setSort] = useState<CommentSort>("hot");
+  const [highlightId, setHighlightId] = useState<string | null>(null);
 
   const loadComments = useCallback(async () => {
     try {
@@ -268,6 +274,28 @@ export const WallCommentTree = ({
     setEditingId(null);
     void loadComments();
   }, [loadComments]);
+
+  // ?comment=<id> arrives from the profile «Комментарии» section: scroll to
+  // that comment and give it a short, quiet tint.
+  useEffect(() => {
+    const target = new URLSearchParams(window.location.search).get("comment");
+    if (!target || loading || comments.length === 0) return;
+    let clearTimer: ReturnType<typeof setTimeout> | undefined;
+    const timer = setTimeout(() => {
+      const el = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-wall-comment-node="true"]'),
+      ).find((node) => node.dataset.commentId === target);
+      if (!el) return;
+      const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      el.scrollIntoView?.({ behavior: reduce ? "auto" : "smooth", block: "center" });
+      setHighlightId(target);
+      clearTimer = setTimeout(() => setHighlightId(null), 2200);
+    }, 60);
+    return () => {
+      clearTimeout(timer);
+      if (clearTimer) clearTimeout(clearTimer);
+    };
+  }, [loading, comments]);
 
   const addComment = useCallback(
     async (parentId: string | null, text: string): Promise<boolean> => {
@@ -378,6 +406,7 @@ export const WallCommentTree = ({
     return list;
   }, [tree, sort]);
   const ctx: NodeContext = {
+    highlightId,
     currentUserId,
     postUserId,
     currentUsername,

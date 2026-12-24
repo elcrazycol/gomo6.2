@@ -1,7 +1,6 @@
 package rpc
 
 import (
-	"database/sql"
 	"net/http"
 	"strings"
 	"testing"
@@ -55,7 +54,6 @@ func TestSetThreadReactionWritesOneTypedReaction(t *testing.T) {
 	h, mock := setupRPCHandler(t)
 	userID := "660e8400-e29b-41d4-a716-446655440001"
 	threadID := "550e8400-e29b-41d4-a716-446655440000"
-	h.recomputeStatsFn = func(_ *sql.DB, _ string) {}
 
 	mock.ExpectQuery(`SELECT user_id, id FROM threads WHERE id = \$1`).
 		WithArgs(threadID).
@@ -85,7 +83,6 @@ func TestSetWallPostReactionWritesOneTypedReaction(t *testing.T) {
 	h, mock := setupRPCHandler(t)
 	userID := "660e8400-e29b-41d4-a716-446655440001"
 	postID := "550e8400-e29b-41d4-a716-446655440000"
-	h.recomputeStatsFn = func(_ *sql.DB, _ string) {}
 
 	// The viewer is both the wall owner and the post author, so CanViewWall
 	// short-circuits (no extra privacy/block queries) and the self-like does

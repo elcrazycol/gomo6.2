@@ -3,16 +3,22 @@ import { Link, useParams } from "react-router-dom";
 import { format } from "date-fns";
 import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
 import {
-  Ban, Check, ExternalLink, Flag, Gavel, Loader2, ScrollText, UserCog, X,
+  Ban, Check, ExternalLink, Flag, Gavel, Loader2, ScrollText, Trash2, UserCog, X,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import { apiClient } from "@/integrations/api/client";
 import { useModeratorGate } from "@/hooks/useModeratorGate";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
 import { REPORT_CATEGORIES } from "@/components/moderation/ReportDialog";
+import { ModerationShell } from "@/components/moderation/ModerationShell";
+import {
+  ACTION_LABELS, SANCTION_LABELS, TARGET_LABELS, deleteTargetRequest,
+} from "@/components/moderation/meta";
 import { safeDate } from "@/utils/safeDate";
-import { useDateLocale } from "@/i18n/dateLocale";
 import { cn } from "@/lib/utils";
 
 interface ReportItem {
@@ -80,36 +86,6 @@ interface ReportDetail {
   appeals: AppealItem[];
 }
 
-const ACTION_LABELS: Record<string, string> = {
-  resolve: "Жалоба решена",
-  reject: "Жалоба отклонена",
-  resolve_target: "Жалобы объекта закрыты",
-  delete_content: "Контент удалён",
-  note: "Заметка",
-  note_deleted: "Заметка удалена",
-  sanction_warn: "Предупреждение",
-  sanction_mute: "Запрет писать",
-  sanction_ban: "Блокировка",
-  unsanction: "Санкция снята",
-  appeal_accepted: "Апелляция принята",
-  appeal_rejected: "Апелляция отклонена",
-};
-
-const TARGET_LABELS: Record<string, string> = {
-  wall_post: "Запись на стене",
-  wall_comment: "Комментарий на стене",
-  thread: "Запись в сабе",
-  post: "Комментарий",
-  user: "Пользователь",
-  gomosub: "Саб",
-};
-
-const SANCTION_LABELS: Record<string, string> = {
-  warn: "Предупреждение",
-  mute: "Запрет писать",
-  ban: "Блокировка",
-};
-
 const STATUS_LABELS: Record<string, string> = {
   open: "Открыта",
   resolved: "Решена",
@@ -136,14 +112,14 @@ function Section({ icon, title, children }: { icon: React.ReactNode; title: stri
  * chain — everything on one screen, with the triage controls.
  */
 const ModerationReport = () => {
-  const { isModerator, canReadModeration } = useModeratorGate();
+  const { isModerator, isAdmin, canReadModeration } = useModeratorGate();
   const { reportId } = useParams<{ reportId: string }>();
-  const dateLocale = useDateLocale();
 
   const [detail, setDetail] = useState<ReportDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   const load = useCallback(async () => {
     if (!reportId) return;
@@ -200,35 +176,59 @@ const ModerationReport = () => {
     }
   };
 
+  const deleteContent = async () => {
+    if (!detail) return;
+    const req = deleteTargetRequest(detail.target.type, detail.target.id);
+    if (!req) return;
+    setBusy("delete");
+    try {
+      await apiClient.rawRequest(req.url, { method: req.method });
+      toast.success("Контент удалён");
+      setConfirmDelete(false);
+      setDetail((prev) =>
+        prev
+          ? {
+              ...prev,
+              target: { ...prev.target, exists: false },
+              report: { ...prev.report, status: "resolved" },
+            }
+          : prev,
+      );
+    } catch (err) {
+      toast.error((err as Error)?.message || "Не удалось удалить контент");
+    } finally {
+      setBusy(null);
+    }
+  };
+
   if (!canReadModeration) return null;
 
   if (loading && !detail) {
     return (
-      <div className="mx-auto max-w-3xl p-4">
-        <div className="flex items-center gap-2 text-muted-foreground">
+      <ModerationShell active="reports" isModerator={isModerator} isAdmin={isAdmin}>
+        <div className="flex items-center gap-2 rounded-xl border border-border/70 bg-surface px-4 py-8 text-muted-foreground">
           <Loader2 className="h-5 w-5 animate-spin" /> Загружаем…
         </div>
-      </div>
+      </ModerationShell>
     );
   }
   if (!detail) {
     return (
-      <div className="mx-auto max-w-3xl p-4">
-        <Link to="/moderation/reports" className="text-sm text-muted-foreground hover:text-primary">← Очередь</Link>
-        <p className="mt-4 text-muted-foreground">Жалоба не найдена</p>
-      </div>
+      <ModerationShell active="reports" isModerator={isModerator} isAdmin={isAdmin}>
+        <div className="rounded-xl border border-dashed border-border/70 bg-surface px-4 py-8 text-center">
+          <p className="text-muted-foreground">Жалоба не найдена</p>
+          <Link to="/moderation/reports" className="mt-2 inline-block text-sm text-primary hover:underline">← К очереди жалоб</Link>
+        </div>
+      </ModerationShell>
     );
   }
 
   const { report, target, actions, sanctions, appeals } = detail;
 
-  return (
-    <div className="bg-background min-h-screen">
-      <main className="mx-auto max-w-3xl space-y-4 p-4 pb-16">
-        <Link to="/moderation/reports" className="text-sm text-muted-foreground transition-colors hover:text-primary">
-          ← Очередь жалоб
-        </Link>
+  const canDelete = isModerator && target.exists && !!deleteTargetRequest(target.type, target.id);
 
+  return (
+    <ModerationShell active="reports" isModerator={isModerator} isAdmin={isAdmin}>
         {/* Report */}
         <Section icon={<Flag className="h-4 w-4 text-primary" />} title="Жалоба">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
@@ -303,6 +303,17 @@ const ModerationReport = () => {
                 {busy === "target" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
                 Решить все жалобы объекта
               </Button>
+              {canDelete && (
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  className="gap-1.5"
+                  onClick={() => setConfirmDelete(true)}
+                  disabled={busy !== null}
+                >
+                  <Trash2 className="h-4 w-4" /> Удалить контент
+                </Button>
+              )}
             </div>
           </Section>
         )}
@@ -384,8 +395,27 @@ const ModerationReport = () => {
             </Link>
           </div>
         )}
-      </main>
-    </div>
+
+        <Dialog open={confirmDelete} onOpenChange={(open) => !open && setConfirmDelete(false)}>
+          <DialogContent className="max-w-sm">
+            <DialogHeader>
+              <DialogTitle>Удалить контент?</DialogTitle>
+              <DialogDescription>
+                {target.exists
+                  ? `${TARGET_LABELS[target.type] ?? target.type} будет удалён безвозвратно вместе с жалобами.`
+                  : "Контент уже удалён."}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter className="gap-2 sm:gap-0">
+              <Button variant="outline" onClick={() => setConfirmDelete(false)}>Отмена</Button>
+              <Button variant="destructive" onClick={deleteContent} disabled={busy !== null} className="gap-1.5">
+                {busy === "delete" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                Удалить
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+    </ModerationShell>
   );
 };
 

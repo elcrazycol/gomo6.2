@@ -32,6 +32,9 @@ const (
 	// RoleHelper may READ the moderation surface (queue, user cards, activity
 	// logs, audit log) but cannot act on anything.
 	RoleHelper = "helper"
+	// RoleUser is the default role carried by ordinary accounts. It grants no
+	// moderation or administrative powers.
+	RoleUser = "user"
 )
 
 // isModeratorQuery and isAdminQuery are constants — no user input ever reaches
@@ -46,6 +49,10 @@ const (
 	// isModerationReadQuery covers every role that may read the moderation
 	// surface: helpers triage by reading, moderators/admins also act.
 	isModerationReadQuery = `SELECT EXISTS (SELECT 1 FROM user_roles WHERE user_id = $1 AND role IN ('helper', 'moderator', 'admin'))`
+	// isStaffQuery covers every platform-staff role. Staff accounts are not
+	// subject to moderation sanctions: helpers, moderators, curators and admins
+	// are appointed out of band and must never be punishable by each other.
+	isStaffQuery = `SELECT EXISTS (SELECT 1 FROM user_roles WHERE user_id = $1 AND role IN ('helper', 'moderator', 'curator', 'admin'))`
 )
 
 // IsModerator reports whether userID holds the platform moderator or admin role.
@@ -57,6 +64,24 @@ func IsModerator(ctx context.Context, db *sql.DB, userID string) (bool, error) {
 // surface (helper, moderator or admin).
 func HasModerationReadAccess(ctx context.Context, db *sql.DB, userID string) (bool, error) {
 	return hasRole(ctx, db, userID, isModerationReadQuery)
+}
+
+// IsStaff reports whether userID holds any platform-staff role: helper,
+// moderator, curator or admin. Used to protect staff accounts from moderation
+// sanctions and to describe staff membership consistently.
+func IsStaff(ctx context.Context, db *sql.DB, userID string) (bool, error) {
+	return hasRole(ctx, db, userID, isStaffQuery)
+}
+
+// IsStaffRole reports whether role is one of the platform-staff roles. It is a
+// pure predicate over the closed role vocabulary — no database access.
+func IsStaffRole(role string) bool {
+	switch role {
+	case RoleHelper, RoleModerator, RoleCurator, RoleAdmin:
+		return true
+	default:
+		return false
+	}
 }
 
 // IsAdmin reports whether userID holds the platform admin role.

@@ -140,7 +140,7 @@ describe("Profile", () => {
               is_anonymous: false, thread_count: 5, post_count: 42,
               wall_post_count: 3, comment_count: 7, likes_received_count: 25,
               views_received_count: 1243,
-              garma: 100, created_at: "2025-01-01T00:00:00Z",
+              aura: 100, created_at: "2025-01-01T00:00:00Z",
               avatar_url: null, is_online: false, last_seen_at: null,
             }],
           }),
@@ -206,7 +206,7 @@ describe("Profile", () => {
     setupOwnProfile();
     pd.seed.current = {
       id: "profile-user-1", username: "testuser", bio: "", is_anonymous: false,
-      thread_count: 0, post_count: 0, garma: 0,
+      thread_count: 0, post_count: 0, aura: 0,
       avatar_url: null, is_online: false, last_seen_at: null,
     };
 
@@ -216,16 +216,7 @@ describe("Profile", () => {
     expect(screen.getByText("testuser")).toBeInTheDocument();
   });
 
-  it("shows achievements tab with count", async () => {
-    setupOwnProfile();
-    renderWithProviders(<ProfileComponent />);
-
-    await waitFor(() => {
-      expect(screen.getByText(/Награды/)).toBeInTheDocument();
-    });
-  });
-
-  it("shows threads when privacy allows, inside the «Всё» group row", async () => {
+  it("shows only the Wall, Posts and Comments sections", async () => {
     setupOwnProfile();
     renderWithProviders(<ProfileComponent />);
 
@@ -233,33 +224,33 @@ describe("Profile", () => {
       expect(screen.getByText("testuser")).toBeInTheDocument();
     });
 
-    // The feeds are collapsed into one group entry until it is tapped.
-    expect(screen.queryByRole("button", { name: "Записи" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Всё/ }));
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Записи" })).toBeInTheDocument();
-    });
+    expect(screen.getByRole("button", { name: /Стена/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Посты/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Комментарии/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Награды/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Подарки/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Всё/ })).not.toBeInTheDocument();
   });
 
-  it("offers «Всё» as the default landing tab that combines the owner's content", async () => {
+  it("lands on the Wall section and switches to Posts and Comments directly", async () => {
     setupOwnProfile();
-    renderWithProviders(<ProfileComponent />);
+    const { container } = renderWithProviders(<ProfileComponent />);
 
     await waitFor(() => {
       expect(screen.getByText("testuser")).toBeInTheDocument();
     });
 
-    // The combined tab is offered and is the landing tab, so the wall body is
-    // not mounted until the viewer explicitly asks for it.
-    expect(screen.getByRole("button", { name: /Всё/ })).toBeInTheDocument();
-    expect(screen.queryByTestId("profile-wall")).not.toBeInTheDocument();
+    expect(screen.getByTestId("profile-wall")).toBeInTheDocument();
+    expect(container.querySelector('[data-profile-tab="wall"]')).not.toBeNull();
 
-    // «Стена» is not a bar tab any more — it lives in the group row.
-    expect(screen.queryByRole("button", { name: "Стена" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Всё/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Стена" }));
+    fireEvent.click(screen.getByRole("button", { name: /Посты/ }));
     await waitFor(() => {
-      expect(screen.getByTestId("profile-wall")).toBeInTheDocument();
+      expect(container.querySelector('[data-profile-tab="threads"]')).not.toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Комментарии/ }));
+    await waitFor(() => {
+      expect(container.querySelector('[data-profile-tab="comments"]')).not.toBeNull();
     });
   });
 
@@ -325,7 +316,7 @@ describe("Profile", () => {
               id: "profile-user-1", username: "privateuser", bio: "Secret bio",
               is_anonymous: false, thread_count: 0, post_count: 0,
               wall_post_count: 0, comment_count: 0, likes_received_count: 0,
-              garma: 0, created_at: "2025-01-01T00:00:00Z",
+              aura: 0, created_at: "2025-01-01T00:00:00Z",
               avatar_url: null, is_online: false, last_seen_at: null,
             }],
           }),
@@ -375,7 +366,7 @@ describe("Profile", () => {
               id: "profile-user-1", username: "eraseduser", display_name: "Erased",
               bio: null, is_anonymous: false, thread_count: null, post_count: null,
               wall_post_count: null, comment_count: null, likes_received_count: null,
-              garma: null, created_at: "2025-01-01T00:00:00Z",
+              aura: null, created_at: "2025-01-01T00:00:00Z",
               avatar_url: null, is_online: false, last_seen: oldSeen,
               content_hidden: true, blocked_by_me: false,
             }],
@@ -408,8 +399,9 @@ describe("Profile", () => {
     expect(screen.getByText(/@eraseduser/)).toBeInTheDocument();
     expect(screen.getByText(/был\(а\) давно/)).toBeInTheDocument();
     expect(screen.queryByTestId("profile-wall")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Записи" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Награды")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Посты/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Комментарии/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Награды/ })).not.toBeInTheDocument();
   });
 
   it("fetches the owner's visibility flags from the public privacy endpoint for a foreign profile", async () => {
@@ -452,56 +444,12 @@ describe("Profile", () => {
       expect(props.privateProfile).toBe(true);
     });
 
-    // Everything hidden by the owner's settings disappears entirely: no
-    // achievements, threads, gifts or friends tabs for this viewer.
-    expect(screen.queryByText(/Достижения/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Записи" })).not.toBeInTheDocument();
-    expect(screen.queryByText(/Подарки/)).not.toBeInTheDocument();
+    // Posts are hidden for this viewer; no Awards/Gifts/All tabs exist at all.
+    expect(screen.queryByRole("button", { name: /Посты/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Награды/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Подарки/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Всё/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/^Люди/)).not.toBeInTheDocument();
-    // Neither threads nor wall content are visible, so «Всё» must not offer an
-    // empty stream.
-    expect(screen.queryByRole("button", { name: "Всё" })).not.toBeInTheDocument();
-  });
-
-  it("opens the album row from the wall tab chevron and shows album chips", async () => {
-    setupOwnProfile();
-    // Serve one album for the wall owner.
-    const orig = mockFetch.getMockImplementation();
-    mockFetch.mockImplementation((url: string) => {
-      if (url.includes("/api/v1/profile_albums")) {
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({
-            data: [{
-              id: "album-1",
-              user_id: "profile-user-1",
-              name: "Лучшее",
-              post_count: 2,
-              created_at: "2025-01-01T00:00:00Z",
-              updated_at: "2025-01-01T00:00:00Z",
-            }],
-          }),
-        });
-      }
-      return orig!(url);
-    });
-
-    renderWithProviders(<ProfileComponent />);
-    await waitFor(() => {
-      expect(screen.getByText("testuser")).toBeInTheDocument();
-    });
-
-    // «Всё» is the default landing tab now, so open the group row and pick
-    // «Стена» first — albums hang off the wall section.
-    fireEvent.click(screen.getByRole("button", { name: /Всё/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "Стена" }));
-
-    // The «Альбомы» chip (own profile, wall section) reveals the album row.
-    const chevron = await screen.findByTitle("Альбомы");
-    fireEvent.click(chevron);
-
-    expect(screen.getByText("Все")).toBeInTheDocument();
-    expect(screen.getByText("Лучшее")).toBeInTheDocument();
   });
 
   it("no longer renders the old People tab when the owner keeps social lists visible", async () => {
@@ -516,9 +464,9 @@ describe("Profile", () => {
 
     expect(screen.getByText("Стена")).toBeInTheDocument();
     expect(screen.queryByText(/^Люди/)).not.toBeInTheDocument();
-    // Hidden sections stay hidden.
-    expect(screen.queryByText(/Достижения/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Подарки/)).not.toBeInTheDocument();
+    // Removed sections stay absent.
+    expect(screen.queryByRole("button", { name: /Награды/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Подарки/ })).not.toBeInTheDocument();
   });
 
   // The stats row is parked (SHOW_PROFILE_STATS_ROW = false in Profile.tsx), so

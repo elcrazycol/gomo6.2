@@ -49,7 +49,7 @@ type User struct {
 	BioAttachments     json.RawMessage `json:"bio_attachments,omitempty" db:"bio_attachments"`
 	Flair              *string         `json:"flair" db:"flair"`
 	Pronouns           *string         `json:"pronouns" db:"pronouns"`
-	Garma              *int            `json:"garma" db:"garma"`
+	Aura               *float64        `json:"aura" db:"aura"`
 	Drops              *int            `json:"drops" db:"drops"`
 	WalletAddress      string          `json:"wallet_address" db:"wallet_address"`
 	PostCount          *int            `json:"post_count" db:"post_count"`

@@ -26,8 +26,9 @@ const processTextContent = (text: string, keyPrefix: string = 'bb'): React.React
   let key = 0;
   
   // Split by emojis, mentions, URLs, markdown formatting. A mention is the
-  // alphanumeric username only (3–20 chars) so trailing punctuation stays text.
-  const regex = /(\*\*.*?\*\*|\*[^*].*?\*|\[e:[^\]]+\]|:[^:\s]+:|@[A-Za-z0-9]{3,20}|https?:\/\/[^\s]+)/g;
+  // username only (3–50 letters/digits/underscores, e.g. @demo_echo_bot) so
+  // trailing punctuation stays text.
+  const regex = /(\*\*.*?\*\*|\*[^*].*?\*|\[e:[^\]]+\]|:[^:\s]+:|@[A-Za-z0-9_]{3,50}|https?:\/\/[^\s]+)/g;
   const parts = text.split(regex);
   
   for (let partIndex = 0; partIndex < parts.length; partIndex++) {
@@ -100,7 +101,7 @@ const processTextContent = (text: string, keyPrefix: string = 'bb'): React.React
     // Mention @username
     else if (part.startsWith('@')) {
       const username = part.substring(1);
-      if (/^[A-Za-z0-9]{3,20}$/.test(username) && !/[A-Za-z0-9_.%+@-]/.test(prevChar)) {
+      if (/^[A-Za-z0-9_]{3,50}$/.test(username) && !/[A-Za-z0-9_.%+@-]/.test(prevChar)) {
         elements.push(
           <MentionLink key={`${keyPrefix}-mention-${key++}`} username={username} />
         );

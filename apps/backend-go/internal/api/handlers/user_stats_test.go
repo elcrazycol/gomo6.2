@@ -17,18 +17,18 @@ const statsUID = "550e8400-e29b-41d4-a716-446655440000"
 const (
 	headerRe         = `SELECT username,.*COALESCE\(post_count, 0\), COALESCE\(comment_count, 0\),`
 	showDetailedRe   = `SELECT COALESCE\(show_detailed_stats, false\) FROM privacy_settings`
-	breakdownRe      = `COALESCE\(FLOOR\(SUM\(total_minutes\)::numeric / 30\), 0\)::int`
-	activityDailyRe  = `SELECT \(created_at AT TIME ZONE 'UTC'\)::date::text, COUNT\(\*\)::int`
-	activitySeriesRe = `SELECT 'posts' AS kind,`
+	breakdownRe      = `SELECT\s+COUNT\(\*\) FILTER \(WHERE kind = 'post'\)`
+	activityDailyRe  = `SELECT \(created_at AT TIME ZONE 'UTC'\)::date::text, COUNT\(\*\)::float8`
+	activitySeriesRe = `SELECT kind, day, SUM\(val\)::float8 AS val FROM \(`
 )
 
-// expectStatsHeader sets up the username + snapshot-counters read.
-func expectStatsHeader(mock sqlmock.Sqlmock, username string, garma int64) {
+// expectStatsHeader sets up the username + maintained counters read.
+func expectStatsHeader(mock sqlmock.Sqlmock, username string, aura float64) {
 	mock.ExpectQuery(headerRe).WithArgs(statsUID).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"username", "posts", "comments",
-			"likes_received", "likes_given", "views_received", "garma", "session_minutes",
-		}).AddRow(username, 61, 20, 82, 61, 777, garma, 300))
+			"likes_received", "likes_given", "views_received", "aura", "session_minutes",
+		}).AddRow(username, 61, 20, 82, 61, 777, aura, 300))
 }
 
 func statsFromResponse(t *testing.T, body []byte) userStatsResponse {
@@ -102,7 +102,7 @@ func TestGetUserStats_PrivateProfileForStranger(t *testing.T) {
 	if out.Username != "alice" {
 		t.Fatalf("username should still be present, got %q", out.Username)
 	}
-	if out.Totals != nil || len(out.GarmaBreakdown) != 0 || len(out.ActivitySeries) != 0 {
+	if out.Totals != nil || len(out.AuraBreakdown) != 0 || len(out.ActivitySeries) != 0 {
 		t.Fatalf("hidden stats must expose no numbers, got %+v", out)
 	}
 }
@@ -117,14 +117,14 @@ func TestGetUserStats_OwnerGetsEverything(t *testing.T) {
 	expectStatsHeader(mock, "alice", 1002)
 	expectPrivacyBatch(mock) // no row → public defaults; owner → no friend query
 	mock.ExpectQuery(breakdownRe).WithArgs(statsUID).
-		WillReturnRows(sqlmock.NewRows([]string{"p", "c", "lp", "st", "ag"}).
-			AddRow(51, 20, 40, 12, 100))
+		WillReturnRows(sqlmock.NewRows([]string{"p", "c", "pn", "cn", "pv", "cv"}).
+			AddRow(51, 20, 40.0, 12.0, 60.0, 24.0))
 	mock.ExpectQuery(activityDailyRe).WithArgs(statsUID, 30).
 		WillReturnRows(sqlmock.NewRows([]string{"date", "events"}).
-			AddRow("2026-09-29", 7).AddRow("2026-09-30", 3))
+			AddRow("2026-09-29", 7.0).AddRow("2026-09-30", 3.0))
 	mock.ExpectQuery(activitySeriesRe).WithArgs(statsUID, sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows([]string{"kind", "day", "cnt"}).
-			AddRow("posts", "2026-09-29", 2))
+		WillReturnRows(sqlmock.NewRows([]string{"kind", "day", "val"}).
+			AddRow("posts", "2026-09-29", 2.0).AddRow("aura", "2026-09-29", 15.5))
 
 	handler.GetUserStats(c)
 
@@ -135,23 +135,24 @@ func TestGetUserStats_OwnerGetsEverything(t *testing.T) {
 	if !out.CanView || !out.Detailed || out.StatsHidden {
 		t.Fatalf("owner flags wrong: %+v", out)
 	}
-	if out.Totals == nil || out.Totals.Garma != 1002 || out.Totals.SessionMinutes != 300 {
+	if out.Totals == nil || out.Totals.Aura != 1002 || out.Totals.SessionMinutes != 300 {
 		t.Fatalf("unexpected totals: %+v", out.Totals)
 	}
-	if len(out.GarmaBreakdown) != 5 {
-		t.Fatalf("expected 5 breakdown terms, got %d", len(out.GarmaBreakdown))
+	if len(out.AuraBreakdown) != 4 {
+		t.Fatalf("expected 4 breakdown terms, got %d", len(out.AuraBreakdown))
 	}
-	// posts: raw 51 × weight 1 = 51
-	for _, e := range out.GarmaBreakdown {
-		if e.Key == "posts" && e.Value != 51 {
-			t.Fatalf("posts term = %v, want 51", e.Value)
-		}
+	values := map[string]float64{}
+	for _, e := range out.AuraBreakdown {
+		values[e.Key] = e.Value
+	}
+	if values["posts"] != 255 || values["comments"] != 20 || values["post_votes"] != 60 || values["comment_votes"] != 24 {
+		t.Fatalf("unexpected breakdown values: %+v", values)
 	}
 	if len(out.ActivityDaily) != 2 || out.ActivityDaily[1].Events != 3 {
 		t.Fatalf("expected 2 activity days, got %+v", out.ActivityDaily)
 	}
-	if len(out.ActivitySeries["posts"]) != 1 {
-		t.Fatalf("expected the posts series, got %+v", out.ActivitySeries)
+	if len(out.ActivitySeries["posts"]) != 1 || len(out.ActivitySeries["aura"]) != 1 {
+		t.Fatalf("expected posts + aura series, got %+v", out.ActivitySeries)
 	}
 }
 
@@ -173,10 +174,10 @@ func TestGetUserStats_PublicProfileWithoutDetailed(t *testing.T) {
 	if !out.CanView || out.Detailed {
 		t.Fatalf("expected public, non-detailed, got %+v", out)
 	}
-	if out.Totals == nil || out.Totals.Garma != 8 {
+	if out.Totals == nil || out.Totals.Aura != 8 {
 		t.Fatalf("totals should still be present, got %+v", out.Totals)
 	}
-	if len(out.GarmaBreakdown) != 0 || len(out.ActivitySeries) != 0 {
+	if len(out.AuraBreakdown) != 0 || len(out.ActivitySeries) != 0 {
 		t.Fatal("breakdown/series must be withheld without show_detailed_stats")
 	}
 }
@@ -193,15 +194,15 @@ func TestGetUserStats_PublicProfileWithDetailed(t *testing.T) {
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows(privacyContentColumns()).
 			AddRow(statsUID, false, false, false, true, "custom", false,
-				[]byte(`{"show_detailed_stats":true,"stats_metrics":{"garma":true,"posts":true,"comments":true,"likes":true,"time":true}}`),
+				[]byte(`{"show_detailed_stats":true,"stats_metrics":{"aura":true,"posts":true,"comments":true,"likes":true,"time":true}}`),
 				false, false))
 	mock.ExpectQuery(breakdownRe).WithArgs(statsUID).
-		WillReturnRows(sqlmock.NewRows([]string{"p", "c", "lp", "st", "ag"}).
-			AddRow(0, 0, 0, 0, 0))
+		WillReturnRows(sqlmock.NewRows([]string{"p", "c", "pn", "cn", "pv", "cv"}).
+			AddRow(0, 0, 0.0, 0.0, 0.0, 0.0))
 	mock.ExpectQuery(activityDailyRe).WithArgs(statsUID, 30).
 		WillReturnRows(sqlmock.NewRows([]string{"date", "events"}))
 	mock.ExpectQuery(activitySeriesRe).WithArgs(statsUID, sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows([]string{"kind", "day", "cnt"}))
+		WillReturnRows(sqlmock.NewRows([]string{"kind", "day", "val"}))
 
 	handler.GetUserStats(c)
 
@@ -212,8 +213,8 @@ func TestGetUserStats_PublicProfileWithDetailed(t *testing.T) {
 	if !out.Detailed {
 		t.Fatalf("expected detailed=true, got %+v", out)
 	}
-	if len(out.GarmaBreakdown) != 5 {
-		t.Fatalf("expected 5 breakdown terms, got %d", len(out.GarmaBreakdown))
+	if len(out.AuraBreakdown) != 4 {
+		t.Fatalf("expected 4 breakdown terms, got %d", len(out.AuraBreakdown))
 	}
 }
 

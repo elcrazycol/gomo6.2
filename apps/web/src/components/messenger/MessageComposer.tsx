@@ -1,6 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { createPortal } from "react-dom";
-import { SendHorizontal, X, Pencil, CornerDownRight, Paperclip, Image as ImageIcon, FileText, Smile, Camera, ChevronRight } from "lucide-react";
+import { SendHorizontal, Pencil, Paperclip, Smile, Search } from "lucide-react";
 import { GomoRichEditor, type GomoRichEditorHandle } from "@/components/GomoRichEditor";
 import {
   EmojiPanel,
@@ -22,11 +21,11 @@ import {
   messengerTextToProsemirror,
   messengerTextToPlain,
   isMessengerTextEmpty,
-  messengerPlainPreview,
 } from "./messengerRichTextUtils";
-import type { Attachment, MessageView, UploadingFile } from "./types";
+import type { Attachment, BotCommand, InlineQueryResult, MessageView, UploadingFile } from "./types";
 import { VoiceRecorder } from "./VoiceRecorder";
-import { formatFileSize, getAttachmentIcon } from "./core/display";
+import { ComposerBanners } from "./ComposerBanners";
+import { ComposerAttachSheet } from "./ComposerAttachSheet";
 
 const MAX_LENGTH = 4000;
 const TYPING_DEBOUNCE_MS = 1000;
@@ -67,6 +66,13 @@ interface Props {
   uploadingFiles?: UploadingFile[];
   /** Starts uploading files; progress is reported back via `uploadingFiles`. */
   onAttachFiles?: (files: File[]) => void;
+  /** Slash-command menu of a bot chat (shown while the draft is "/query"). */
+  botCommands?: BotCommand[];
+  /** Send a no-args command immediately from the command menu. */
+  onSendCommand?: (command: string) => void;
+  /** Inline mode: @bot query search + choosing a result. */
+  onInlineQuery?: (username: string, query: string, offset?: string) => Promise<{ inline_query_id: string; results: InlineQueryResult[]; next_offset?: string; cache_time?: number; is_personal?: boolean }>;
+  onInlineResult?: (inlineQueryId: string, result: InlineQueryResult) => Promise<void>;
   placeholder?: string;
 }
 
@@ -126,6 +132,10 @@ export const MessageComposer = memo(function MessageComposer({
   onAttachmentsChange,
   uploadingFiles = [],
   onAttachFiles,
+  botCommands,
+  onSendCommand,
+  onInlineQuery,
+  onInlineResult,
   placeholder,
 }: Props) {
   const editorRef = useRef<GomoRichEditorHandle>(null);
@@ -225,6 +235,29 @@ export const MessageComposer = memo(function MessageComposer({
     [draft],
   );
 
+  // ── Bot command suggestions (typing "/" in a bot chat) ───────────────────
+  const botCommandQuery = useMemo(() => {
+    if (!botCommands || botCommands.length === 0 || isEditing) return null;
+    if (pendingAttachments.length > 0 || uploadingFiles.length > 0) return null;
+    // Use the raw draft (not plainDraft, which trims): a trailing space after
+    // the command must close the menu, not leave it stuck open.
+    const raw = draft;
+    if (!raw.startsWith("/") || raw.includes(" ") || raw.includes("\n")) return null;
+    const query = raw.slice(1).toLowerCase();
+    if (!/^[a-z0-9_]*$/.test(query)) return null;
+    return query;
+  }, [botCommands, isEditing, pendingAttachments.length, uploadingFiles.length, draft]);
+  const commandSuggestions = useMemo(() => {
+    if (botCommandQuery === null || !botCommands) return [] as BotCommand[];
+    return botCommands
+      .filter((cmd) => cmd.command.toLowerCase().startsWith(botCommandQuery))
+      .slice(0, 8);
+  }, [botCommands, botCommandQuery]);
+  const [commandIndex, setCommandIndex] = useState(0);
+  useEffect(() => {
+    setCommandIndex(0);
+  }, [botCommandQuery]);
+
   // ── Editor re-seeding ──────────────────────────────────────────────────────
   // Editing starts → load the message content. Draft cleared externally
   // (send / cancel edit) → wipe the editor. Both bump the reset key.
@@ -236,19 +269,14 @@ export const MessageComposer = memo(function MessageComposer({
   }, [editingMessageId]);
 
   useEffect(() => {
-    const prev = prevDraftRef.current;
     prevDraftRef.current = draft;
-    // External clear: the parent emptied a previously non-empty draft while the
-    // editor's own last emitted value was itself non-empty — the user did not
-    // delete the text, so wipe the editor via a reset-key bump. When the editor
-    // emptied itself (user selected-all + delete) `lastEditorDraftRef` is "" and
-    // the reset is skipped, so the caret is never yanked mid-edit.
-    if (
-      prev !== "" &&
-      draft === "" &&
-      lastEditorDraftRef.current !== null &&
-      lastEditorDraftRef.current !== ""
-    ) {
+    // External draft change (parent cleared after send, started editing, or
+    // inserted an @bot query from a switch_inline_query button): the draft no
+    // longer matches what the editor last emitted, so re-seed the editor.
+    // The editor's own keystrokes update lastEditorDraftRef before setDraft,
+    // so they never trigger a reset and the caret is never yanked mid-edit.
+    if (lastEditorDraftRef.current !== null && draft !== lastEditorDraftRef.current) {
+      lastEditorDraftRef.current = draft;
       setEditorResetKey((key) => key + 1);
     }
   }, [draft]);
@@ -268,6 +296,162 @@ export const MessageComposer = memo(function MessageComposer({
   useEffect(() => () => {
     if (typingTimer.current) clearTimeout(typingTimer.current);
   }, []);
+
+  const applyBotCommand = useCallback((cmd: BotCommand) => {
+    if (!cmd.takes_args && onSendCommand) {
+      // A command without arguments is sent at once — no extra tap.
+      stopTyping();
+      editorRef.current?.clear();
+      hapticSuccess();
+      onSendCommand(cmd.command);
+      return;
+    }
+    // Commands that expect arguments (or no sender callback) fill "/cmd "
+    // and keep the editor focused for the user's text.
+    const next = `/${cmd.command} `;
+    lastEditorDraftRef.current = next;
+    setDraft(next);
+    setEditorResetKey((key) => key + 1);
+    requestAnimationFrame(() => editorRef.current?.focus());
+  }, [setDraft, onSendCommand, stopTyping]);
+
+  // ── Inline mode (@botusername query) ─────────────────────────────────────
+  const inlineMatch = useMemo(() => {
+    if (!onInlineQuery || isEditing) return null;
+    const match = draft.match(/(?:^|\s)@([A-Za-z0-9_]{1,32}bot)(?:\s+([\s\S]*))?$/);
+    if (!match) return null;
+    const query = (match[2] ?? "").trim();
+    return { username: match[1], query, key: `${match[1]}:${query}` };
+  }, [draft, isEditing, onInlineQuery]);
+  type InlineEntry = { result: InlineQueryResult; queryId: string };
+  const [inlineState, setInlineState] = useState<{
+    key: string;
+    queryId: string;
+    results: InlineEntry[];
+    nextOffset: string;
+    loading: boolean;
+    loadingMore: boolean;
+    error: string | null;
+  } | null>(null);
+  const inlineGenerationRef = useRef(0);
+  useEffect(() => {
+    const generation = ++inlineGenerationRef.current;
+    if (!inlineMatch || !onInlineQuery) {
+      setInlineState(null);
+      return;
+    }
+    setInlineState((prev) => (prev && prev.key === inlineMatch.key
+      ? prev
+      : { key: inlineMatch.key, queryId: "", results: [], nextOffset: "", loading: true, loadingMore: false, error: null }));
+    const timer = setTimeout(() => {
+      void onInlineQuery(inlineMatch.username, inlineMatch.query)
+        .then((res) => {
+          if (generation !== inlineGenerationRef.current) return;
+          setInlineState({
+            key: inlineMatch.key,
+            queryId: res.inline_query_id,
+            results: (res.results ?? []).map((result) => ({ result, queryId: res.inline_query_id })),
+            nextOffset: res.next_offset ?? "",
+            loading: false,
+            loadingMore: false,
+            error: null,
+          });
+        })
+        .catch(() => {
+          if (generation !== inlineGenerationRef.current) return;
+          setInlineState({ key: inlineMatch.key, queryId: "", results: [], nextOffset: "", loading: false, loadingMore: false, error: "Не удалось получить подсказки" });
+        });
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [inlineMatch, onInlineQuery]);
+  const inlineMenuOpen = Boolean(inlineMatch && inlineState && inlineState.key === inlineMatch.key);
+  const inlineEntries = useMemo(
+    () => (inlineMenuOpen && inlineState ? inlineState.results : []),
+    [inlineMenuOpen, inlineState],
+  );
+  const inlineResults = useMemo(() => inlineEntries.map((entry) => entry.result), [inlineEntries]);
+  const inlineNextOffset = inlineMenuOpen && inlineState ? inlineState.nextOffset : "";
+  const inlineLoadingMore = Boolean(inlineState?.loadingMore);
+  const [inlineIndex, setInlineIndex] = useState(0);
+  useEffect(() => {
+    setInlineIndex(0);
+  }, [inlineState?.key, inlineResults.length]);
+  const loadMoreInline = useCallback(async () => {
+    const match = inlineMatch;
+    const state = inlineState;
+    if (!match || !state || !onInlineQuery || !state.nextOffset || state.loadingMore) return;
+    const generation = inlineGenerationRef.current;
+    const key = state.key;
+    setInlineState((prev) => (prev && prev.key === key ? { ...prev, loadingMore: true } : prev));
+    try {
+      const res = await onInlineQuery(match.username, match.query, state.nextOffset);
+      if (generation !== inlineGenerationRef.current) return;
+      setInlineState((prev) => {
+        if (!prev || prev.key !== key) return prev;
+        const appended = (res.results ?? []).map((result) => ({ result, queryId: res.inline_query_id }));
+        return {
+          ...prev,
+          results: [...prev.results, ...appended],
+          nextOffset: res.next_offset ?? "",
+          loadingMore: false,
+        };
+      });
+    } catch {
+      if (generation !== inlineGenerationRef.current) return;
+      setInlineState((prev) => (prev && prev.key === key ? { ...prev, loadingMore: false, error: "Не удалось получить подсказки" } : prev));
+    }
+  }, [inlineMatch, inlineState, onInlineQuery]);
+  const applyInlineResult = useCallback((entry: InlineEntry) => {
+    if (!entry.queryId || !onInlineResult) return;
+    const pending = onInlineResult(entry.queryId, entry.result);
+    editorRef.current?.clear();
+    lastEditorDraftRef.current = "";
+    setInlineState(null);
+    void pending.catch(() => {});
+  }, [onInlineResult]);
+
+  const handleCommandKeyDownCapture = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (commandSuggestions.length === 0 && !inlineMenuOpen) return;
+    if (inlineMenuOpen) {
+      if (inlineEntries.length === 0) return;
+      const last = inlineEntries.length - 1;
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (inlineIndex >= last && inlineNextOffset && !inlineLoadingMore) {
+          void loadMoreInline();
+        } else {
+          setInlineIndex((index) => (index >= last ? 0 : index + 1));
+        }
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        event.stopPropagation();
+        setInlineIndex((index) => (index <= 0 ? last : index - 1));
+      } else if (event.key === "Enter" || event.key === "Tab") {
+        event.preventDefault();
+        event.stopPropagation();
+        const chosen = inlineEntries[Math.min(inlineIndex, last)];
+        if (chosen) applyInlineResult(chosen);
+      }
+      return;
+    }
+    const last = commandSuggestions.length - 1;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      event.stopPropagation();
+      setCommandIndex((index) => (index >= last ? 0 : index + 1));
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      event.stopPropagation();
+      setCommandIndex((index) => (index <= 0 ? last : index - 1));
+    } else if (event.key === "Enter" || event.key === "Tab") {
+      event.preventDefault();
+      event.stopPropagation();
+      const chosen = commandSuggestions[Math.min(commandIndex, last)];
+      if (chosen) applyBotCommand(chosen);
+    }
+  }, [applyBotCommand, commandIndex, commandSuggestions, inlineMenuOpen, inlineEntries, inlineNextOffset, inlineLoadingMore, loadMoreInline, inlineIndex, applyInlineResult]);
+
 
   const handleEditorChange = useCallback(
     ({ json, text }: { json: unknown; text: string }) => {
@@ -1002,152 +1186,6 @@ useEffect(() => {
     </button>
   );
 
-  // Banners shared by the inline composer.
-  const composerBanners = (
-    <>
-      {replyToMessage && (
-        <div className="composer-reply-banner">
-          <CornerDownRight size={14} style={{ color: "oklch(var(--primary))", flexShrink: 0 }} />
-          <span className="reply-label">{replySenderLabel}</span>
-          <span className="reply-text">
-            {messengerPlainPreview(replyToMessage.content, 120)}
-          </span>
-          {/* The ✕ must NOT steal focus from the editor: the browser's mousedown
-              default would blur it (dismissing the iOS keyboard) and leave a
-              focus ring. preventDefault cancels that; the click still fires and
-              the editor is re-focused synchronously in the same gesture. */}
-          <button
-            type="button"
-            className="composer-reply-cancel"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              onCancelReply?.();
-              editorRef.current?.focus();
-            }}
-            aria-label="Отменить ответ"
-          >
-            <X size={14} />
-          </button>
-        </div>
-      )}
-      {isEditing && (
-        <div className="composer-edit-banner">
-          <Pencil size={13} />
-          <span>Редактирование</span>
-          <button
-            type="button"
-            className="composer-edit-cancel"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              onCancelEdit?.();
-              editorRef.current?.focus();
-            }}
-            aria-label="Отменить"
-          >
-            <X size={14} />
-          </button>
-        </div>
-      )}
-
-      {/* Uploading files progress */}
-      {uploadingFiles.length > 0 && (
-        <div className="composer-attachments-preview">
-          {uploadingFiles.map((file) => (
-            <div key={file.id} className="composer-uploading-chip">
-              <span className="composer-attachment-icon">{getAttachmentIcon(file.type)}</span>
-              <span className="composer-uploading-info">
-                <span className="composer-attachment-name">{file.name}</span>
-                <span className="composer-uploading-bar">
-                  <span className="composer-uploading-bar-fill" style={{ width: `${file.percent}%` }} />
-                </span>
-              </span>
-              <span className="composer-uploading-pct">{file.percent}%</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Pending attachments preview */}
-      {pendingAttachments.length > 0 && (
-        <div className="composer-attachments-preview">
-          {pendingAttachments.map((att, i) => (
-            <div key={i} className="composer-attachment-chip">
-              <span className="composer-attachment-icon">{getAttachmentIcon(att.type)}</span>
-              <span className="composer-attachment-name">{att.name}</span>
-              <span className="composer-attachment-size">{formatFileSize(att.size)}</span>
-              <button
-                type="button"
-                className="composer-attachment-remove"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => handleRemoveAttachment(i)}
-                aria-label="Удалить"
-              >
-                <X size={12} />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-    </>
-  );
-
-  // Touch attach sheet — occupies the keyboard's slot (same swap machinery as
-  // the emoji panel). The native picker only opens after an explicit source
-  // choice; the editor stays blurred and the composer lifted, so nothing in the
-  // flow depends on iOS.
-  const attachSheet = ((swap.open && activeSheet === "attach") || attachClosing) &&
-    createPortal(
-      <div
-        className={`composer-attach-sheet${attachClosing ? " is-closing" : ""}`}
-        data-testid="attach-sheet"
-        style={{ height: swap.height || 300 }}
-      >
-        <button
-          type="button"
-          className="composer-attach-backdrop"
-          aria-label="Закрыть меню"
-          onClick={handleSheetClose}
-        />
-        <div className="composer-attach-panel">
-          <div className="composer-attach-head">
-            <span className="composer-attach-heading">Отправить</span>
-            {/* The camera is the rare path: a small chip, not a full tile. */}
-            <button type="button" className="composer-attach-camera" onClick={() => handleAttachOption("camera")}>
-              <Camera size={14} />
-              <span>Камера</span>
-            </button>
-          </div>
-          {/* The 80% path gets the big tile: one tap opens the phone's own grid
-              with photos AND videos in it. */}
-          <button
-            type="button"
-            className="composer-attach-action is-primary"
-            onClick={() => handleAttachOption("gallery")}
-          >
-            <span className="composer-attach-icon"><ImageIcon size={20} /></span>
-            <span className="composer-attach-copy">
-              <span className="composer-attach-title">Фото и видео</span>
-              <span className="composer-attach-hint">Из галереи</span>
-            </span>
-            <ChevronRight size={16} className="composer-attach-chevron" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="composer-attach-action"
-            onClick={() => handleAttachOption("file")}
-          >
-            <span className="composer-attach-icon"><FileText size={20} /></span>
-            <span className="composer-attach-copy">
-              <span className="composer-attach-title">Файл</span>
-              <span className="composer-attach-hint">Документ, архив или аудио</span>
-            </span>
-            <ChevronRight size={16} className="composer-attach-chevron" aria-hidden="true" />
-          </button>
-        </div>
-      </div>,
-      document.body,
-    );
-
   return (
     // The mousedown guard is not an interaction — it only cancels the
     // browser's default focus move on the chrome (see handleComposerMouseDown).
@@ -1155,9 +1193,88 @@ useEffect(() => {
     <div
       ref={rootRef}
       onMouseDown={handleComposerMouseDown}
+      onKeyDownCapture={handleCommandKeyDownCapture}
       className={`composer${isSending ? " is-sending" : ""}${swap.open || emojiOpen ? " is-sheet-open" : ""}`}
     >
-      {composerBanners}
+      {inlineMenuOpen && (
+        <div className="composer-command-menu composer-inline-menu" role="listbox" aria-label="Inline-подсказки">
+          {inlineState!.loading ? (
+            <div className="composer-inline-state">Ищем у @{inlineMatch!.username}…</div>
+          ) : inlineState!.error ? (
+            <div className="composer-inline-state is-error">{inlineState!.error}</div>
+          ) : inlineEntries.length === 0 ? (
+            <div className="composer-inline-state">Ничего не найдено</div>
+          ) : (
+            <>
+              {inlineEntries.map((entry, index) => {
+                const result = entry.result;
+                const active = index === Math.min(inlineIndex, inlineEntries.length - 1);
+                return (
+                  <button
+                    key={`${entry.queryId}:${result.id}`}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    className={`composer-command-item composer-inline-item${active ? " is-active" : ""}`}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => applyInlineResult(entry)}
+                  >
+                    {result.thumb_url ? (
+                      <img className="composer-inline-thumb" src={result.thumb_url} alt="" loading="lazy" />
+                    ) : (
+                      <span className="composer-inline-icon" aria-hidden="true"><Search size={14} /></span>
+                    )}
+                    <span className="composer-inline-copy">
+                      <span className="composer-inline-title">{result.title}</span>
+                      {result.description && <span className="composer-inline-desc">{result.description}</span>}
+                    </span>
+                  </button>
+                );
+              })}
+              {inlineNextOffset && (
+                <button
+                  type="button"
+                  className="composer-inline-more"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => void loadMoreInline()}
+                  disabled={inlineLoadingMore}
+                >
+                  {inlineLoadingMore ? "Загружаем…" : "Показать ещё"}
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      )}
+      {commandSuggestions.length > 0 && (
+        <div className="composer-command-menu" role="listbox" aria-label="Команды бота">
+          {commandSuggestions.map((cmd, index) => (
+            <button
+              key={cmd.command}
+              type="button"
+              role="option"
+              aria-selected={index === Math.min(commandIndex, commandSuggestions.length - 1)}
+              className={`composer-command-item${index === Math.min(commandIndex, commandSuggestions.length - 1) ? " is-active" : ""}`}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => applyBotCommand(cmd)}
+            >
+              <span className="composer-command-name">/{cmd.command}</span>
+              <span className="composer-command-desc">{cmd.description}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <ComposerBanners
+        replyToMessage={replyToMessage}
+        replySenderLabel={replySenderLabel}
+        onCancelReply={onCancelReply}
+        isEditing={isEditing}
+        onCancelEdit={onCancelEdit}
+        uploadingFiles={uploadingFiles}
+        pendingAttachments={pendingAttachments}
+        onRemoveAttachment={handleRemoveAttachment}
+        onFocusEditor={() => editorRef.current?.focus()}
+      />
 
       <div className="composer-row">
         {/* Left of the input: the paperclip only. */}
@@ -1208,7 +1325,13 @@ useEffect(() => {
         </div>
       </div>
 
-      {attachSheet}
+      <ComposerAttachSheet
+        open={swap.open && activeSheet === "attach"}
+        closing={attachClosing}
+        height={swap.height || 300}
+        onClose={handleSheetClose}
+        onOption={handleAttachOption}
+      />
     </div>
   );
 });

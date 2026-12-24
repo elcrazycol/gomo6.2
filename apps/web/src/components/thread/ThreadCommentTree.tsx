@@ -69,6 +69,7 @@ const buildAttachments = (post: ThreadPost): AttachmentMeta[] => {
 };
 
 interface NodeContext {
+  highlightId?: string | null;
   currentUserId: string | null;
   currentUsername: string;
   currentUserColor: string;
@@ -155,7 +156,11 @@ const ThreadPostNode = ({
     ) : undefined;
 
   return (
-    <div data-comment-id={post.id} data-thread-post-node="true" className="py-2">
+    <div
+      data-comment-id={post.id}
+      data-thread-post-node="true"
+      className={`py-2 transition-colors duration-700 ${ctx.highlightId === post.id ? "bg-primary/[0.07]" : ""}`}
+    >
       <CommentCore
             authorId={post.user_id}
             authorPublicId={post.user_public_id ?? post.profiles?.public_id}
@@ -290,6 +295,7 @@ export const ThreadCommentTree = ({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [sort, setSort] = useState<CommentSort>("hot");
   const [votes, setVotes] = useState<Record<string, VoteStateWithId>>({});
+  const [highlightId, setHighlightId] = useState<string | null>(null);
   const [currentUsername, setCurrentUsername] = useState("");
   const [currentUserColor, setCurrentUserColor] = useState("");
   const [galleryItems, setGalleryItems] = useState<LightboxItem[] | null>(null);
@@ -389,6 +395,28 @@ export const ThreadCommentTree = ({
     };
   }, []);
 
+  // ?comment=<id> arrives from the profile «Комментарии» section: scroll to
+  // that comment and give it a short, quiet tint so it is easy to spot.
+  useEffect(() => {
+    const target = new URLSearchParams(window.location.search).get("comment");
+    if (!target || loading || posts.length === 0) return;
+    let clearTimer: ReturnType<typeof setTimeout> | undefined;
+    const timer = setTimeout(() => {
+      const el = Array.from(
+        document.querySelectorAll<HTMLElement>('[data-thread-post-node="true"]'),
+      ).find((node) => node.dataset.commentId === target);
+      if (!el) return;
+      const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      el.scrollIntoView?.({ behavior: reduce ? "auto" : "smooth", block: "center" });
+      setHighlightId(target);
+      clearTimer = setTimeout(() => setHighlightId(null), 2200);
+    }, 60);
+    return () => {
+      clearTimeout(timer);
+      if (clearTimer) clearTimeout(clearTimer);
+    };
+  }, [loading, posts]);
+
   const addReply = useCallback(
     async (parentId: string | null, text: string): Promise<boolean> => {
       if (!currentUserId) return false;
@@ -415,11 +443,14 @@ export const ThreadCommentTree = ({
           const err = await response.json().catch(() => ({}));
           throw new Error(err.error || "Не удалось отправить ответ");
         }
+        // The RPC bypasses api.from(), so the client SWR cache still holds
+        // the pre-submit posts list. Drop it BEFORE reloading — otherwise
+        // loadPosts() serves the stale cached list until a page reload.
+        invalidateByPrefix("/api/v1/posts");
+        invalidateByPrefix("/api/v1/threads");
         const list = await loadPosts();
         await loadVotes(list.map((post) => post.id));
         onPostCountChange?.(1);
-        invalidateByPrefix("/api/v1/posts");
-        invalidateByPrefix("/api/v1/threads");
         toast.success("Ответ опубликован");
         return true;
       } catch (error) {
@@ -446,8 +477,8 @@ export const ThreadCommentTree = ({
           body: JSON.stringify({ content: value, content_json: null }),
         });
         if (!response.ok) throw new Error("Не удалось обновить пост");
-        await loadPosts();
         invalidateByPrefix("/api/v1/posts");
+        await loadPosts();
         toast.success("Пост обновлён");
         return true;
       } catch (error) {
@@ -521,6 +552,7 @@ export const ThreadCommentTree = ({
     return list;
   }, [tree, sort, votes]);
   const ctx: NodeContext = {
+    highlightId,
     currentUserId,
     currentUsername,
     currentUserColor,

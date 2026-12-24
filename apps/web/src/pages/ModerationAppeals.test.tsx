@@ -71,4 +71,25 @@ describe("ModerationAppeals", () => {
       expect(toast.success).toHaveBeenCalledWith("Апелляция принята, санкция снята");
     });
   });
+
+  it("does not let the sanction issuer decide its appeal", async () => {
+    mockRawRequest.mockImplementation((url: string) => {
+      if (url.includes("/appeals?")) {
+        return Promise.resolve(apiResponse({
+          items: [{ ...appeal, sanction_issued_by: "mod-1", can_decide: false }],
+          total: 1,
+          limit: 50,
+          offset: 0,
+        }));
+      }
+      return Promise.resolve(apiResponse({}));
+    });
+
+    render(<ModerationAppeals />);
+    await waitFor(() => {
+      expect(screen.getByText(/другой модератор/)).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("button", { name: /Принять и снять/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Отклонить/ })).not.toBeInTheDocument();
+  });
 });

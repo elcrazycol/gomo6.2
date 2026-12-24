@@ -50,7 +50,7 @@ const normalizeThread = (raw: Record<string, unknown>): ThreadRow =>
   }) as ThreadRow;
 
 /**
- * «Записи» tab: the user's threads, paged and lazily extended.
+ * «Посты» tab: the user's threads, paged and lazily extended.
  *
  * Only the first page is fetched on open; the next page is pulled when the
  * sentinel nears the viewport (IntersectionObserver), so a long profile never

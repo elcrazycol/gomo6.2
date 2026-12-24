@@ -60,22 +60,20 @@ export function BadgeNotificationCard({ notification }: { notification: Notifica
   };
 
   return (
-    <div className="mt-2 rounded-xl border border-border/60 bg-muted/25 p-3">
-      <div className="flex items-start gap-3">
-        <BadgeFace trophy={trophy} size="featured" className="w-20 shrink-0 sm:w-24" />
-        <div className="min-w-0 flex-1 py-0.5">
-          <p className="text-sm font-semibold leading-snug text-foreground">{title}</p>
-          {description && (
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{description}</p>
-          )}
-          {perks.length > 0 && (
-            <div className="mt-1.5 space-y-0.5">
-              {perks.map((line) => (
-                <p key={line} className="text-[11px] font-medium text-primary">{line}</p>
-              ))}
-            </div>
-          )}
-        </div>
+    <div className="mt-2 w-full">
+      <div className="flex w-full flex-col items-center text-center">
+        <BadgeFace trophy={trophy} size="featured" className="w-24" />
+        <p className="mt-2 text-sm font-semibold leading-snug text-foreground">{title}</p>
+        {description && (
+          <p className="mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">{description}</p>
+        )}
+        {perks.length > 0 && (
+          <div className="mt-1.5 space-y-0.5">
+            {perks.map((line) => (
+              <p key={line} className="text-[11px] font-medium text-primary">{line}</p>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

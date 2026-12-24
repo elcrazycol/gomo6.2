@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { format } from "date-fns";
-import { ExternalLink, Loader2, ScrollText } from "lucide-react";
+import { ExternalLink, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { apiClient } from "@/integrations/api/client";
 import { useModeratorGate } from "@/hooks/useModeratorGate";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ModerationShell } from "@/components/moderation/ModerationShell";
+import { ACTION_FILTER_VALUES, ACTION_LABELS, TARGET_LABELS } from "@/components/moderation/meta";
 import { safeDate } from "@/utils/safeDate";
 
 interface ActionItem {
@@ -29,28 +31,6 @@ interface ActionsPage {
   offset: number;
 }
 
-const ACTION_LABELS: Record<string, string> = {
-  resolve: "Жалоба решена",
-  reject: "Жалоба отклонена",
-  resolve_target: "Жалобы объекта закрыты",
-  delete_content: "Контент удалён",
-  note: "Заметка",
-  note_deleted: "Заметка удалена",
-  sanction_warn: "Предупреждение",
-  sanction_mute: "Запрет писать",
-  sanction_ban: "Блокировка",
-  unsanction: "Санкция снята",
-};
-
-const TARGET_LABELS: Record<string, string> = {
-  wall_post: "запись стены",
-  wall_comment: "коммент стены",
-  thread: "запись в сабе",
-  post: "комментарий",
-  user: "пользователь",
-  gomosub: "саб",
-};
-
 const PAGE = 50;
 
 /**
@@ -58,7 +38,7 @@ const PAGE = 50;
  * moderation_actions table — who did what, when, on which target, and why.
  */
 const ModerationAudit = () => {
-  const { canReadModeration } = useModeratorGate();
+  const { isModerator, isAdmin, canReadModeration } = useModeratorGate();
 
   const [items, setItems] = useState<ActionItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -97,28 +77,14 @@ const ModerationAudit = () => {
   if (!canReadModeration) return null;
 
   return (
-    <div className="bg-background min-h-screen">
-      <main className="mx-auto max-w-3xl p-4 pb-16">
-        <div className="mb-4">
-          <Link to="/moderation" className="text-sm text-muted-foreground transition-colors hover:text-primary">
-            ← Модерация
-          </Link>
-          <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold">
-            <ScrollText className="h-5 w-5 text-primary" />
-            Журнал действий
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {loading && items.length === 0 ? "Загружаем…" : `${total} записей`}
-          </p>
-        </div>
-
+    <ModerationShell active="audit" isModerator={isModerator} isAdmin={isAdmin}>
         <div className="mb-4 flex flex-wrap gap-2">
           <Select value={action} onValueChange={setAction}>
             <SelectTrigger className="w-[210px]"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Все действия</SelectItem>
-              {Object.entries(ACTION_LABELS).map(([value, label]) => (
-                <SelectItem key={value} value={value}>{label}</SelectItem>
+              {ACTION_FILTER_VALUES.map((value) => (
+                <SelectItem key={value} value={value}>{ACTION_LABELS[value] ?? value}</SelectItem>
               ))}
             </SelectContent>
           </Select>
@@ -190,8 +156,7 @@ const ModerationAudit = () => {
             )}
           </>
         )}
-      </main>
-    </div>
+    </ModerationShell>
   );
 };
 

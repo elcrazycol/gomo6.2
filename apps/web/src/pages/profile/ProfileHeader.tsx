@@ -13,7 +13,7 @@ import { formatPronounsDisplay } from "@/components/profile/ProfilePronouns";
 import { PresenceDot } from "@/components/profile/PresenceDot";
 import { ProfileSocialLinks } from "@/components/profile/ProfileSocialLinks";
 import { badgeRef, type Trophy } from "@/utils/trophies";
-import { UserInlineBadges } from "@/components/UserInlineBadges";
+import { UserInlineBadges, UserLevelBadge } from "@/components/UserInlineBadges";
 import { UserAvatar } from "@/components/UserAvatar";
 import { StoryRing } from "@/components/stories/StoryRing";
 import { useQrDesign } from "@/components/profile/qr/ProfileQrButton";
@@ -83,6 +83,8 @@ export interface ProfileHeaderProps {
   storyCloseFriends?: boolean;
   /** Opens the story viewer at the first unread slide. */
   onOpenStories?: () => void;
+  /** Show the public aura counter under the social links. */
+  showAura?: boolean;
   /** The avatar circle — the page uses it as the origin of the
       avatar → gallery morph (see components/profile/AvatarMorph). */
   avatarRef?: (el: HTMLElement | null) => void;
@@ -123,6 +125,7 @@ export function ProfileHeader({
   onOpenMessages,
   blockedByMe = false,
   onToggleBlock,
+  showAura = false,
   forumMode = false,
   storyCount = 0,
   storyReadCount = 0,
@@ -310,6 +313,11 @@ export function ProfileHeader({
 
   const nameContent = isEditing && isOwnProfile ? (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+      <UserLevelBadge
+        userId={profile.id}
+        nicknameStyle={customization?.username_css ? parseCssToStyle(customization.username_css) : undefined}
+        sizeClassName="h-[22px] w-[22px] text-[11px]"
+      />
       <span
         ref={nameEditRef}
         contentEditable
@@ -365,6 +373,11 @@ export function ProfileHeader({
     </div>
   ) : (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <UserLevelBadge
+        userId={profile.id}
+        nicknameStyle={customization?.username_css ? parseCssToStyle(customization.username_css) : undefined}
+        sizeClassName="h-[24px] w-[24px] text-xs"
+      />
       <h1
         className="text-2xl sm:text-[28px] font-bold tracking-tight leading-tight"
         style={customization?.username_css ? parseCssToStyle(customization.username_css) : undefined}
@@ -496,7 +509,7 @@ export function ProfileHeader({
               </div>
               {usernameRow}
               {flairElement}
-              <ProfileSocialLinks profile={profile} className="mt-2" />
+              <ProfileSocialLinks profile={profile} showAura={showAura} className="mt-2" />
             </motion.div>
           </div>
         </div>
@@ -516,7 +529,7 @@ export function ProfileHeader({
               {usernameRow}
             </div>
             {flairElement}
-            <ProfileSocialLinks profile={profile} centered className="mt-2" />
+            <ProfileSocialLinks profile={profile} showAura={showAura} centered className="mt-2" />
             {profileActionsElement}
           </motion.div>
         </div>

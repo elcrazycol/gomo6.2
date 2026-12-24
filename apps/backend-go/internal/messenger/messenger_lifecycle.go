@@ -150,9 +150,20 @@ func (h *MessengerHandler) deleteMessageArtifacts(c *gin.Context, conversationID
 	if _, err := db.Exec(`DELETE FROM chat_receipts WHERE message_id = $1`, messageID); err != nil {
 		return err
 	}
+	// Drop the message from the multi-pin table first, then recompute the
+	// legacy single-pin column from whatever new pin remains.
+	if _, err := db.Exec(`DELETE FROM chat_pinned_messages WHERE conversation_id = $1 AND message_id = $2`, conversationID, messageID); err != nil {
+		return err
+	}
 	if _, err := db.Exec(`
 		UPDATE chat_conversations
-		SET pinned_message_id = NULL
+		SET pinned_message_id = (
+			SELECT message_id
+			FROM chat_pinned_messages
+			WHERE conversation_id = $1
+			ORDER BY pinned_at DESC, message_id DESC
+			LIMIT 1
+		)
 		WHERE id = $1 AND pinned_message_id = $2
 	`, conversationID, messageID); err != nil {
 		return err
@@ -190,6 +201,19 @@ func (h *MessengerHandler) deleteStorageObjects(keys []string) {
 		return
 	}
 	for _, key := range keys {
+		// Forwarded/copied messages share the same storage object; never delete
+		// bytes another attachment row still points at.
+		if h.db != nil {
+			var referenced bool
+			if err := h.db.QueryRow(`
+				SELECT EXISTS(
+					SELECT 1 FROM message_attachments
+					WHERE url = $1 OR COALESCE(meta->>'preview_key', '') = $1
+				)
+			`, key).Scan(&referenced); err == nil && referenced {
+				continue
+			}
+		}
 		if err := h.storage.DeleteFile("uploads", key); err != nil {
 			log.Printf("[Messenger] delete attachment object %q: %v", key, err)
 		}

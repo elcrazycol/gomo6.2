@@ -56,7 +56,7 @@ func TestLegacyColumns_MirrorV2Config(t *testing.T) {
 	expectBool("allow_search_by_id", false)
 	expectBool("remove_image_metadata", false)
 
-	if raw, ok := cols["stats_visibility"].([]byte); !ok || len(raw) == 0 || string(raw) != `{"comments":false,"garma":false,"likes":false,"posts":true,"time":false}` {
+	if raw, ok := cols["stats_visibility"].([]byte); !ok || len(raw) == 0 || string(raw) != `{"aura":false,"comments":false,"likes":false,"posts":true,"time":false}` {
 		t.Fatalf("stats_visibility should carry the per-metric map, got %s", raw)
 	}
 }

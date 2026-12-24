@@ -212,7 +212,7 @@ export function PasskeysSettings({ withHeader = true }: PasskeysSettingsProps = 
       )}
 
       {naming && (
-        <div className="rounded-lg border bg-background/50 p-3 space-y-2">
+        <div className="rounded-lg border border-border p-3 space-y-2">
           <Label htmlFor="pk-new-name" className="text-xs">
             {t("settings.passkeyNameLabel")}
           </Label>
@@ -245,23 +245,24 @@ export function PasskeysSettings({ withHeader = true }: PasskeysSettingsProps = 
       {loading ? (
         <p className="text-sm text-muted-foreground">{t("common.loading")}</p>
       ) : passkeys.length > 0 ? (
-        <div className="space-y-2">
-          <p className="text-xs text-muted-foreground">
+        <div>
+          <p className="pb-2 text-xs text-muted-foreground">
             {t("settings.passkeyCount", { count: passkeys.length, max: MAX_PASSKEYS })}
           </p>
+          <div className="divide-y divide-border border-y border-border">
           {passkeys.map((pk) => {
             const device = describeUserAgent(pk.user_agent);
             const isMobile = pk.user_agent ? /iPhone|iPad|Android|Mobile/i.test(pk.user_agent) : false;
             return (
               <div
                 key={pk.credential_id}
-                className="flex items-center justify-between p-3 border rounded-lg bg-background/50"
+                className="flex items-center justify-between gap-3 py-3"
               >
-                <div className="flex items-center gap-3 min-w-0">
+                <div className="flex min-w-0 items-center gap-3">
                   {device ? (
-                    isMobile ? <Smartphone className="h-8 w-8 shrink-0 text-primary/60" /> : <Monitor className="h-8 w-8 shrink-0 text-primary/60" />
+                    isMobile ? <Smartphone className="h-4 w-4 shrink-0 text-muted-foreground" /> : <Monitor className="h-4 w-4 shrink-0 text-muted-foreground" />
                   ) : (
-                    <Shield className="h-8 w-8 shrink-0 text-primary/60" />
+                    <Shield className="h-4 w-4 shrink-0 text-muted-foreground" />
                   )}
                   <div className="min-w-0">
                     <div className="font-medium text-sm truncate">{pk.name}</div>
@@ -284,6 +285,7 @@ export function PasskeysSettings({ withHeader = true }: PasskeysSettingsProps = 
               </div>
             );
           })}
+          </div>
         </div>
       ) : (
         <p className="text-sm text-muted-foreground">

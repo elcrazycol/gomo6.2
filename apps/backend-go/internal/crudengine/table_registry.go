@@ -739,7 +739,6 @@ var genericTables = []TableMeta{
 		WriteOwner:     OwnSingle,
 		Upsert:         true,
 		BuildUpsert:    upsertUserSessionTime,
-		AfterWrite:     afterUserSessionTimeWrite,
 	},
 	{
 		Name:           "user_settings_changes",

@@ -7,6 +7,7 @@ describe("formatCompactNumber", () => {
     expect(formatCompactNumber(0)).toBe("0");
     expect(formatCompactNumber(5)).toBe("5");
     expect(formatCompactNumber(999)).toBe("999");
+    expect(formatCompactNumber(5.89)).toBe("5,9");
   });
 
   it("formats thousands with К", () => {

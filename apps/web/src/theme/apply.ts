@@ -17,7 +17,6 @@ export const APPEARANCE_CHANGED_EVENT = "gomo6:appearance-changed";
 const THEME_KEY = "color-theme";
 const MODE_KEY = "theme-mode";
 const LEGACY_DARK_KEY = "dark-mode";
-const FONT_KEY = "custom_font";
 
 const MODE_PREFS: ThemeModePref[] = ["light", "dark", "system"];
 
@@ -86,20 +85,12 @@ export const watchSystemMode = (listener: () => void): (() => void) => {
 };
 
 const syncCookies = (theme: string, pref: ThemeModePref, mode: ThemeMode): void => {
-  const customFont = (() => {
-    try {
-      return window.localStorage.getItem(FONT_KEY) || "";
-    } catch {
-      return "";
-    }
-  })();
   const maxAge = 60 * 60 * 24 * 365;
   const host = window.location.hostname;
   const domainAttr = host === "gomo6.wtf" || host.endsWith(".gomo6.wtf") ? "; domain=.gomo6.wtf" : "";
   document.cookie = `gomo6_color_theme=${encodeURIComponent(theme)}; path=/${domainAttr}; max-age=${maxAge}; samesite=lax`;
   document.cookie = `gomo6_theme_mode=${encodeURIComponent(pref)}; path=/${domainAttr}; max-age=${maxAge}; samesite=lax`;
   document.cookie = `gomo6_dark_mode=${mode === "dark"}; path=/${domainAttr}; max-age=${maxAge}; samesite=lax`;
-  document.cookie = `gomo6_custom_font=${encodeURIComponent(customFont)}; path=/${domainAttr}; max-age=${maxAge}; samesite=lax`;
 };
 
 /** Back-compat alias — the profile editor and older callers use this name. */

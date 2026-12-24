@@ -87,7 +87,7 @@ func IsMutualFriend(db *sql.DB, viewerID, targetID string) (bool, error) {
 // and the viewer is not the owner and not a mutual friend. Anonymous visitors
 // (viewerID == "") are never the owner or a friend, so they must be filtered:
 // previously an empty viewer was treated as "no filtering", which let anonymous
-// clients read the bio/garma/last_seen of private profiles in full.
+// clients read the bio/aura/last_seen of private profiles in full.
 func ShouldFilterPrivateProfile(db *sql.DB, viewerID, targetID string) (bool, *Settings, error) {
 	ps, err := GetSettings(db, targetID)
 	if err != nil {

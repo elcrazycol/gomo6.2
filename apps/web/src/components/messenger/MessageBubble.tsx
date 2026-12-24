@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "motion/react";
 import { useDrag } from "@use-gesture/react";
-import { Pencil, Trash2, Pin, PinOff, RefreshCw, CornerDownRight, Reply, Copy, Folder, Tag, Tags, CheckCheck, Clock } from "lucide-react";
+import { Pencil, Trash2, Pin, PinOff, RefreshCw, CornerDownRight, Reply, Copy, Folder, Tag, Tags, CheckCheck, Clock, ExternalLink } from "lucide-react";
 import { SPRING, springFor } from "@/lib/motion";
 import { runDeleteExit } from "./core/deleteAnimation";
 
@@ -53,6 +53,7 @@ import { MessageContentBoundary } from "./ErrorBoundary";
 import { messengerPlainPreview } from "./messengerRichTextUtils";
 import { MessageActionOverlay } from "./MessageActionOverlay";
 import type { MessageView } from "./types";
+import { replyMarkupOf } from "./core/botMarkup";
 import { useLanguageStore } from "@/stores/languageStore";
 import { hapticTick, hapticSuccess } from "@/lib/haptics";
 import { ReactionChips } from "./ReactionChips";
@@ -119,6 +120,10 @@ interface Props {
   onVoiceListen?: () => void;
   /** Shows the "unheard" dot on a voice note (computed by the chat view). */
   voiceUnheard?: boolean;
+  /** Bot inline-keyboard callback button pressed. */
+  onBotCallback?: (messageId: string, data: string) => void;
+  /** Bot inline-keyboard switch_inline_query button pressed. */
+  onBotSwitchInline?: (botUsername: string, query: string) => void;
 }
 
 export const MessageBubble = memo(function MessageBubble({
@@ -143,6 +148,8 @@ export const MessageBubble = memo(function MessageBubble({
   viewerId = "",
   onVoiceListen,
   voiceUnheard = false,
+  onBotCallback,
+  onBotSwitchInline,
 }: Props) {
   // Framer springs collapse to instant transitions when the reader asked for
   // reduced motion (the panel/bar poses below go through `springFor`).
@@ -612,9 +619,17 @@ export const MessageBubble = memo(function MessageBubble({
   // measurement does not apply, and the card reserves its own meta space, so
   // skip the whole inline-meta path for it.
   const isShareMessage = message.type === "share" || (message.content?.startsWith("__SHARE__") ?? false);
+  const forwardRaw = message.payload?.forward_from;
+  const forwardFrom = forwardRaw && typeof forwardRaw === "object"
+    ? forwardRaw as { username?: string; first_name?: string }
+    : null;
+  const botMarkup = replyMarkupOf(message);
+  const inlineKeyboard = botMarkup?.inline_keyboard ?? null;
+  const hasInlineKeyboard = Boolean(inlineKeyboard && inlineKeyboard.length > 0);
   const canUseInlineMeta = !isVoiceBubble
     && !isMediaBubble
     && !isShareMessage
+    && !hasInlineKeyboard
     && !message.attachments?.length
     && message.localStatus !== "failed";
 
@@ -689,7 +704,7 @@ export const MessageBubble = memo(function MessageBubble({
             in the overlay below. */}
         <div
           ref={messageBubbleRef}
-          className={`message-bubble${isMine ? " is-mine" : ""}${isVoiceBubble ? " is-voice-bubble" : ""}${isPinned ? " is-pinned" : ""}${message.localStatus === "failed" ? " is-stuck" : ""}${isMediaBubble ? " is-media-bubble" : ""}${isMediaBubble && (message.attachments?.length ?? 0) > 1 ? " is-media-album" : ""}${isMediaBubble && message.content.trim() ? " has-caption" : ""}${isShareMessage ? " is-share-bubble" : ""}${menuOpen ? " is-menu-hidden" : ""}`}
+          className={`message-bubble${isMine ? " is-mine" : ""}${isVoiceBubble ? " is-voice-bubble" : ""}${isPinned ? " is-pinned" : ""}${message.localStatus === "failed" ? " is-stuck" : ""}${isMediaBubble ? " is-media-bubble" : ""}${isMediaBubble && (message.attachments?.length ?? 0) > 1 ? " is-media-album" : ""}${isMediaBubble && message.content.trim() ? " has-caption" : ""}${isShareMessage ? " is-share-bubble" : ""}${hasInlineKeyboard ? " has-inline-keyboard" : ""}${menuOpen ? " is-menu-hidden" : ""}`}
           data-message-id={message.id}
           onContextMenu={(e) => { e.preventDefault(); openMenu(); }}
         >
@@ -724,6 +739,12 @@ export const MessageBubble = memo(function MessageBubble({
               </button>
             );
           })()}
+
+          {forwardFrom && (
+            <div className="message-forward-header">
+              Переслано от {forwardFrom.username ? `@${forwardFrom.username}` : (forwardFrom.first_name || "пользователя")}
+            </div>
+          )}
 
           <MessageContentBoundary>
             <MessageContent
@@ -785,6 +806,64 @@ export const MessageBubble = memo(function MessageBubble({
                   </button>
                 </div>
               )}
+            </div>
+          )}
+
+          {inlineKeyboard && inlineKeyboard.length > 0 && (
+            <div className="msg-inline-keyboard" role="group" aria-label="Кнопки бота">
+              {inlineKeyboard.map((row, rowIndex) => (
+                <div key={rowIndex} className="msg-inline-keyboard-row">
+                  {row.map((button, buttonIndex) => {
+                    const className = "msg-inline-keyboard-button";
+                    const switchQuery = button.switch_inline_query_current_chat !== undefined
+                      ? button.switch_inline_query_current_chat
+                      : button.switch_inline_query;
+                    if (switchQuery !== undefined) {
+                      return (
+                        <button
+                          key={`${rowIndex}-${buttonIndex}`}
+                          type="button"
+                          className={className}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onBotSwitchInline?.(message.sender_username || "", switchQuery);
+                          }}
+                        >
+                          {button.text}
+                        </button>
+                      );
+                    }
+                    if (button.url) {
+                      return (
+                        <a
+                          key={`${rowIndex}-${buttonIndex}`}
+                          className={className}
+                          href={button.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          {button.text}
+                          <ExternalLink size={11} className="msg-inline-keyboard-external" aria-hidden="true" />
+                        </a>
+                      );
+                    }
+                    return (
+                      <button
+                        key={`${rowIndex}-${buttonIndex}`}
+                        type="button"
+                        className={className}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          if (button.callback_data) onBotCallback?.(message.id, button.callback_data);
+                        }}
+                      >
+                        {button.text}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
             </div>
           )}
 

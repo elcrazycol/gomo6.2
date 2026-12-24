@@ -1,29 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import {
-  ArrowLeft,
-  CalendarDays,
-  Camera,
-  Check,
-  Flame,
-  Gift,
-  Heart,
-  HeartHandshake,
-  Loader2,
-  MessageSquare,
-  MessagesSquare,
-  NotebookPen,
-  PenLine,
-  RefreshCw,
-  UserPlus,
-  type LucideIcon,
-} from "lucide-react";
+import { ArrowLeft, Check, Gift, Loader2, Zap } from "lucide-react";
 import { PentagramLoader } from "@/components/PentagramLoader";
 import { toast } from "sonner";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { ContentEnter } from "@/components/motion/ContentEnter";
-import { useMotionOff } from "@/hooks/useTransitionStyle";
 import { pressFeedback, springFor } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { CurrencyIcon } from "@/components/CurrencyIcon";
@@ -35,24 +17,8 @@ import {
   type DailyQuest,
   type DailyReward,
 } from "@/hooks/useDailyQuests";
-import { ChestOpenModal } from "@/components/ChestOpenModal";
 import { useAuth } from "@/hooks/useAuth";
-
-const ICONS: Record<string, LucideIcon> = {
-  daily_likes: Heart,
-  daily_comments: MessagesSquare,
-  daily_wall: PenLine,
-  daily_follows: UserPlus,
-  daily_thread: MessageSquare,
-  daily_entries: NotebookPen,
-  daily_media: Camera,
-  daily_likes_received: HeartHandshake,
-};
-
-function DailyIcon({ questKey, className }: { questKey: string; className?: string }) {
-  const Icon = ICONS[questKey] ?? CalendarDays;
-  return <Icon className={className} />;
-}
+import { refreshPassAttention } from "@/hooks/usePassAttention";
 
 function RewardChip({ reward }: { reward: DailyReward }) {
   const { t } = useTranslation();
@@ -111,36 +77,31 @@ function DailyCard({
 }) {
   const { t } = useTranslation();
   const reduce = useReducedMotion();
-  const done = quest.completed;
   return (
     <div className="overflow-hidden rounded-xl border border-border/60 bg-surface">
       <div className="flex gap-3 px-4 py-3">
-        <div
-          className={cn(
-            "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg",
-            done ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground",
-          )}
-        >
-          <DailyIcon questKey={quest.key} className="h-4 w-4" />
-        </div>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium">{t(quest.name_key)}</p>
-          <p className="truncate text-xs text-muted-foreground">{t(quest.desc_key)}</p>
+          <p className="text-sm font-medium leading-snug">{t(quest.desc_key)}</p>
           {!quest.claimed && (
             <div className="mt-1.5">
               <DayProgressBar
                 value={quest.progress}
                 max={quest.threshold}
-                label={`${t(quest.name_key)}: ${Math.min(quest.progress, quest.threshold)}/${quest.threshold}`}
+                label={`${t(quest.desc_key)}: ${Math.min(quest.progress, quest.threshold)}/${quest.threshold}`}
                 reduce={reduce}
               />
             </div>
           )}
           {!quest.claimed && (
-            <div className="mt-1.5 flex flex-wrap gap-1">
+            <div className="mt-1.5 flex flex-wrap items-center gap-1">
               {quest.rewards.map((r, i) => (
                 <RewardChip key={`${r.kind}-${i}`} reward={r} />
               ))}
+              {quest.xp > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary tabular-nums">
+                  <Zap className="h-3 w-3" />+{quest.xp} XP
+                </span>
+              )}
             </div>
           )}
         </div>
@@ -180,8 +141,7 @@ function DailyCard({
 
 /**
  * Yesterday's auto-grant as one toast line ("Вчерашнее долетело: +40
- * дропсов, сундук"). Null when there is nothing to announce — the chest, if
- * any, is already sitting in the vault below, ready to open.
+ * дропсов"). Null when there is nothing to announce.
  */
 export function formatAutoGranted(
   t: (key: string, opts?: Record<string, unknown>) => string,
@@ -199,40 +159,20 @@ export function formatAutoGranted(
 }
 
 /**
- * Daily quests screen: today's three (deterministic per server date), the
- * streak header, the bought-back-series banner and the day-chest vault.
- * The set is seen-marked on load so the quests-page button can raise its
- * «!» for unvisited days only.
+ * Daily quests screen: today's five creative tasks (deterministic per server
+ * date). The set is seen-marked on load so the quests-page button can raise
+ * its «!» for unvisited days only.
  */
-export default function DailyQuests() {
+export default function DailyQuests({ embedded = false }: { embedded?: boolean } = {}) {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const motionOff = useMotionOff();
-  const {
-    day,
-    quests,
-    unclaimed,
-    fullClaimed,
-    streak,
-    chests,
-    drops,
-    autoGranted,
-    loading,
-    claim,
-    restore,
-    openChest,
-    reload,
-    applyClaim,
-    applyRestore,
-    applyChestOpen,
-  } = useDailyQuests(user?.id);
+  const { day, quests, autoGranted, loading, claim, reload, applyClaim } =
+    useDailyQuests(user?.id);
   const isOwner = Boolean(user?.id);
   const [claimingKey, setClaimingKey] = useState<string | null>(null);
-  const [restoring, setRestoring] = useState(false);
-  const [openChestModal, setOpenChestModal] = useState<{ id: string } | null>(null);
   const inflight = useRef<Set<string>>(new Set());
 
-  const doneCount = useMemo(() => quests.filter((q) => q.completed).length, [quests]);
+  const allClaimed = quests.length > 0 && quests.every((q) => q.claimed);
 
   // Seen-mark: the entrance button's «!» means «new set, never opened».
   useEffect(() => {
@@ -261,13 +201,15 @@ export default function DailyQuests() {
     try {
       const granted = await claim(quest.key);
       applyClaim(quest.key, granted);
+      refreshPassAttention(user?.id);
       const dropsWon = granted
         .filter((g) => g.kind === "drops")
         .reduce((sum, g) => sum + (g.amount ?? 0), 0);
-      const chestWon = granted.some((g) => g.kind === "chest");
       const parts: string[] = [];
-      if (dropsWon > 0) parts.push(t("quests.claimedDrops", { count: dropsWon, label: formatDropsLabel(dropsWon) }));
-      if (chestWon) parts.push(t("quests.chest"));
+      if (dropsWon > 0) {
+        parts.push(t("quests.claimedDrops", { count: dropsWon, label: formatDropsLabel(dropsWon) }));
+      }
+      if (quest.xp > 0) parts.push(`+${quest.xp} XP`);
       toast.success(parts.length > 0 ? parts.join(", ") : t("quests.claimedDone"));
     } catch (err) {
       const status = dailyErrorStatus(err);
@@ -283,127 +225,40 @@ export default function DailyQuests() {
     }
   };
 
-  const handleRestore = async () => {
-    if (restoring || !streak.restorable_day || !streak.restore_price) return;
-    setRestoring(true);
-    try {
-      const res = await restore();
-      applyRestore(res.price);
-      toast.success(t("quests.daily.restoreDone", { count: streak.current }));
-    } catch (err) {
-      if (dailyErrorStatus(err) === 402) {
-        toast.error(t("quests.daily.restoreNoDrops"));
-      } else {
-        toast.error(t("quests.daily.restoreFailed"));
-      }
-    } finally {
-      setRestoring(false);
-    }
-  };
-
-  const handleOpenChest = (id: string) => {
-    const key = `chest:${id}`;
-    if (inflight.current.has(key)) return;
-    inflight.current.add(key);
-    // The play call fires on modal mount and credits at once: opening the
-    // modal IS starting, there is no backing out of the ceremony.
-    setOpenChestModal({ id });
-  };
-
-  const closeChestModal = () => {
-    setOpenChestModal((m) => {
-      if (m) inflight.current.delete(`chest:${m.id}`);
-      return null;
-    });
-  };
-
-  const expireChestModal = () => {
-    setOpenChestModal((m) => {
-      if (m) {
-        inflight.current.delete(`chest:${m.id}`);
-        applyChestOpen(m.id, 0);
-        void reload();
-      }
-      return null;
-    });
-  };
-
   if (loading) {
     return (
-      <div className="flex min-h-[70vh] items-center justify-center">
+      <div className={cn("flex items-center justify-center", embedded ? "min-h-[40vh]" : "min-h-[70vh]")}>
         <PentagramLoader size="lg" />
       </div>
     );
   }
 
+  const Root: "div" | "main" = embedded ? "div" : "main";
+
   return (
-    <main className="mx-auto w-full max-w-2xl px-4 pb-16 pt-2 sm:px-6">
-      <ContentEnter>
-        <header>
-          <Link
-            to={`/achievements/${user?.id ?? "me"}`}
-            className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            {t("quests.daily.back")}
-          </Link>
-
-          <div className="mt-3 flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
-            <div className="min-w-0">
-              <h1 className="text-2xl font-bold tracking-tight">{t("quests.daily.title")}</h1>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {t("quests.daily.subtitle", { done: doneCount, total: quests.length })}
-              </p>
-            </div>
-            <div className="flex shrink-0 items-center gap-2 pb-0.5">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-surface px-3 py-1 text-xs font-medium tabular-nums">
-                <Flame className={cn("h-3.5 w-3.5", streak.current > 0 ? "text-amber-500" : "text-muted-foreground")} />
-                {streak.current}
-              </span>
-              <AnimatePresence initial={false}>
-                {unclaimed > 0 && (
-                  <motion.span
-                    key={unclaimed}
-                    initial={motionOff ? false : { scale: 0.6, opacity: 0 }}
-                    animate={{ scale: 1, opacity: 1 }}
-                    exit={{ scale: 0.6, opacity: 0 }}
-                    transition={springFor("pop", null)}
-                    className="inline-flex items-center rounded-full bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground tabular-nums"
-                  >
-                    {t("quests.unclaimed", { count: unclaimed })}
-                  </motion.span>
-                )}
-              </AnimatePresence>
-            </div>
-          </div>
-        </header>
-      </ContentEnter>
-
-      <div className="mt-8 space-y-4">
-        {streak.restorable_day && streak.restore_price ? (
-          <section
-            aria-label={t("quests.daily.restoreTitle")}
-            className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-4"
-          >
-            <h2 className="text-sm font-semibold">{t("quests.daily.restoreTitle")}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {t("quests.daily.restoreText", {
-                price: streak.restore_price,
-                label: formatDropsLabel(streak.restore_price),
-              })}
-            </p>
-            <button
-              type="button"
-              onClick={() => void handleRestore()}
-              disabled={restoring || drops < streak.restore_price}
-              className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-sm font-medium text-primary-foreground transition-opacity disabled:opacity-60"
+    <Root
+      className={cn(
+        embedded ? "w-full" : "mx-auto w-full max-w-2xl px-4 pb-16 pt-2 sm:px-6",
+      )}
+    >
+      {!embedded && (
+        <ContentEnter>
+          <header>
+            <Link
+              to={`/achievements/${user?.id ?? "me"}`}
+              className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
             >
-              <RefreshCw className={cn("h-4 w-4", restoring && "animate-spin")} />
-              {t("quests.daily.restoreButton")}
-            </button>
-          </section>
-        ) : null}
+              <ArrowLeft className="h-4 w-4" />
+              {t("quests.daily.back")}
+            </Link>
+            <h1 className="mt-3 text-2xl font-bold tracking-tight">
+              {t("quests.daily.title")}
+            </h1>
+          </header>
+        </ContentEnter>
+      )}
 
+      <div className={cn("space-y-4", embedded ? "mt-0" : "mt-8")}>
         {quests.map((quest) => (
           <DailyCard
             key={quest.key}
@@ -414,51 +269,12 @@ export default function DailyQuests() {
           />
         ))}
 
-        {fullClaimed && chests.length === 0 && (
-          <p className="py-2 text-center text-sm text-muted-foreground">{t("quests.daily.dayClosed")}</p>
-        )}
-
-        {isOwner && chests.length > 0 && (
-          <section aria-label={t("quests.chestsSection", { count: chests.length })}>
-            <h2 className="text-sm font-medium text-muted-foreground">
-              {t("quests.chestsSection", { count: chests.length })}
-            </h2>
-            <div className="mt-3 divide-y divide-border/60 overflow-hidden rounded-xl border border-border/60 bg-surface">
-              {chests.map((ch) => (
-                <div key={ch.id} className="flex items-center gap-3 px-4 py-3">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                    <Gift className="h-4 w-4" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{t("quests.chestName")}</p>
-                    <p className="truncate text-xs text-muted-foreground">{t("quests.daily.chestFromDay")}</p>
-                  </div>
-                  <motion.button
-                    type="button"
-                    onClick={() => handleOpenChest(ch.id)}
-                    disabled={openChestModal?.id === ch.id}
-                    {...pressFeedback(null)}
-                    transition={springFor("snappy", null)}
-                    className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 disabled:opacity-50"
-                  >
-                    {openChestModal?.id === ch.id && <Loader2 className="h-3 w-3 animate-spin" />}
-                    {t("quests.open")}
-                  </motion.button>
-                </div>
-              ))}
-            </div>
-          </section>
+        {allClaimed && (
+          <p className="py-2 text-center text-sm text-muted-foreground">
+            {t("quests.daily.allDone")}
+          </p>
         )}
       </div>
-      {openChestModal && (
-        <ChestOpenModal
-          title={t("quests.daily.chestFromDay")}
-          openChest={() => openChest(openChestModal.id)}
-          onApplied={(won) => applyChestOpen(openChestModal.id, won)}
-          onExpired={expireChestModal}
-          onClose={closeChestModal}
-        />
-      )}
-    </main>
+    </Root>
   );
 }

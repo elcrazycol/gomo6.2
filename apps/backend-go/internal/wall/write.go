@@ -48,39 +48,6 @@ func (s *Service) invalidateCommentLikesCache(c *gin.Context, commentID string) 
 	s.invalidateWallListCache(c, postID)
 }
 
-// recomputeStatsForPostLike refreshes the unified stats of everyone whose
-// counters a wall-post like changes: the post's author (likes_received) and
-// the liker (likes_given). The author is resolved from the DB because the
-// generic CRUD result only carries the like's foreign key.
-func (s *Service) recomputeStatsForPostLike(c *gin.Context, postID, likerID string) {
-	if postID != "" {
-		var authorID string
-		if err := s.db.QueryRowContext(c.Request.Context(),
-			"SELECT author_id FROM profile_wall_posts WHERE id = $1", postID).Scan(&authorID); err == nil && authorID != "" {
-			profiles.RecomputeUserProfileStats(s.db, authorID)
-		}
-	}
-	if likerID != "" {
-		profiles.RecomputeUserProfileStats(s.db, likerID)
-	}
-}
-
-// recomputeStatsForCommentLike — same as recomputeStatsForPostLike but
-// for likes on wall comments: the comment's author (likes_received) and the
-// liker (likes_given).
-func (s *Service) recomputeStatsForCommentLike(c *gin.Context, commentID, likerID string) {
-	if commentID != "" {
-		var authorID string
-		if err := s.db.QueryRowContext(c.Request.Context(),
-			"SELECT user_id FROM profile_wall_post_comments WHERE id = $1", commentID).Scan(&authorID); err == nil && authorID != "" {
-			profiles.RecomputeUserProfileStats(s.db, authorID)
-		}
-	}
-	if likerID != "" {
-		profiles.RecomputeUserProfileStats(s.db, likerID)
-	}
-}
-
 // postOwnerAuthor resolves the wall owner and author of a wall post.
 func (s *Service) postOwnerAuthor(c *gin.Context, postID string) (ownerID, authorID string) {
 	if postID == "" {
@@ -231,11 +198,6 @@ func (s *Service) AfterPostWrite(c *gin.Context, method string, result map[strin
 			s.createWallNotification(c, ownerID, authorID, "wall_post", msg, profiles.UsernameByID(s.db, authorID), crud.WallIDPtr(postID), nil, crud.WallIDPtr(ownerID))
 		}
 		s.publishPostEvent(c, "new", result)
-		// Unified profile stats: wall content contributes to the AUTHOR's
-		// counters (a post written on someone else's wall counts for the author).
-		if uid := profiles.RowUserID(result["author_id"]); uid != "" {
-			profiles.RecomputeUserProfileStats(s.db, uid)
-		}
 	case "PUT":
 		if s.redis != nil {
 			if ownerID != "" {
@@ -266,9 +228,6 @@ func (s *Service) AfterPostWrite(c *gin.Context, method string, result map[strin
 				fmt.Printf("[WebSocket] Error publishing wall post delete event: %v\n", err)
 			}
 		}
-		if uid := profiles.RowUserID(result["author_id"]); uid != "" {
-			profiles.RecomputeUserProfileStats(s.db, uid)
-		}
 	}
 }
 
@@ -285,9 +244,6 @@ func (s *Service) AfterCommentWrite(c *gin.Context, method string, result map[st
 		}
 		// Wall notifications: comment → post author; reply → parent comment author.
 		s.notifyComment(c, result)
-		if uid := profiles.RowUserID(result["user_id"]); uid != "" {
-			profiles.RecomputeUserProfileStats(s.db, uid)
-		}
 		return
 	}
 	// PUT / DELETE: the comments list of the touched post changed.
@@ -333,9 +289,6 @@ func (s *Service) AfterCommentLikeWrite(c *gin.Context, method string, result ma
 	if method != "PUT" {
 		s.invalidateCommentLikesCache(c, commentID)
 	}
-	if method == "DELETE" || method == "POST" {
-		s.recomputeStatsForCommentLike(c, commentID, profiles.RowUserID(result["user_id"]))
-	}
 }
 
 // AfterPostLikeWrite refreshes the unified stats of the post author and
@@ -347,10 +300,8 @@ func (s *Service) AfterPostLikeWrite(c *gin.Context, method string, result map[s
 	if !ok {
 		return
 	}
-	likerID := profiles.RowUserID(result["user_id"])
 	switch method {
 	case "POST":
-		s.recomputeStatsForPostLike(c, postID, likerID)
 		if inserted, _ := result["inserted"].(bool); inserted {
 			s.notifyPostLike(c, postID, crud.WallResultString(result["user_id"]))
 		}
@@ -361,7 +312,6 @@ func (s *Service) AfterPostLikeWrite(c *gin.Context, method string, result map[s
 			cache.InvalidateByPattern(s.redis, "data:/api/v1/profile_wall_post_reactions*")
 			s.invalidateWallListCache(c, postID)
 		}
-		s.recomputeStatsForPostLike(c, postID, likerID)
 	}
 }
 

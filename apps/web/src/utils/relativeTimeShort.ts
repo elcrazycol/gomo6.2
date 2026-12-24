@@ -6,6 +6,9 @@
  * Russian and English abbreviations only; every other language falls back to
  * the Russian ones (the app's source language). Add a table entry if a locale
  * needs its own abbreviations.
+ *
+ * `formatRelativeAgo` is the readable variant with a unit word and a suffix
+ * ("1 мин назад", "1 мес назад"), used by presence tooltips.
  */
 import { normalizeLanguage } from "@/i18n/languages";
 import { getActiveLanguage } from "@/i18n";
@@ -23,6 +26,22 @@ type Units = {
 const UNITS: Record<"ru" | "en", Units> = {
   ru: { now: "сейчас", min: "м", hour: "ч", day: "д", week: "нед", month: "мес", year: "г" },
   en: { now: "now", min: "m", hour: "h", day: "d", week: "w", month: "mo", year: "y" },
+};
+
+type AgoUnits = {
+  now: string;
+  min: string;
+  hour: string;
+  day: string;
+  week: string;
+  month: string;
+  year: string;
+  suffix: string;
+};
+
+const AGO_UNITS: Record<"ru" | "en", AgoUnits> = {
+  ru: { now: "сейчас", min: "мин", hour: "ч", day: "дн", week: "нед", month: "мес", year: "г", suffix: "назад" },
+  en: { now: "now", min: "min", hour: "hr", day: "day", week: "wk", month: "mo", year: "yr", suffix: "ago" },
 };
 
 const MINUTE = 60_000;
@@ -56,4 +75,28 @@ export const formatShortRelativeTime = (
   if (diff < MONTH) return `${Math.floor(diff / WEEK)}${units.week}`;
   if (diff < YEAR) return `${Math.floor(diff / MONTH)}${units.month}`;
   return `${Math.floor(diff / YEAR)}${units.year}`;
+};
+
+/** Readable relative time with a unit word and "назад"/"ago" suffix. */
+export const formatRelativeAgo = (
+  input: Date | string | number,
+  languageCode?: string,
+): string => {
+  const lang = normalizeLanguage(languageCode ?? getActiveLanguage()) === "en" ? "en" : "ru";
+  const units = AGO_UNITS[lang];
+
+  const date = input instanceof Date ? input : new Date(input);
+  const timestamp = date.getTime();
+  if (Number.isNaN(timestamp)) return "";
+
+  const diff = Date.now() - timestamp;
+  if (diff < JUST_NOW_MS) return units.now;
+
+  const ago = (count: number, unit: string) => `${count} ${unit} ${units.suffix}`;
+  if (diff < HOUR) return ago(Math.floor(diff / MINUTE), units.min);
+  if (diff < DAY) return ago(Math.floor(diff / HOUR), units.hour);
+  if (diff < WEEK) return ago(Math.floor(diff / DAY), units.day);
+  if (diff < MONTH) return ago(Math.floor(diff / WEEK), units.week);
+  if (diff < YEAR) return ago(Math.floor(diff / MONTH), units.month);
+  return ago(Math.floor(diff / YEAR), units.year);
 };

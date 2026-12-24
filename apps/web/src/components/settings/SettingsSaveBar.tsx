@@ -35,9 +35,8 @@ export const SettingsSaveBar = ({
     <div className={cn("sticky bottom-3 z-[80]", className)}>
       <div
         className={cn(
-          "flex flex-col gap-3 rounded-2xl border p-3 backdrop-blur-xl transition-colors sm:flex-row sm:items-center sm:justify-between sm:px-4",
-          "shadow-[0_1px_2px_oklch(var(--foreground)/0.04),0_18px_44px_-26px_oklch(var(--foreground)/0.35)]",
-          dirty ? "border-primary/40 bg-card/90" : "border-border/60 bg-card/75",
+          "flex flex-col gap-3 rounded-lg border p-3 backdrop-blur-md transition-colors sm:flex-row sm:items-center sm:justify-between sm:px-4",
+          dirty ? "border-primary/50 bg-background/95" : "border-border bg-background/90",
         )}
       >
         <div className="flex min-w-0 items-center gap-2.5 text-sm" role="status" aria-live="polite">

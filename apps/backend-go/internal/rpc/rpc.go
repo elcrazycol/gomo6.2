@@ -26,7 +26,6 @@ import (
 	"github.com/gomo6/backend/internal/achievements"
 	"github.com/gomo6/backend/internal/cache"
 	"github.com/gomo6/backend/internal/models"
-	"github.com/gomo6/backend/internal/profiles"
 	"github.com/gomo6/backend/internal/search"
 	tagging "github.com/gomo6/backend/internal/tags"
 	"github.com/gomo6/backend/internal/textutil"
@@ -37,22 +36,18 @@ import (
 
 // RPCHandler handles all RPC endpoints for the forum.
 type RPCHandler struct {
-	db               *sql.DB
-	redis            *redis.Client
-	wsHub            interface{}
-	recomputeStatsFn func(*sql.DB, string)
-	achEngine        *achievements.Engine
-	notif            *notifications.Service
-	searchIndexer    *search.Indexer
+	db            *sql.DB
+	redis         *redis.Client
+	wsHub         interface{}
+	achEngine     *achievements.Engine
+	notif         *notifications.Service
+	searchIndexer *search.Indexer
 }
 
 // NewRPCHandler creates a new RPCHandler.
 func NewRPCHandler(db *sql.DB) *RPCHandler {
 	return &RPCHandler{
 		db: db,
-		recomputeStatsFn: func(db *sql.DB, userID string) {
-			profiles.RecomputeUserProfileStats(db, userID)
-		},
 	}
 }
 
@@ -427,20 +422,10 @@ func (h *RPCHandler) insertPostAndNotify(userID, username string, req *models.Cr
 		log.Printf("ERROR: Failed to update thread post count: %v\n", err)
 	}
 
-	h.recomputeStatsFn(h.db, userID)
-
 	achievements.EmitAchievementTarget(h.achEngine, userID, achievements.EventCommentCreated, "post", post.ID)
 
 	var threadAuthor string
 	_ = h.db.QueryRow("SELECT user_id FROM threads WHERE id = $1", req.ThreadID).Scan(&threadAuthor)
-	// Unified stats: the thread author's garma includes "replies by others in my
-	// threads" (see the formula in profiles.recomputeStatsSQL), so a reply
-	// changes the author's number even though the author did nothing. Only the
-	// commenter was refreshed before, which left that term stale until the
-	// author's next own action or profile view.
-	if threadAuthor != "" && threadAuthor != userID {
-		h.recomputeStatsFn(h.db, threadAuthor)
-	}
 	// Reply notifications: a reply to a comment notifies that comment's author;
 	// a top-level comment notifies the thread author. Private posts (is_private
 	// = true) are DMs between the author and private_recipient_id, so no reply
@@ -727,8 +712,6 @@ func (h *RPCHandler) insertThreadAndNotify(userID string, req *models.CreateThre
 
 	// Index the new thread (best-effort, off the request path).
 	h.searchIndexer.SyncThread(thread.ID)
-
-	h.recomputeStatsFn(h.db, userID)
 
 	achievements.EmitAchievementTarget(h.achEngine, userID, achievements.EventEntryCreated, "thread", thread.ID)
 	if len(req.ImageURLs) > 0 {

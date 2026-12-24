@@ -1,6 +1,7 @@
 package messenger
 
 import (
+	"context"
 	"log"
 	"net/http"
 	"strings"
@@ -260,6 +261,11 @@ func (h *MessengerHandler) ToggleReaction(c *gin.Context) {
 		publishPool.Go(func() {
 			h.broadcastReaction(conversationID, messageID, emoji, claims.UserID, claims.Username, action)
 		})
+		if h.botUpdates != nil {
+			publishPool.Go(func() {
+				_ = h.botUpdates.EnqueueMessageReaction(context.Background(), conversationID, messageID, claims.UserID, claims.Username, emoji, action == "add")
+			})
+		}
 	})
 
 	chips := summaries[messageID]

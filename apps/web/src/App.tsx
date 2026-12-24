@@ -22,7 +22,6 @@ import { StoryViewer } from "@/components/stories/StoryViewer";
 import { ThemeSync } from "@/components/ThemeSync";
 import { QuestUnlockOverlay } from "@/components/QuestUnlockOverlay";
 import { applyTheme, getStoredPrefs, syncSharedAppearanceCookies, watchSystemMode } from "@/theme";
-import { applyCustomFont, getStoredCustomFont } from "@/lib/customFont";
 import { MotionGate } from "@/hooks/MotionGate";
 // Registers the per-route data preloaders (intent prefetch).
 import "@/routes/data";
@@ -133,6 +132,7 @@ const NotificationLikes = lazyWithRetry(() => import("./pages/NotificationLikes"
 const OAuthConsent = lazyWithRetry(() => import("./pages/OAuthConsent"));
 const Achievements = lazyWithRetry(() => import("./pages/Achievements"));
 const DailyQuests = lazyWithRetry(() => import("./pages/DailyQuests"));
+const ActivityPass = lazyWithRetry(() => import("./pages/ActivityPass"));
 const NotFound = lazyWithRetry(() => import("./pages/NotFound"));
 const Translate = lazyWithRetry(() => import("./pages/Translate"));
 // Правовые документы грузим лениво: это тексты, а не критичный путь.
@@ -205,10 +205,6 @@ const App = () => {
     // across tabs and follows the OS scheme when the preference is "system".
     const { theme, mode } = getStoredPrefs();
     applyTheme(theme, mode);
-
-    // Apply saved custom font
-    const savedFont = getStoredCustomFont();
-    if (savedFont) applyCustomFont(savedFont);
 
     const reapply = () => {
       const prefs = getStoredPrefs();
@@ -405,6 +401,7 @@ function AppRoutes() {
           <Route path="messages" element={<AuthGuard><LazyPage component={Messages} fallback={<MessagesFallback />} /></AuthGuard>} />
           {/* Static first: /achievements/daily must not be read as a userId. */}
           <Route path="achievements/daily" element={<LazyPage component={DailyQuests} />} />
+          <Route path="pass" element={<AuthGuard><LazyPage component={ActivityPass} /></AuthGuard>} />
           <Route path="achievements/:userId" element={<LazyPage component={Achievements} />} />
           <Route path="profile/:userId/wall/:postId" element={<LazyPage component={WallPost} />} />
           <Route path="profile/:userId/subscribers" element={<LazyPage component={ProfileSocialSubscribers} />} />

@@ -65,7 +65,6 @@ const Notify = () => {
   const navigate = useNavigate();
   const [user, setUser] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<"all" | "unread">("all");
   const [slugifiedNotifs, setSlugifiedNotifs] = useState<NotifWithSlug[]>([]);
   const observerRef = useRef<IntersectionObserver | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
@@ -139,12 +138,11 @@ const Notify = () => {
 
   useEffect(() => {
     if (!user) return;
-    const filter = tab === "unread" ? "false" : undefined;
     // The bell usually preloaded this exact list — resetting it would clear the
     // rows and flash «нет уведомлений» for a frame.
-    if (activeFilter === filter && notifications.length > 0) return;
-    resetAndFetch(filter);
-  }, [tab, user]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (activeFilter === undefined && notifications.length > 0) return;
+    resetAndFetch(undefined);
+  }, [user]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     attachSlugs(notifications).then(setSlugifiedNotifs);
@@ -226,30 +224,6 @@ const Notify = () => {
           )}
         </div>
 
-        <div className="flex">
-          {(["all", "unread"] as const).map((tabKey) => {
-            const active = tab === tabKey;
-            return (
-              <button
-                key={tabKey}
-                type="button"
-                onClick={() => setTab(tabKey)}
-                className={`relative flex-1 px-4 py-2.5 text-sm font-medium transition-colors ${
-                  active ? "text-foreground" : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                {tabKey === "all" ? t("notif.all") : t("notif.unread")}
-                {active && (
-                  <motion.span
-                    layoutId="notify-tab-underline"
-                    transition={springFor("snappy", prefersReducedMotion)}
-                    className="absolute inset-x-6 bottom-0 h-0.5 rounded-full bg-primary"
-                  />
-                )}
-              </button>
-            );
-          })}
-        </div>
       </header>
 
       {/* No skeleton rows, ever: the page stays quiet until the first page
@@ -263,11 +237,11 @@ const Notify = () => {
           transition={{ duration: 0.2, ease: "easeOut" }}
         >
           <p className="text-sm text-muted-foreground">
-            {tab === "unread" ? t("notif.noUnreadNotifications") : t("notif.noNotifications")}
+            {t("notif.noNotifications")}
           </p>
         </motion.div>
       ) : (
-        <div>
+        <div className="bg-foreground/[0.035]">
           {groups.map((group, groupIndex) => {
             // Cascade index across the flattened list: only the first handful
             // of rows get the entrance spring, like the feed.
@@ -279,11 +253,11 @@ const Notify = () => {
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 transition={{ duration: 0.2, ease: "easeOut" }}
-                className="border-b border-border/60 bg-muted/30 px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
+                className="px-4 pb-1.5 pt-3 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
               >
                 {group.label}
               </motion.h2>
-              <div className="divide-y divide-border/60">
+              <div className="space-y-2.5 px-3">
                 {group.items.map((notif, i) => {
                   const row = (
                     <ReadOnViewRow

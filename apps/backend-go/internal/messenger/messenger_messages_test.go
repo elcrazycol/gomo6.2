@@ -477,7 +477,10 @@ func expectDeleteCascade(mock sqlmock.Sqlmock, messageID string) {
 	mock.ExpectExec(`DELETE FROM chat_receipts WHERE message_id = \$1`).
 		WithArgs(messageID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec(`UPDATE chat_conversations\s+SET pinned_message_id = NULL`).
+	mock.ExpectExec(`DELETE FROM chat_pinned_messages WHERE conversation_id = \$1 AND message_id = \$2`).
+		WithArgs(testConv1, messageID).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`(?s)UPDATE chat_conversations\s+SET pinned_message_id = \(`).
 		WithArgs(testConv1, messageID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`UPDATE chat_members cm\s+SET unread_count =`).

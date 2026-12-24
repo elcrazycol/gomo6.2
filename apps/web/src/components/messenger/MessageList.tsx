@@ -16,9 +16,9 @@ import { ChevronDown } from "lucide-react";
 import { queueMarkRead, useMessengerStore } from "@/stores/messengerStore";
 import { hasScrollAnchoring } from "@/lib/scrollAnchoring";
 import { hapticTick } from "@/lib/haptics";
-import type { MessageView, ReceiptRow } from "./types";
+import type { ReceiptRow } from "./types";
 import { getDateSeparator, isConsecutive } from "./messageListUtils";
-import { indexById, messageKey, sentAtMs } from "./core/messageModel";
+import { indexById, messageKey } from "./core/messageModel";
 import {
   clearMessageScrollAnchor,
   readMessageScrollAnchor,
@@ -81,127 +81,36 @@ import {
   setScrollTop,
 } from "./core/scrollGeometry";
 
-// ── Behaviour constants ────────────────────────────────────────────────────
-
-/**
- * Distance from the newest message that still counts as "the reader is following
- * the conversation": arrivals keep gliding in, the unread badge stays hidden.
- */
-const FOLLOW_SLACK = 100;
-/**
- * How many commits the open placement may wait for the window to become
- * scrollable (a warm cache or an in-flight page mounts fewer rows than the
- * viewport). Past this, the placement settles where it is.
- */
-const INITIAL_PLACEMENT_ATTEMPTS = 5;
-/**
- * The band around the bottom trigger in which native scroll snapping is armed
- * (Telegram's `BOTTOM_SNAP_THRESHOLD`). Outside it the reader is exploring
- * history and snapping must not pull them back.
- */
-const BOTTOM_SNAP_THRESHOLD = 7;
-/** How close to the mounted top/bottom a new page is mounted (Telegram: 750). */
-const HISTORY_TRIGGER_MARGIN = 750;
-/**
- * Where the *request* for the next page starts. Much earlier than the mount
- * trigger: a request touches no DOM, so it is safe mid-fling and it takes the
- * network out of the wait when the reader reaches the mounted top. A phone row
- * is ~50-90px, so this keeps several pages ahead of a fast fling (the store
- * buffers two, the rest are cheap no-ops).
- */
-const PREFETCH_PX = 12000;
-/** Minimum gap between two older-history requests (burst guard). */
-const LOAD_COOLDOWN_MS = 400;
-/**
- * How long the scroller must be quiet before the work that needs a verified
- * rest: reading the read line, and — on an engine without native scroll
- * anchoring — mounting rows above the viewport. A quiet event stream is not
- * proof of a rest on iOS, so the rest is verified from the position itself: the
- * position must be unchanged since the last observation, whatever the timer says.
- *
- * This is the delay between "the reader stopped" and "the page is mounted" on
- * WebKit, so it is kept at Telegram Web's debounce scale (~100ms) rather than
- * generous: the verification, not the timer, is what makes the rest safe.
- */
-const REST_MS = 80;
-/**
- * The gap a focused message keeps from the viewport edge (Telegram Web's
- * `FOCUS_MARGIN` / `BOTTOM_FOCUS_MARGIN`, both in rem there).
- */
-const FOCUS_MARGIN = 20;
-/**
- * How much of a jump to the bottom is *animated*. The rest is covered at once:
- * gliding through thousands of pixels reads as a hang. Telegram Web's
- * `BOTTOM_FOCUS_OFFSET`, used when the viewport was replaced under the glide
- * (which is exactly a jump-to-bottom or a jump-to-message here).
- */
-const BOTTOM_FOCUS_DISTANCE = 500;
-/**
- * Telegram's `body.is-scrolling-messages`: set while the reader is scrolling and
- * removed a beat after they stop. The floating date is gated on it in CSS, so at
- * rest the date steps aside instead of hanging over the list (their rule, their
- * delay — 1s of `runDebounced`).
- */
-const SCROLLING_CLASS = "is-scrolling-messages";
-const SCROLLING_FLAG_MS = 900;
-/** Distance the unread divider keeps from the top when a chat opens on it. */
-const UNREAD_DIVIDER_TOP = 12;
-/**
- * How long an arrival keeps the "the reader is following" state pinned
- * (Telegram Web's `TOOLS_FREEZE_TIMEOUT`): while a tall incoming message is being
- * brought in, the position is momentarily further from the bottom than the slack,
- * and without the freeze the "to the newest message" button would flash on and off.
- */
-const FOLLOWING_FREEZE_MS = 350;
-/** Redisplays a jumped-to message for this long. */
-const FLASH_MS = 1400;
-/** How many pages `scrollToMessage` may fetch while looking for its target. */
-const MAX_JUMP_PAGES = 20;
-
-// ── Public API ─────────────────────────────────────────────────────────────
-
-export interface MessageRenderExtras {
-  dateLabel: string | null;
-  isConsecutive: boolean;
-  /**
-   * The reply target, resolved against the FULL loaded history (a reply can
-   * quote a message that is outside the mounted window). Passed through the
-   * renderer so a message item's memo comparator can see a changed quote.
-   */
-  quoted: MessageView | null;
-  /** The other side's receipt row for this message, or null. */
-  peerReceipt: ReceiptRow | null;
-}
-
-export interface MessageListHandle {
-  /** Jump to the newest message (send / FAB). */
-  scrollToBottom: () => void;
-  /** Centre a message, paging older history until it is loaded. */
-  scrollToMessage: (messageId: string) => void;
-}
-
-interface MessageListProps {
-  renderMessage: (message: MessageView, prev: MessageView | null, extras: MessageRenderExtras) => ReactNode;
-  /**
-   * Identity of the *ambient* render inputs (receipts map, pinned id, group /
-   * notes flags). The list compares it to decide whether mounted rows must be
-   * re-rendered even though their own message did not change.
-   */
-  renderVersion?: unknown;
-  /** Notes self-chat: a filtered view of the store messages (folder filter).
-   *  When omitted the full store list is used. */
-  messagesOverride?: MessageView[];
-  /**
-   * The timestamp the conversation is known to be read up to, captured when the
-   * chat was opened (`getConversationReadThrough`). Read on mount ONLY: the marker
-   * of where the reader left off must not move while they are reading it — it is
-   * recomputed on the next open, exactly like Telegram Web's
-   * `memoUnreadDividerBeforeIdRef`.
-   */
-  unreadBoundaryAt?: string | null;
-}
-
-type RenderMessage = MessageListProps["renderMessage"];
+import type { MessageListHandle, MessageListProps } from "./core/messageListTypes";
+export type { MessageRenderExtras, MessageListHandle } from "./core/messageListTypes";
+import { MessageItem } from "./MessageItem";
+import {
+  FOLLOW_SLACK,
+  INITIAL_PLACEMENT_ATTEMPTS,
+  BOTTOM_SNAP_THRESHOLD,
+  HISTORY_TRIGGER_MARGIN,
+  PREFETCH_PX,
+  LOAD_COOLDOWN_MS,
+  REST_MS,
+  FOCUS_MARGIN,
+  BOTTOM_FOCUS_DISTANCE,
+  SCROLLING_CLASS,
+  SCROLLING_FLAG_MS,
+  UNREAD_DIVIDER_TOP,
+  FOLLOWING_FREEZE_MS,
+  FLASH_MS,
+  MAX_JUMP_PAGES,
+} from "./core/messageListConstants";
+import {
+  collectRows,
+  findFirstUnreadKey,
+  findNewestIntersectingRowIndex,
+  findRowById,
+  findRowByKey,
+  findTopVisibleRowIndex,
+  messageAt,
+  windowFromSlice,
+} from "./core/messageListDom";
 
 /**
  * The dev counters overlay is loaded on demand and never in a production build:
@@ -213,176 +122,6 @@ const DevScrollOverlay = import.meta.env.DEV
   ? lazy(async () => ({ default: (await import("./ScrollDebugOverlay")).ScrollDebugOverlay }))
   : null;
 
-// ── Message item ───────────────────────────────────────────────────────────
-// A plain, normal-flow row: no position, no transform, no spacer, and no
-// `content-visibility`. Every mounted row IS laid out — a row whose height the
-// engine does not know is a row that moves everything below it the moment it is
-// rendered, which is the stutter this list used to have on WebKit.
-
-interface MessageItemProps {
-  message: MessageView;
-  prev: MessageView | null;
-  extras: MessageRenderExtras;
-  flash: boolean;
-  renderVersion: unknown;
-  render: RenderMessage;
-}
-
-const MessageItem = memo(
-  function MessageItem({ message, prev, extras, flash, render }: MessageItemProps) {
-    return (
-      <div
-        // `.message-row` is kept for the existing long-press/menu host hooks.
-        className={`message-item message-row chat-native-row${flash ? " is-flash" : ""}`}
-        data-message-id={message.id}
-        data-message-key={messageKey(message)}
-      >
-        {render(message, prev, extras)}
-      </div>
-    );
-  },
-  (a, b) =>
-    a.message === b.message &&
-    a.prev === b.prev &&
-    a.flash === b.flash &&
-    a.extras.dateLabel === b.extras.dateLabel &&
-    a.extras.isConsecutive === b.extras.isConsecutive &&
-    a.extras.quoted === b.extras.quoted &&
-    a.extras.peerReceipt === b.extras.peerReceipt &&
-    Object.is(a.renderVersion, b.renderVersion),
-);
-
-// ── DOM helpers ────────────────────────────────────────────────────────────
-
-/** Every mounted row, in document order (row offsets are monotonic). */
-function collectRows(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(".message-item[data-message-key]"));
-}
-
-function findRowByKey(rows: HTMLElement[], key: string): HTMLElement | null {
-  for (const row of rows) {
-    if (row.dataset.messageKey === key) return row;
-  }
-  return null;
-}
-
-function findRowById(rows: HTMLElement[], id: string): HTMLElement | null {
-  for (const row of rows) {
-    if (row.dataset.messageId === id) return row;
-  }
-  return null;
-}
-
-/** The message behind a row, or undefined when it is no longer loaded. */
-function messageAt(
-  row: HTMLElement,
-  index: ReadonlyMap<string, number>,
-  messages: readonly MessageView[],
-): MessageView | undefined {
-  const key = row.dataset.messageKey;
-  if (key === undefined) return undefined;
-  const at = index.get(key);
-  return at === undefined ? undefined : messages[at];
-}
-
-/** The first row that intersects the viewport (its bottom is below the fold). */
-function findTopVisibleRowIndex(rows: HTMLElement[], scrollTop: number): number {
-  let low = 0;
-  let high = rows.length - 1;
-  let candidate = -1;
-
-  while (low <= high) {
-    const mid = (low + high) >> 1;
-    if (rows[mid].offsetTop + rows[mid].offsetHeight > scrollTop) {
-      candidate = mid;
-      high = mid - 1;
-    } else {
-      low = mid + 1;
-    }
-  }
-
-  return candidate;
-}
-
-/**
- * The newest row that INTERSECTS the viewport (even partially), or -1.
- *
- * Deliberately not "the newest row that is fully visible": a message taller than
- * the viewport is never fully visible, so a read line built on that rule stalls
- * one message short of the newest one — and the chat then stays unread no matter
- * how often the reader scrolls to the bottom. Telegram marks read on
- * intersection (`useMessageObservers` → `markMessageListRead({ maxId })`).
- */
-function findNewestIntersectingRowIndex(
-  rows: HTMLElement[],
-  scrollTop: number,
-  fold: number,
-): number {
-  let low = 0;
-  let high = rows.length - 1;
-  let candidate = -1;
-
-  // The last row whose top is above the fold…
-  while (low <= high) {
-    const mid = (low + high) >> 1;
-    if (rows[mid].offsetTop < fold) {
-      candidate = mid;
-      low = mid + 1;
-    } else {
-      high = mid - 1;
-    }
-  }
-
-  // …walking back over the ones that are entirely above the viewport's top edge.
-  while (candidate >= 0 && rows[candidate].offsetTop + rows[candidate].offsetHeight <= scrollTop) {
-    candidate -= 1;
-  }
-
-  return candidate;
-}
-
-/**
- * The first loaded message the reader has not read: everything newer than the
- * read-through boundary, skipping their own.
- *
- * `undefined` means the caller said nothing about the boundary (no divider);
- * `null` means "nothing is known to be read", i.e. everything not the reader's
- * own is unread — which is what a chat the reader has never opened looks like.
- */
-function findFirstUnreadKey(
-  messages: readonly MessageView[],
-  boundaryAt: string | null | undefined,
-  ownId: string | undefined,
-): string | null {
-  if (boundaryAt === undefined) return null;
-
-  const boundary = boundaryAt ? Date.parse(boundaryAt) : Number.NEGATIVE_INFINITY;
-
-  for (const message of messages) {
-    if (message.is_deleted || message.deleting) continue;
-    if (ownId && message.sender_user_id === ownId) continue;
-    if (sentAtMs(message) > boundary) return messageKey(message);
-  }
-
-  return null;
-}
-
-// ── Window math ────────────────────────────────────────────────────────────
-
-/** A key window for an explicit `[start, end)` slice. */
-function windowFromSlice(
-  messages: readonly MessageView[],
-  start: number,
-  end: number,
-  followTail: boolean,
-): KeyWindow {
-  const first = messages[start];
-  const last = messages[end - 1];
-  return {
-    first: first ? messageKey(first) : null,
-    last: followTail ? null : last ? messageKey(last) : null,
-  };
-}
 
 /**
  * The mounted message window for the open conversation.

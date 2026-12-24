@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -103,6 +104,7 @@ func TestListAppeals_HelperCanRead(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "sanction_id", "user_id", "username", "body", "status", "kind", "reason",
 			"decision_note", "decided_by", "decided_at", "created_at",
+			"sanction_issued_by", "sanction_issued_by_id",
 		}))
 
 	c, w := newGETContext("/api/v1/moderation/appeals", claimsFor("u1"))
@@ -185,5 +187,32 @@ func TestLoadSignalConfig_EnvOverridesAndDisable(t *testing.T) {
 	}
 	if c.dupMinHits != 2 {
 		t.Fatalf("dupMinHits must clamp to 2, got %d", c.dupMinHits)
+	}
+}
+
+// The moderator who issued the sanction cannot decide its appeal: the UPDATE
+// matches nothing and the handler reports the independent-review rule as 403.
+func TestDecideAppeal_IssuerCannotDecideOwnSanction(t *testing.T) {
+	h, mock := setupHandler(t)
+	expectModerator(mock, true)
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(`UPDATE sanction_appeals\s*SET status = \$1, decided_by = \$2`).
+		WithArgs("accepted", "u1", "", appealUUID).
+		WillReturnError(sql.ErrNoRows)
+	mock.ExpectRollback()
+	mock.ExpectQuery(`SELECT a\.status, COALESCE\(s\.issued_by::text, ''\)`).
+		WithArgs(appealUUID).
+		WillReturnRows(sqlmock.NewRows([]string{"status", "issued_by"}).AddRow("open", "u1"))
+
+	c, w := newPOSTContext("/api/v1/moderation/appeals/"+appealUUID+"/accept", nil, claimsFor("u1"),
+		map[string]string{"id": appealUUID})
+	h.DecideAppeal(c)
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403, got %d (body: %s)", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Body.String(), "appeal_own_decision") {
+		t.Fatalf("expected appeal_own_decision code, body: %s", w.Body.String())
 	}
 }
