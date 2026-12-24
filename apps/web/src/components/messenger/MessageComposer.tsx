@@ -269,19 +269,14 @@ export const MessageComposer = memo(function MessageComposer({
   }, [editingMessageId]);
 
   useEffect(() => {
-    const prev = prevDraftRef.current;
     prevDraftRef.current = draft;
-    // External clear: the parent emptied a previously non-empty draft while the
-    // editor's own last emitted value was itself non-empty — the user did not
-    // delete the text, so wipe the editor via a reset-key bump. When the editor
-    // emptied itself (user selected-all + delete) `lastEditorDraftRef` is "" and
-    // the reset is skipped, so the caret is never yanked mid-edit.
-    if (
-      prev !== "" &&
-      draft === "" &&
-      lastEditorDraftRef.current !== null &&
-      lastEditorDraftRef.current !== ""
-    ) {
+    // External draft change (parent cleared after send, started editing, or
+    // inserted an @bot query from a switch_inline_query button): the draft no
+    // longer matches what the editor last emitted, so re-seed the editor.
+    // The editor's own keystrokes update lastEditorDraftRef before setDraft,
+    // so they never trigger a reset and the caret is never yanked mid-edit.
+    if (lastEditorDraftRef.current !== null && draft !== lastEditorDraftRef.current) {
+      lastEditorDraftRef.current = draft;
       setEditorResetKey((key) => key + 1);
     }
   }, [draft]);
