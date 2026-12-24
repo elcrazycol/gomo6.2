@@ -1,4 +1,38 @@
 export { GomoBot } from "./GomoBot.js";
+export {
+  Bot,
+  BotApiError,
+  MessageContext,
+  DeletedMessageContext,
+} from "./Bot.js";
+export type {
+  BotOptions,
+  MessageContextOptions,
+  MessageHandler,
+  DeletedHandler,
+  UpdateHandler,
+  ErrorHandler,
+  PollingOptions,
+  WebhookRequestOptions,
+} from "./Bot.js";
+export type {
+  BotUser,
+  User,
+  Chat,
+  Message as BotMessage,
+  MessageDeleted,
+  Update,
+  GetUpdatesParams,
+  SendMessageParams,
+  EditMessageTextParams,
+  DeleteMessageParams,
+  SendChatActionParams,
+  GetChatParams,
+  SetWebhookParams,
+  DeleteWebhookParams,
+  WebhookInfo,
+  BotUpdateType,
+} from "./types/bot.js";
 export type {
   BotConfig,
   ApiResponse,
@@ -15,7 +49,7 @@ export type {
 } from "./types/index.js";
 export type {
   BotEvents,
-  MessageContext,
+  MessageContext as LegacyMessageContext,
   PostContext,
   LikeEvent,
 } from "./types/events.js";

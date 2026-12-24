@@ -1,0 +1,96 @@
+# Bot API v1 — Gomo6
+
+Боты — отдельные аккаунты (`username_bot`) с токеном `gomo6_bot_...`.
+Токен действителен **только** для `/api/v1/bot/:method`; общий REST его не
+принимает.
+
+## Аутентификация
+
+```
+Authorization: Bearer gomo6_bot_<token>
+```
+
+Все методы принимают `GET` или `POST`. Параметры можно передавать в JSON-теле
+или query string. Ответы:
+
+```json
+{ "ok": true, "result": ... }
+{ "ok": false, "error_code": 400, "description": "..." }
+```
+
+## Методы (фаза 1)
+
+| Метод | Описание |
+|---|---|
+| `getMe` | Информация о боте |
+| `getUpdates` | Long polling (`offset`, `limit` 1..100, `timeout` 0..50 сек) |
+| `setWebhook` | `url` (только https, публичный IP), `secret_token?`, `allowed_updates?`, `drop_pending_updates?` |
+| `deleteWebhook` | `drop_pending_updates?` |
+| `getWebhookInfo` | URL, очередь, последние ошибки/доставка |
+| `sendMessage` | `chat_id`, `text`, `parse_mode?: "HTML"`, `reply_to_message_id?`, `client_id?` |
+| `editMessageText` | `chat_id`, `message_id`, `text`, `parse_mode?` |
+| `deleteMessage` | `chat_id`, `message_id` |
+| `sendChatAction` | `chat_id`, `action: "typing"` |
+| `getChat` | `chat_id` → приватный чат и собеседник |
+
+`chat_id` — id личного диалога (`conversation_id`). Боты работают только в
+1:1-чатах; создать диалог с пользователем первым бот не может — пользователь
+должен начать переписку сам.
+
+## Обновления (updates)
+
+```json
+{
+  "update_id": 123,
+  "message": {
+    "message_id": "uuid",
+    "conversation_id": "uuid",
+    "date": 1798115200,
+    "chat": { "id": "uuid", "type": "private", "user": { "id": "uuid", "is_bot": false, "username": "alice", "first_name": "alice" } },
+    "from": { "id": "uuid", "is_bot": false, "username": "alice", "first_name": "alice" },
+    "text": "Привет",
+    "type": "text"
+  }
+}
+```
+
+Типы: `message`, `edited_message`, `message_deleted`. Хранятся 72 часа.
+`getUpdates` с `offset` подтверждает все обновления с `update_id < offset`.
+Если установлен webhook, `getUpdates` возвращает `409` — сначала
+`deleteWebhook`.
+
+Webhook получает JSON-объект update на `POST`, заголовок
+`X-Gomo6-Bot-Secret: <secret_token>`, ждёт 2xx; при ошибке — до 3 попыток с
+backoff, ошибки видны в `getWebhookInfo`. URL обязан быть `https://` и
+резолвиться в публичный IP.
+
+## Форматирование
+
+`parse_mode: "HTML"` поддерживает `b/strong`, `i/em`, `u`, `s/strike/del`,
+`tg-spoiler`, `a[href]` (http/https/mailto/tel), `br`. Входящие сообщения боту
+приходят читаемым текстом.
+
+## SDK
+
+```ts
+import { Bot } from "@gomo6/bot";
+
+const bot = new Bot({ token: process.env.GOMO6_BOT_TOKEN!, baseUrl: "http://localhost:8080" });
+
+bot.command("start", (ctx) => ctx.reply("Привет!"));
+bot.on("message", async (ctx) => {
+  await ctx.sendChatAction("typing");
+  await ctx.reply(`Эхо: ${ctx.text}`);
+});
+
+await bot.startPolling();
+```
+
+Webhook-режим: `bot.handleWebhookRequest(request)` (Fetch API `Request` →
+`Response`), секрет проверяется по `X-Gomo6-Bot-Secret`.
+
+## Ограничения фазы 1
+
+- Только текст + HTML-форматирование, ответы, редактирование, удаление.
+- Только личные 1:1 чаты; группы, inline-режим, клавиатуры и callback-кнопки —
+  следующие фазы.

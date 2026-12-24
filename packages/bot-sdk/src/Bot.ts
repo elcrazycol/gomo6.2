@@ -1,0 +1,398 @@
+import type {
+  BotUser,
+  Chat,
+  DeleteMessageParams,
+  DeleteWebhookParams,
+  EditMessageTextParams,
+  GetChatParams,
+  GetUpdatesParams,
+  Message,
+  MessageDeleted,
+  SendChatActionParams,
+  SendMessageParams,
+  SetWebhookParams,
+  Update,
+  User,
+  WebhookInfo,
+} from "./types/bot.js";
+
+export class BotApiError extends Error {
+  readonly errorCode: number;
+
+  constructor(errorCode: number, description: string) {
+    super(description);
+    this.name = "BotApiError";
+    this.errorCode = errorCode;
+  }
+}
+
+export interface BotOptions {
+  token: string;
+  /** Base origin, e.g. https://gomo6.wtf or http://localhost:8080 */
+  baseUrl?: string;
+  /** Optional fetch implementation (for tests / non-Node runtimes). */
+  fetch?: typeof fetch;
+}
+
+export interface MessageContextOptions {
+  parse_mode?: "HTML";
+  reply_to_message_id?: string;
+  client_id?: string;
+}
+
+export class MessageContext {
+  readonly update: Update;
+  readonly message: Message;
+  readonly bot: Bot;
+
+  constructor(bot: Bot, update: Update, message: Message) {
+    this.bot = bot;
+    this.update = update;
+    this.message = message;
+  }
+
+  get text(): string {
+    return this.message.text ?? "";
+  }
+
+  get chatId(): string {
+    return this.message.chat.id;
+  }
+
+  get conversationId(): string {
+    return this.message.conversation_id ?? this.message.chat.id;
+  }
+
+  get from(): User {
+    return this.message.from;
+  }
+
+  get messageId(): string {
+    return this.message.message_id;
+  }
+
+  get command(): string | null {
+    const parsed = parseCommand(this.text);
+    return parsed?.command ?? null;
+  }
+
+  get args(): string {
+    return parseCommand(this.text)?.args ?? "";
+  }
+
+  async reply(text: string, options: MessageContextOptions = {}): Promise<Message> {
+    return this.bot.sendMessage({
+      chat_id: this.chatId,
+      text,
+      parse_mode: options.parse_mode,
+      reply_to_message_id: options.reply_to_message_id ?? this.message.message_id,
+      client_id: options.client_id,
+    });
+  }
+
+  async send(text: string, options: MessageContextOptions = {}): Promise<Message> {
+    return this.bot.sendMessage({
+      chat_id: this.chatId,
+      text,
+      parse_mode: options.parse_mode,
+      reply_to_message_id: options.reply_to_message_id,
+      client_id: options.client_id,
+    });
+  }
+
+  async edit(text: string, parseMode?: "HTML"): Promise<Message> {
+    return this.bot.editMessageText({
+      chat_id: this.chatId,
+      message_id: this.messageId,
+      text,
+      parse_mode: parseMode,
+    });
+  }
+
+  async delete(): Promise<true> {
+    return this.bot.deleteMessage({ chat_id: this.chatId, message_id: this.messageId });
+  }
+
+  async sendChatAction(action: "typing" = "typing"): Promise<true> {
+    return this.bot.sendChatAction({ chat_id: this.chatId, action });
+  }
+}
+
+export class DeletedMessageContext {
+  readonly update: Update;
+  readonly messageDeleted: MessageDeleted;
+  readonly bot: Bot;
+
+  constructor(bot: Bot, update: Update, deleted: MessageDeleted) {
+    this.bot = bot;
+    this.update = update;
+    this.messageDeleted = deleted;
+  }
+
+  get messageId(): string {
+    return this.messageDeleted.message_id;
+  }
+
+  get chatId(): string {
+    return this.messageDeleted.chat.id;
+  }
+
+  get conversationId(): string {
+    return this.messageDeleted.conversation_id;
+  }
+}
+
+export type MessageHandler = (ctx: MessageContext) => void | Promise<void>;
+export type DeletedHandler = (ctx: DeletedMessageContext) => void | Promise<void>;
+export type UpdateHandler = (update: Update) => void | Promise<void>;
+export type ErrorHandler = (error: Error) => void | Promise<void>;
+
+export interface PollingOptions {
+  /** Long-poll timeout in seconds (0..50). Default 25. */
+  timeout?: number;
+  limit?: number;
+  /** Delay before retrying after a failed getUpdates. Default 3000ms. */
+  retryDelayMs?: number;
+}
+
+export interface WebhookRequestOptions {
+  /** Expected X-Gomo6-Bot-Secret value. Defaults to the last secret from setWebhook. */
+  secret?: string;
+}
+
+function parseCommand(text: string): { command: string; args: string } | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("/")) return null;
+  const match = trimmed.match(/^\/([A-Za-z0-9_]+)(?:@([A-Za-z0-9_]+))?(?:\s+([\s\S]*))?$/);
+  if (!match) return null;
+  return { command: match[1].toLowerCase(), args: (match[3] ?? "").trim() };
+}
+
+export class Bot {
+  readonly token: string;
+  readonly baseUrl: string;
+  private readonly fetchImpl: typeof fetch;
+  private offset = 0;
+  private polling = false;
+  private pollPromise: Promise<void> | null = null;
+  private lastWebhookSecret: string | undefined;
+
+  private readonly messageHandlers = new Set<MessageHandler>();
+  private readonly editedHandlers = new Set<MessageHandler>();
+  private readonly deletedHandlers = new Set<DeletedHandler>();
+  private readonly updateHandlers = new Set<UpdateHandler>();
+  private readonly errorHandlers = new Set<ErrorHandler>();
+  private readonly commandHandlers = new Map<string, Set<MessageHandler>>();
+
+  constructor(options: BotOptions) {
+    if (!options.token) throw new Error("Bot token is required");
+    this.token = options.token;
+    this.baseUrl = (options.baseUrl ?? "https://gomo6.wtf").replace(/\/+$/, "");
+    this.fetchImpl = options.fetch ?? fetch;
+  }
+
+  get webhookSecret(): string | undefined {
+    return this.lastWebhookSecret;
+  }
+
+  async call<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+    const res = await this.fetchImpl(`${this.baseUrl}/api/v1/bot/${method}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${this.token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(params),
+    });
+    let json: { ok?: boolean; result?: T; error_code?: number; description?: string } = {};
+    try {
+      json = (await res.json()) as typeof json;
+    } catch {
+      throw new BotApiError(res.status || 500, `Invalid Bot API response (HTTP ${res.status})`);
+    }
+    if (!res.ok || !json.ok) {
+      throw new BotApiError(json.error_code ?? res.status, json.description ?? `HTTP ${res.status}`);
+    }
+    return json.result as T;
+  }
+
+  getMe(): Promise<BotUser> {
+    return this.call<BotUser>("getMe");
+  }
+
+  getUpdates(params: GetUpdatesParams = {}): Promise<Update[]> {
+    return this.call<Update[]>("getUpdates", { ...params });
+  }
+
+  setWebhook(params: SetWebhookParams): Promise<{ url: string; secret_token: string }> {
+    return this.call<{ url: string; secret_token: string }>("setWebhook", { ...params }).then((res) => {
+      this.lastWebhookSecret = res.secret_token;
+      return res;
+    });
+  }
+
+  deleteWebhook(params: DeleteWebhookParams = {}): Promise<true> {
+    return this.call<true>("deleteWebhook", { ...params });
+  }
+
+  getWebhookInfo(): Promise<WebhookInfo> {
+    return this.call<WebhookInfo>("getWebhookInfo");
+  }
+
+  sendMessage(params: SendMessageParams): Promise<Message> {
+    return this.call<Message>("sendMessage", { ...params });
+  }
+
+  editMessageText(params: EditMessageTextParams): Promise<Message> {
+    return this.call<Message>("editMessageText", { ...params });
+  }
+
+  deleteMessage(params: DeleteMessageParams): Promise<true> {
+    return this.call<true>("deleteMessage", { ...params });
+  }
+
+  sendChatAction(params: SendChatActionParams): Promise<true> {
+    return this.call<true>("sendChatAction", { ...params });
+  }
+
+  getChat(params: GetChatParams): Promise<Chat> {
+    return this.call<Chat>("getChat", { ...params });
+  }
+
+  on(event: "message", handler: MessageHandler): this;
+  on(event: "edited_message", handler: MessageHandler): this;
+  on(event: "message_deleted", handler: DeletedHandler): this;
+  on(event: "update", handler: UpdateHandler): this;
+  on(event: "error", handler: ErrorHandler): this;
+  on(event: string, handler: MessageHandler | DeletedHandler | UpdateHandler | ErrorHandler): this {
+    switch (event) {
+      case "message":
+        this.messageHandlers.add(handler as MessageHandler);
+        break;
+      case "edited_message":
+        this.editedHandlers.add(handler as MessageHandler);
+        break;
+      case "message_deleted":
+        this.deletedHandlers.add(handler as DeletedHandler);
+        break;
+      case "update":
+        this.updateHandlers.add(handler as UpdateHandler);
+        break;
+      case "error":
+        this.errorHandlers.add(handler as ErrorHandler);
+        break;
+      default:
+        throw new Error(`Unknown bot event: ${event}`);
+    }
+    return this;
+  }
+
+  /** Registers a /command handler (args are available on ctx.args). */
+  command(command: string, handler: MessageHandler): this {
+    const name = command.replace(/^\//, "").toLowerCase();
+    if (!this.commandHandlers.has(name)) this.commandHandlers.set(name, new Set());
+    this.commandHandlers.get(name)!.add(handler);
+    return this;
+  }
+
+  /** Dispatches one update through command/message/update handlers. */
+  async handleUpdate(update: Update): Promise<void> {
+    const safeRun = async (fn: () => unknown) => {
+      try {
+        await fn();
+      } catch (err) {
+        await this.emitError(err instanceof Error ? err : new Error(String(err)));
+      }
+    };
+
+    await safeRun(async () => {
+      for (const handler of this.updateHandlers) await handler(update);
+    });
+
+    if (update.message) {
+      const ctx = new MessageContext(this, update, update.message);
+      const parsed = parseCommand(ctx.text);
+      if (parsed) {
+        const handlers = this.commandHandlers.get(parsed.command);
+        if (handlers) {
+          for (const handler of handlers) await safeRun(() => handler(ctx));
+        }
+      }
+      for (const handler of this.messageHandlers) await safeRun(() => handler(ctx));
+    } else if (update.edited_message) {
+      const ctx = new MessageContext(this, update, update.edited_message);
+      for (const handler of this.editedHandlers) await safeRun(() => handler(ctx));
+    } else if (update.message_deleted) {
+      const ctx = new DeletedMessageContext(this, update, update.message_deleted);
+      for (const handler of this.deletedHandlers) await safeRun(() => handler(ctx));
+    }
+  }
+
+  /** Starts long polling. Resolves only after stopPolling(). */
+  async startPolling(options: PollingOptions = {}): Promise<void> {
+    if (this.polling) return;
+    this.polling = true;
+    const timeout = Math.max(0, Math.min(50, options.timeout ?? 25));
+    const limit = options.limit ?? 100;
+    const retryDelayMs = options.retryDelayMs ?? 3000;
+
+    this.pollPromise = (async () => {
+      while (this.polling) {
+        try {
+          const updates = await this.getUpdates({ offset: this.offset || undefined, limit, timeout });
+          for (const update of updates) {
+            this.offset = Math.max(this.offset, update.update_id + 1);
+            await this.handleUpdate(update);
+          }
+        } catch (err) {
+          await this.emitError(err instanceof Error ? err : new Error(String(err)));
+          if (this.polling) await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+        }
+      }
+    })();
+    await this.pollPromise;
+  }
+
+  stopPolling(): void {
+    this.polling = false;
+  }
+
+  /**
+   * Handles an incoming webhook Request (Fetch API) and returns a Response.
+   * Verifies X-Gomo6-Bot-Secret when a secret is known or provided.
+   */
+  async handleWebhookRequest(request: Request, options: WebhookRequestOptions = {}): Promise<Response> {
+    const expected = options.secret ?? this.lastWebhookSecret;
+    if (expected) {
+      const actual = request.headers.get("x-gomo6-bot-secret") ?? "";
+      if (actual !== expected) {
+        return Response.json({ ok: false, description: "invalid secret" }, { status: 401 });
+      }
+    }
+    let update: Update;
+    try {
+      update = (await request.json()) as Update;
+    } catch {
+      return Response.json({ ok: false, description: "invalid JSON" }, { status: 400 });
+    }
+    if (typeof update?.update_id !== "number") {
+      return Response.json({ ok: false, description: "invalid update" }, { status: 400 });
+    }
+    await this.handleUpdate(update);
+    return Response.json({ ok: true });
+  }
+
+  private async emitError(error: Error): Promise<void> {
+    if (this.errorHandlers.size === 0) {
+      console.error("[GomoBot]", error.message);
+      return;
+    }
+    for (const handler of this.errorHandlers) {
+      try {
+        await handler(error);
+      } catch (nested) {
+        console.error("[GomoBot] error handler failed:", nested);
+      }
+    }
+  }
+}
