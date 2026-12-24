@@ -616,6 +616,10 @@ export const MessageBubble = memo(function MessageBubble({
   // measurement does not apply, and the card reserves its own meta space, so
   // skip the whole inline-meta path for it.
   const isShareMessage = message.type === "share" || (message.content?.startsWith("__SHARE__") ?? false);
+  const forwardRaw = message.payload?.forward_from;
+  const forwardFrom = forwardRaw && typeof forwardRaw === "object"
+    ? forwardRaw as { username?: string; first_name?: string }
+    : null;
   const botMarkup = replyMarkupOf(message);
   const inlineKeyboard = botMarkup?.inline_keyboard ?? null;
   const hasInlineKeyboard = Boolean(inlineKeyboard && inlineKeyboard.length > 0);
@@ -732,6 +736,12 @@ export const MessageBubble = memo(function MessageBubble({
               </button>
             );
           })()}
+
+          {forwardFrom && (
+            <div className="message-forward-header">
+              Переслано от {forwardFrom.username ? `@${forwardFrom.username}` : (forwardFrom.first_name || "пользователя")}
+            </div>
+          )}
 
           <MessageContentBoundary>
             <MessageContent

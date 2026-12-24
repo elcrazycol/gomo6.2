@@ -527,3 +527,12 @@
   padding-left: 4px;
   font-size: 12px;
 }
+
+/* Forwarded message header (Bot API forwardMessage). */
+.message-forward-header {
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: oklch(var(--muted-foreground));
+  opacity: 0.9;
+}
