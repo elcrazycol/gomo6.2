@@ -636,6 +636,17 @@ var expectedRoutes = []string{
 	"GET /api/v1/bot/:method",
 	"POST /api/v1/bot/:method",
 
+	// WitchHutBot management API
+	"GET /api/v1/witchhut/bots",
+	"POST /api/v1/witchhut/bots",
+	"GET /api/v1/witchhut/bots/:id",
+	"PUT /api/v1/witchhut/bots/:id",
+	"DELETE /api/v1/witchhut/bots/:id",
+	"POST /api/v1/witchhut/bots/:id/toggle",
+	"POST /api/v1/witchhut/bots/:id/regenerate-token",
+	"PUT /api/v1/witchhut/bots/:id/commands",
+	"POST /api/v1/witchhut/bots/:id/avatar",
+
 	// Integrations
 	"GET /api/v1/integrations/spotify/now-playing/:user_id",
 	"GET /api/v1/integrations/spotify/callback",

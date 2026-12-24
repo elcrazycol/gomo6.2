@@ -60,9 +60,10 @@ func TestBotUsernameRegex(t *testing.T) {
 		{"valid simple", "my_bot", true},
 		{"valid with numbers", "bot123_bot", true},
 		{"valid uppercase", "MyBot_bot", true},
-		{"invalid no suffix", "mybot", false},
-		{"invalid dash", "my-bot_bot", false},
-		{"invalid space", "my bot_bot", false},
+		{"valid plain bot suffix", "witchhutbot", true},
+		{"invalid no suffix", "my", false},
+		{"invalid dash", "my-bot", false},
+		{"invalid space", "my bot", false},
 		{"invalid just _bot", "_bot", false},
 		{"invalid empty", "", false},
 	}

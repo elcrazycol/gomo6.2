@@ -351,6 +351,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		storageHandler.StartOrphanCleanup()
 	}
 	messengerHandler.SetStorage(storageClient)
+	botsService.SetStorage(storageClient)
 	// Stories: 24h photo/video/text stories for users and GomoSubs.
 	storiesHandler := stories.NewHandler(db, wsHub)
 	if storageClient != nil {
@@ -1391,11 +1392,32 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	// Bot API v1 (token auth: Authorization: Bearer gomo6_bot_...)
 	botAPIHandler := botapi.NewHandler(botsService, messengerHandler)
 	botAPI := api.Group("/bot")
-	botAPI.Use(middleware.BotAuthMiddleware(db))
+	botAPI.Use(middleware.BotAuthMiddleware(db, redis))
 	{
 		botAPI.GET("/file/:file_id", botAPIHandler.DownloadFile)
 		botAPI.GET("/:method", botAPIHandler.Handle)
 		botAPI.POST("/:method", botAPIHandler.Handle)
+	}
+
+	// WitchHutBot management API (BotFather-like first-party bot).
+	witchUsername := os.Getenv("WITCHHUT_BOT_USERNAME")
+	if witchUsername == "" {
+		witchUsername = "witchhutbot"
+	}
+	witchHutHandler := handlers.NewWitchHutHandler(db, botsService, searchIndexer)
+	witchHutHandler.SetStorage(storageClient)
+	witchHut := api.Group("/witchhut")
+	witchHut.Use(middleware.BotAuthMiddleware(db, redis), handlers.RequireBotUsername(witchUsername))
+	{
+		witchHut.GET("/bots", witchHutHandler.ListBots)
+		witchHut.POST("/bots", witchHutHandler.CreateBot)
+		witchHut.GET("/bots/:id", witchHutHandler.GetBot)
+		witchHut.PUT("/bots/:id", witchHutHandler.UpdateBot)
+		witchHut.DELETE("/bots/:id", witchHutHandler.DeleteBot)
+		witchHut.POST("/bots/:id/toggle", witchHutHandler.ToggleBot)
+		witchHut.POST("/bots/:id/regenerate-token", witchHutHandler.RegenerateToken)
+		witchHut.PUT("/bots/:id/commands", witchHutHandler.SetCommands)
+		witchHut.POST("/bots/:id/avatar", witchHutHandler.SetAvatar)
 	}
 
 	// Integrations (Spotify, etc.)

@@ -16,7 +16,7 @@ import (
 	"github.com/gomo6/backend/internal/search"
 )
 
-var botUsernameRegex = regexp.MustCompile(`^[a-zA-Z0-9_]+_bot$`)
+var botUsernameRegex = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_]*bot$`)
 
 type BotsHandler struct {
 	db            *sql.DB
@@ -108,7 +108,7 @@ func (h *BotsHandler) CreateBot(c *gin.Context) {
 
 	req.Username = strings.TrimSpace(req.Username)
 	if !botUsernameRegex.MatchString(req.Username) {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse("Username must end with _bot and contain only letters, numbers, and underscores"))
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("Username must end with bot and contain only letters, numbers, and underscores"))
 		return
 	}
 
