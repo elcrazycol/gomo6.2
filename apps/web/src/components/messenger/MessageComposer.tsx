@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { SendHorizontal, Pencil, Paperclip, Smile } from "lucide-react";
+import { SendHorizontal, Pencil, Paperclip, Smile, Search } from "lucide-react";
 import { GomoRichEditor, type GomoRichEditorHandle } from "@/components/GomoRichEditor";
 import {
   EmojiPanel,
@@ -22,7 +22,7 @@ import {
   messengerTextToPlain,
   isMessengerTextEmpty,
 } from "./messengerRichTextUtils";
-import type { Attachment, BotCommand, MessageView, UploadingFile } from "./types";
+import type { Attachment, BotCommand, InlineQueryResult, MessageView, UploadingFile } from "./types";
 import { VoiceRecorder } from "./VoiceRecorder";
 import { ComposerBanners } from "./ComposerBanners";
 import { ComposerAttachSheet } from "./ComposerAttachSheet";
@@ -70,6 +70,9 @@ interface Props {
   botCommands?: BotCommand[];
   /** Send a no-args command immediately from the command menu. */
   onSendCommand?: (command: string) => void;
+  /** Inline mode: @bot query search + choosing a result. */
+  onInlineQuery?: (username: string, query: string) => Promise<{ inline_query_id: string; results: InlineQueryResult[] }>;
+  onInlineResult?: (inlineQueryId: string, result: InlineQueryResult) => Promise<void>;
   placeholder?: string;
 }
 
@@ -131,6 +134,8 @@ export const MessageComposer = memo(function MessageComposer({
   onAttachFiles,
   botCommands,
   onSendCommand,
+  onInlineQuery,
+  onInlineResult,
   placeholder,
 }: Props) {
   const editorRef = useRef<GomoRichEditorHandle>(null);
@@ -315,8 +320,87 @@ export const MessageComposer = memo(function MessageComposer({
     requestAnimationFrame(() => editorRef.current?.focus());
   }, [setDraft, onSendCommand, stopTyping]);
 
+  // ── Inline mode (@botusername query) ─────────────────────────────────────
+  const inlineMatch = useMemo(() => {
+    if (!onInlineQuery || isEditing) return null;
+    const match = draft.match(/(?:^|\s)@([A-Za-z0-9_]{1,32}_bot)(?:\s+([\s\S]*))?$/);
+    if (!match) return null;
+    const query = (match[2] ?? "").trim();
+    return { username: match[1], query, key: `${match[1]}:${query}` };
+  }, [draft, isEditing, onInlineQuery]);
+  const [inlineState, setInlineState] = useState<{
+    key: string;
+    queryId: string;
+    results: InlineQueryResult[];
+    loading: boolean;
+    error: string | null;
+  } | null>(null);
+  const inlineGenerationRef = useRef(0);
+  useEffect(() => {
+    const generation = ++inlineGenerationRef.current;
+    if (!inlineMatch || !onInlineQuery) {
+      setInlineState(null);
+      return;
+    }
+    setInlineState((prev) => (prev && prev.key === inlineMatch.key
+      ? prev
+      : { key: inlineMatch.key, queryId: "", results: [], loading: true, error: null }));
+    const timer = setTimeout(() => {
+      void onInlineQuery(inlineMatch.username, inlineMatch.query)
+        .then((res) => {
+          if (generation !== inlineGenerationRef.current) return;
+          setInlineState({
+            key: inlineMatch.key,
+            queryId: res.inline_query_id,
+            results: res.results ?? [],
+            loading: false,
+            error: null,
+          });
+        })
+        .catch(() => {
+          if (generation !== inlineGenerationRef.current) return;
+          setInlineState({ key: inlineMatch.key, queryId: "", results: [], loading: false, error: "Не удалось получить подсказки" });
+        });
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [inlineMatch, onInlineQuery]);
+  const inlineMenuOpen = Boolean(inlineMatch && inlineState && inlineState.key === inlineMatch.key);
+  const inlineResults = inlineMenuOpen ? inlineState!.results : [];
+  const [inlineIndex, setInlineIndex] = useState(0);
+  useEffect(() => {
+    setInlineIndex(0);
+  }, [inlineState?.key, inlineResults.length]);
+  const applyInlineResult = useCallback((result: InlineQueryResult) => {
+    const state = inlineState;
+    if (!state?.queryId || !onInlineResult) return;
+    const pending = onInlineResult(state.queryId, result);
+    editorRef.current?.clear();
+    lastEditorDraftRef.current = "";
+    setInlineState(null);
+    void pending.catch(() => {});
+  }, [inlineState, onInlineResult]);
+
   const handleCommandKeyDownCapture = useCallback((event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (commandSuggestions.length === 0) return;
+    if (commandSuggestions.length === 0 && !inlineMenuOpen) return;
+    if (inlineMenuOpen) {
+      if (inlineResults.length === 0) return;
+      const last = inlineResults.length - 1;
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        event.stopPropagation();
+        setInlineIndex((index) => (index >= last ? 0 : index + 1));
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        event.stopPropagation();
+        setInlineIndex((index) => (index <= 0 ? last : index - 1));
+      } else if (event.key === "Enter" || event.key === "Tab") {
+        event.preventDefault();
+        event.stopPropagation();
+        const chosen = inlineResults[Math.min(inlineIndex, last)];
+        if (chosen) applyInlineResult(chosen);
+      }
+      return;
+    }
     const last = commandSuggestions.length - 1;
     if (event.key === "ArrowDown") {
       event.preventDefault();
@@ -332,7 +416,7 @@ export const MessageComposer = memo(function MessageComposer({
       const chosen = commandSuggestions[Math.min(commandIndex, last)];
       if (chosen) applyBotCommand(chosen);
     }
-  }, [applyBotCommand, commandIndex, commandSuggestions]);
+  }, [applyBotCommand, commandIndex, commandSuggestions, inlineMenuOpen, inlineResults, inlineIndex, applyInlineResult]);
 
 
   const handleEditorChange = useCallback(
@@ -1078,6 +1162,42 @@ useEffect(() => {
       onKeyDownCapture={handleCommandKeyDownCapture}
       className={`composer${isSending ? " is-sending" : ""}${swap.open || emojiOpen ? " is-sheet-open" : ""}`}
     >
+      {inlineMenuOpen && (
+        <div className="composer-command-menu composer-inline-menu" role="listbox" aria-label="Inline-подсказки">
+          {inlineState!.loading ? (
+            <div className="composer-inline-state">Ищем у @{inlineMatch!.username}…</div>
+          ) : inlineState!.error ? (
+            <div className="composer-inline-state is-error">{inlineState!.error}</div>
+          ) : inlineResults.length === 0 ? (
+            <div className="composer-inline-state">Ничего не найдено</div>
+          ) : (
+            inlineResults.map((result, index) => {
+              const active = index === Math.min(inlineIndex, inlineResults.length - 1);
+              return (
+                <button
+                  key={result.id}
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  className={`composer-command-item composer-inline-item${active ? " is-active" : ""}`}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => applyInlineResult(result)}
+                >
+                  {result.thumb_url ? (
+                    <img className="composer-inline-thumb" src={result.thumb_url} alt="" loading="lazy" />
+                  ) : (
+                    <span className="composer-inline-icon" aria-hidden="true"><Search size={14} /></span>
+                  )}
+                  <span className="composer-inline-copy">
+                    <span className="composer-inline-title">{result.title}</span>
+                    {result.description && <span className="composer-inline-desc">{result.description}</span>}
+                  </span>
+                </button>
+              );
+            })
+          )}
+        </div>
+      )}
       {commandSuggestions.length > 0 && (
         <div className="composer-command-menu" role="listbox" aria-label="Команды бота">
           {commandSuggestions.map((cmd, index) => (

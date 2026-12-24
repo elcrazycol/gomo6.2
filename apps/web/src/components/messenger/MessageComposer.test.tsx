@@ -1067,10 +1067,14 @@ describe("bot command suggestions", () => {
     initial,
     commands,
     onSendCommand,
+    onInlineQuery,
+    onInlineResult,
   }: {
     initial: string;
     commands: { command: string; description: string; takes_args?: boolean }[];
     onSendCommand?: (command: string) => void;
+    onInlineQuery?: (username: string, query: string) => Promise<{ inline_query_id: string; results: import("./types").InlineQueryResult[] }>;
+    onInlineResult?: (inlineQueryId: string, result: import("./types").InlineQueryResult) => Promise<void>;
   }) {
     const [draft, setDraft] = useState(initial);
     return (
@@ -1084,6 +1088,8 @@ describe("bot command suggestions", () => {
           composerRef={{ current: null }}
           botCommands={commands}
           onSendCommand={onSendCommand}
+          onInlineQuery={onInlineQuery}
+          onInlineResult={onInlineResult}
         />
       </>
     );
@@ -1123,6 +1129,37 @@ describe("bot command suggestions", () => {
     await waitFor(() => expect(onSendCommand).toHaveBeenCalledWith("start"));
     expect(screen.getByTestId("draft-value").textContent).toBe("");
     expect(screen.queryByRole("listbox", { name: "Команды бота" })).not.toBeInTheDocument();
+  });
+
+  it("shows inline results for an @bot query and sends the chosen result", async () => {
+    const onInlineQuery = vi.fn().mockResolvedValue({
+      inline_query_id: "q1",
+      results: [
+        {
+          id: "r1",
+          type: "article",
+          title: "Эхо: тест",
+          description: "Отправить от бота",
+          input_message_content: { message_text: "<b>Инлайн:</b> тест", parse_mode: "HTML" },
+        },
+      ],
+    });
+    const onInlineResult = vi.fn().mockResolvedValue(undefined);
+    render(
+      <Controlled
+        initial="@demo_echo_bot тест"
+        commands={commands}
+        onInlineQuery={onInlineQuery}
+        onInlineResult={onInlineResult}
+      />,
+    );
+    await waitFor(() => expect(screen.getByRole("option", { name: /Эхо: тест/ })).toBeInTheDocument());
+    expect(screen.getByRole("listbox", { name: "Inline-подсказки" })).toBeInTheDocument();
+    expect(onInlineQuery).toHaveBeenCalledWith("demo_echo_bot", "тест");
+    fireEvent.click(screen.getByRole("option", { name: /Эхо: тест/ }));
+    await waitFor(() => expect(onInlineResult).toHaveBeenCalled());
+    expect(onInlineResult.mock.calls[0][0]).toBe("q1");
+    expect(onInlineResult.mock.calls[0][1].id).toBe("r1");
   });
 
   it("supports ArrowDown/Enter selection", async () => {

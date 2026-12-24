@@ -19,6 +19,7 @@ import { useLanguageStore } from "@/stores/languageStore";
 import { formatTime, getUserColorClass } from "./utils";
 import { MessageBubble } from "./MessageBubble";
 import { MessageComposer } from "./MessageComposer";
+import { UserBadge } from "@/components/UserBadge";
 import { UserInfoPanel } from "./UserInfoPanel";
 import { parseGiftContent, GiftDetailDialog } from "./MessageContent";
 import { isVoiceUnheard } from "./voice";
@@ -44,7 +45,7 @@ import { openVideoEditor } from "@/stores/videoEditorStore";
 import { useFileDrop } from "@/hooks/useFileDrop";
 import type { GomoRichEditorHandle } from "@/components/GomoRichEditor";
 import { isMessengerTextEmpty, messengerTextToCopy, messengerTextToPlain } from "./messengerRichTextUtils";
-import type { Attachment, BotCommand, BotReplyMarkup, MessageView } from "./types";
+import type { Attachment, BotCommand, BotReplyMarkup, InlineQueryResult, MessageView } from "./types";
 import { indexById } from "./core/messageModel";
 import { flushDrafts, readDraft, writeDraft } from "./core/drafts";
 import { dataUrlExtension, dataUrlToBlob } from "@/utils/dataUrl";
@@ -753,6 +754,20 @@ export const ChatView = memo(function ChatView({
     });
   }, [conversation]);
 
+  const handleInlineQuery = useCallback(async (username: string, query: string) => {
+    return messengerApi.inlineQuery(username, query);
+  }, []);
+
+  const handleInlineResult = useCallback(async (inlineQueryId: string, result: InlineQueryResult) => {
+    if (!conversation) return;
+    try {
+      const message = await messengerApi.sendInlineResult(conversation.id, inlineQueryId, result.id);
+      if (message) useMessengerStore.getState().addMessage(message);
+    } catch {
+      toast.error("Не удалось отправить результат");
+    }
+  }, [conversation]);
+
   const handleSend = useCallback(() => {
     if (isMessengerTextEmpty(draft)) return;
     if (sendLockRef.current) return;
@@ -891,12 +906,21 @@ export const ChatView = memo(function ChatView({
         );
       }
 
+      const isInlineBotMessage = !conversation.is_group
+        && !conversation.is_notes
+        && msg.sender_user_id !== me.id
+        && msg.sender_user_id !== conversation.other_user_id;
       return (
         <div data-message-id={msg.id}>
           {dateLabel && <div className="date-separator"><span>{dateLabel}</span></div>}
           {conversation.is_group && !isGrouped && msg.sender_user_id !== me.id && msg.sender_username && (
             <div className={`msg-sender-name ${getUserColorClass(msg.sender_user_id)}`} style={{ fontSize: 12, fontWeight: 600, marginBottom: 2, marginLeft: 4, paddingLeft: 4 }}>
               {msg.sender_username}
+            </div>
+          )}
+          {isInlineBotMessage && (
+            <div className="msg-sender-name msg-inline-bot-sender">
+              <UserBadge userId={msg.sender_user_id} username={msg.sender_username || "bot"} disableLink />
             </div>
           )}
           <MessageBubble
@@ -1130,6 +1154,8 @@ export const ChatView = memo(function ChatView({
         onAttachFiles={handleAttachFiles}
         botCommands={botCommands}
         onSendCommand={handleSendCommand}
+        onInlineQuery={!conversation.is_group && !conversation.is_notes ? handleInlineQuery : undefined}
+        onInlineResult={!conversation.is_group && !conversation.is_notes ? handleInlineResult : undefined}
         placeholder={conversation.is_notes ? "Запиши мысль..." : undefined}
       />
       )}

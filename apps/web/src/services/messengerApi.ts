@@ -3,6 +3,7 @@ import type {
   BlockedUser,
   ConversationBotInfo,
   ConversationView,
+  InlineQueryResponse,
   GroupMember,
   MessageView,
   ReactionSummary,
@@ -272,6 +273,20 @@ export const messengerApi = {
 
   async getConversationBot(conversationId: string): Promise<ConversationBotInfo> {
     return req<ConversationBotInfo>(`/conversations/${conversationId}/bot`);
+  },
+
+  async inlineQuery(username: string, query: string, offset = ""): Promise<InlineQueryResponse> {
+    return req<InlineQueryResponse>("/inline-query", {
+      method: "POST",
+      body: JSON.stringify({ username, query, offset }),
+    });
+  },
+
+  async sendInlineResult(conversationId: string, inlineQueryId: string, resultId: string): Promise<MessageView> {
+    return req<MessageView>(`/conversations/${conversationId}/inline-result`, {
+      method: "POST",
+      body: JSON.stringify({ inline_query_id: inlineQueryId, result_id: resultId }),
+    });
   },
 
   async sendBotCallback(conversationId: string, messageId: string, callbackData: string): Promise<{ callback_query_id: string }> {

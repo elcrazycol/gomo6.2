@@ -460,3 +460,70 @@
 .message-bubble.has-inline-keyboard .message-meta::before {
   display: none;
 }
+
+/* ── Inline mode results ─────────────────────────────────────────────────── */
+.composer-inline-state {
+  padding: 10px 12px;
+  font-size: 13px;
+  color: oklch(var(--muted-foreground));
+}
+
+.composer-inline-state.is-error {
+  color: oklch(var(--destructive));
+}
+
+.composer-inline-item {
+  align-items: center;
+  gap: 10px;
+}
+
+.composer-inline-thumb {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  border-radius: 8px;
+  object-fit: cover;
+  background: oklch(var(--muted));
+}
+
+.composer-inline-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  border-radius: 8px;
+  background: oklch(var(--primary) / 0.12);
+  color: oklch(var(--primary));
+}
+
+.composer-inline-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.composer-inline-title {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-inline-desc {
+  font-size: 12px;
+  color: oklch(var(--muted-foreground));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg-inline-bot-sender {
+  margin-bottom: 2px;
+  margin-left: 4px;
+  padding-left: 4px;
+  font-size: 12px;
+}

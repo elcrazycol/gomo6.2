@@ -42,6 +42,24 @@ export type BotReplyMarkup = {
   remove_keyboard?: boolean;
 };
 
+export type InlineQueryResult = {
+  id: string;
+  type: "article";
+  title: string;
+  description?: string;
+  thumb_url?: string;
+  input_message_content: { message_text: string; parse_mode?: "HTML" };
+  reply_markup?: BotReplyMarkup;
+};
+
+export type InlineQueryResponse = {
+  inline_query_id: string;
+  results: InlineQueryResult[];
+  next_offset: string;
+  cache_time: number;
+  is_personal: boolean;
+};
+
 export type ConversationView = {
   id: string;
   last_message_at: string | null;
