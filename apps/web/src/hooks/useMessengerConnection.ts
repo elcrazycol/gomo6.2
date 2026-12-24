@@ -24,16 +24,33 @@ const listeners = new Set<() => void>();
 let wired = false;
 
 function computeStatus(): MessengerConnectionStatus {
-  if (wsService.connected) return "connected";
+  const socketState = (wsService as { connectionState?: string }).connectionState;
+  if (socketState !== undefined) {
+    // Explicit transport state: only the authenticated live socket counts as
+    // connected; connecting / authenticating / reconnecting all read as
+    // "connecting" to the UI.
+    if (socketState === "connected") return "connected";
+  } else if (wsService.connected) {
+    // Older/mocked transport without the explicit state field.
+    return "connected";
+  }
   if (typeof navigator !== "undefined" && navigator.onLine === false) return "offline";
   return "connecting";
 }
 
 function refresh(): void {
   const next = computeStatus();
+  // Snapshot must change identity only when the value changes; mirror the
+  // value into the module store so getSnapshot stays consistent.
   if (next === status) return;
   status = next;
   for (const listener of listeners) listener();
+}
+
+function ensureLiveConnection(): void {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+  if (wsService.connected) return;
+  if (typeof wsService.ensureConnected === "function") wsService.ensureConnected();
 }
 
 function wire(): void {
@@ -41,8 +58,14 @@ function wire(): void {
   wired = true;
   wsService.on("connected", refresh);
   wsService.on("disconnected", refresh);
+  if (typeof wsService.subscribeConnectionState === "function") {
+    wsService.subscribeConnectionState(refresh);
+  }
   if (typeof window !== "undefined") {
-    window.addEventListener("online", refresh);
+    window.addEventListener("online", () => {
+      refresh();
+      ensureLiveConnection();
+    });
     window.addEventListener("offline", refresh);
   }
 }
@@ -54,8 +77,13 @@ export function getMessengerConnectionStatus(): MessengerConnectionStatus {
 export function subscribeMessengerConnection(listener: () => void): () => void {
   wire();
   listeners.add(listener);
-  // The socket may have come up between the seed and this subscription.
+  // The socket may have come up (or died) between the seed and this
+  // subscription.
   refresh();
+  // Entering the messenger is an explicit request for live data: if the
+  // socket gave up while the user was elsewhere, dial immediately instead of
+  // waiting for the next focus/repair tick.
+  ensureLiveConnection();
   return () => {
     listeners.delete(listener);
   };

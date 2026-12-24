@@ -37,6 +37,7 @@ export type WebSocketMessageType =
   | 'connected'
   | 'confirmation'
   | 'ping'
+  | 'pong'
   | 'subscribe'
   | 'unsubscribe'
   | 'new_wall_post'
@@ -80,6 +81,20 @@ export interface WebSocketMessage {
 
 export type MessageHandler = (message: WebSocketMessage) => void;
 
+/**
+ * Explicit transport lifecycle. UI maps this to the three user-facing states
+ * (connected / connecting / offline) while diagnostics and recovery logic can
+ * tell a fresh dial from an in-flight auth or a backoff retry.
+ */
+export type SocketConnectionState =
+  | 'idle'
+  | 'connecting'
+  | 'authenticating'
+  | 'connected'
+  | 'reconnecting'
+  | 'failed'
+  | 'closed';
+
 class WebSocketService {
   private ws: WebSocket | null = null;
   private reconnectAttempts = 0;
@@ -102,6 +117,11 @@ class WebSocketService {
   private isConnecting = false;
   private lastConnectAttempt = 0;
   private minConnectInterval = 1000; // Minimum 1 second between connect attempts
+  private pendingConnect: ReturnType<typeof setTimeout> | null = null;
+  private connectTimeout: ReturnType<typeof setTimeout> | null = null;
+  private heartbeatTimeout: ReturnType<typeof setTimeout> | null = null;
+  private socketState: SocketConnectionState = 'idle';
+  private connectionListeners: Set<() => void> = new Set();
 
   constructor() {
     // Bind methods
@@ -140,6 +160,53 @@ class WebSocketService {
   }
 
   /**
+   * Notify UI consumers whenever the live-socket state changes (open, close,
+   * explicit disconnect). The messenger connection pill and chat header use
+   * this instead of guessing from a handful of server events, so an explicit
+   * teardown or a stuck dial is reflected immediately.
+   */
+  subscribeConnectionState(listener: () => void): () => void {
+    this.connectionListeners.add(listener);
+    return () => {
+      this.connectionListeners.delete(listener);
+    };
+  }
+
+  get connectionState(): SocketConnectionState {
+    return this.socketState;
+  }
+
+  private setSocketState(next: SocketConnectionState): void {
+    if (this.socketState === next) return;
+    this.socketState = next;
+    this.notifyConnectionState();
+  }
+
+  private notifyConnectionState(): void {
+    for (const listener of this.connectionListeners) {
+      try {
+        listener();
+      } catch (error) {
+        console.error("[WebSocket] Connection listener error:", error);
+      }
+    }
+  }
+
+  private clearConnectTimeout(): void {
+    if (this.connectTimeout) {
+      clearTimeout(this.connectTimeout);
+      this.connectTimeout = null;
+    }
+  }
+
+  private clearPendingConnect(): void {
+    if (this.pendingConnect) {
+      clearTimeout(this.pendingConnect);
+      this.pendingConnect = null;
+    }
+  }
+
+  /**
    * Connect to WebSocket server
    */
   async connect(): Promise<void> {
@@ -147,10 +214,19 @@ class WebSocketService {
       return;
     }
 
-    // Debounce: prevent multiple rapid connect attempts
+    // Debounce: prevent multiple rapid connect attempts. A call that lands
+    // inside the window is replayed once the window expires instead of being
+    // silently dropped — dropping it after a fresh login / disconnect could
+    // leave the app with no socket until the next reload.
     const now = Date.now();
-    if (now - this.lastConnectAttempt < this.minConnectInterval) {
-      console.log('[WebSocket] Debouncing connect attempt');
+    const elapsed = now - this.lastConnectAttempt;
+    if (elapsed < this.minConnectInterval) {
+      if (!this.pendingConnect) {
+        this.pendingConnect = setTimeout(() => {
+          this.pendingConnect = null;
+          void this.connect();
+        }, this.minConnectInterval - elapsed);
+      }
       return;
     }
     this.lastConnectAttempt = now;
@@ -163,20 +239,45 @@ class WebSocketService {
         this.isConnecting = false;
         return;
       }
+      this.setSocketState(this.reconnectAttempts > 0 ? "reconnecting" : "connecting");
 
-  // Build WebSocket URL (no token — auth happens via first message)
+      // Build WebSocket URL (no token — auth happens via first message)
       const wsBase = getWebSocketUrl();
       const wsUrl = wsBase;
 
-      this.ws = new WebSocket(wsUrl);
-      
-      this.ws.onopen = this.handleOpen;
-      this.ws.onmessage = this.handleMessage;
-      this.ws.onclose = this.handleClose;
-      this.ws.onerror = this.handleError;
+      const socket = new WebSocket(wsUrl);
+      this.ws = socket;
 
-    } catch (error) {
+      // A handshake can hang in CONNECTING on a dying network or a stalled
+      // proxy. Without a watchdog `isConnecting` stays true forever and every
+      // later connect()/ensureConnected() becomes a no-op. Bound the dial and
+      // hand the failure to the normal reconnect path.
+      this.connectTimeout = setTimeout(() => {
+        this.connectTimeout = null;
+        if (this.ws !== socket || socket.readyState !== WebSocket.CONNECTING) return;
+        socket.onopen = null;
+        socket.onmessage = null;
+        socket.onclose = null;
+        socket.onerror = null;
+        try {
+          socket.close();
+        } catch {
+          // Ignore: the socket is already unusable.
+        }
+        this.ws = null;
+        this.isConnecting = false;
+        this.setSocketState("reconnecting");
+        this.scheduleReconnect();
+      }, 10000);
+
+      socket.onopen = this.handleOpen;
+      socket.onmessage = this.handleMessage;
+      socket.onclose = this.handleClose;
+      socket.onerror = this.handleError;
+
+    } catch {
       this.isConnecting = false;
+      this.setSocketState("reconnecting");
       this.scheduleReconnect();
     }
   }
@@ -189,9 +290,15 @@ class WebSocketService {
     this.isConnecting = false;
     this.reconnectAttempts = 0;
     this.reconnectDelay = 1000;
+    this.clearConnectTimeout();
+    this.clearPendingConnect();
 
     // Start ping interval
     this.startPing();
+    this.setSocketState("authenticating");
+    // Any server frame proves the link; if auth never answers within the same
+    // watchdog window, drop it and retry instead of sitting in "connecting".
+    this.armLivenessWatchdog();
 
     // Send auth as the first message. With browser cookie auth the token is
     // intentionally omitted; the backend reads the HttpOnly access cookie.
@@ -210,6 +317,14 @@ class WebSocketService {
   private handleMessage(event: MessageEvent): void {
     try {
       const message: WebSocketMessage = JSON.parse(event.data);
+      // Any frame proves the link is alive (pong or normal traffic).
+      this.markServerAlive();
+      if (message.type === 'connected') {
+        this.setSocketState("connected");
+      }
+      if (message.type === 'pong') {
+        return;
+      }
       this.emit(message.type, message);
     } catch (error) {
       console.error('[WebSocket] Error parsing message:', error);
@@ -222,8 +337,11 @@ class WebSocketService {
   private handleClose(event: CloseEvent): void {
     this.isConnected = false;
     this.isConnecting = false;
+    this.clearConnectTimeout();
+    this.clearPendingConnect();
     
     this.stopPing();
+    this.setSocketState(event.code === 1000 || event.code === 1001 ? "closed" : "reconnecting");
     this.emit('disconnected', { type: 'disconnected', data: {}, timestamp: Date.now() });
     
     // Attempt to reconnect unless it was a clean close
@@ -249,14 +367,17 @@ class WebSocketService {
     if (!this.getToken() && !this.hasCookieSession()) return;
 
     if (this.reconnectAttempts >= this.maxReconnectAttempts) {
+      this.setSocketState("failed");
       return;
     }
 
     this.reconnectAttempts++;
     const delay = Math.min(this.reconnectDelay * Math.pow(2, this.reconnectAttempts - 1), this.maxReconnectDelay);
+    this.setSocketState("reconnecting");
     
     this.reconnectTimeout = setTimeout(() => {
-      this.connect();
+      this.reconnectTimeout = null;
+      void this.connect();
     }, delay);
   }
 
@@ -264,21 +385,54 @@ class WebSocketService {
    * Start ping interval to keep connection alive
    */
   private startPing(): void {
+    this.stopPing();
     this.pingInterval = setInterval(() => {
       if (this.ws?.readyState === WebSocket.OPEN) {
-        this.send({ type: 'ping', data: {}, timestamp: Date.now() });
+        const sent = this.send({ type: 'ping', data: {}, timestamp: Date.now() });
+        if (sent) this.armLivenessWatchdog();
       }
     }, 30000); // Ping every 30 seconds
   }
 
   /**
-   * Stop ping interval
+   * Stop ping interval and the liveness watchdog.
    */
   private stopPing(): void {
     if (this.pingInterval) {
       clearInterval(this.pingInterval);
       this.pingInterval = null;
     }
+    this.clearLivenessWatchdog();
+  }
+
+  private clearLivenessWatchdog(): void {
+    if (this.heartbeatTimeout) {
+      clearTimeout(this.heartbeatTimeout);
+      this.heartbeatTimeout = null;
+    }
+  }
+
+  private markServerAlive(): void {
+    this.clearLivenessWatchdog();
+  }
+
+  /**
+   * Arm the heartbeat/ack watchdog: if the peer does not answer the ping (or
+   * the auth handshake) within 10s, the socket is a half-open link. Close it
+   * so the normal reconnect path dials a fresh one.
+   */
+  private armLivenessWatchdog(): void {
+    this.clearLivenessWatchdog();
+    this.heartbeatTimeout = setTimeout(() => {
+      this.heartbeatTimeout = null;
+      const socket = this.ws;
+      if (!socket || socket.readyState !== WebSocket.OPEN) return;
+      try {
+        socket.close(4000, 'heartbeat timeout');
+      } catch {
+        // The browser will emit close/error; nothing else to do.
+      }
+    }, 10000);
   }
 
   /**
@@ -501,6 +655,8 @@ class WebSocketService {
   ensureConnected(): void {
     if (!this.getToken() && !this.hasCookieSession()) return;
     if (this.isConnected || this.isConnecting) return;
+    this.clearPendingConnect();
+    this.clearConnectTimeout();
     this.lastConnectAttempt = 0;
     this.reconnectAttempts = 0;
     void this.connect();
@@ -511,6 +667,9 @@ class WebSocketService {
    */
   disconnect(): void {
     this.stopPing();
+    this.clearLivenessWatchdog();
+    this.clearConnectTimeout();
+    this.clearPendingConnect();
     
     if (this.reconnectTimeout) {
       clearTimeout(this.reconnectTimeout);
@@ -537,6 +696,9 @@ class WebSocketService {
     this.isConnected = false;
     this.isConnecting = false;
     this.reconnectAttempts = 0;
+    this.lastConnectAttempt = 0;
+    this.socketState = "closed";
+    this.notifyConnectionState();
     
     console.log('[WebSocket] Disconnected by client');
   }
