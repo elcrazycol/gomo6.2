@@ -73,6 +73,7 @@ export const MessengerView = () => {
   const sidebarCollapsed = !isMobile && sidebarWidth === SIDEBAR_COLLAPSED_WIDTH;
 
   const conversation = useMessengerStore(selectSelectedConversation);
+  const conversations = useMessengerStore((s) => s.conversations);
   const showMobileChat = Boolean(conversation) && (!isMobile || !sidebarOpen);
 
   // ChatIcon (always in header) manages store init + WS connect lifecycle.
@@ -116,6 +117,16 @@ export const MessengerView = () => {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isInitialLoading]);
+
+  // A conversation that vanished (deleted bot/account, left group, removed
+  // from chat) must not stay as a dead ?conversation= deep link.
+  useEffect(() => {
+    if (isInitialLoading) return;
+    const reqConv = searchParams.get("conversation");
+    if (!reqConv || conversations.length === 0) return;
+    if (conversations.some((c) => c.id === reqConv)) return;
+    setSearchParams({}, { replace: true });
+  }, [conversations, isInitialLoading, searchParams, setSearchParams]);
 
   // ── WS subscription ───────────────────────────────────────────────────
   useEffect(() => {

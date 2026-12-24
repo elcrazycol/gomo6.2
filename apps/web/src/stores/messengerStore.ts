@@ -404,6 +404,59 @@ function normalizeConversationUnread(conversation: ConversationView, selectedId:
 /** The chat-list line a conversation shows after `messages` (the open chat's
  *  list, already chronological). Deleting the newest message must update the
  *  list in the same frame instead of waiting for the server broadcast. */
+function isGoneConversationError(error: unknown): boolean {
+  const status = (error as { status?: number } | null)?.status;
+  return status === 403 || status === 404;
+}
+
+/**
+ * A conversation the server no longer lets us read (deleted bot/account, left
+ * group, removed member) must disappear locally instead of looping 403s and
+ * showing a "failed to load" toast. Drops pending receipts/outbox entries for
+ * it and clears the open chat if it was selected.
+ */
+function dropGoneConversation(conversationId: string): void {
+  const state = useMessengerStore.getState();
+  const ownerId = state.me?.id ?? null;
+  pendingDelivered.delete(conversationId);
+  pendingReadLine.delete(conversationId);
+  lastSentReadLine.delete(conversationId);
+  lastFlushed.delivered.delete(conversationId);
+  lastReceiptsLoad.delete(conversationId);
+  localReadThrough.delete(conversationId);
+  pendingOlderPages.delete(conversationId);
+  evictRecentConversation(ownerId, conversationId);
+  if (ownerId) {
+    void deleteCachedMessages(ownerId, conversationId);
+    void listOutbox(ownerId).then((entries) => {
+      for (const entry of entries) {
+        if (entry.conversationId === conversationId) void deleteOutbox(entry.key);
+      }
+    });
+  }
+  useMessengerStore.setState((s) => {
+    const wasSelected = s.selectedConversationId === conversationId;
+    const receipts = new Map(s.receipts);
+    receipts.delete(conversationId);
+    return {
+      conversations: s.conversations.filter((c) => c.id !== conversationId),
+      receipts,
+      error: null,
+      ...(wasSelected
+        ? {
+            selectedConversationId: null,
+            messages: [],
+            pinnedNotes: [],
+            pinnedMessages: [],
+            hasMoreMessages: false,
+            isLoadingMore: false,
+            isMessagesLoading: false,
+          }
+        : {}),
+    };
+  });
+}
+
 function previewAfterRemoval(messages: MessageView[]): Pick<
   ConversationView,
   "last_message_at" | "last_message_preview" | "last_message_sender_id"
@@ -491,9 +544,11 @@ function flushPending(): void {
   for (const [convId, receipt] of deliveredBatch) {
     if (!isLaterReceipt(receipt, lastFlushed.delivered.get(convId))) continue;
     lastFlushed.delivered.set(convId, receipt);
-    messengerApi.markDelivered(convId, receipt.messageId).catch(() => {
+    messengerApi.markDelivered(convId, receipt.messageId).catch((error) => {
+      if (isGoneConversationError(error)) return;
       if (sameReceipt(lastFlushed.delivered.get(convId), receipt)) {
         lastFlushed.delivered.delete(convId);
+        if (!useMessengerStore.getState().conversations.some((c) => c.id === convId)) return;
         pendingDelivered.set(convId, receipt);
         startFlushTimer();
       }
@@ -619,9 +674,11 @@ function flushPendingReads(): void {
   for (const [convId, receipt] of batch) {
     if (!isLaterReceipt(receipt, lastSentReadLine.get(convId))) continue;
     lastSentReadLine.set(convId, receipt);
-    messengerApi.markRead(convId, receipt.messageId).catch(() => {
+    messengerApi.markRead(convId, receipt.messageId).catch((error) => {
       // Drop the confirmed marker so the next attempt is allowed…
       if (sameReceipt(lastSentReadLine.get(convId), receipt)) lastSentReadLine.delete(convId);
+      if (isGoneConversationError(error)) return;
+      if (!useMessengerStore.getState().conversations.some((c) => c.id === convId)) return;
       // …and put the line back, so a failed request cannot leave a chat unread
       // until the reader happens to scroll again. A newer line queued in the
       // meantime subsumes this one (the marker is monotonic).
@@ -858,8 +915,12 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       // Read marking is owned by MessageList's visibility tracking: only the
       // messages actually on screen get a read receipt (each with its own real
       // read_at). Loading a conversation must not auto-read its whole history.
-    } catch {
+    } catch (error) {
       if (!canApplyMessageLoad(ownerId, conversationId, generation)) return;
+      if (isGoneConversationError(error)) {
+        dropGoneConversation(conversationId);
+        return;
+      }
       set({
         error: hasCachedMessages ? null : "Не удалось загрузить сообщения",
         isMessagesLoading: false,
