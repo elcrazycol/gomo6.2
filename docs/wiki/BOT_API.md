@@ -32,6 +32,9 @@ Authorization: Bearer gomo6_bot_<token>
 | `deleteMessage` | `chat_id`, `message_id` |
 | `sendChatAction` | `chat_id`, `action: "typing"` |
 | `getChat` | `chat_id` → приватный чат и собеседник |
+| `setMyCommands` | `commands: [{command, description}]` (до 100) — меню команд |
+| `getMyCommands` | Текущее меню команд |
+| `deleteMyCommands` | Очистить меню команд |
 
 `chat_id` — id личного диалога (`conversation_id`). Боты работают только в
 1:1-чатах; создать диалог с пользователем первым бот не может — пользователь
@@ -63,6 +66,25 @@ Webhook получает JSON-объект update на `POST`, заголово�
 `X-Gomo6-Bot-Secret: <secret_token>`, ждёт 2xx; при ошибке — до 3 попыток с
 backoff, ошибки видны в `getWebhookInfo`. URL обязан быть `https://` и
 резолвиться в публичный IP.
+
+## Команды
+
+`setMyCommands` сохраняет меню; мессенджер показывает его пользователю при вводе
+`/` в чате с ботом (стрелки/Enter/Tab или клик подставляют `/command `).
+Входящие сообщения с командой содержат entity:
+
+```json
+"entities": [{ "type": "bot_command", "offset": 0, "length": 6 }]
+```
+
+```ts
+await bot.setMyCommands({
+  commands: [
+    { command: "start", description: "Начать" },
+    { command: "help", description: "Помощь" },
+  ],
+});
+```
 
 ## Форматирование
 

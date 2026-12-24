@@ -103,4 +103,13 @@ export interface WebhookInfo {
   allowed_updates: string[];
 }
 
+export interface BotCommand {
+  command: string;
+  description: string;
+}
+
+export interface SetMyCommandsParams {
+  commands: BotCommand[];
+}
+
 export type BotUpdateType = "message" | "edited_message" | "message_deleted" | "my_chat_member";

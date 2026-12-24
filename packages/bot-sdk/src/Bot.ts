@@ -1,4 +1,5 @@
 import type {
+  BotCommand,
   BotUser,
   Chat,
   DeleteMessageParams,
@@ -10,6 +11,7 @@ import type {
   MessageDeleted,
   SendChatActionParams,
   SendMessageParams,
+  SetMyCommandsParams,
   SetWebhookParams,
   Update,
   User,
@@ -257,6 +259,18 @@ export class Bot {
 
   getChat(params: GetChatParams): Promise<Chat> {
     return this.call<Chat>("getChat", { ...params });
+  }
+
+  setMyCommands(params: SetMyCommandsParams): Promise<true> {
+    return this.call<true>("setMyCommands", { ...params });
+  }
+
+  getMyCommands(): Promise<BotCommand[]> {
+    return this.call<BotCommand[]>("getMyCommands");
+  }
+
+  deleteMyCommands(): Promise<true> {
+    return this.call<true>("deleteMyCommands");
   }
 
   on(event: "message", handler: MessageHandler): this;

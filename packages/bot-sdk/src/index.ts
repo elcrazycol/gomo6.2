@@ -16,6 +16,8 @@ export type {
   WebhookRequestOptions,
 } from "./Bot.js";
 export type {
+  BotCommand,
+  SetMyCommandsParams,
   BotUser,
   User,
   Chat,
