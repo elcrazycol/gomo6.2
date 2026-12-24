@@ -20,6 +20,15 @@ import type {
   InputMedia,
   File,
   GetFileParams,
+  SetMyNameParams,
+  SetMyDescriptionParams,
+  SetMyShortDescriptionParams,
+  MenuButton,
+  SetChatMenuButtonParams,
+  SetMyProfilePhotoParams,
+  MessageReactionUpdate,
+  MyChatMemberUpdate,
+  ChatAction,
   ReplyMarkup,
   GetChatParams,
   GetUpdatesParams,
@@ -75,7 +84,15 @@ export class MessageContext {
   }
 
   get text(): string {
-    return this.message.text ?? "";
+    return this.message.text ?? this.message.caption ?? "";
+  }
+
+  get caption(): string {
+    return this.message.caption ?? "";
+  }
+
+  get attachments(): NonNullable<Message["attachments"]> {
+    return this.message.attachments ?? [];
   }
 
   get chatId(): string {
@@ -240,7 +257,7 @@ export class CallbackContext {
     });
   }
 
-  async edit(text: string, parseMode?: "HTML"): Promise<Message> {
+  async edit(text: string, parseMode?: "HTML", replyMarkup?: import("./types/bot.js").InlineKeyboardMarkup): Promise<Message> {
     const message = this.callbackQuery.message;
     if (!message) throw new Error("callback_query has no message to edit");
     return this.bot.editMessageText({
@@ -248,6 +265,7 @@ export class CallbackContext {
       message_id: message.message_id,
       text,
       parse_mode: parseMode,
+      reply_markup: replyMarkup,
     });
   }
 
@@ -328,11 +346,37 @@ export class ChosenInlineResultContext {
   }
 }
 
+export class MessageReactionContext {
+  readonly update: Update;
+  readonly reaction: MessageReactionUpdate;
+  readonly bot: Bot;
+
+  constructor(bot: Bot, update: Update, reaction: MessageReactionUpdate) {
+    this.bot = bot;
+    this.update = update;
+    this.reaction = reaction;
+  }
+}
+
+export class MyChatMemberContext {
+  readonly update: Update;
+  readonly myChatMember: MyChatMemberUpdate;
+  readonly bot: Bot;
+
+  constructor(bot: Bot, update: Update, myChatMember: MyChatMemberUpdate) {
+    this.bot = bot;
+    this.update = update;
+    this.myChatMember = myChatMember;
+  }
+}
+
 export type MessageHandler = (ctx: MessageContext) => void | Promise<void>;
 export type DeletedHandler = (ctx: DeletedMessageContext) => void | Promise<void>;
 export type CallbackHandler = (ctx: CallbackContext) => void | Promise<void>;
 export type InlineQueryHandler = (ctx: InlineQueryContext) => void | Promise<void>;
 export type ChosenInlineResultHandler = (ctx: ChosenInlineResultContext) => void | Promise<void>;
+export type MessageReactionHandler = (ctx: MessageReactionContext) => void | Promise<void>;
+export type MyChatMemberHandler = (ctx: MyChatMemberContext) => void | Promise<void>;
 export type UpdateHandler = (update: Update) => void | Promise<void>;
 export type ErrorHandler = (error: Error) => void | Promise<void>;
 
@@ -372,6 +416,8 @@ export class Bot {
   private readonly callbackHandlers = new Set<CallbackHandler>();
   private readonly inlineQueryHandlers = new Set<InlineQueryHandler>();
   private readonly chosenInlineResultHandlers = new Set<ChosenInlineResultHandler>();
+  private readonly messageReactionHandlers = new Set<MessageReactionHandler>();
+  private readonly myChatMemberHandlers = new Set<MyChatMemberHandler>();
   private readonly updateHandlers = new Set<UpdateHandler>();
   private readonly errorHandlers = new Set<ErrorHandler>();
   private readonly commandHandlers = new Map<string, Set<MessageHandler>>();
@@ -553,15 +599,63 @@ export class Bot {
     return this.call<true>("deleteMyCommands");
   }
 
+  getMyName(): Promise<{ name: string }> {
+    return this.call<{ name: string }>("getMyName");
+  }
+
+  setMyName(params: SetMyNameParams = {}): Promise<true> {
+    return this.call<true>("setMyName", { ...params });
+  }
+
+  getMyDescription(): Promise<{ description: string }> {
+    return this.call<{ description: string }>("getMyDescription");
+  }
+
+  setMyDescription(params: SetMyDescriptionParams = {}): Promise<true> {
+    return this.call<true>("setMyDescription", { ...params });
+  }
+
+  getMyShortDescription(): Promise<{ short_description: string }> {
+    return this.call<{ short_description: string }>("getMyShortDescription");
+  }
+
+  setMyShortDescription(params: SetMyShortDescriptionParams = {}): Promise<true> {
+    return this.call<true>("setMyShortDescription", { ...params });
+  }
+
+  setChatMenuButton(params: SetChatMenuButtonParams = {}): Promise<true> {
+    return this.call<true>("setChatMenuButton", { ...params });
+  }
+
+  getChatMenuButton(): Promise<MenuButton> {
+    return this.call<MenuButton>("getChatMenuButton");
+  }
+
+  setMyProfilePhoto(params: SetMyProfilePhotoParams): Promise<true> {
+    if (typeof Blob !== "undefined" && params.photo instanceof Blob) {
+      const form = new FormData();
+      const filename = typeof File !== "undefined" && params.photo instanceof File ? params.photo.name : "avatar.png";
+      form.append("photo", params.photo, filename);
+      return this.call<true>("setMyProfilePhoto", {}, form);
+    }
+    return this.call<true>("setMyProfilePhoto", { photo: params.photo });
+  }
+
+  removeMyProfilePhoto(): Promise<true> {
+    return this.call<true>("removeMyProfilePhoto");
+  }
+
   on(event: "message", handler: MessageHandler): this;
   on(event: "edited_message", handler: MessageHandler): this;
   on(event: "message_deleted", handler: DeletedHandler): this;
   on(event: "callback_query", handler: CallbackHandler): this;
   on(event: "inline_query", handler: InlineQueryHandler): this;
   on(event: "chosen_inline_result", handler: ChosenInlineResultHandler): this;
+  on(event: "message_reaction", handler: MessageReactionHandler): this;
+  on(event: "my_chat_member", handler: MyChatMemberHandler): this;
   on(event: "update", handler: UpdateHandler): this;
   on(event: "error", handler: ErrorHandler): this;
-  on(event: string, handler: MessageHandler | DeletedHandler | CallbackHandler | InlineQueryHandler | ChosenInlineResultHandler | UpdateHandler | ErrorHandler): this {
+  on(event: string, handler: MessageHandler | DeletedHandler | CallbackHandler | InlineQueryHandler | ChosenInlineResultHandler | MessageReactionHandler | MyChatMemberHandler | UpdateHandler | ErrorHandler): this {
     switch (event) {
       case "message":
         this.messageHandlers.add(handler as MessageHandler);
@@ -580,6 +674,12 @@ export class Bot {
         break;
       case "chosen_inline_result":
         this.chosenInlineResultHandlers.add(handler as ChosenInlineResultHandler);
+        break;
+      case "message_reaction":
+        this.messageReactionHandlers.add(handler as MessageReactionHandler);
+        break;
+      case "my_chat_member":
+        this.myChatMemberHandlers.add(handler as MyChatMemberHandler);
         break;
       case "update":
         this.updateHandlers.add(handler as UpdateHandler);
@@ -640,6 +740,12 @@ export class Bot {
     } else if (update.chosen_inline_result) {
       const ctx = new ChosenInlineResultContext(this, update, update.chosen_inline_result);
       for (const handler of this.chosenInlineResultHandlers) await safeRun(() => handler(ctx));
+    } else if (update.message_reaction) {
+      const ctx = new MessageReactionContext(this, update, update.message_reaction);
+      for (const handler of this.messageReactionHandlers) await safeRun(() => handler(ctx));
+    } else if (update.my_chat_member) {
+      const ctx = new MyChatMemberContext(this, update, update.my_chat_member);
+      for (const handler of this.myChatMemberHandlers) await safeRun(() => handler(ctx));
     }
   }
 

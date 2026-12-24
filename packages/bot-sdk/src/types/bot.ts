@@ -19,6 +19,21 @@ export interface Chat {
   user?: User;
 }
 
+export interface MessageAttachment {
+  file_id: string;
+  type: string;
+  name: string;
+  size: number;
+  mime: string;
+}
+
+export interface MessageEntity {
+  type: string;
+  offset: number;
+  length: number;
+  url?: string;
+}
+
 export interface Message {
   message_id: string;
   conversation_id?: string;
@@ -26,10 +41,41 @@ export interface Message {
   chat: Chat;
   from: User;
   text?: string;
+  caption?: string;
   type?: string;
+  entities?: MessageEntity[];
+  attachments?: MessageAttachment[];
   reply_to_message_id?: string;
+  reply_to_message?: Message;
   edited_at?: string;
   reply_markup?: ReplyMarkup;
+  photo?: Array<{ file_id: string; file_unique_id?: string; width?: number; height?: number; file_size?: number; mime_type?: string }>;
+  video?: { file_id: string; file_unique_id?: string; width?: number; height?: number; duration?: number; file_name?: string; mime_type?: string; file_size?: number };
+  document?: { file_id: string; file_unique_id?: string; file_name?: string; mime_type?: string; file_size?: number };
+  audio?: { file_id: string; file_unique_id?: string; duration?: number; file_name?: string; mime_type?: string; file_size?: number };
+  voice?: { file_id: string; file_unique_id?: string; duration?: number; mime_type?: string; file_size?: number };
+}
+
+export interface MessageReactionUpdate {
+  chat: Chat;
+  message_id: string;
+  user: User;
+  date: number;
+  old_reaction: Array<{ type: string; emoji?: string }>;
+  new_reaction: Array<{ type: string; emoji?: string }>;
+}
+
+export interface ChatMember {
+  user: User;
+  status: string;
+}
+
+export interface MyChatMemberUpdate {
+  chat: Chat;
+  from: User;
+  date: number;
+  old_chat_member: ChatMember;
+  new_chat_member: ChatMember;
 }
 
 export interface MessageDeleted {
@@ -117,6 +163,8 @@ export interface Update {
   callback_query?: CallbackQuery;
   inline_query?: InlineQuery;
   chosen_inline_result?: ChosenInlineResult;
+  message_reaction?: MessageReactionUpdate;
+  my_chat_member?: MyChatMemberUpdate;
   [key: string]: unknown;
 }
 
@@ -241,9 +289,40 @@ export interface DeleteMessagesParams {
   message_ids: string[];
 }
 
+export type ChatAction =
+  | "typing" | "upload_photo" | "record_video" | "upload_video"
+  | "record_voice" | "upload_voice" | "upload_document"
+  | "choose_sticker" | "find_location" | "record_video_note" | "upload_video_note";
+
 export interface SendChatActionParams {
   chat_id: string;
-  action: "typing";
+  action: ChatAction;
+}
+
+export interface SetMyNameParams {
+  name?: string;
+}
+
+export interface SetMyDescriptionParams {
+  description?: string;
+}
+
+export interface SetMyShortDescriptionParams {
+  short_description?: string;
+}
+
+export interface MenuButton {
+  type: "default" | "commands";
+  text?: string;
+}
+
+export interface SetChatMenuButtonParams {
+  chat_id?: string;
+  menu_button?: MenuButton;
+}
+
+export interface SetMyProfilePhotoParams {
+  photo: MediaInput;
 }
 
 export interface GetChatParams {
@@ -289,4 +368,4 @@ export interface SetMyCommandsParams {
   commands: BotCommand[];
 }
 
-export type BotUpdateType = "message" | "edited_message" | "message_deleted" | "my_chat_member" | "callback_query" | "inline_query" | "chosen_inline_result";
+export type BotUpdateType = "message" | "edited_message" | "message_deleted" | "my_chat_member" | "callback_query" | "inline_query" | "chosen_inline_result" | "message_reaction";
