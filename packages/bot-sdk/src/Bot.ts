@@ -10,6 +10,10 @@ import type {
   ReplyMarkup,
   GetChatParams,
   GetUpdatesParams,
+  MediaInput,
+  SendDocumentParams,
+  SendPhotoParams,
+  SendVideoParams,
   Message,
   MessageDeleted,
   SendChatActionParams,
@@ -105,6 +109,42 @@ export class MessageContext {
       reply_to_message_id: options.reply_to_message_id,
       client_id: options.client_id,
       reply_markup: options.reply_markup,
+    });
+  }
+
+  async replyWithPhoto(photo: MediaInput, options: MessageContextOptions & { caption?: string } = {}): Promise<Message> {
+    return this.bot.sendPhoto({
+      chat_id: this.chatId,
+      photo,
+      caption: options.caption,
+      parse_mode: options.parse_mode,
+      reply_to_message_id: options.reply_to_message_id ?? this.message.message_id,
+      reply_markup: options.reply_markup,
+      client_id: options.client_id,
+    });
+  }
+
+  async replyWithDocument(document: MediaInput, options: MessageContextOptions & { caption?: string } = {}): Promise<Message> {
+    return this.bot.sendDocument({
+      chat_id: this.chatId,
+      document,
+      caption: options.caption,
+      parse_mode: options.parse_mode,
+      reply_to_message_id: options.reply_to_message_id ?? this.message.message_id,
+      reply_markup: options.reply_markup,
+      client_id: options.client_id,
+    });
+  }
+
+  async replyWithVideo(video: MediaInput, options: MessageContextOptions & { caption?: string } = {}): Promise<Message> {
+    return this.bot.sendVideo({
+      chat_id: this.chatId,
+      video,
+      caption: options.caption,
+      parse_mode: options.parse_mode,
+      reply_to_message_id: options.reply_to_message_id ?? this.message.message_id,
+      reply_markup: options.reply_markup,
+      client_id: options.client_id,
     });
   }
 
@@ -260,13 +300,31 @@ export class Bot {
   }
 
   async call<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+    const entries = Object.entries(params).filter(([, value]) => value !== undefined && value !== null);
+    const hasFile = entries.some(([, value]) => typeof Blob !== "undefined" && value instanceof Blob);
+    let body: string | FormData;
+    const headers: Record<string, string> = { Authorization: `Bearer ${this.token}` };
+    if (hasFile) {
+      const form = new FormData();
+      for (const [key, value] of entries) {
+        if (typeof Blob !== "undefined" && value instanceof Blob) {
+          const filename = typeof File !== "undefined" && value instanceof File ? value.name : key;
+          form.append(key, value, filename);
+        } else if (typeof value === "object") {
+          form.append(key, JSON.stringify(value));
+        } else {
+          form.append(key, String(value));
+        }
+      }
+      body = form;
+    } else {
+      headers["Content-Type"] = "application/json";
+      body = JSON.stringify(params);
+    }
     const res = await this.fetchImpl(`${this.baseUrl}/api/v1/bot/${method}`, {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${this.token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(params),
+      headers,
+      body,
     });
     let json: { ok?: boolean; result?: T; error_code?: number; description?: string } = {};
     try {
@@ -305,6 +363,18 @@ export class Bot {
 
   sendMessage(params: SendMessageParams): Promise<Message> {
     return this.call<Message>("sendMessage", { ...params });
+  }
+
+  sendPhoto(params: SendPhotoParams): Promise<Message> {
+    return this.call<Message>("sendPhoto", { ...params });
+  }
+
+  sendDocument(params: SendDocumentParams): Promise<Message> {
+    return this.call<Message>("sendDocument", { ...params });
+  }
+
+  sendVideo(params: SendVideoParams): Promise<Message> {
+    return this.call<Message>("sendVideo", { ...params });
   }
 
   editMessageText(params: EditMessageTextParams): Promise<Message> {

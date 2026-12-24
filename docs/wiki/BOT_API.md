@@ -27,7 +27,10 @@ Authorization: Bearer gomo6_bot_<token>
 | `setWebhook` | `url` (только https, публичный IP), `secret_token?`, `allowed_updates?`, `drop_pending_updates?` |
 | `deleteWebhook` | `drop_pending_updates?` |
 | `getWebhookInfo` | URL, очередь, последние ошибки/доставка |
-| `sendMessage` | `chat_id`, `text`, `parse_mode?: "HTML"`, `reply_to_message_id?`, `client_id?` |
+| `sendMessage` | `chat_id`, `text`, `parse_mode?: "HTML"`, `reply_to_message_id?`, `client_id?`, `reply_markup?` |
+| `sendPhoto` | `chat_id`, `photo` (URL или multipart-файл), `caption?`, `parse_mode?`, `reply_markup?` |
+| `sendDocument` | `chat_id`, `document` (URL или multipart-файл), `caption?`, `parse_mode?`, `reply_markup?` |
+| `sendVideo` | `chat_id`, `video` (URL или multipart-файл), `caption?`, `parse_mode?`, `reply_markup?` |
 | `editMessageText` | `chat_id`, `message_id`, `text`, `parse_mode?` |
 | `deleteMessage` | `chat_id`, `message_id` |
 | `sendChatAction` | `chat_id`, `action: "typing"` |

@@ -85,6 +85,38 @@ export interface GetUpdatesParams {
   allowed_updates?: string[];
 }
 
+export type MediaInput = string | Blob;
+
+export interface SendPhotoParams {
+  chat_id: string;
+  photo: MediaInput;
+  caption?: string;
+  parse_mode?: "HTML";
+  reply_to_message_id?: string;
+  reply_markup?: ReplyMarkup;
+  client_id?: string;
+}
+
+export interface SendDocumentParams {
+  chat_id: string;
+  document: MediaInput;
+  caption?: string;
+  parse_mode?: "HTML";
+  reply_to_message_id?: string;
+  reply_markup?: ReplyMarkup;
+  client_id?: string;
+}
+
+export interface SendVideoParams {
+  chat_id: string;
+  video: MediaInput;
+  caption?: string;
+  parse_mode?: "HTML";
+  reply_to_message_id?: string;
+  reply_markup?: ReplyMarkup;
+  client_id?: string;
+}
+
 export interface SendMessageParams {
   chat_id: string;
   text: string;
