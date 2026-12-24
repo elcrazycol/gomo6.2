@@ -84,6 +84,10 @@ const SWIPE_MAX_ANGLE_TAN = Math.tan((40 * Math.PI) / 180);
 const SWIPE_LOCK_SLOP = 5;
 /** Clicks inside these controls belong to them, not to the row's tap-to-open-menu. */
 const ROW_CLICK_IGNORE_SELECTOR = [
+  // Real controls keep their own tap. Broad content regions (attachments,
+  // media stacks, quotes, inline keyboards, voice bubbles) are NOT ignored as
+  // a whole: only their buttons/links/sliders are, so tapping the text or
+  // empty part of those messages still opens the action popover.
   "button",
   "a",
   "input",
@@ -92,19 +96,10 @@ const ROW_CLICK_IGNORE_SELECTOR = [
   "video",
   "audio",
   "[role='button']",
+  "[role='slider']",
   "[contenteditable='true']",
-  ".msg-attachments",
-  ".msg-media-mosaic-stack",
-  ".msg-reactions",
-  ".quoted-message",
-  ".msg-inline-keyboard",
-  ".notes-quick-pin",
-  ".notes-bubble-chips",
+  ".voice-wave",
   ".message-failed",
-  ".voice-player",
-  ".msg-share-card",
-  ".msg-gift-card",
-  ".msg-select-check",
   ".msg-action-panel",
   ".msg-reaction-bar",
 ].join(",");
@@ -228,6 +223,10 @@ export const MessageBubble = memo(function MessageBubble({
   // onto its vertical component — a diagonal start keeps working all the way.
   const swipeModeRef = useRef<"swipe" | null>(null);
   const swipeAnchorRef = useRef({ x: 0, y: 0 });
+  // Set only once the reply drag actually started moving. use-gesture invokes
+  // the drag callback with `last: true` even for a filtered tap; suppressing
+  // the click unconditionally there made taps randomly dead on touch devices.
+  const swipeMovedRef = useRef(false);
 
   const clearLongPress = useCallback(() => {
     if (longPressTimer.current) {
@@ -344,6 +343,7 @@ export const MessageBubble = memo(function MessageBubble({
       if (!isTouchDevice || menuOpenRef.current || selectionMode) return;
 
       if (active) {
+        if (Math.abs(mx) > 0) swipeMovedRef.current = true;
         const offsetX = Math.max(SWIPE_MAX_X, Math.min(0, mx));
         setSwipeOffset(offsetX);
         setIsSwiping(true);
@@ -361,6 +361,8 @@ export const MessageBubble = memo(function MessageBubble({
           onReply(message, { focus: false });
         }
       } else if (last) {
+        const swiped = swipeMovedRef.current || replyArmedRef.current;
+        swipeMovedRef.current = false;
         if (replyArmedRef.current) {
           // Finger up — the reply (already in the composer) is committed; now
           // focus the composer so the soft keyboard opens for the answer.
@@ -371,7 +373,9 @@ export const MessageBubble = memo(function MessageBubble({
         setReplyBadgeStyle(undefined);
         setSwipeOffset(0);
         setIsSwiping(false);
-        ignoreClickUntilRef.current = performance.now() + 250;
+        // Only a real swipe/drag consumes the following click; a plain tap
+        // must reach handleRowClick and open the action panel.
+        if (swiped) ignoreClickUntilRef.current = performance.now() + 250;
       } else {
         setSwipeOffset(0);
         setIsSwiping(false);
