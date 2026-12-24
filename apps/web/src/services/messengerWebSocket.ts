@@ -169,11 +169,18 @@ class MessengerWebSocket {
   private handleMessageEdited(msg: WebSocketMessage): void {
     const data = this.getMessageData(msg);
     if (!data) return;
-    useMessengerStore.getState().updateMessage(data.id as string, {
+    const updates: Record<string, unknown> = {
       content: data.content as string,
       is_edited: true,
       edited_at: (data.edited_at as string) ?? new Date().toISOString(),
-    });
+    };
+    if (data.payload && typeof data.payload === "object") {
+      updates.payload = data.payload;
+    }
+    if (Array.isArray(data.attachments)) {
+      updates.attachments = data.attachments;
+    }
+    useMessengerStore.getState().updateMessage(data.id as string, updates);
   }
 
   private handleNotesMeta(msg: WebSocketMessage): void {

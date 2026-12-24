@@ -111,7 +111,7 @@ describe("messengerWebSocket", () => {
     it("does not double-register handlers", () => {
       messengerWs.connect();
       messengerWs.connect();
-      expect(mockWsService.on).toHaveBeenCalledTimes(12);
+      expect(mockWsService.on).toHaveBeenCalledTimes(13);
     });
   });
 
@@ -165,6 +165,21 @@ describe("messengerWebSocket", () => {
       expect(storeMocks.updateMessage).toHaveBeenCalledWith("msg-1", expect.objectContaining({
         content: "Edited",
         is_edited: true,
+      }));
+    });
+
+    it("applies edited payload and attachments from message_edited", () => {
+      emitToHandlers("message_edited", {
+        id: "msg-1",
+        content: "Edited",
+        payload: { reply_markup: { inline_keyboard: [[{ text: "Go", callback_data: "go" }]] } },
+        attachments: [{ id: "a1", type: "image", url: "u", name: "x.png", size: 1, mime: "image/png" }],
+      });
+
+      expect(storeMocks.updateMessage).toHaveBeenCalledWith("msg-1", expect.objectContaining({
+        content: "Edited",
+        payload: { reply_markup: { inline_keyboard: [[{ text: "Go", callback_data: "go" }]] } },
+        attachments: [{ id: "a1", type: "image", url: "u", name: "x.png", size: 1, mime: "image/png" }],
       }));
     });
 
