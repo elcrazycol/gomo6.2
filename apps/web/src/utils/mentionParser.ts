@@ -1,7 +1,8 @@
 /**
  * Splits plain text into text and @username mention segments.
  *
- * Usernames are 3–20 Latin letters/digits (the registration/app update rule).
+ * Usernames are 3–50 Latin letters, digits or underscores (bots may be up to
+ * 50 chars and commonly contain `_`, e.g. `@demo_echo_bot`).
  * A match is rejected when the `@` is preceded by an email/local-part
  * character (so `user@example.com` never turns into a mention) or by another
  * `@`, and trailing punctuation (`,`, `.`, `!`) stays in the text segment.
@@ -12,7 +13,7 @@ export interface MentionTextSegment {
   username?: string;
 }
 
-const MENTION_RE = /@([A-Za-z0-9]{3,20})(?![A-Za-z0-9])/g;
+const MENTION_RE = /@([A-Za-z0-9_]{3,50})(?![A-Za-z0-9_])/g;
 const DISALLOWED_PREFIX = /[A-Za-z0-9_.%+@-]/;
 
 export const splitTextMentions = (text: string): MentionTextSegment[] => {

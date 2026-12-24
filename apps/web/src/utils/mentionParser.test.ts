@@ -42,3 +42,21 @@ describe("splitTextMentions", () => {
     ]);
   });
 });
+
+
+describe("underscored and long usernames", () => {
+  it("keeps underscores inside the mention", () => {
+    expect(splitTextMentions("привет @demo_echo_bot!")).toEqual([
+      { type: "text", text: "привет " },
+      { type: "mention", text: "@demo_echo_bot", username: "demo_echo_bot" },
+      { type: "text", text: "!" },
+    ]);
+  });
+
+  it("supports bot usernames up to 50 chars", () => {
+    const name = "a".repeat(44) + "bot";
+    expect(splitTextMentions(`@${name}`)).toEqual([
+      { type: "mention", text: `@${name}`, username: name },
+    ]);
+  });
+});
