@@ -450,6 +450,7 @@ var expectedRoutes = []string{
 	"POST /api/v1/messenger/conversations",
 	"POST /api/v1/messenger/notes",
 	"POST /api/v1/messenger/conversations/:id/messages",
+	"POST /api/v1/messenger/conversations/:id/messages/forward",
 	"PUT /api/v1/messenger/conversations/:id/messages/:msgId",
 	"PUT /api/v1/messenger/conversations/:id/messages/:msgId/notes-meta",
 	"DELETE /api/v1/messenger/conversations/:id/messages/:msgId",

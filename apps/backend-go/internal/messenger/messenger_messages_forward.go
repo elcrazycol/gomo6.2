@@ -184,17 +184,6 @@ func (h *MessengerHandler) ForwardMessages(c *gin.Context) {
 			return
 		}
 
-		msgType := src.Type
-		switch msgType {
-		case "text", "media", "voice", "gift", "share":
-		default:
-			if len(src.AttachmentInputs) > 0 {
-				msgType = "media"
-			} else {
-				msgType = "text"
-			}
-		}
-
 		payloadObj := map[string]json.RawMessage{}
 		if len(src.Payload) > 0 {
 			var existing map[string]json.RawMessage
