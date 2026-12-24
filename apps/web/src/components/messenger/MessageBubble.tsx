@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "motion/react";
 import { useDrag } from "@use-gesture/react";
-import { Pencil, Trash2, Pin, PinOff, RefreshCw, CornerDownRight, Reply, Copy, Folder, Tag, Tags, CheckCheck, Clock } from "lucide-react";
+import { Pencil, Trash2, Pin, PinOff, RefreshCw, CornerDownRight, Reply, Copy, Folder, Tag, Tags, CheckCheck, Clock, ExternalLink } from "lucide-react";
 import { SPRING, springFor } from "@/lib/motion";
 import { runDeleteExit } from "./core/deleteAnimation";
 
@@ -812,6 +812,7 @@ export const MessageBubble = memo(function MessageBubble({
                           onClick={(event) => event.stopPropagation()}
                         >
                           {button.text}
+                          <ExternalLink size={11} className="msg-inline-keyboard-external" aria-hidden="true" />
                         </a>
                       );
                     }

@@ -305,6 +305,7 @@
 }
 
 .msg-inline-keyboard-button {
+  position: relative;
   flex: 1 1 0;
   min-width: 0;
   padding: 7px 10px;
@@ -324,6 +325,14 @@
 
 .msg-inline-keyboard-button:hover {
   background: oklch(var(--primary) / 0.18);
+}
+
+.msg-inline-keyboard-external {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  opacity: 0.6;
+  pointer-events: none;
 }
 
 /* ── Bot reply keyboard (persistent, above composer) ─────────────────────── */
@@ -371,4 +380,64 @@
 .chat-view-dnd-root .message-scroll {
   padding-bottom: calc(var(--chat-composer-height, 0px) + var(--chat-reply-keyboard-height, 0px));
   scroll-padding-bottom: calc(var(--chat-composer-height, 0px) + var(--chat-reply-keyboard-height, 0px));
+}
+
+.bot-reply-keyboard-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px 2px 4px;
+}
+
+.bot-reply-keyboard-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: oklch(var(--muted-foreground));
+}
+
+.bot-reply-keyboard-hide {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: oklch(var(--muted-foreground));
+  cursor: pointer;
+}
+
+.bot-reply-keyboard-hide:hover {
+  background: oklch(var(--muted) / 0.8);
+  color: oklch(var(--foreground));
+}
+
+.bot-reply-keyboard-restore {
+  position: absolute;
+  right: 12px;
+  bottom: calc(var(--chat-composer-height, 72px) + 10px);
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid oklch(var(--input));
+  border-radius: 999px;
+  background: oklch(var(--card) / 0.96);
+  color: oklch(var(--primary));
+  box-shadow: 0 6px 18px oklch(0 0 0 / 0.18);
+  cursor: pointer;
+}
+
+.bot-reply-keyboard-restore:hover {
+  background: oklch(var(--card));
 }
