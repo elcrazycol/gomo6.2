@@ -29,6 +29,7 @@ type MessengerBridge interface {
 	BotEditMessageCaption(ctx context.Context, botUserID, botUsername, conversationID, messageID, caption string, replyMarkup json.RawMessage, markupSet bool) (*messenger.MessageResponse, error)
 	BotEditMessageMedia(ctx context.Context, botUserID, botUsername, conversationID, messageID string, media messenger.BotMediaInput, caption *string, replyMarkup json.RawMessage, markupSet bool) (*messenger.MessageResponse, error)
 	BotCopyMessage(ctx context.Context, botUserID, botUsername, targetConversationID, sourceConversationID, messageID string, asForward bool, replyMarkup json.RawMessage) (*messenger.MessageResponse, error)
+	BotDeleteMessages(ctx context.Context, botUserID, botUsername, conversationID string, messageIDs []string) error
 	BotResolveFileID(ctx context.Context, botUserID, fileID string) (*messenger.BotExistingAttachment, error)
 	BotDownloadFile(ctx context.Context, botUserID, fileID string) ([]byte, *messenger.BotExistingAttachment, error)
 	BotDeleteMessage(ctx context.Context, botUserID, botUsername, conversationID, messageID string) error
@@ -711,6 +712,19 @@ func (h *Handler) Handle(c *gin.Context) {
 			return
 		}
 		if err := h.messenger.BotDeleteMessage(ctx, bc.UserID, bc.Username, chatID, messageID); err != nil {
+			writeBridgeError(c, err)
+			return
+		}
+		writeOK(c, true)
+
+	case "deleteMessages":
+		chatID := strParam(params, "chat_id")
+		if chatID == "" {
+			writeError(c, http.StatusBadRequest, "chat_id is required")
+			return
+		}
+		messageIDs := stringSliceParam(params, "message_ids")
+		if err := h.messenger.BotDeleteMessages(ctx, bc.UserID, bc.Username, chatID, messageIDs); err != nil {
 			writeBridgeError(c, err)
 			return
 		}

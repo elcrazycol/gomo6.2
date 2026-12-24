@@ -36,6 +36,7 @@ type fakeBridge struct {
 	copySource      string
 	copyMessageID   string
 	copyAsForward   bool
+	deletedMessages []string
 }
 
 func (f *fakeBridge) BotSendMessage(_ context.Context, _, _, conversationID, content string, replyTo *string, clientID string, _ json.RawMessage) (*messenger.MessageResponse, error) {
@@ -101,6 +102,10 @@ func (f *fakeBridge) BotCopyMessage(_ context.Context, _, _, target, source, mes
 	f.copyAsForward = asForward
 	f.editedMarkup = replyMarkup
 	return &messenger.MessageResponse{ID: "copied-1", ConversationID: target, Content: "copied", SentAt: "2026-01-01T00:00:00Z"}, nil
+}
+func (f *fakeBridge) BotDeleteMessages(_ context.Context, _, _, conversationID string, messageIDs []string) error {
+	f.deletedMessages = messageIDs
+	return nil
 }
 func (f *fakeBridge) BotResolveFileID(_ context.Context, _, fileID string) (*messenger.BotExistingAttachment, error) {
 	if f.file != nil {
@@ -498,5 +503,20 @@ func TestCopyMessage(t *testing.T) {
 	res := decode(t, w)["result"].(map[string]any)
 	if res["message_id"] != "copied-1" || bridge.copyAsForward || len(bridge.editedMarkup) == 0 {
 		t.Fatalf("unexpected copy: %#v / %#v", res, bridge)
+	}
+}
+
+func TestDeleteMessages(t *testing.T) {
+	bridge := &fakeBridge{}
+	h := NewHandler(nil, bridge)
+	c, w := newTestContext("deleteMessages", map[string]any{
+		"chat_id": "conv-1", "message_ids": []string{"m-1", "m-2"},
+	})
+	h.Handle(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if len(bridge.deletedMessages) != 2 || bridge.deletedMessages[0] != "m-1" {
+		t.Fatalf("unexpected deleteMessages: %#v", bridge.deletedMessages)
 	}
 }
