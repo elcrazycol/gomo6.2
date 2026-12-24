@@ -187,6 +187,10 @@ export const ChatView = memo(function ChatView({
   const messageListRef = useRef<MessageListHandle>(null);
   // In-chat search: opened by a long press on the header capsule.
   const [searchOpen, setSearchOpen] = useState(false);
+  const handleBack = useCallback(() => {
+    messageListRef.current?.flushRead();
+    onBack();
+  }, [onBack]);
   const handleSearchJump = useCallback((messageId: string) => {
     setSearchOpen(false);
     // Close the results overlay first, then centre/flash the message in the
@@ -578,12 +582,12 @@ export const ChatView = memo(function ChatView({
           closeSearch();
           return;
         }
-        onBack();
+        handleBack();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onBack, clearSelection, editingMessageId, editingPhoto, searchOpen, closeSearch, selectionMode]);
+  }, [handleBack, clearSelection, editingMessageId, editingPhoto, searchOpen, closeSearch, selectionMode]);
 
   // ── Staged media: paperclip / paste / drop → preview → send ──────────────
   // Picking files no longer uploads anything. They are staged locally (object
@@ -1205,7 +1209,7 @@ export const ChatView = memo(function ChatView({
             conversation={conversation}
             connection={connection}
             typingUsername={typingUsername}
-            onBack={onBack}
+            onBack={handleBack}
             onOpenInfo={() => {
               if (conversation.is_notes) setShowNotesInfo(true);
               else setShowUserInfo(true);

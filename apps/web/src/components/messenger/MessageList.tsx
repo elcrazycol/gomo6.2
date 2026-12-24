@@ -13,10 +13,10 @@ import {
   type ReactNode,
 } from "react";
 import { ChevronDown } from "lucide-react";
-import { queueMarkRead, useMessengerStore } from "@/stores/messengerStore";
+import { flushReadReceipts, queueMarkRead, useMessengerStore } from "@/stores/messengerStore";
 import { hasScrollAnchoring } from "@/lib/scrollAnchoring";
 import { hapticTick } from "@/lib/haptics";
-import type { ReceiptRow } from "./types";
+import type { MessageView, ReceiptRow } from "./types";
 import { getDateSeparator, isConsecutive } from "./messageListUtils";
 import { indexById, messageKey } from "./core/messageModel";
 import {
@@ -121,6 +121,26 @@ import {
 const DevScrollOverlay = import.meta.env.DEV
   ? lazy(async () => ({ default: (await import("./ScrollDebugOverlay")).ScrollDebugOverlay }))
   : null;
+
+/** A persisted message that can legally carry a read marker. */
+function isReadableMessage(message: MessageView | undefined): message is MessageView {
+  return Boolean(
+    message
+      && !message.is_deleted
+      && !message.deleting
+      && !message.localStatus
+      && !message.id.startsWith("temp_"),
+  );
+}
+
+/** Newest message that exists on the server (skips tombstones, pending sends). */
+function newestReadableMessage(messages: readonly MessageView[]): MessageView | null {
+  for (let at = messages.length - 1; at >= 0; at -= 1) {
+    const message = messages[at];
+    if (isReadableMessage(message)) return message;
+  }
+  return null;
+}
 
 
 /**
@@ -242,6 +262,13 @@ export const MessageList = memo(
     windowRef.current = window;
 
     const followingRef = useRef(initial.restore === null);
+    /**
+     * Whether the initial placement is unconditionally the tail. With an
+     * unread marker or a restored anchor the async placement pass decides —
+     * until it runs, "following" is only a default and must not mark the chat
+     * read (that would wipe an unread backlog before the marker is even seen).
+     */
+    const initialFollowsTailRef = useRef(initial.restore === null && initial.unreadKey === null);
     const [following, setFollowing] = useState(initial.restore === null);
     const [unread, setUnread] = useState(0);
     /**
@@ -327,6 +354,8 @@ export const MessageList = memo(
     /** While `Date.now()` is below this, an arrival is settling (see the freeze). */
     const followingFreezeUntilRef = useRef(0);
     const lastReadKeyRef = useRef<string | null>(null);
+    /** Newest message the reader has actually seen; flushed if the chat leaves. */
+    const lastReadCandidateRef = useRef<{ messageId: string; sentAt?: string } | null>(null);
     const lastStickyDateRef = useRef<string | null>(null);
     const scrollingFlagTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const lastRequestAtRef = useRef(0);
@@ -489,6 +518,14 @@ export const MessageList = memo(
      * visible and was not sent by the reader. Everything above it was read.
      * Runs only at a verified rest, and only when the answer changed.
      */
+    const rememberReadCandidate = useCallback((id: string, message: MessageView) => {
+      lastReadCandidateRef.current = { messageId: message.id, sentAt: message.sent_at };
+      const key = messageKey(message);
+      if (key === lastReadKeyRef.current) return;
+      lastReadKeyRef.current = key;
+      queueMarkRead(id, message.id, message.sent_at);
+    }, []);
+
     const reportVisibleReads = useCallback(() => {
       const id = conversationIdRef.current;
       const scroller = scrollerRef.current;
@@ -513,16 +550,42 @@ export const MessageList = memo(
         // the prefix rule covers it. Optimistic messages (temp_*/localStatus)
         // have no server row yet — marking them returns 404, so keep walking
         // to the newest persisted message.
-        if (message && !message.is_deleted && !message.deleting && !message.localStatus && !message.id.startsWith("temp_")) {
-          if (key != null && key !== lastReadKeyRef.current) {
-            lastReadKeyRef.current = key;
-            queueMarkRead(id, message.id, message.sent_at);
-          }
+        if (isReadableMessage(message)) {
+          rememberReadCandidate(id, message);
           return;
         }
         at -= 1;
       }
-    }, []);
+    }, [rememberReadCandidate]);
+
+    /**
+     * While the reader is following the tail, every arrival is already on screen
+     * — queue its read line immediately instead of waiting for a scroll rest. A
+     * fast exit/pagehide right after a message arrives can then flush the newest
+     * message, not the one from the last debounced pass.
+     */
+    const queueTailRead = useCallback(() => {
+      const id = conversationIdRef.current;
+      if (!id) return;
+      const newest = newestReadableMessage(messagesRef.current);
+      if (newest) rememberReadCandidate(id, newest);
+    }, [rememberReadCandidate]);
+
+    /**
+     * Commit the newest read line and send it now. Called from the back action,
+     * pagehide/visibility hidden and unmount — the paths where the 80ms rest +
+     * 400ms debounce used to be cut short and leave the server's read line (and
+     * unread counter) behind the messages the reader had already seen.
+     */
+    const flushCurrentRead = useCallback(() => {
+      const id = conversationIdRef.current;
+      if (!id) return;
+      if (followingRef.current && (initialFollowsTailRef.current || didInitialPositionRef.current)) {
+        const newest = newestReadableMessage(messagesRef.current);
+        if (newest) rememberReadCandidate(id, newest);
+      }
+      flushReadReceipts();
+    }, [rememberReadCandidate]);
 
     /**
      * Remember where the reader is, for the next open of this conversation — and,
@@ -1246,6 +1309,16 @@ export const MessageList = memo(
       showBottomHint,
     ]);
 
+    // Following the tail means the newest message is on screen in this commit:
+    // queue it right away (no rest wait) so a rapid exit can still flush it.
+    // Check the ref, not just state: the single writer flips it to false before
+    // passive effects when a chat opens at an old unread marker.
+    useEffect(() => {
+      if (!followingRef.current) return;
+      if (!initialFollowsTailRef.current && !didInitialPositionRef.current) return;
+      queueTailRead();
+    }, [messages, following, queueTailRead]);
+
     // ── Jump to a message (pinned banner, quoted reply) ────────────────
     useLayoutEffect(() => {
       const pending = pendingJumpRef.current;
@@ -1365,16 +1438,28 @@ export const MessageList = memo(
       };
     }, [conversationId]);
 
-    // ── Timer/listener cleanup ─────────────────────────────────────────
+    // ── Timer/listener cleanup + final read flush ──────────────────────
     useEffect(() => {
+      const onPageHide = () => flushCurrentRead();
+      const onVisibilityHidden = () => {
+        if (document.visibilityState === "hidden") flushCurrentRead();
+      };
+      const target = globalThis;
+      target.addEventListener("pagehide", onPageHide);
+      document.addEventListener("visibilitychange", onVisibilityHidden);
       return () => {
+        target.removeEventListener("pagehide", onPageHide);
+        document.removeEventListener("visibilitychange", onVisibilityHidden);
         if (restTimerRef.current !== null) clearTimeout(restTimerRef.current);
         if (flashTimerRef.current !== null) clearTimeout(flashTimerRef.current);
         if (scrollRafRef.current !== null) cancelAnimationFrame(scrollRafRef.current);
         if (scrollingFlagTimerRef.current !== null) clearTimeout(scrollingFlagTimerRef.current);
         document.body.classList.remove(SCROLLING_CLASS);
+        // The newest line was queued by the tail effect / last rest; hand the
+        // pending debounce over to the network now instead of letting it wait.
+        flushReadReceipts();
       };
-    }, []);
+    }, [flushCurrentRead]);
 
     // ── Imperative API (ChatView) ──────────────────────────────────────
     const jumpToLatest = useCallback(() => {
@@ -1436,8 +1521,15 @@ export const MessageList = memo(
 
     useImperativeHandle(
       ref,
-      () => ({ scrollToBottom: jumpToLatest, scrollToMessage: jumpToMessage }),
-      [jumpToLatest, jumpToMessage],
+      () => ({
+        scrollToBottom: jumpToLatest,
+        scrollToMessage: jumpToMessage,
+        flushRead: () => {
+          reportVisibleReads();
+          flushCurrentRead();
+        },
+      }),
+      [jumpToLatest, jumpToMessage, reportVisibleReads, flushCurrentRead],
     );
 
     // ── Render ─────────────────────────────────────────────────────────

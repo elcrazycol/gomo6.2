@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { destroyMessenger, isMessageDeleted, queueMarkRead, useMessengerStore, __resetConversationCacheForTests, __resetDeletedMessageJournalForTests, __resetRecentMessagesForTests } from "./messengerStore";
+import { destroyMessenger, flushReadReceipts, getConversationReadThrough, isMessageDeleted, queueMarkRead, useMessengerStore, __resetConversationCacheForTests, __resetDeletedMessageJournalForTests, __resetRecentMessagesForTests } from "./messengerStore";
 import { messengerApi } from "@/services/messengerApi";
 import { loadCachedMessages, saveCachedMessages } from "@/utils/messengerCache";
 import { listOutbox, outboxKey, putOutbox, __resetOutboxForTests } from "@/components/messenger/core/outbox";
@@ -1236,6 +1236,61 @@ describe("messengerStore", () => {
 
       expect(useMessengerStore.getState().conversations).toBe(conversationsBefore);
       expect(useMessengerStore.getState().conversations[0]).toBe(convBefore);
+    });
+
+    it("flushes the pending read line immediately without waiting for the debounce", () => {
+      vi.useFakeTimers();
+      try {
+        useMessengerStore.setState({
+          me: { id: "u1", username: "testuser" },
+          conversations: [mockConv({ id: "conv-1", unread_count: 2 })],
+        });
+        vi.mocked(messengerApi.markRead).mockResolvedValue({ ok: true });
+
+        queueMarkRead("conv-1", "00000000-0000-0000-0000-000000000010", "2025-06-01T12:10:00Z");
+        expect(messengerApi.markRead).not.toHaveBeenCalled();
+
+        flushReadReceipts();
+
+        expect(messengerApi.markRead).toHaveBeenCalledTimes(1);
+        expect(messengerApi.markRead).toHaveBeenCalledWith(
+          "conv-1",
+          "00000000-0000-0000-0000-000000000010",
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("persists the read line across a reload so a stale server counter cannot bring back an old unread marker", async () => {
+      useMessengerStore.setState({
+        me: { id: "u1", username: "testuser" },
+        conversations: [mockConv({ id: "conv-1", unread_count: 2, last_message_at: "2025-06-01T12:00:00Z", last_read_at: "2025-06-01T11:00:00Z" })],
+      });
+      vi.mocked(messengerApi.markRead).mockResolvedValue({ ok: true });
+
+      queueMarkRead("conv-1", "00000000-0000-0000-0000-000000000011", "2025-06-01T12:00:00Z");
+      flushReadReceipts();
+
+      // Simulate a full reload: in-memory state is gone, only localStorage and
+      // the (possibly stale) server list response remain.
+      destroyMessenger();
+      useMessengerStore.setState({ me: { id: "u1", username: "testuser" }, conversations: [] });
+      vi.mocked(messengerApi.listConversations).mockResolvedValue([
+        mockConv({
+          id: "conv-1",
+          unread_count: 2,
+          last_message_at: "2025-06-01T12:00:00Z",
+          last_read_at: "2025-06-01T11:00:00Z",
+        }),
+      ]);
+
+      await useMessengerStore.getState().loadConversations();
+
+      expect(getConversationReadThrough("conv-1")).toBe("2025-06-01T12:00:00Z");
+      const conv = useMessengerStore.getState().conversations[0];
+      expect(conv.unread_count).toBe(0);
+      expect(conv.last_read_at).toBe("2025-06-01T12:00:00Z");
     });
 
     it("sends a new request when the read line advances further down", async () => {

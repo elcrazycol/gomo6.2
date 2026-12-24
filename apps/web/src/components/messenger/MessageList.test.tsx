@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { createRef } from "react";
+import { StrictMode, createRef } from "react";
 import { MessageList, type MessageListHandle, type MessageRenderExtras } from "./MessageList";
 import {
   __resetMessageScrollAnchorsForTests,
@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   loadMoreMessages: vi.fn(async () => {}),
   flushPendingOlderMessages: vi.fn(() => false),
   queueMarkRead: vi.fn(),
+  flushReadReceipts: vi.fn(),
   store: null as unknown as {
     getState: () => { messages: MessageView[] };
     setState: (patch: Record<string, unknown>) => void;
@@ -42,6 +43,7 @@ vi.mock("@/stores/messengerStore", async () => {
     getConversationReadThrough: () => null,
     useMessengerStore,
     queueMarkRead: (...args: unknown[]) => h.queueMarkRead(...args),
+    flushReadReceipts: () => h.flushReadReceipts(),
   };
 });
 
@@ -395,6 +397,7 @@ beforeEach(() => {
   h.flushPendingOlderMessages.mockClear();
   h.flushPendingOlderMessages.mockImplementation(() => false);
   h.queueMarkRead.mockClear();
+  h.flushReadReceipts.mockClear();
   __resetMessageScrollAnchorsForTests();
   __resetFasterdomForTests();
   __setScrollDiagnosticsEnabled(false);
@@ -1343,6 +1346,57 @@ describe("MessageList — read line", () => {
     await settle();
 
     expect(h.queueMarkRead).not.toHaveBeenCalled();
+  });
+
+  it("queues a new tail immediately while following, before the rest debounce", async () => {
+    const base = longList(30);
+    setStore({ messages: base });
+    await mountList();
+    await settle();
+    h.queueMarkRead.mockClear();
+
+    const arrival = makeMessage("m30", { sent_at: "2026-08-08T12:01:00.000Z" });
+    setStore({ messages: [...base, arrival] });
+    await flushCommit();
+
+    expect(h.queueMarkRead).toHaveBeenCalledWith("c1", "m30", arrival.sent_at);
+  });
+
+  it("flushes the pending read line on pagehide and on unmount", async () => {
+    setStore({ messages: longList(30) });
+    const { unmount } = await mountList();
+    h.flushReadReceipts.mockClear();
+
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    expect(h.flushReadReceipts).toHaveBeenCalledTimes(1);
+
+    h.flushReadReceipts.mockClear();
+    unmount();
+    expect(h.flushReadReceipts).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not mark an unread chat read on a StrictMode mount at its old marker", async () => {
+    const messages = [
+      ...longList(6, "old"),
+      ...longList(10, "new").map((message) => ({ ...message, sent_at: "2026-08-09T09:00:00.000Z" })),
+      makeMessage("mine-new", { sender_user_id: "me", sent_at: "2026-08-09T09:02:00.000Z" }),
+    ];
+    setStore({ messages });
+
+    await act(async () => {
+      render(
+        <StrictMode>
+          <MessageList renderMessage={renderMessage} unreadBoundaryAt="2026-08-08T12:00:00.000Z" />
+        </StrictMode>,
+      );
+    });
+    await flushCommit();
+
+    const queuedIds = h.queueMarkRead.mock.calls.map((call) => call[1]);
+    expect(queuedIds).not.toContain("mine-new");
+    expect(queuedIds).not.toContain("new9");
   });
 
   it("reports further down when the reader scrolls to the bottom", async () => {

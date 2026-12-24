@@ -19,6 +19,8 @@ export interface MessageListHandle {
   scrollToBottom: () => void;
   /** Centre a message, paging older history until it is loaded. */
   scrollToMessage: (messageId: string) => void;
+  /** Report the currently visible/tail read line and send it immediately. */
+  flushRead: () => void;
 }
 
 export interface MessageListProps {
