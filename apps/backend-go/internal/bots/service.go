@@ -401,9 +401,11 @@ func ReplyMarkupFromPayload(payload json.RawMessage) json.RawMessage {
 }
 
 type inlineButton struct {
-	Text         string `json:"text"`
-	CallbackData string `json:"callback_data,omitempty"`
-	URL          string `json:"url,omitempty"`
+	Text                         string  `json:"text"`
+	CallbackData                 string  `json:"callback_data,omitempty"`
+	URL                          string  `json:"url,omitempty"`
+	SwitchInlineQuery            *string `json:"switch_inline_query,omitempty"`
+	SwitchInlineQueryCurrentChat *string `json:"switch_inline_query_current_chat,omitempty"`
 }
 
 type inlineKeyboard struct {
@@ -460,11 +462,30 @@ func ValidateReplyMarkup(raw json.RawMessage) (json.RawMessage, error) {
 				if btn.Text == "" || len([]rune(btn.Text)) > 64 {
 					return nil, errors.New("button text must be 1..64 characters")
 				}
-				if (btn.CallbackData == "") == (btn.URL == "") {
-					return nil, errors.New("button must have exactly one of callback_data or url")
+				actions := 0
+				if btn.CallbackData != "" {
+					actions++
+				}
+				if btn.URL != "" {
+					actions++
+				}
+				if btn.SwitchInlineQuery != nil {
+					actions++
+				}
+				if btn.SwitchInlineQueryCurrentChat != nil {
+					actions++
+				}
+				if actions != 1 {
+					return nil, errors.New("button must have exactly one of callback_data, url, switch_inline_query or switch_inline_query_current_chat")
 				}
 				if len(btn.CallbackData) > 64 {
 					return nil, errors.New("callback_data must be at most 64 bytes")
+				}
+				if btn.SwitchInlineQuery != nil && len([]rune(*btn.SwitchInlineQuery)) > 256 {
+					return nil, errors.New("switch_inline_query must be at most 256 characters")
+				}
+				if btn.SwitchInlineQueryCurrentChat != nil && len([]rune(*btn.SwitchInlineQueryCurrentChat)) > 256 {
+					return nil, errors.New("switch_inline_query_current_chat must be at most 256 characters")
 				}
 				if btn.URL != "" {
 					lower := strings.ToLower(btn.URL)
