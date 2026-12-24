@@ -976,6 +976,7 @@ export const ChatView = memo(function ChatView({
       handleCopy,
       handleJumpToMessage,
       handleBotCallback,
+      handleBotSwitchInline,
       toggleReaction,
       markVoiceListened,
     ],
