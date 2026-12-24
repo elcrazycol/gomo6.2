@@ -31,6 +31,8 @@ Authorization: Bearer gomo6_bot_<token>
 | `sendPhoto` | `chat_id`, `photo` (URL или multipart-файл), `caption?`, `parse_mode?`, `reply_markup?` |
 | `sendDocument` | `chat_id`, `document` (URL или multipart-файл), `caption?`, `parse_mode?`, `reply_markup?` |
 | `sendVideo` | `chat_id`, `video` (URL или multipart-файл), `caption?`, `parse_mode?`, `reply_markup?` |
+| `forwardMessage` | `chat_id`, `from_chat_id`, `message_id` — переслать сообщение (с заголовком «Переслано от») |
+| `copyMessage` | `chat_id`, `from_chat_id`, `message_id`, `reply_markup?` — скопировать без заголовка пересылки |
 | `editMessageText` | `chat_id`, `message_id`, `text`, `parse_mode?`, `reply_markup?` |
 | `editMessageReplyMarkup` | `chat_id`, `message_id`, `reply_markup?` (пустой/без поля — убрать клавиатуру) |
 | `deleteMessage` | `chat_id`, `message_id` |

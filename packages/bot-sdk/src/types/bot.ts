@@ -171,6 +171,19 @@ export interface EditMessageReplyMarkupParams {
   reply_markup?: InlineKeyboardMarkup;
 }
 
+export interface ForwardMessageParams {
+  chat_id: string;
+  from_chat_id: string;
+  message_id: string;
+}
+
+export interface CopyMessageParams {
+  chat_id: string;
+  from_chat_id: string;
+  message_id: string;
+  reply_markup?: InlineKeyboardMarkup;
+}
+
 export interface DeleteMessageParams {
   chat_id: string;
   message_id: string;

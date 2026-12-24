@@ -35,6 +35,8 @@ export type {
   SendVideoParams,
   MediaInput,
   EditMessageTextParams,
+  ForwardMessageParams,
+  CopyMessageParams,
   EditMessageReplyMarkupParams,
   DeleteMessageParams,
   SendChatActionParams,

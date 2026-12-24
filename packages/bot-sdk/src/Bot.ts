@@ -8,6 +8,8 @@ import type {
   InlineQuery,
   InlineQueryResult,
   DeleteMessageParams,
+  ForwardMessageParams,
+  CopyMessageParams,
   DeleteWebhookParams,
   EditMessageTextParams,
   EditMessageReplyMarkupParams,
@@ -420,6 +422,14 @@ export class Bot {
 
   sendVideo(params: SendVideoParams): Promise<Message> {
     return this.call<Message>("sendVideo", { ...params });
+  }
+
+  forwardMessage(params: ForwardMessageParams): Promise<Message> {
+    return this.call<Message>("forwardMessage", { ...params });
+  }
+
+  copyMessage(params: CopyMessageParams): Promise<{ message_id: string }> {
+    return this.call<{ message_id: string }>("copyMessage", { ...params });
   }
 
   editMessageText(params: EditMessageTextParams): Promise<Message> {
