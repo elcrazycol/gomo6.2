@@ -657,7 +657,7 @@ describe("AppLayout", () => {
   });
 
   describe("messenger chrome", () => {
-    it("hides the messenger header via the CSS class without a spring animation", async () => {
+    it("leaves the messenger header in place as an underlay while the chat panel slides over it", async () => {
       mockLocation.pathname = "/messages";
       renderLayout();
       const header = screen.getByTestId("motion-header");
@@ -667,18 +667,18 @@ describe("AppLayout", () => {
 
       document.body.classList.add("messenger-mobile-chat-active");
       fireEvent(window, new CustomEvent("gomo6:messenger-mobile-chat"));
-
       await waitFor(() => {
-        expect(header).toHaveClass("is-chrome-hidden");
+        // The panel (z 46) covers the header (z 35); the header itself keeps
+        // its class and is never transform-animated/removed.
+        expect(header).toHaveClass("is-messenger-header");
+        expect(header).not.toHaveClass("is-chrome-hidden");
       });
-      // The compositor owns this transition now — no chromePresence spring and
-      // no main-padding animation on the messenger page.
       expect(mockAnimate).not.toHaveBeenCalledWith(expect.anything(), 0, expect.anything());
 
       document.body.classList.remove("messenger-mobile-chat-active");
       fireEvent(window, new CustomEvent("gomo6:messenger-mobile-chat"));
       await waitFor(() => {
-        expect(header).not.toHaveClass("is-chrome-hidden");
+        expect(header).toHaveClass("is-messenger-header");
       });
     });
 

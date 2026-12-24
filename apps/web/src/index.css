@@ -854,14 +854,13 @@ html[data-mode="light"] .app-header-logo {
   }
 }
 
-/* Messenger mobile chat: the header exits/returns with a compositor-only
-   transform transition (no JS spring, no per-frame padding layout). Blur is
-   dropped while it is the messenger header on phones — sliding a backdrop
-   filter over a full-screen moving chat is what cost the frames. */
+/* Messenger mobile chat: the header never animates. The chat panel is a
+   full-screen layer above it (z-index 46 > 35) and slides over the header /
+   conversation list; closing the panel reveals them in place. Blur is dropped
+   while it is the messenger header on phones so the static header stays cheap. */
 @media (max-width: 980px) {
   .app-header-glass.is-messenger-header {
-    transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
-    will-change: transform;
+    z-index: 35;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     background-color: oklch(var(--background) / 0.96);
@@ -869,17 +868,6 @@ html[data-mode="light"] .app-header-logo {
 
   .app-header-glass.is-messenger-header::before {
     display: none;
-  }
-
-  .app-header-glass.is-messenger-header.is-chrome-hidden {
-    transform: translate3d(0, -100%, 0) !important;
-    pointer-events: none;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .app-header-glass.is-messenger-header {
-    transition: none;
   }
 }
 

@@ -1291,11 +1291,11 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
   // closes (header → headerHeight up, bottom nav → off below, padding follows).
   // `animate()` keeps the interrupted direction change reversible mid-flight.
   //
-  // The messenger mobile chat is the exception: its header hide/show is a
-  // pure CSS transform transition (see `.is-messenger-header` in index.css).
-  // Driving it from JS + animating the main padding re-laid out the tree on
-  // every frame, which is what made the chat push stutter. Here we keep the
-  // shared chrome values at rest and let the compositor move the header.
+  // The messenger mobile chat is the exception: its header never animates.
+  // On phones the chat panel is a full-screen layer ABOVE the header (see
+  // `.is-messenger-header` / `.chat-panel` in index.css and the mobile block
+  // in 04-media-panels.css): it slides over the header/list and reveals them
+  // on close, so there is no separate header motion or padding reflow.
   useEffect(() => {
     if (isMessengerPage) {
       chromePresence.set(1);
@@ -1373,7 +1373,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
       <motion.header
         ref={headerRef}
         data-app-layout-header="true"
-        className={`app-header-glass fixed top-0 left-0 right-0 z-50${isMessengerPage ? " is-messenger-header" : ""}${isMessengerPage && hideMessengerChrome ? " is-chrome-hidden" : ""}`}
+        className={`app-header-glass fixed top-0 left-0 right-0 z-50${isMessengerPage ? " is-messenger-header" : ""}`}
         style={{ y: headerY, willChange: "transform" }}
       >
         <div className="max-w-6xl mx-auto px-4">

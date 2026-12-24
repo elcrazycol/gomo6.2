@@ -321,17 +321,17 @@
   }
 
   .messenger-app {
-    position: fixed;
-    inset: 0;
-    /* Exactly the viewport. `inset: 0` alone (no explicit height) is the point:
-       with interactive-widget=resizes-content the browser shrinks the
-       containing block itself as the keyboard animates, so the shell, the
-       composer and the conversation list all follow with no JS at all. */
-    height: auto;
+    /* Lives in normal flow inside <main> (which reserves the app-header
+       padding). Keeping it OUT of a fixed stacking context lets the chat
+       panel (fixed, z 46) slide above the app header (z 35) while the header
+       and conversation list stay in place underneath — no header animation. */
+    position: relative;
+    inset: auto;
+    height: 100%;
     min-height: 0;
     border: 0;
     border-radius: 0;
-    overflow-x: hidden;
+    overflow: hidden;
   }
 
   .messenger-shell {
@@ -395,7 +395,8 @@
        pins the panel with an inline top-anchored height instead, so this rule
        only drives the plain keyboard state. */
     bottom: max(var(--kb-lift, 0px), var(--kb-inset, 0px));
-    z-index: 30;
+    /* Above the app header (35) and bottom nav (45), below dialogs (50). */
+    z-index: 46;
     background: oklch(var(--background));
     grid-template-rows: auto 1fr auto;
     /* Open/close is one GPU transform transition owned by the stylesheet: no
@@ -494,8 +495,10 @@
      publishes it as --app-header-height. Hardcoding 70px here broke on phones
      with a notch/Dynamic Island, where the search bar slid under the header.
      Add a small breathing gap so the search pill does not touch the header. */
+  /* <main> already reserves the app-header padding, so the messenger app (and
+     its list) starts right below the header — no second header offset. */
   .sidebar-top {
-      margin-top: calc(var(--app-header-height, 70px) + 10px);
+      margin-top: 10px;
   }
 }
 
@@ -513,7 +516,6 @@
   .sidebar-top {
     height: 40px;
     margin: 10px 10px 8px;
-    margin-top: calc(var(--app-header-height, 60px) + 10px);
     gap: 0;
   }
 
