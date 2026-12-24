@@ -32,6 +32,8 @@ type botEditPatch struct {
 	// Attachments, when MediaChanged is true, replaces the message media.
 	Attachments  []AttachmentInput
 	MediaChanged bool
+	// RequireMedia rejects edits on non-media messages (editMessageCaption).
+	RequireMedia bool
 }
 
 func mergeReplyMarkupPayload(current []byte, markup json.RawMessage) (json.RawMessage, error) {
@@ -93,6 +95,9 @@ func (h *MessengerHandler) botEditMessage(ctx context.Context, botUserID, botUse
 	}
 	if isDeleted {
 		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "message to edit not found"}
+	}
+	if patch.RequireMedia && msgType != "media" {
+		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "there is no caption in the message to edit"}
 	}
 
 	contentChanged := patch.Content != nil
@@ -219,7 +224,7 @@ func (h *MessengerHandler) BotEditMessage(ctx context.Context, botUserID, botUse
 
 // BotEditMessageCaption edits the caption of a media message.
 func (h *MessengerHandler) BotEditMessageCaption(ctx context.Context, botUserID, botUsername, conversationID, messageID, caption string, replyMarkup json.RawMessage, markupSet bool) (*MessageResponse, error) {
-	patch := botEditPatch{Content: &caption, Markup: replyMarkup, MarkupSet: markupSet}
+	patch := botEditPatch{Content: &caption, Markup: replyMarkup, MarkupSet: markupSet, RequireMedia: true}
 	return h.botEditMessage(ctx, botUserID, botUsername, conversationID, messageID, patch)
 }
 

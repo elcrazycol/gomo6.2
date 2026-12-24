@@ -632,6 +632,7 @@ var expectedRoutes = []string{
 	"POST /api/v1/bots/:id/regenerate-token",
 
 	// Bot API
+	"GET /api/v1/bot/file/:file_id",
 	"GET /api/v1/bot/:method",
 	"POST /api/v1/bot/:method",
 

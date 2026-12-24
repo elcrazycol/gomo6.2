@@ -1393,6 +1393,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	botAPI := api.Group("/bot")
 	botAPI.Use(middleware.BotAuthMiddleware(db))
 	{
+		botAPI.GET("/file/:file_id", botAPIHandler.DownloadFile)
 		botAPI.GET("/:method", botAPIHandler.Handle)
 		botAPI.POST("/:method", botAPIHandler.Handle)
 	}

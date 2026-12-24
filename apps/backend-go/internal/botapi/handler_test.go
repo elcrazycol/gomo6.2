@@ -30,6 +30,8 @@ type fakeBridge struct {
 	editedContent   string
 	editedMarkup    json.RawMessage
 	editedMarkupSet bool
+	mediaExisting   string
+	file            *messenger.BotExistingAttachment
 }
 
 func (f *fakeBridge) BotSendMessage(_ context.Context, _, _, conversationID, content string, replyTo *string, clientID string, _ json.RawMessage) (*messenger.MessageResponse, error) {
@@ -49,6 +51,9 @@ func (f *fakeBridge) BotSendMedia(_ context.Context, _, _, conversationID string
 	f.mediaKind = mediaInput.Kind
 	f.mediaName = mediaInput.Filename
 	f.mediaBytes = len(mediaInput.Data)
+	if mediaInput.Existing != nil {
+		f.mediaExisting = mediaInput.Existing.ID
+	}
 	if f.sendErr != nil {
 		return nil, f.sendErr
 	}
@@ -64,6 +69,38 @@ func (f *fakeBridge) BotEditMessageReplyMarkup(_ context.Context, _, _, conversa
 	f.editedMarkup = replyMarkup
 	f.editedMarkupSet = true
 	return &messenger.MessageResponse{ID: messageID, ConversationID: conversationID, Content: "edited", SentAt: "2026-01-01T00:00:00Z"}, nil
+}
+func (f *fakeBridge) BotEditMessageCaption(_ context.Context, _, _, conversationID, messageID, caption string, replyMarkup json.RawMessage, markupSet bool) (*messenger.MessageResponse, error) {
+	f.editedContent = caption
+	f.editedMarkup = replyMarkup
+	f.editedMarkupSet = markupSet
+	return &messenger.MessageResponse{ID: messageID, ConversationID: conversationID, Content: caption, SentAt: "2026-01-01T00:00:00Z"}, nil
+}
+func (f *fakeBridge) BotEditMessageMedia(_ context.Context, _, _, conversationID, messageID string, mediaInput messenger.BotMediaInput, caption *string, replyMarkup json.RawMessage, markupSet bool) (*messenger.MessageResponse, error) {
+	f.mediaKind = mediaInput.Kind
+	f.mediaName = mediaInput.Filename
+	f.mediaBytes = len(mediaInput.Data)
+	if mediaInput.Existing != nil {
+		f.mediaExisting = mediaInput.Existing.ID
+	}
+	if caption != nil {
+		f.editedContent = *caption
+	}
+	f.editedMarkup = replyMarkup
+	f.editedMarkupSet = markupSet
+	return &messenger.MessageResponse{ID: messageID, ConversationID: conversationID, Content: f.editedContent, SentAt: "2026-01-01T00:00:00Z"}, nil
+}
+func (f *fakeBridge) BotResolveFileID(_ context.Context, _, fileID string) (*messenger.BotExistingAttachment, error) {
+	if f.file != nil {
+		return f.file, nil
+	}
+	return nil, &messenger.BotAPIError{Status: http.StatusBadRequest, Description: "file not found"}
+}
+func (f *fakeBridge) BotDownloadFile(_ context.Context, _, fileID string) ([]byte, *messenger.BotExistingAttachment, error) {
+	if f.file != nil {
+		return []byte("filedata"), f.file, nil
+	}
+	return nil, nil, &messenger.BotAPIError{Status: http.StatusNotFound, Description: "file not found"}
 }
 func (f *fakeBridge) BotDeleteMessage(context.Context, string, string, string, string) error {
 	return nil
@@ -359,5 +396,63 @@ func TestEditMessageReplyMarkupRejectsNonInline(t *testing.T) {
 	h.Handle(c)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestEditMessageCaption(t *testing.T) {
+	bridge := &fakeBridge{}
+	h := NewHandler(nil, bridge)
+	c, w := newTestContext("editMessageCaption", map[string]any{
+		"chat_id": "conv-1", "message_id": "m-1", "caption": "<i>cap</i>", "parse_mode": "HTML",
+	})
+	h.Handle(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if bridge.editedContent != "[i]cap[/i]" {
+		t.Fatalf("unexpected caption: %q", bridge.editedContent)
+	}
+}
+
+func TestEditMessageMediaByFileID(t *testing.T) {
+	bridge := &fakeBridge{file: &messenger.BotExistingAttachment{ID: "f1", URL: "u1/messenger/a.jpg", Type: "image", Name: "a.jpg", Size: 10, Mime: "image/jpeg"}}
+	h := NewHandler(nil, bridge)
+	c, w := newTestContext("editMessageMedia", map[string]any{
+		"chat_id": "conv-1", "message_id": "m-1",
+		"media": map[string]any{"type": "photo", "media": "f1", "caption": "hello"},
+	})
+	h.Handle(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if bridge.mediaKind != "photo" || bridge.mediaExisting != "f1" || bridge.editedContent != "hello" {
+		t.Fatalf("unexpected media edit: %#v", bridge)
+	}
+}
+
+func TestGetFile(t *testing.T) {
+	bridge := &fakeBridge{file: &messenger.BotExistingAttachment{ID: "f1", URL: "u1/messenger/a.jpg", Type: "image", Name: "a.jpg", Size: 10, Mime: "image/jpeg"}}
+	h := NewHandler(nil, bridge)
+	c, w := newTestContext("getFile", map[string]any{"file_id": "f1"})
+	h.Handle(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	res := decode(t, w)["result"].(map[string]any)
+	if res["file_id"] != "f1" || res["file_path"] != "/api/v1/bot/file/f1" || res["size"] != float64(10) {
+		t.Fatalf("unexpected getFile: %#v", res)
+	}
+}
+
+func TestSendPhotoByFileID(t *testing.T) {
+	bridge := &fakeBridge{file: &messenger.BotExistingAttachment{ID: "f1", URL: "u1/messenger/a.jpg", Type: "image", Name: "a.jpg", Size: 10, Mime: "image/jpeg"}}
+	h := NewHandler(nil, bridge)
+	c, w := newTestContext("sendPhoto", map[string]any{"chat_id": "conv-1", "photo": "f1"})
+	h.Handle(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if bridge.mediaExisting != "f1" || bridge.mediaKind != "photo" {
+		t.Fatalf("unexpected sendPhoto: %#v", bridge)
 	}
 }
