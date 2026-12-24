@@ -31,7 +31,8 @@ Authorization: Bearer gomo6_bot_<token>
 | `sendPhoto` | `chat_id`, `photo` (URL или multipart-файл), `caption?`, `parse_mode?`, `reply_markup?` |
 | `sendDocument` | `chat_id`, `document` (URL или multipart-файл), `caption?`, `parse_mode?`, `reply_markup?` |
 | `sendVideo` | `chat_id`, `video` (URL или multipart-файл), `caption?`, `parse_mode?`, `reply_markup?` |
-| `editMessageText` | `chat_id`, `message_id`, `text`, `parse_mode?` |
+| `editMessageText` | `chat_id`, `message_id`, `text`, `parse_mode?`, `reply_markup?` |
+| `editMessageReplyMarkup` | `chat_id`, `message_id`, `reply_markup?` (пустой/без поля — убрать клавиатуру) |
 | `deleteMessage` | `chat_id`, `message_id` |
 | `sendChatAction` | `chat_id`, `action: "typing"` |
 | `getChat` | `chat_id` → приватный чат и собеседник |

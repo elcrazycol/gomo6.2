@@ -424,6 +424,10 @@ export class Bot {
     return this.call<Message>("editMessageText", { ...params });
   }
 
+  editMessageReplyMarkup(params: EditMessageReplyMarkupParams): Promise<Message> {
+    return this.call<Message>("editMessageReplyMarkup", { ...params });
+  }
+
   deleteMessage(params: DeleteMessageParams): Promise<true> {
     return this.call<true>("deleteMessage", { ...params });
   }

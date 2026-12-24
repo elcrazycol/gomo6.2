@@ -162,6 +162,13 @@ export interface EditMessageTextParams {
   message_id: string;
   text: string;
   parse_mode?: "HTML";
+  reply_markup?: InlineKeyboardMarkup;
+}
+
+export interface EditMessageReplyMarkupParams {
+  chat_id: string;
+  message_id: string;
+  reply_markup?: InlineKeyboardMarkup;
 }
 
 export interface DeleteMessageParams {
