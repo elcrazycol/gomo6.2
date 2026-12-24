@@ -111,6 +111,7 @@ jobs:
               - 'apps/web/**'
               - 'apps/docs/**'
               - 'apps/dev-dashboard/**'
+              - 'apps/witchhut-bot/**'
               - 'packages/**'
               - 'package.json'
               - 'package-lock.json'
@@ -286,6 +287,7 @@ jobs:
           npx tsc --noEmit -p apps/web/tsconfig.app.json
           npx tsc --noEmit -p apps/dev-dashboard/tsconfig.json
           npx tsc --noEmit -p apps/docs/tsconfig.json
+          npx tsc --noEmit -p apps/witchhut-bot/tsconfig.json
 
       - name: ESLint
         run: npm run lint --workspace=@gomo6/web
@@ -390,6 +392,9 @@ jobs:
           - service: dev-dashboard
             context: .
             dockerfile: apps/dev-dashboard/Dockerfile
+          - service: witchhut-bot
+            context: .
+            dockerfile: apps/witchhut-bot/Dockerfile
     steps:
       - uses: actions/checkout@v4
 

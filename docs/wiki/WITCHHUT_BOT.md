@@ -1,0 +1,87 @@
+# WitchHutBot — BotFather для gomo6
+
+`@witchhutbot` — первый официальный бот платформы, «хижина ведьмы», в которой
+пользователи создают ботов и управляют ими прямо в чате. Это аналог Telegram
+BotFather, работающий целиком через публичный Bot API + внутренний management
+API.
+
+## Что умеет
+
+- `/start` — приветствие и меню.
+- `/new` — создать бота: WitchHutBot спросит username (можно без `_bot`,
+  окончание `bot` обязательно), создаст аккаунт бота и один раз покажет токен
+  `gomo6_bot_...`.
+- `/mybots` — список ботов; у каждого карточка с кнопками:
+  - **Имя** — `display_name` (обновляет и профиль бота);
+  - **Описание** — длинное описание (до 512 символов, `-` очищает);
+  - **Короткое описание** — до 120 символов (`-` очищает);
+  - **Аватар** — следующим сообщением отправить фото;
+  - **Команды** — список строк `/start - Начать`, `/echo* - Повторить`
+    (звёздочка = `takes_args: true`);
+  - **Новый токен** — подтверждение и перевыпуск (старый сразу гаснет);
+  - **Выключить/Включить** — `is_active`;
+  - **Удалить** — подтверждение и удаление бота вместе с аккаунтом.
+- `/token @username` — перевыпуск токена.
+- `/delete @username` — удаление бота.
+- `/cancel` — отменить текущий шаг.
+- Deep link `/messages?user=<id_witchhutbot>&start=new` сразу запускает создание.
+
+## Архитектура
+
+```
+пользователь ──чат──▶ @witchhutbot (apps/witchhut-bot, Node + @gomo6/bot)
+                         │  Bearer WITCHHUT_BOT_TOKEN
+                         ▼
+            /api/v1/bot/*        (сообщения, правки, клавиатуры)
+            /api/v1/witchhut/*   (управление ботами от имени user_id)
+                         │
+                         ▼
+                   backend-go (bots, messenger, storage)
+```
+
+- `apps/witchhut-bot` — long-polling процесс на `@gomo6/bot` SDK.
+- Management API `/api/v1/witchhut/*` защищён `BotAuthMiddleware` +
+  `RequireBotUsername("witchhutbot")` (env `WITCHHUT_BOT_USERNAME`): токен
+  любого другого бота получает `403`. Все методы принимают `user_id`
+  пользователя из чата и проверяют, что бот принадлежит именно ему.
+- Аватар: пользователь отправляет фото в чат; WitchHutBot передаёт
+  `attachment_id` в `POST /api/v1/witchhut/bots/:id/avatar`; backend проверяет,
+  что вложение лежит в чате с WitchHutBot, снимает метаданные и кладёт
+  картинку в `post-images/<bot_user_id>/avatar_<ts>.<ext>`.
+
+## Запуск на проде
+
+1. Задеплоить образ `ghcr.io/elcrazycol/gomo6-witchhut-bot` (workflow
+   `deploy.yml` собирает и выкатывает сервис `witchhut-bot` из
+   `apps/witchhut-bot/Dockerfile`; в `docker-compose.yml` он зависит от
+   `backend`).
+2. На VPS создать бота и токен (идемпотентно; дописывает
+   `WITCHHUT_BOT_TOKEN` в `.env`):
+
+   ```bash
+   cd /root/gomo6.2
+   bash scripts/seed-witchhut-bot.sh .env
+   docker compose up -d --no-build witchhut-bot
+   ```
+
+   Если токен уже есть в `.env` и совпадает с хэшем в БД, скрипт ничего не
+   ротирует. Пока токена нет, контейнер завершается с кодом 0 и не мешает
+   остальному стеку.
+
+## Локальная разработка
+
+```bash
+bash scripts/seed-witchhut-bot.sh .dev.env
+npm run dev --workspace @gomo6/witchhut-bot
+```
+
+`Procfile.dev` подхватывает процесс `witchhut-bot` автоматически, если
+`WITCHHUT_BOT_TOKEN` задан в `.dev.env`.
+
+## Env
+
+| Переменная | Значение |
+|---|---|
+| `WITCHHUT_BOT_TOKEN` | токен `@witchhutbot` (обязателен для процесса) |
+| `GOMO6_API_BASE` | адрес backend (в compose `http://backend:8080`) |
+| `WITCHHUT_BOT_USERNAME` | username, которому разрешён management API (по умолчанию `witchhutbot`) |

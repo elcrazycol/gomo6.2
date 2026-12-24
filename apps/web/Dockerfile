@@ -25,6 +25,8 @@ COPY scripts/ ./scripts/
 COPY apps/web/package.json ./apps/web/
 COPY apps/docs/package.json ./apps/docs/
 COPY apps/dev-dashboard/package.json ./apps/dev-dashboard/
+COPY apps/witchhut-bot/package.json ./apps/witchhut-bot/
+COPY packages/bot-sdk/package.json ./packages/bot-sdk/
 
 ENV NODE_OPTIONS="--max-old-space-size=2048"
 # npm download cache persists on the runner disk. This RUN layer is cached by

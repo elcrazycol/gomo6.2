@@ -1,6 +1,6 @@
 # Bot API v1 — Gomo6
 
-Боты — отдельные аккаунты (`username_bot`) с токеном `gomo6_bot_...`.
+Боты — отдельные аккаунты с username, оканчивающимся на `bot` (`my_bot`, `witchhutbot`), и токеном `gomo6_bot_...`.
 Токен действителен **только** для `/api/v1/bot/:method`; общий REST его не
 принимает.
 
@@ -39,12 +39,17 @@ Authorization: Bearer gomo6_bot_<token>
 | `editMessageMedia` | `chat_id`, `message_id`, `media` (`{type, media, caption?, parse_mode?}`; URL, `file_id` или multipart `attach://file`), `reply_markup?` |
 | `deleteMessage` | `chat_id`, `message_id` |
 | `deleteMessages` | `chat_id`, `message_ids[]` (1..100, сообщения бота) |
-| `sendChatAction` | `chat_id`, `action: "typing"` |
+| `sendChatAction` | `chat_id`, `action` (`typing`, `upload_photo`, `record_video`, `upload_video`, `record_voice`, `upload_voice`, `upload_document`, `choose_sticker`, `find_location`, `record_video_note`, `upload_video_note`) |
 | `getChat` | `chat_id` → приватный чат и собеседник |
 | `getFile` | `file_id` → метаданные файла и `file_path` (`GET /api/v1/bot/file/:file_id` с Bearer-токеном отдаёт байты) |
-| `setMyCommands` | `commands: [{command, description}]` (до 100) — меню команд |
+| `setMyCommands` | `commands: [{command, description, takes_args?}]` (до 100) — меню команд |
 | `getMyCommands` | Текущее меню команд |
 | `deleteMyCommands` | Очистить меню команд |
+| `getMyName` / `setMyName` | Имя бота (`{name}` / `name?`) |
+| `getMyDescription` / `setMyDescription` | Описание (до 512 символов) |
+| `getMyShortDescription` / `setMyShortDescription` | Короткое описание (до 120 символов) |
+| `getChatMenuButton` / `setChatMenuButton` | Кнопка меню: `{type: "default" \| "commands", text?}` |
+| `setMyProfilePhoto` / `removeMyProfilePhoto` | Аватар бота: multipart-поле `photo`, URL или `file_id` |
 | `answerCallbackQuery` | `callback_query_id`, `text?`, `show_alert?`, `url?` — ответ на нажатие inline-кнопки |
 | `answerInlineQuery` | `inline_query_id`, `results[]`, `cache_time?`, `is_personal?`, `next_offset?` — ответ на `@bot запрос` |
 
@@ -69,9 +74,21 @@ Authorization: Bearer gomo6_bot_<token>
 }
 ```
 
-Типы: `message`, `edited_message`, `message_deleted`, `callback_query`, `inline_query`,
-`chosen_inline_result` (бот узнаёт, какой inline-результат выбрал пользователь).
+Типы: `message`, `edited_message`, `message_deleted`, `my_chat_member`, `callback_query`, `inline_query`,
+`chosen_inline_result`, `message_reaction`.
 Хранятся 72 часа.
+
+Объект `Message` нормализован под Telegram-подобный вид:
+- `type`: `text`, `photo`, `video`, `document`, `audio`, `voice`;
+- у медиа есть `caption`, а также поля `photo[]`, `video`, `document`, `audio`/`voice` (плюс прежний массив `attachments`);
+- `entities` для форматирования (`bold`, `italic`, `underline`, `strikethrough`, `spoiler`, `text_link`, `bot_command`) с UTF-16 offset/length;
+- `reply_to_message` — вложенный объект сообщения (для ответов);
+- `reply_to_message_id` и `edited_at` сохранены для совместимости.
+
+`message_reaction` приходит, когда пользователь ставит/убирает реакцию на сообщение
+в чате с ботом: `chat`, `message_id`, `user`, `date`, `old_reaction`, `new_reaction`.
+`my_chat_member` приходит, когда пользователь начинает или покидает чат с ботом
+(`old_chat_member`/`new_chat_member` со статусом `left`/`member`).
 `getUpdates` с `offset` подтверждает все обновления с `update_id < offset`.
 Если установлен webhook, `getUpdates` возвращает `409` — сначала
 `deleteWebhook`.
@@ -176,8 +193,24 @@ await bot.startPolling();
 Webhook-режим: `bot.handleWebhookRequest(request)` (Fetch API `Request` →
 `Response`), секрет проверяется по `X-Gomo6-Bot-Secret`.
 
-## Ограничения фазы 1
+## Deep links
 
-- Только текст + HTML-форматирование, ответы, редактирование, удаление.
-- Только личные 1:1 чаты; группы, inline-режим, клавиатуры и callback-кнопки —
-  следующие фазы.
+Ссылка вида `/messages?user=<user_id_бота>&start=<payload>` открывает чат с ботом
+и один раз отправляет `/start <payload>` (payload до 64 символов). Например,
+`/messages?user=<id>&start=new` для WitchHutBot сразу запускает создание бота.
+
+## Rate limit
+
+Bot API ограничен per-bot: по умолчанию 600 запросов в минуту
+(`BOT_API_RATE_LIMIT_PER_MINUTE`). При превышении — `429` с
+`parameters.retry_after`.
+
+## Ограничения
+
+- Только личные 1:1 чаты; группы и каналы не поддерживаются.
+- Голосовые/аудио, платежи, игры, мини-приложения и стикер-паки — вне scope.
+- HTML-форматирование: `b/strong`, `i/em`, `u`, `s/strike/del`, `tg-spoiler`, `a[href]`, `br`.
+
+## WitchHutBot
+
+См. [WITCHHUT_BOT.md](WITCHHUT_BOT.md) — первый бот платформы (аналог BotFather).

@@ -61,7 +61,7 @@ on:
         description: Какие сервисы пересобрать
         type: choice
         default: all
-        options: [all, backend, web, docs, dev-dashboard]
+        options: [all, backend, web, docs, dev-dashboard, witchhut-bot]
       reindex:
         description: Перестроить индексы Meilisearch после выката
         type: boolean
@@ -175,7 +175,7 @@ jobs:
 
           SEL=""
           if [ "$ALL" = true ]; then
-            SEL="backend web docs dev-dashboard"
+            SEL="backend web docs dev-dashboard witchhut-bot"
             # Мы не знаем, что именно поменялось (force push / ручной запуск),
             # а Caddyfile bind-mounted — Compose его правку не увидит. Рестарт
             # caddy дешёвый, поэтому в неопределённом случае делаем его всегда.
@@ -185,6 +185,7 @@ jobs:
             echo "$DIFF" | grep -qE '^apps/web/'            && SEL="$SEL web"
             echo "$DIFF" | grep -qE '^apps/docs/'           && SEL="$SEL docs"
             echo "$DIFF" | grep -qE '^apps/dev-dashboard/'  && SEL="$SEL dev-dashboard"
+            echo "$DIFF" | grep -qE '^apps/witchhut-bot/'   && SEL="$SEL witchhut-bot"
             true
           fi
 
@@ -214,6 +215,7 @@ jobs:
               "web":           (".",               "apps/web/Dockerfile"),
               "docs":          (".",               "apps/docs/Dockerfile"),
               "dev-dashboard": (".",               "apps/dev-dashboard/Dockerfile"),
+              "witchhut-bot":  (".",               "apps/witchhut-bot/Dockerfile"),
           }
           print(json.dumps([{"service": s, "context": table[s][0], "dockerfile": table[s][1]}
                             for s in sys.argv[1].split()]))
