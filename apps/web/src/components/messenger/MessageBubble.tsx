@@ -53,6 +53,7 @@ import { MessageContentBoundary } from "./ErrorBoundary";
 import { messengerPlainPreview } from "./messengerRichTextUtils";
 import { MessageActionOverlay } from "./MessageActionOverlay";
 import type { MessageView } from "./types";
+import { replyMarkupOf } from "./core/botMarkup";
 import { useLanguageStore } from "@/stores/languageStore";
 import { hapticTick, hapticSuccess } from "@/lib/haptics";
 import { ReactionChips } from "./ReactionChips";
@@ -119,6 +120,8 @@ interface Props {
   onVoiceListen?: () => void;
   /** Shows the "unheard" dot on a voice note (computed by the chat view). */
   voiceUnheard?: boolean;
+  /** Bot inline-keyboard callback button pressed. */
+  onBotCallback?: (messageId: string, data: string) => void;
 }
 
 export const MessageBubble = memo(function MessageBubble({
@@ -143,6 +146,7 @@ export const MessageBubble = memo(function MessageBubble({
   viewerId = "",
   onVoiceListen,
   voiceUnheard = false,
+  onBotCallback,
 }: Props) {
   // Framer springs collapse to instant transitions when the reader asked for
   // reduced motion (the panel/bar poses below go through `springFor`).
@@ -625,6 +629,9 @@ export const MessageBubble = memo(function MessageBubble({
   // never run under the pill, and nothing is measured: no forced reflow
   // (`offsetWidth`), no Range.getClientRects, no per-bubble ResizeObserver and
   // no second layout pass after mount.
+  const botMarkup = replyMarkupOf(message);
+  const inlineKeyboard = botMarkup?.inline_keyboard ?? null;
+
   const metaChildren = (
     <>
       {/* Telegram's media-unread dot: an incoming voice note nobody has
@@ -785,6 +792,45 @@ export const MessageBubble = memo(function MessageBubble({
                   </button>
                 </div>
               )}
+            </div>
+          )}
+
+          {inlineKeyboard && inlineKeyboard.length > 0 && (
+            <div className="msg-inline-keyboard" role="group" aria-label="Кнопки бота">
+              {inlineKeyboard.map((row, rowIndex) => (
+                <div key={rowIndex} className="msg-inline-keyboard-row">
+                  {row.map((button, buttonIndex) => {
+                    const className = "msg-inline-keyboard-button";
+                    if (button.url) {
+                      return (
+                        <a
+                          key={`${rowIndex}-${buttonIndex}`}
+                          className={className}
+                          href={button.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          {button.text}
+                        </a>
+                      );
+                    }
+                    return (
+                      <button
+                        key={`${rowIndex}-${buttonIndex}`}
+                        type="button"
+                        className={className}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          if (button.callback_data) onBotCallback?.(message.id, button.callback_data);
+                        }}
+                      >
+                        {button.text}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
             </div>
           )}
 

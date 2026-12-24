@@ -274,6 +274,13 @@ export const messengerApi = {
     return req<ConversationBotInfo>(`/conversations/${conversationId}/bot`);
   },
 
+  async sendBotCallback(conversationId: string, messageId: string, callbackData: string): Promise<{ callback_query_id: string }> {
+    return req(`/conversations/${conversationId}/bot-callback`, {
+      method: "POST",
+      body: JSON.stringify({ message_id: messageId, callback_data: callbackData }),
+    });
+  },
+
   // ── Search ────────────────────────────────────────────────────────────
   async searchMessages(conversationId: string, query: string, limit = 50): Promise<MessageView[]> {
     const params = new URLSearchParams({ q: query, limit: String(limit) });

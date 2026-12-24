@@ -44,12 +44,14 @@ import { openVideoEditor } from "@/stores/videoEditorStore";
 import { useFileDrop } from "@/hooks/useFileDrop";
 import type { GomoRichEditorHandle } from "@/components/GomoRichEditor";
 import { isMessengerTextEmpty, messengerTextToCopy, messengerTextToPlain } from "./messengerRichTextUtils";
-import type { Attachment, BotCommand, MessageView } from "./types";
+import type { Attachment, BotCommand, BotReplyMarkup, MessageView } from "./types";
 import { indexById } from "./core/messageModel";
 import { flushDrafts, readDraft, writeDraft } from "./core/drafts";
 import { dataUrlExtension, dataUrlToBlob } from "@/utils/dataUrl";
 import { optimisticAttachment, seedStagedPreviewCache } from "./chatViewStaging";
 import { ChatMediaPreviewLayer } from "./ChatMediaPreviewLayer";
+import { BotReplyKeyboard } from "./BotReplyKeyboard";
+import { replyMarkupOf } from "./core/botMarkup";
 
 interface Props {
   onBack: () => void;
@@ -259,6 +261,19 @@ export const ChatView = memo(function ChatView({
   // Notes are a normal chronological list — pinned notes included, exactly like
   // Telegram keeps a pinned message in its place in the history. The compact
   // banner above the list is only a shortcut. The folder chip filters the list.
+  const replyKeyboardMarkup = useMemo<BotReplyMarkup | null>(() => {
+    if (!conversation || conversation.is_notes || conversation.is_group) return null;
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const msg = messages[i];
+      if (msg.sender_user_id === me?.id) continue;
+      const markup = replyMarkupOf(msg);
+      if (!markup) continue;
+      if (markup.remove_keyboard) return null;
+      if (markup.reply_keyboard && markup.reply_keyboard.length > 0) return markup;
+    }
+    return null;
+  }, [conversation?.id, conversation?.is_notes, conversation?.is_group, messages, me?.id]);
+
   const visibleMessages = useMemo(() => {
     if (!isNotesChat) return messages;
     if (notesFolderFilter === null) return messages;
@@ -700,9 +715,8 @@ export const ChatView = memo(function ChatView({
     if (sentId) setReplyToMessage(null);
   }, [sendMessage, replyToMessage]);
 
-  const handleSendCommand = useCallback((command: string) => {
-    if (!conversation) return;
-    const text = `/${command.replace(/^\/+/, "")}`;
+  const sendTextImmediate = useCallback((text: string) => {
+    if (!conversation || !text) return;
     if (sendLockRef.current) return;
     sendLockRef.current = true;
     window.setTimeout(() => { sendLockRef.current = false; }, 250);
@@ -713,6 +727,17 @@ export const ChatView = memo(function ChatView({
     const clientId = `c${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
     void Promise.resolve(sendMessage(text, clientId, replyTo)).catch(() => "");
   }, [conversation, replyToMessage, setDraft, sendMessage]);
+
+  const handleSendCommand = useCallback((command: string) => {
+    sendTextImmediate(`/${command.replace(/^\/+/, "")}`);
+  }, [sendTextImmediate]);
+
+  const handleBotCallback = useCallback((messageId: string, data: string) => {
+    if (!conversation) return;
+    void messengerApi.sendBotCallback(conversation.id, messageId, data).catch(() => {
+      toast.error("Не удалось отправить ответ боту");
+    });
+  }, [conversation]);
 
   const handleSend = useCallback(() => {
     if (isMessengerTextEmpty(draft)) return;
@@ -884,6 +909,7 @@ export const ChatView = memo(function ChatView({
             onReply={handleReply}
             onCopy={handleCopy}
             onJumpToMessage={handleJumpToMessage}
+            onBotCallback={handleBotCallback}
             quotedMessage={quoted}
             peerReadAt={peerReceipt?.read_at ?? null}
           />
@@ -903,6 +929,7 @@ export const ChatView = memo(function ChatView({
       handleReply,
       handleCopy,
       handleJumpToMessage,
+      handleBotCallback,
       toggleReaction,
       markVoiceListened,
     ],
@@ -1091,6 +1118,10 @@ export const ChatView = memo(function ChatView({
         onSendCommand={handleSendCommand}
         placeholder={conversation.is_notes ? "Запиши мысль..." : undefined}
       />
+      )}
+
+      {replyKeyboardMarkup && (
+        <BotReplyKeyboard markup={replyKeyboardMarkup} onPress={sendTextImmediate} />
       )}
 
       {/* Staged media: the picked batch owns the screen until «Отправить».

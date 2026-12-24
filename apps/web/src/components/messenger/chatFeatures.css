@@ -290,3 +290,80 @@
   font-size: 12px;
   color: oklch(var(--muted-foreground));
 }
+
+/* ── Bot inline keyboard (under a message) ───────────────────────────────── */
+.msg-inline-keyboard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.msg-inline-keyboard-row {
+  display: flex;
+  gap: 4px;
+}
+
+.msg-inline-keyboard-button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid oklch(var(--primary) / 0.35);
+  border-radius: 10px;
+  background: oklch(var(--primary) / 0.1);
+  color: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.msg-inline-keyboard-button:hover {
+  background: oklch(var(--primary) / 0.18);
+}
+
+/* ── Bot reply keyboard (persistent, above composer) ─────────────────────── */
+.bot-reply-keyboard {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: calc(var(--chat-composer-height, 72px) + 4px);
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid oklch(var(--border));
+  border-radius: 16px;
+  background: oklch(var(--card) / 0.96);
+  backdrop-filter: blur(12px);
+}
+
+.bot-reply-keyboard-row {
+  display: flex;
+  gap: 4px;
+}
+
+.bot-reply-keyboard-button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 9px 8px;
+  border: 1px solid oklch(var(--input));
+  border-radius: 10px;
+  background: oklch(var(--background));
+  color: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.bot-reply-keyboard-button:hover {
+  background: oklch(var(--primary) / 0.12);
+}

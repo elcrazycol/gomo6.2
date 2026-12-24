@@ -1,6 +1,7 @@
 import { useMessengerStore, queueMarkDelivered } from "@/stores/messengerStore";
 import { attachmentPreviewLabel } from "@/components/messenger/voice";
 import { wsService, type WebSocketMessage } from "@/services/websocket";
+import { toast } from "sonner";
 
 // ─── Messenger WebSocket — event handlers for chat-specific WS events ───────
 // No connection management. Transport is handled by wsService + eventManager.
@@ -92,6 +93,7 @@ class MessengerWebSocket {
       wsService.on("messenger_refresh", () => this.handleMessengerRefresh()),
       wsService.on("chat_typing", (msg) => this.handleTyping(msg)),
       wsService.on("group_updated", (msg) => this.handleGroupUpdated(msg)),
+      wsService.on("bot_callback_answer", (msg) => this.handleBotCallbackAnswer(msg)),
     );
   }
 
@@ -306,6 +308,15 @@ class MessengerWebSocket {
       (d.username as string) ?? "",
       (d.is_typing as boolean) ?? true,
     );
+  }
+
+  private handleBotCallbackAnswer(msg: WebSocketMessage): void {
+    const data = this.getMessageData(msg);
+    if (!data) return;
+    const text = typeof data.text === "string" ? data.text.trim() : "";
+    if (!text) return;
+    if (data.show_alert === true) toast.error(text);
+    else toast(text);
   }
 
   private handleGroupUpdated(_msg: WebSocketMessage): void {

@@ -24,6 +24,24 @@ export type ConversationBotInfo = {
   commands: BotCommand[];
 };
 
+export type BotInlineButton = {
+  text: string;
+  callback_data?: string;
+  url?: string;
+};
+
+export type BotReplyButton = {
+  text: string;
+};
+
+export type BotReplyMarkup = {
+  inline_keyboard?: BotInlineButton[][];
+  reply_keyboard?: BotReplyButton[][];
+  resize_keyboard?: boolean;
+  one_time_keyboard?: boolean;
+  remove_keyboard?: boolean;
+};
+
 export type ConversationView = {
   id: string;
   last_message_at: string | null;
