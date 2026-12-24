@@ -31,10 +31,10 @@ const (
 
 // DefaultAllowedUpdates is the Phase 1 update set. An empty allowed_updates
 // stored for a bot means "all supported types".
-var DefaultAllowedUpdates = []string{"message", "edited_message", "message_deleted", "my_chat_member", "callback_query"}
+var DefaultAllowedUpdates = []string{"message", "edited_message", "message_deleted", "my_chat_member", "callback_query", "inline_query"}
 
 var supportedUpdateTypes = map[string]bool{
-	"message": true, "edited_message": true, "message_deleted": true, "my_chat_member": true, "callback_query": true,
+	"message": true, "edited_message": true, "message_deleted": true, "my_chat_member": true, "callback_query": true, "inline_query": true,
 }
 
 // Bot is the subset of a bot row the Bot API and update router need.

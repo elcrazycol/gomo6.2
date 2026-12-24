@@ -524,6 +524,29 @@ func (h *Handler) Handle(c *gin.Context) {
 		}
 		writeOK(c, true)
 
+	case "answerInlineQuery":
+		queryID := strParam(params, "inline_query_id")
+		if queryID == "" {
+			writeError(c, http.StatusBadRequest, "inline_query_id is required")
+			return
+		}
+		resultsRaw := rawJSONParam(params, "results")
+		if len(resultsRaw) == 0 {
+			resultsRaw = json.RawMessage(`[]`)
+		}
+		cacheTime := int64(300)
+		if n, present, err := intParam(params, "cache_time"); err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		} else if present {
+			cacheTime = n
+		}
+		if err := h.bots.AnswerInlineQuery(ctx, bc.ID, queryID, resultsRaw, strParam(params, "next_offset"), int(cacheTime), boolParam(params, "is_personal")); err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeOK(c, true)
+
 	case "answerCallbackQuery":
 		callbackID := strParam(params, "callback_query_id")
 		if callbackID == "" {

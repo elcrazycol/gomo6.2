@@ -911,6 +911,8 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			protected.POST("/admin/awards/revoke", awardsAdminHandler.RevokeAward)
 			protected.GET("/admin/awards/grants", awardsAdminHandler.ListAwardGrants)
 
+			protected.POST("/messenger/inline-query", middleware.ValidateCSRFMiddleware(), messengerHandler.InlineQuery)
+
 			// -- Messenger (clean API) --
 			// Read-only endpoints — higher rate limit (300 req/min)
 			messengerRead := protected.Group("")
@@ -953,6 +955,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 				messengerWrite.POST("/messenger/conversations/:id/delivered", messengerHandler.MarkDelivered)
 				messengerWrite.POST("/messenger/conversations/:id/pin", messengerHandler.TogglePin)
 				messengerWrite.POST("/messenger/conversations/:id/bot-callback", messengerHandler.SendBotCallback)
+				messengerWrite.POST("/messenger/conversations/:id/inline-result", messengerHandler.SendInlineResult)
 				messengerWrite.PUT("/messenger/conversations/:id/mute", messengerHandler.SetMuted)
 				messengerWrite.DELETE("/messenger/conversations/:id/leave", messengerHandler.LeaveConversation)
 				messengerWrite.POST("/messenger/conversations/:id/encryption", messengerHandler.UpdateEncryptionMode)

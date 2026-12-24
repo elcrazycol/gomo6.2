@@ -157,6 +157,18 @@ func (h *MessengerHandler) invokeBotHandler(
 	body any,
 	userID, username string,
 ) (*models.APIResponse, int, error) {
+	return h.invokeBotHandlerOpts(ctx, handler, method, path, params, body, userID, username, false)
+}
+
+func (h *MessengerHandler) invokeBotHandlerOpts(
+	ctx context.Context,
+	handler gin.HandlerFunc,
+	method, path string,
+	params gin.Params,
+	body any,
+	userID, username string,
+	allowInline bool,
+) (*models.APIResponse, int, error) {
 	var reader *bytes.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -177,6 +189,9 @@ func (h *MessengerHandler) invokeBotHandler(
 	c.Params = params
 	c.Set("claims", &auth.Claims{UserID: userID, Username: username})
 	c.Set("is_bot", true)
+	if allowInline {
+		c.Set("allow_bot_inline_send", true)
+	}
 	handler(c)
 
 	var resp models.APIResponse
@@ -397,6 +412,52 @@ func (h *MessengerHandler) BotSendMedia(ctx context.Context, botUserID, botUsern
 	msg, err := decodeMessageResponse(resp)
 	if err != nil {
 		cleanup()
+		return nil, err
+	}
+	msg.SenderUsername = botUsername
+	return msg, nil
+}
+
+// BotSendInlineMessage posts an inline-mode result on behalf of the bot into
+// a 1:1 conversation the bot is not necessarily a member of (the user chose
+// the result in their composer).
+func (h *MessengerHandler) BotSendInlineMessage(ctx context.Context, botUserID, botUsername, conversationID, content string, replyMarkup json.RawMessage, clientID string) (*MessageResponse, error) {
+	if !isUUID(conversationID) {
+		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "invalid chat_id"}
+	}
+	var isGroup, isNotes, isService bool
+	err := h.db.QueryRowContext(ctx, `
+		SELECT COALESCE(is_group, false), COALESCE(is_notes, false), COALESCE(is_service, false)
+		FROM chat_conversations WHERE id = $1
+	`, conversationID).Scan(&isGroup, &isNotes, &isService)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "chat not found"}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if isGroup || isNotes || isService {
+		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "inline mode is only available in private 1:1 chats"}
+	}
+	if strings.TrimSpace(clientID) == "" {
+		clientID = uuid.NewString()
+	}
+	body := SendMessageRequest{Type: "text", Content: content, ClientID: clientID}
+	if len(replyMarkup) > 0 {
+		payload, err := json.Marshal(map[string]json.RawMessage{"reply_markup": replyMarkup})
+		if err != nil {
+			return nil, err
+		}
+		body.Payload = payload
+	}
+	resp, _, err := h.invokeBotHandlerOpts(ctx, h.SendMessage, http.MethodPost,
+		"/api/v1/messenger/conversations/"+conversationID+"/messages",
+		gin.Params{{Key: "id", Value: conversationID}}, body, botUserID, botUsername, true)
+	if err != nil {
+		return nil, err
+	}
+	msg, err := decodeMessageResponse(resp)
+	if err != nil {
 		return nil, err
 	}
 	msg.SenderUsername = botUsername

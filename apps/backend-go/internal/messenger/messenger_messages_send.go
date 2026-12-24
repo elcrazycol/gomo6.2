@@ -122,8 +122,13 @@ func (h *MessengerHandler) SendMessage(c *gin.Context) {
 	if !ok || access == nil {
 		return
 	}
-	if !access.IsMember {
+	inlineBot := c.GetBool("allow_bot_inline_send") && c.GetBool("is_bot")
+	if !access.IsMember && !inlineBot {
 		c.JSON(http.StatusForbidden, models.ErrorResponse("Not a member of this conversation"))
+		return
+	}
+	if inlineBot && (access.IsGroup || access.IsNotes || access.IsService) {
+		c.JSON(http.StatusForbidden, models.ErrorResponse("Inline bot messages are only allowed in private 1:1 chats"))
 		return
 	}
 	if access.IsService {
@@ -141,8 +146,10 @@ func (h *MessengerHandler) SendMessage(c *gin.Context) {
 	}
 
 	// 1:1 policy: blocks (either direction) and a friends-only inbox are
-	// enforced on every send, not only when the chat is created.
-	if !h.enforceDirectWritePolicy(c, access, claims.UserID) {
+	// enforced on every send, not only when the chat is created. Inline bot
+	// results are explicitly requested by the user, so the bot-vs-peer policy
+	// does not apply to them.
+	if !inlineBot && !h.enforceDirectWritePolicy(c, access, claims.UserID) {
 		return
 	}
 
