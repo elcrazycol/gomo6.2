@@ -15,6 +15,11 @@ import type {
   DeleteWebhookParams,
   EditMessageTextParams,
   EditMessageReplyMarkupParams,
+  EditMessageCaptionParams,
+  EditMessageMediaParams,
+  InputMedia,
+  File,
+  GetFileParams,
   ReplyMarkup,
   GetChatParams,
   GetUpdatesParams,
@@ -382,12 +387,14 @@ export class Bot {
     return this.lastWebhookSecret;
   }
 
-  async call<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+  async call<T>(method: string, params: Record<string, unknown> = {}, formOverride?: FormData): Promise<T> {
     const entries = Object.entries(params).filter(([, value]) => value !== undefined && value !== null);
     const hasFile = entries.some(([, value]) => typeof Blob !== "undefined" && value instanceof Blob);
     let body: string | FormData;
     const headers: Record<string, string> = { Authorization: `Bearer ${this.token}` };
-    if (hasFile) {
+    if (formOverride) {
+      body = formOverride;
+    } else if (hasFile) {
       const form = new FormData();
       for (const [key, value] of entries) {
         if (typeof Blob !== "undefined" && value instanceof Blob) {
@@ -474,6 +481,40 @@ export class Bot {
 
   editMessageReplyMarkup(params: EditMessageReplyMarkupParams): Promise<Message> {
     return this.call<Message>("editMessageReplyMarkup", { ...params });
+  }
+
+  editMessageCaption(params: EditMessageCaptionParams): Promise<Message> {
+    return this.call<Message>("editMessageCaption", { ...params });
+  }
+
+  editMessageMedia(params: EditMessageMediaParams): Promise<Message> {
+    const { media, ...rest } = params;
+    if (typeof Blob !== "undefined" && media.media instanceof Blob) {
+      const form = new FormData();
+      for (const [key, value] of Object.entries(rest)) {
+        if (value === undefined || value === null) continue;
+        form.append(key, typeof value === "object" ? JSON.stringify(value) : String(value));
+      }
+      form.append("media", JSON.stringify({ ...media, media: "attach://file" }));
+      const filename = typeof File !== "undefined" && media.media instanceof File ? media.media.name : "file";
+      form.append("file", media.media, filename);
+      return this.call<Message>("editMessageMedia", {}, form);
+    }
+    return this.call<Message>("editMessageMedia", { ...params });
+  }
+
+  getFile(params: GetFileParams): Promise<File> {
+    return this.call<File>("getFile", { ...params });
+  }
+
+  async downloadFile(fileId: string): Promise<Blob> {
+    const file = await this.getFile({ file_id: fileId });
+    const url = file.file_path.startsWith("http") ? file.file_path : `${this.baseUrl}${file.file_path.startsWith("/") ? "" : "/"}${file.file_path}`;
+    const res = await this.fetchImpl(url, {
+      headers: { Authorization: `Bearer ${this.token}` },
+    });
+    if (!res.ok) throw new BotApiError(res.status, `failed to download file (HTTP ${res.status})`);
+    return await res.blob();
   }
 
   deleteMessage(params: DeleteMessageParams): Promise<true> {

@@ -182,6 +182,42 @@ export interface EditMessageReplyMarkupParams {
   reply_markup?: InlineKeyboardMarkup;
 }
 
+export interface EditMessageCaptionParams {
+  chat_id: string;
+  message_id: string;
+  caption?: string;
+  parse_mode?: "HTML";
+  reply_markup?: InlineKeyboardMarkup;
+}
+
+export interface InputMedia {
+  type: "photo" | "video" | "document";
+  media: MediaInput;
+  caption?: string;
+  parse_mode?: "HTML";
+}
+
+export interface EditMessageMediaParams {
+  chat_id: string;
+  message_id: string;
+  media: InputMedia;
+  reply_markup?: InlineKeyboardMarkup;
+}
+
+export interface File {
+  file_id: string;
+  file_unique_id: string;
+  size: number;
+  mime?: string;
+  name?: string;
+  type?: string;
+  file_path: string;
+}
+
+export interface GetFileParams {
+  file_id: string;
+}
+
 export interface ForwardMessageParams {
   chat_id: string;
   from_chat_id: string;

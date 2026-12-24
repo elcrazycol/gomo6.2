@@ -28,17 +28,20 @@ Authorization: Bearer gomo6_bot_<token>
 | `deleteWebhook` | `drop_pending_updates?` |
 | `getWebhookInfo` | URL, очередь, последние ошибки/доставка |
 | `sendMessage` | `chat_id`, `text`, `parse_mode?: "HTML"`, `reply_to_message_id?`, `client_id?`, `reply_markup?` |
-| `sendPhoto` | `chat_id`, `photo` (URL или multipart-файл), `caption?`, `parse_mode?`, `reply_markup?` |
-| `sendDocument` | `chat_id`, `document` (URL или multipart-файл), `caption?`, `parse_mode?`, `reply_markup?` |
-| `sendVideo` | `chat_id`, `video` (URL или multipart-файл), `caption?`, `parse_mode?`, `reply_markup?` |
+| `sendPhoto` | `chat_id`, `photo` (URL, `file_id` или multipart-файл), `caption?`, `parse_mode?`, `reply_markup?` |
+| `sendDocument` | `chat_id`, `document` (URL, `file_id` или multipart-файл), `caption?`, `parse_mode?`, `reply_markup?` |
+| `sendVideo` | `chat_id`, `video` (URL, `file_id` или multipart-файл), `caption?`, `parse_mode?`, `reply_markup?` |
 | `forwardMessage` | `chat_id`, `from_chat_id`, `message_id` — переслать сообщение (с заголовком «Переслано от») |
 | `copyMessage` | `chat_id`, `from_chat_id`, `message_id`, `reply_markup?` — скопировать без заголовка пересылки |
 | `editMessageText` | `chat_id`, `message_id`, `text`, `parse_mode?`, `reply_markup?` |
 | `editMessageReplyMarkup` | `chat_id`, `message_id`, `reply_markup?` (пустой/без поля — убрать клавиатуру) |
+| `editMessageCaption` | `chat_id`, `message_id`, `caption?`, `parse_mode?`, `reply_markup?` — подпись к медиа |
+| `editMessageMedia` | `chat_id`, `message_id`, `media` (`{type, media, caption?, parse_mode?}`; URL, `file_id` или multipart `attach://file`), `reply_markup?` |
 | `deleteMessage` | `chat_id`, `message_id` |
 | `deleteMessages` | `chat_id`, `message_ids[]` (1..100, сообщения бота) |
 | `sendChatAction` | `chat_id`, `action: "typing"` |
 | `getChat` | `chat_id` → приватный чат и собеседник |
+| `getFile` | `file_id` → метаданные файла и `file_path` (`GET /api/v1/bot/file/:file_id` с Bearer-токеном отдаёт байты) |
 | `setMyCommands` | `commands: [{command, description}]` (до 100) — меню команд |
 | `getMyCommands` | Текущее меню команд |
 | `deleteMyCommands` | Очистить меню команд |
@@ -133,7 +136,10 @@ toast/alert в реальном времени. Reply-клавиатура:
 Пользователь печатает `@username_bot запрос` в композере; бот получает update
 `inline_query` (`id`, `from`, `query`, `offset`) и отвечает `answerInlineQuery`
 с `article`-результатами. Клиент показывает подсказки над композером; выбор
-отправляет `input_message_content.message_text` в чат от имени бота.
+отправляет `input_message_content.message_text` в чат от имени бота и присылает
+боту update `chosen_inline_result` (`result_id`, `from`, `query`, `message_id`,
+`conversation_id`). При непустом `next_offset` в меню есть «Показать ещё»;
+ответы кэшируются на `cache_time` секунд для того же пользователя/запроса.
 
 ```json
 {
