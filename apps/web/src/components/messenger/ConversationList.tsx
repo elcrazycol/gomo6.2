@@ -1,5 +1,5 @@
-import { memo, useCallback, useState, useMemo, useRef } from "react";
-import { BellOff, Gift, Link2, MessageCircle, Search, StickyNote, UserPlus } from "lucide-react";
+import { memo, useCallback, useMemo, useState } from "react";
+import { BellOff, Gift, Link2, MessageCircle, StickyNote, UserPlus } from "lucide-react";
 import { PentagramLoader } from "@/components/PentagramLoader";
 import { UserBadge } from "@/components/UserBadge";
 import { UserAvatar } from "@/components/UserAvatar";
@@ -8,7 +8,6 @@ import { useLanguageStore } from "@/stores/languageStore";
 import { ConversationListSkeleton } from "@/components/skeletons/ContentSkeletons";
 import { formatConversationDate, formatPresence, getGroupInitials, getInitials } from "./utils";
 import { messengerConversationPreview } from "./messengerRichTextUtils";
-import { NewChatDialog } from "./NewChatDialog";
 import { useMessengerConnection } from "@/hooks/useMessengerConnection";
 import type { ConversationView } from "./types";
 
@@ -254,37 +253,20 @@ export const ConversationList = memo(function ConversationList({
   const selectConversation = useMessengerStore((s) => s.selectConversation);
   const connection = useMessengerConnection();
   const initLoading = useMessengerStore((s) => s.isInitialLoading);
-  const listRef = useRef<HTMLDivElement | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [showNewChat, setShowNewChat] = useState(false);
   const [notesCreating, setNotesCreating] = useState(false);
 
   const notesConversation = useMemo(() => conversations.find((c) => c.is_notes) ?? null, [conversations]);
 
   const listItems = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
     const items: ConversationListItem[] = conversations
       .filter((c) => !c.is_notes)
-      .filter(
-        (c) =>
-          !q ||
-          (c.other_username?.toLowerCase().includes(q) ?? false) ||
-          (c.other_display_name?.toLowerCase().includes(q) ?? false) ||
-          (c.is_group && (c.group_name?.toLowerCase().includes(q) ?? false)),
-      )
       .map((conversation) => ({ kind: "conversation" as const, conversation }));
-
-    const notesMatches =
-      !q ||
-      "заметки".includes(q) ||
-      "notes".includes(q) ||
-      (notesConversation?.last_message_preview?.toLowerCase().includes(q) ?? false);
-    if (notesMatches) items.push({ kind: "notes", conversation: notesConversation });
+    items.push({ kind: "notes", conversation: notesConversation });
 
     // Notes are a normal chat-list row: they sink and rise with their
     // last_message_at instead of being pinned above every conversation.
     return items.sort((a, b) => listItemTime(b) - listItemTime(a));
-  }, [conversations, notesConversation, searchQuery]);
+  }, [conversations, notesConversation]);
 
   const handleStartChat = useCallback(() => {
     if (onStartChat && targetUserId) onStartChat(targetUserId);
@@ -311,37 +293,10 @@ export const ConversationList = memo(function ConversationList({
 
   return (
     <>
-      <div className="sidebar-top">
-        <div className="sidebar-search-wrap">
-          <Search className="sidebar-search-icon" size={17} aria-hidden="true" />
-          <input
-            id="conversation-search"
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search"
-            aria-label="Поиск диалогов"
-            className="sidebar-search"
-          />
-        </div>
-        <button
-          type="button"
-          className="icon-button new-chat-button"
-          onClick={() => setShowNewChat(true)}
-          title="Новый чат"
-          aria-label="Новый чат"
-        >
-          <span className="new-chat-plus" aria-hidden="true">+</span>
-        </button>
-      </div>
-
-      <NewChatDialog open={showNewChat} onClose={() => setShowNewChat(false)} />
-
       {initLoading && conversations.length === 0 ? (
         <ConversationListSkeleton isCollapsed={isCollapsed} />
       ) : (
         <div
-          ref={listRef}
           className="conversation-list"
           role="navigation"
           aria-label="Диалоги"

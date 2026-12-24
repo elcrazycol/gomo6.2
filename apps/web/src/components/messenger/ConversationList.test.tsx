@@ -91,30 +91,17 @@ describe("ConversationList", () => {
   });
 
   describe("header", () => {
-    it("renders the conversation search and new chat button", () => {
-      render(<ConversationList />);
-      expect(screen.getByRole("searchbox", { name: "Поиск диалогов" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Новый чат" })).toBeInTheDocument();
+    it("does not render the old sidebar search/new-chat row", () => {
+      const { container } = render(<ConversationList />);
+      expect(container.querySelector(".sidebar-top")).toBeNull();
+      expect(screen.queryByRole("searchbox", { name: "Поиск диалогов" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Новый чат" })).not.toBeInTheDocument();
     });
 
     it("does not render a global unread badge in the header", () => {
       mockStore.conversations = [mockConversation({ id: "conv-1", unread_count: 5 })];
       render(<ConversationList />);
       expect(document.querySelector(".header-unread-badge")).not.toBeInTheDocument();
-    });
-  });
-
-  describe("search", () => {
-    it("filters groups with a null other_username without crashing", async () => {
-      mockStore.conversations = [
-        mockConversation({ id: "group-1", is_group: true, group_name: "Ведьмы", other_username: null }),
-        mockConversation({ id: "dm-1", other_username: "alice" }),
-      ];
-      render(<ConversationList />);
-      const search = screen.getByRole("searchbox", { name: "Поиск диалогов" });
-      await userEvent.type(search, "ведь");
-      expect(screen.getByText("Ведьмы")).toBeInTheDocument();
-      expect(screen.queryByText("alice")).not.toBeInTheDocument();
     });
   });
 

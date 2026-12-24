@@ -105,8 +105,13 @@ export const MessengerView = () => {
     const reqConv = searchParams.get("conversation");
     const targetUser = searchParams.get("user");
     if (reqConv) {
-      selectConversation(reqConv);
-      // A deep link to a specific chat must land ON that chat on mobile too.
+      // Header-search navigation can change the query while /messages is
+      // already mounted. Only reload when the selection actually changed
+      // (handleSelectConversation sets both the store and the URL together).
+      if (useMessengerStore.getState().selectedConversationId !== reqConv) {
+        selectConversation(reqConv);
+      }
+      // A deep link / search-opened chat must land ON that chat on mobile too.
       // The panel only slides in while the sidebar is closed, and the sidebar
       // starts open — so a `?conversation=` URL used to show the list (push
       // notifications and shared chat links looked broken).
@@ -116,7 +121,7 @@ export const MessengerView = () => {
       handleStartChat(targetUser);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isInitialLoading]);
+  }, [isInitialLoading, searchParams]);
 
   // Deep link for bots: ?start=<payload> opens the chat and sends /start once.
   useEffect(() => {

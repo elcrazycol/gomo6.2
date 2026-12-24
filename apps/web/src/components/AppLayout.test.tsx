@@ -1,6 +1,12 @@
 import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { AppLayout } from "./AppLayout";
+import { useMessengerStore } from "@/stores/messengerStore";
+
+const messengerStoreActions = {
+  createConversation: useMessengerStore.getState().createConversation,
+  ensureNotesConversation: useMessengerStore.getState().ensureNotesConversation,
+};
 
 // ─── Mocks ───────────────────────────────────────────────────────────────────
 
@@ -162,6 +168,13 @@ beforeEach(() => {
   mockAuth.isAuthenticated = false;
   mockUnclaimedCount.value = 0;
   mockLocation.pathname = "/";
+  useMessengerStore.setState({
+    conversations: [],
+    selectedConversationId: null,
+    isInitialLoading: false,
+    createConversation: messengerStoreActions.createConversation,
+    ensureNotesConversation: messengerStoreActions.ensureNotesConversation,
+  });
   mockSearchGlobal.mockResolvedValue({ users: [], boards: [], threads: [], posts: [], wall_posts: [] });
   mockProfileCache.loadProfile.mockResolvedValue({
     username: "testuser",
@@ -498,6 +511,71 @@ describe("AppLayout", () => {
 
       fireEvent.click(screen.getByTestId("desktop-search-toggle"));
       expect(input).toHaveValue("");
+    });
+
+    it("on /messages, header search opens the Notes chat for «заметки» instead of global search", async () => {
+      mockLocation.pathname = "/messages";
+      useMessengerStore.setState({
+        conversations: [
+          { id: "notes-1", is_notes: true, last_message_at: "2025-06-01T12:00:00Z" } as any,
+        ],
+      });
+      renderLayout();
+
+      fireEvent.click(screen.getByTestId("mobile-search-toggle"));
+      const input = (await screen.findAllByPlaceholderText("Поиск: чат, @юзер, заметки..."))[0];
+      fireEvent.change(input, { target: { value: "заметки" } });
+      const notesRow = await screen.findByTestId("messenger-search-notes");
+      fireEvent.click(notesRow);
+
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/messages?conversation=notes-1"));
+    });
+
+    it("on /messages, header search creates a user chat from the result instead of opening a profile", async () => {
+      mockLocation.pathname = "/messages";
+      mockSearchGlobal.mockResolvedValue({
+        users: [{ id: "u1", username: "alice", display_name: "Alice" }],
+        boards: [],
+        threads: [],
+        posts: [],
+        wall_posts: [],
+      });
+      const createConversation = vi.fn().mockResolvedValue("conv-new");
+      useMessengerStore.setState({ createConversation });
+      renderLayout();
+
+      fireEvent.click(screen.getByTestId("mobile-search-toggle"));
+      const input = (await screen.findAllByPlaceholderText("Поиск: чат, @юзер, заметки..."))[0];
+      fireEvent.change(input, { target: { value: "ali" } });
+      const userRow = await screen.findByTestId("messenger-search-user-u1");
+      fireEvent.click(userRow);
+
+      await waitFor(() => expect(createConversation).toHaveBeenCalledWith("u1"));
+      expect(mockNavigate).toHaveBeenCalledWith("/messages?conversation=conv-new");
+      expect(mockNavigate).not.toHaveBeenCalledWith(expect.stringContaining("/profile/"));
+    });
+
+    it("on /messages, submitting a username searches and opens its chat directly", async () => {
+      mockLocation.pathname = "/messages";
+      mockSearchGlobal.mockResolvedValue({
+        users: [{ id: "u2", username: "bob", display_name: "Bob" }],
+        boards: [],
+        threads: [],
+        posts: [],
+        wall_posts: [],
+      });
+      const createConversation = vi.fn().mockResolvedValue("conv-bob");
+      useMessengerStore.setState({ createConversation });
+      renderLayout();
+
+      fireEvent.click(screen.getByTestId("mobile-search-toggle"));
+      const input = (await screen.findAllByPlaceholderText("Поиск: чат, @юзер, заметки..."))[0];
+      fireEvent.change(input, { target: { value: "@bob" } });
+      fireEvent.submit(input.closest("form")!);
+
+      await waitFor(() => expect(createConversation).toHaveBeenCalledWith("u2"));
+      expect(mockNavigate).toHaveBeenCalledWith("/messages?conversation=conv-bob");
+      expect(mockNavigate).not.toHaveBeenCalledWith(expect.stringContaining("/profile/"));
     });
   });
 
