@@ -464,21 +464,6 @@ func (h *MessengerHandler) BotSendInlineMessage(ctx context.Context, botUserID, 
 	return msg, nil
 }
 
-// BotEditMessage edits a message previously sent by the bot.
-func (h *MessengerHandler) BotEditMessage(ctx context.Context, botUserID, botUsername, conversationID, messageID, content string) error {
-	if !isUUID(conversationID) || !isUUID(messageID) {
-		return &BotAPIError{Status: http.StatusBadRequest, Description: "invalid chat_id or message_id"}
-	}
-	if err := h.checkBotPrivateChat(ctx, botUserID, conversationID); err != nil {
-		return err
-	}
-	_, _, err := h.invokeBotHandler(ctx, h.EditMessage, http.MethodPut,
-		"/api/v1/messenger/conversations/"+conversationID+"/messages/"+messageID,
-		gin.Params{{Key: "id", Value: conversationID}, {Key: "msgId", Value: messageID}},
-		EditMessageRequest{Content: content}, botUserID, botUsername)
-	return err
-}
-
 // BotDeleteMessage deletes a message previously sent by the bot.
 func (h *MessengerHandler) BotDeleteMessage(ctx context.Context, botUserID, botUsername, conversationID, messageID string) error {
 	if !isUUID(conversationID) || !isUUID(messageID) {

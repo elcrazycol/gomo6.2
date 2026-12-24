@@ -17,16 +17,19 @@ import (
 )
 
 type fakeBridge struct {
-	sentContent string
-	mediaKind   string
-	mediaName   string
-	mediaBytes  int
-	sentChat    string
-	sentReplyTo *string
-	sentClient  string
-	sendErr     error
-	message     *messenger.MessageResponse
-	chat        *messenger.BotChatInfo
+	sentContent     string
+	mediaKind       string
+	mediaName       string
+	mediaBytes      int
+	sentChat        string
+	sentReplyTo     *string
+	sentClient      string
+	sendErr         error
+	message         *messenger.MessageResponse
+	chat            *messenger.BotChatInfo
+	editedContent   string
+	editedMarkup    json.RawMessage
+	editedMarkupSet bool
 }
 
 func (f *fakeBridge) BotSendMessage(_ context.Context, _, _, conversationID, content string, replyTo *string, clientID string, _ json.RawMessage) (*messenger.MessageResponse, error) {
@@ -51,8 +54,16 @@ func (f *fakeBridge) BotSendMedia(_ context.Context, _, _, conversationID string
 	}
 	return &messenger.MessageResponse{ID: "m-media", ConversationID: conversationID, Content: caption, Attachments: []messenger.Attachment{{ID: "a1", Type: "image", Name: mediaInput.Filename, Size: int64(len(mediaInput.Data)), Mime: mediaInput.Mime}}, SentAt: "2026-01-01T00:00:00Z"}, nil
 }
-func (f *fakeBridge) BotEditMessage(context.Context, string, string, string, string, string) error {
-	return nil
+func (f *fakeBridge) BotEditMessage(_ context.Context, _, _, conversationID, messageID, content string, replyMarkup json.RawMessage, markupSet bool) (*messenger.MessageResponse, error) {
+	f.editedContent = content
+	f.editedMarkup = replyMarkup
+	f.editedMarkupSet = markupSet
+	return &messenger.MessageResponse{ID: messageID, ConversationID: conversationID, Content: content, SentAt: "2026-01-01T00:00:00Z"}, nil
+}
+func (f *fakeBridge) BotEditMessageReplyMarkup(_ context.Context, _, _, conversationID, messageID string, replyMarkup json.RawMessage) (*messenger.MessageResponse, error) {
+	f.editedMarkup = replyMarkup
+	f.editedMarkupSet = true
+	return &messenger.MessageResponse{ID: messageID, ConversationID: conversationID, Content: "edited", SentAt: "2026-01-01T00:00:00Z"}, nil
 }
 func (f *fakeBridge) BotDeleteMessage(context.Context, string, string, string, string) error {
 	return nil
@@ -299,5 +310,54 @@ func TestSendPhotoMultipart(t *testing.T) {
 	atts, ok := res["attachments"].([]any)
 	if !ok || len(atts) != 1 {
 		t.Fatalf("expected attachment in result: %#v", res)
+	}
+}
+
+func TestEditMessageTextWithReplyMarkup(t *testing.T) {
+	bridge := &fakeBridge{}
+	h := NewHandler(nil, bridge)
+	c, w := newTestContext("editMessageText", map[string]any{
+		"chat_id":      "conv-1",
+		"message_id":   "m-1",
+		"text":         "<b>new</b>",
+		"parse_mode":   "HTML",
+		"reply_markup": map[string]any{"inline_keyboard": [][]map[string]any{{{"text": "Go", "callback_data": "go"}}}},
+	})
+	h.Handle(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if bridge.editedContent != "[b]new[/b]" || !bridge.editedMarkupSet || len(bridge.editedMarkup) == 0 {
+		t.Fatalf("unexpected edit: %#v", bridge)
+	}
+}
+
+func TestEditMessageReplyMarkupRemovesKeyboard(t *testing.T) {
+	bridge := &fakeBridge{}
+	h := NewHandler(nil, bridge)
+	c, w := newTestContext("editMessageReplyMarkup", map[string]any{
+		"chat_id":    "conv-1",
+		"message_id": "m-1",
+	})
+	h.Handle(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if !bridge.editedMarkupSet || len(bridge.editedMarkup) != 0 {
+		t.Fatalf("expected cleared markup: %#v", bridge)
+	}
+}
+
+func TestEditMessageReplyMarkupRejectsNonInline(t *testing.T) {
+	bridge := &fakeBridge{}
+	h := NewHandler(nil, bridge)
+	c, w := newTestContext("editMessageReplyMarkup", map[string]any{
+		"chat_id":      "conv-1",
+		"message_id":   "m-1",
+		"reply_markup": map[string]any{"reply_keyboard": [][]map[string]any{{{"text": "A"}}}},
+	})
+	h.Handle(c)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
 }

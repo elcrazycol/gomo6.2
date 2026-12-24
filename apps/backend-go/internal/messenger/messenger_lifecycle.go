@@ -201,6 +201,19 @@ func (h *MessengerHandler) deleteStorageObjects(keys []string) {
 		return
 	}
 	for _, key := range keys {
+		// Forwarded/copied messages share the same storage object; never delete
+		// bytes another attachment row still points at.
+		if h.db != nil {
+			var referenced bool
+			if err := h.db.QueryRow(`
+				SELECT EXISTS(
+					SELECT 1 FROM message_attachments
+					WHERE url = $1 OR COALESCE(meta->>'preview_key', '') = $1
+				)
+			`, key).Scan(&referenced); err == nil && referenced {
+				continue
+			}
+		}
 		if err := h.storage.DeleteFile("uploads", key); err != nil {
 			log.Printf("[Messenger] delete attachment object %q: %v", key, err)
 		}

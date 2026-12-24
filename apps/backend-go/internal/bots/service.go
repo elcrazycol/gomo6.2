@@ -442,8 +442,12 @@ func ValidateReplyMarkup(raw json.RawMessage) (json.RawMessage, error) {
 		if err := json.Unmarshal(raw, &kb); err != nil {
 			return nil, errors.New("invalid inline_keyboard")
 		}
-		if len(kb.InlineKeyboard) == 0 || len(kb.InlineKeyboard) > 10 {
-			return nil, errors.New("inline_keyboard must have 1..10 rows")
+		if kb.InlineKeyboard == nil {
+			return nil, errors.New("inline_keyboard is required")
+		}
+		// An empty inline_keyboard is valid: it removes the keyboard.
+		if len(kb.InlineKeyboard) > 10 {
+			return nil, errors.New("inline_keyboard must have at most 10 rows")
 		}
 		total := 0
 		for _, row := range kb.InlineKeyboard {
@@ -508,6 +512,23 @@ func ValidateReplyMarkup(raw json.RawMessage) (json.RawMessage, error) {
 		return out, nil
 	}
 	return nil, errors.New("reply_markup must contain inline_keyboard or reply_keyboard")
+}
+
+// ValidateInlineReplyMarkup validates a reply_markup used by message edits:
+// only inline keyboards are allowed (including an empty one to remove the
+// keyboard). Returns nil for absent/null input.
+func ValidateInlineReplyMarkup(raw json.RawMessage) (json.RawMessage, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	var probe map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		return nil, errors.New("invalid reply_markup")
+	}
+	if _, ok := probe["inline_keyboard"]; !ok {
+		return nil, errors.New("reply_markup must contain inline_keyboard")
+	}
+	return ValidateReplyMarkup(raw)
 }
 
 // CallbackEvent describes a user tap on an inline-keyboard button.

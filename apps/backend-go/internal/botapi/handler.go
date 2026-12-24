@@ -24,7 +24,8 @@ import (
 type MessengerBridge interface {
 	BotSendMessage(ctx context.Context, botUserID, botUsername, conversationID, content string, replyTo *string, clientID string, replyMarkup json.RawMessage) (*messenger.MessageResponse, error)
 	BotSendMedia(ctx context.Context, botUserID, botUsername, conversationID string, media messenger.BotMediaInput, caption string, replyTo *string, clientID string, replyMarkup json.RawMessage) (*messenger.MessageResponse, error)
-	BotEditMessage(ctx context.Context, botUserID, botUsername, conversationID, messageID, content string) error
+	BotEditMessage(ctx context.Context, botUserID, botUsername, conversationID, messageID, content string, replyMarkup json.RawMessage, markupSet bool) (*messenger.MessageResponse, error)
+	BotEditMessageReplyMarkup(ctx context.Context, botUserID, botUsername, conversationID, messageID string, replyMarkup json.RawMessage) (*messenger.MessageResponse, error)
 	BotDeleteMessage(ctx context.Context, botUserID, botUsername, conversationID, messageID string) error
 	BotSendChatAction(ctx context.Context, botUserID, botUsername, conversationID, action string) error
 	BotGetChat(ctx context.Context, botUserID, conversationID string) (*messenger.BotChatInfo, error)
@@ -313,6 +314,18 @@ func handleMediaMethod(c *gin.Context, h *Handler, bc botCtx, params map[string]
 	writeOK(c, messageResult(msg, bc))
 }
 
+func inlineMarkupParam(params map[string]any, key string) (json.RawMessage, bool, error) {
+	raw := rawJSONParam(params, key)
+	if len(raw) == 0 {
+		return nil, false, nil
+	}
+	markup, err := bots.ValidateInlineReplyMarkup(raw)
+	if err != nil {
+		return nil, false, err
+	}
+	return markup, true, nil
+}
+
 // Handle dispatches one Bot API method.
 func (h *Handler) Handle(c *gin.Context) {
 	method := c.Param("method")
@@ -465,13 +478,34 @@ func (h *Handler) Handle(c *gin.Context) {
 			writeError(c, http.StatusBadRequest, err.Error())
 			return
 		}
-		if err := h.messenger.BotEditMessage(ctx, bc.UserID, bc.Username, chatID, messageID, text); err != nil {
+		markup, markupSet, err := inlineMarkupParam(params, "reply_markup")
+		if err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		msg, err := h.messenger.BotEditMessage(ctx, bc.UserID, bc.Username, chatID, messageID, text, markup, markupSet)
+		if err != nil {
 			writeBridgeError(c, err)
 			return
 		}
-		msg, err := h.messenger.BotGetMessage(ctx, bc.UserID, bc.Username, chatID, messageID)
+		writeOK(c, messageResult(msg, bc))
+
+	case "editMessageReplyMarkup":
+		chatID := strParam(params, "chat_id")
+		messageID := strParam(params, "message_id")
+		if chatID == "" || messageID == "" {
+			writeError(c, http.StatusBadRequest, "chat_id and message_id are required")
+			return
+		}
+		// Absent reply_markup removes the inline keyboard.
+		markup, _, err := inlineMarkupParam(params, "reply_markup")
 		if err != nil {
-			writeOK(c, true)
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		msg, err := h.messenger.BotEditMessageReplyMarkup(ctx, bc.UserID, bc.Username, chatID, messageID, markup)
+		if err != nil {
+			writeBridgeError(c, err)
 			return
 		}
 		writeOK(c, messageResult(msg, bc))

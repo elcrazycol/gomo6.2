@@ -239,6 +239,17 @@ func nullString(s string) interface{} {
 }
 
 func (h *MessengerHandler) broadcastMessageEdited(msgID, newContent, conversationID string, isNotes, isE2E bool, encV int, encAlg string) {
+	h.broadcastMessageEditedWith(msgID, newContent, conversationID, isNotes, isE2E, encV, encAlg, nil, nil, false, false)
+}
+
+func (h *MessengerHandler) broadcastMessageEditedWith(
+	msgID, newContent, conversationID string,
+	isNotes, isE2E bool,
+	encV int, encAlg string,
+	msgPayload json.RawMessage,
+	attachments []Attachment,
+	includePayload, includeAttachments bool,
+) {
 	var payload map[string]interface{}
 	if isNotes || isE2E {
 		// Forward the client ciphertext verbatim — the hub passes payloads
@@ -271,6 +282,19 @@ func (h *MessengerHandler) broadcastMessageEdited(msgID, newContent, conversatio
 			"edited_at":         time.Now().UTC().Format(time.RFC3339),
 			"event":             "message_edited",
 		}
+	}
+	if includePayload {
+		if len(msgPayload) > 0 && string(msgPayload) != "null" {
+			payload["payload"] = msgPayload
+		} else {
+			payload["payload"] = map[string]interface{}{}
+		}
+	}
+	if includeAttachments {
+		if attachments == nil {
+			attachments = []Attachment{}
+		}
+		payload["attachments"] = attachments
 	}
 	if memberIDs := h.listConversationMemberIDs(conversationID); len(memberIDs) > 0 {
 		payload["recipient_ids"] = memberIDs
