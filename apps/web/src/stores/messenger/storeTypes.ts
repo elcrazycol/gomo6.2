@@ -98,6 +98,10 @@ export type MessengerStore = {
   markDelivered: (messageId: string) => Promise<void>;
   createConversation: (userId: string) => Promise<string | null>;
   ensureNotesConversation: () => Promise<string | null>;
+  /** Deletes the conversation for every member (gone from both sides). */
+  deleteConversation: (conversationId: string) => Promise<boolean>;
+  /** Removes all messages of a conversation but keeps the chat row (empty). */
+  clearConversationHistory: (conversationId: string) => Promise<boolean>;
   togglePin: (messageId: string) => Promise<void>;
   /** Loads the authoritative pinned list of a conversation (newest pin first). */
   loadPinnedMessages: (conversationId: string) => Promise<void>;

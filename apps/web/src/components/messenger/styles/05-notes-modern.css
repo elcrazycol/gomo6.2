@@ -1779,3 +1779,113 @@
   color: oklch(var(--muted-foreground));
   cursor: default;
 }
+
+/* ── Chat-list long-press actions (clear history / delete chat) ─────────── */
+
+.conversation-native-row > .conversation-card {
+  min-height: 60px;
+  box-sizing: border-box;
+}
+
+.conversation-actions-dialog {
+  width: min(360px, calc(100vw - 24px));
+  max-width: 360px;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.conversation-actions-title {
+  margin: 0;
+  padding: 14px 44px 8px 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 600;
+  color: oklch(var(--muted-foreground));
+}
+
+.conversation-actions-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 8px 4px;
+}
+
+.conversation-action {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: oklch(var(--foreground));
+  font: inherit;
+  font-size: 14.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.conversation-action:hover,
+.conversation-action:focus-visible {
+  background: oklch(var(--muted) / 0.65);
+  outline: none;
+}
+
+.conversation-action:active {
+  background: oklch(var(--muted));
+}
+
+.conversation-action:disabled,
+.conversation-actions-cancel:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.conversation-action.is-danger {
+  color: oklch(var(--destructive));
+}
+
+.conversation-action-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.conversation-actions-cancel {
+  width: calc(100% - 16px);
+  margin: 4px 8px 8px;
+  padding: 11px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: oklch(var(--muted) / 0.55);
+  color: oklch(var(--foreground));
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.conversation-actions-cancel:hover {
+  background: oklch(var(--muted));
+}
+
+@media (max-width: 640px) {
+  .conversation-actions-dialog {
+    top: auto !important;
+    bottom: max(10px, env(safe-area-inset-bottom)) !important;
+    translate: -50% 0 !important;
+    width: calc(100vw - 20px) !important;
+    max-width: none !important;
+    border-radius: 22px !important;
+  }
+}

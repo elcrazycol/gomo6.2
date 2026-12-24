@@ -322,6 +322,28 @@ describe("messengerApi", () => {
     });
   });
 
+  describe("conversation lifecycle", () => {
+    it("deleteConversation sends DELETE to the conversation (not leave)", async () => {
+      mockFetch({ deleted: true });
+      const result = await messengerApi.deleteConversation("conv-1");
+      expect(result).toEqual({ deleted: true });
+      expect(global.fetch).toHaveBeenCalledWith(
+        "/api/v1/messenger/conversations/conv-1",
+        expect.objectContaining({ method: "DELETE" }),
+      );
+    });
+
+    it("clearConversationHistory sends DELETE to the conversation messages collection", async () => {
+      mockFetch({ cleared: true });
+      const result = await messengerApi.clearConversationHistory("conv-1");
+      expect(result).toEqual({ cleared: true });
+      expect(global.fetch).toHaveBeenCalledWith(
+        "/api/v1/messenger/conversations/conv-1/messages",
+        expect.objectContaining({ method: "DELETE" }),
+      );
+    });
+  });
+
   describe("getUnreadCount", () => {
     it("returns unread count", async () => {
       mockFetch({ unread_count: 7 });

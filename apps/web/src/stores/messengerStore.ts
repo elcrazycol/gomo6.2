@@ -43,6 +43,7 @@ export {
   useDeletedMessagesVersion,
 } from "./messenger/deletedJournal";
 import { clearEventCursors, getLatestEventId, rememberLatestEventId } from "./messenger/eventCursor";
+import { clearMessageScrollAnchor } from "@/components/messenger/core/messageScrollAnchors";
 import { serializeSend } from "./messenger/sendQueue";
 import type { MessengerStore } from "./messenger/storeTypes";
 export type { MessengerStore, ReactionEvent } from "./messenger/storeTypes";
@@ -429,6 +430,8 @@ function dropGoneConversation(conversationId: string): void {
   localReadThrough.delete(conversationId);
   persistReadThrough();
   pendingOlderPages.delete(conversationId);
+  clearMessageScrollAnchor(conversationId);
+  writePinnedNoteIds(conversationId, []);
   evictRecentConversation(ownerId, conversationId);
   if (ownerId) {
     void deleteCachedMessages(ownerId, conversationId);
@@ -1849,6 +1852,79 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
     } catch (e) {
       set({ error: "Не удалось открыть Заметки" });
       return null;
+    }
+  },
+
+  // ── Delete chat / clear history (chat-list long-press menu) ───────────
+  deleteConversation: async (conversationId) => {
+    try {
+      await messengerApi.deleteConversation(conversationId);
+      dropGoneConversation(conversationId);
+      return true;
+    } catch {
+      set({ error: "Не удалось удалить чат" });
+      return false;
+    }
+  },
+
+  clearConversationHistory: async (conversationId) => {
+    try {
+      await messengerApi.clearConversationHistory(conversationId);
+      const ownerId = get().me?.id ?? null;
+      pendingDelivered.delete(conversationId);
+      pendingReadLine.delete(conversationId);
+      lastSentReadLine.delete(conversationId);
+      lastFlushed.delivered.delete(conversationId);
+      lastReceiptsLoad.delete(conversationId);
+      localReadThrough.delete(conversationId);
+      persistReadThrough();
+      pendingOlderPages.delete(conversationId);
+      clearMessageScrollAnchor(conversationId);
+      writePinnedNoteIds(conversationId, []);
+      evictRecentConversation(ownerId, conversationId);
+      if (ownerId) {
+        void deleteCachedMessages(ownerId, conversationId);
+        void listOutbox(ownerId).then((entries) => {
+          for (const entry of entries) {
+            if (entry.conversationId === conversationId) void deleteOutbox(entry.key);
+          }
+        });
+      }
+      set((s) => {
+        const receipts = new Map(s.receipts);
+        receipts.delete(conversationId);
+        const isOpen = s.selectedConversationId === conversationId;
+        return {
+          conversations: s.conversations.map((c) =>
+            c.id === conversationId
+              ? {
+                  ...c,
+                  last_message_at: null,
+                  last_message_preview: null,
+                  last_message_sender_id: null,
+                  pinned_message_id: null,
+                  unread_count: 0,
+                  last_read_at: null,
+                }
+              : c,
+          ),
+          receipts,
+          ...(isOpen
+            ? {
+                messages: [],
+                pinnedNotes: [],
+                pinnedMessages: [],
+                hasMoreMessages: false,
+                isLoadingMore: false,
+                isMessagesLoading: false,
+              }
+            : {}),
+        };
+      });
+      return true;
+    } catch {
+      set({ error: "Не удалось очистить историю" });
+      return false;
     }
   },
 
