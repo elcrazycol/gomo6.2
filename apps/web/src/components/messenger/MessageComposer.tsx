@@ -211,7 +211,12 @@ export const MessageComposer = memo(function MessageComposer({
   // appends a paragraph whose trailing newline is trimmed by the serializer,
   // so `setDraft` is a no-op, no re-render happens, and the flag stays true;
   // the send-clear then skipped the editor reset and left the text in the box.
-  const lastEditorDraftRef = useRef<string | null>(null);
+  // Seeded with the initial draft (not null): an external change that lands
+  // before the editor ever emitted a keystroke (e.g. tapping "inline by @bot"
+  // or a switch_inline_query button in an empty composer) must still re-seed
+  // the editor, otherwise the parent draft holds "@bot " while the input stays
+  // visibly empty.
+  const lastEditorDraftRef = useRef<string | null>(draft);
   const prevDraftRef = useRef(draft);
   const prevEditingIdRef = useRef(editingMessageId);
 
@@ -275,7 +280,7 @@ export const MessageComposer = memo(function MessageComposer({
     // longer matches what the editor last emitted, so re-seed the editor.
     // The editor's own keystrokes update lastEditorDraftRef before setDraft,
     // so they never trigger a reset and the caret is never yanked mid-edit.
-    if (lastEditorDraftRef.current !== null && draft !== lastEditorDraftRef.current) {
+    if (draft !== lastEditorDraftRef.current) {
       lastEditorDraftRef.current = draft;
       setEditorResetKey((key) => key + 1);
     }
