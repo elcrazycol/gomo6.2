@@ -10,6 +10,7 @@ vi.mock("react-i18next", () => ({
         "profile.subscribers": "Подписчики",
         "profile.subscriptions": "Подписки",
         "profile.friends": "Друзья",
+        "profile.aura": "Аура",
       })[key] ?? key,
   }),
 }));
@@ -39,7 +40,7 @@ const profile: Profile = {
   comment_count: 0,
   likes_received_count: 0,
   views_received_count: 0,
-  garma: 0,
+  aura: 0,
   drops: 0,
   created_at: "2026-01-01T00:00:00Z",
 };
@@ -68,6 +69,32 @@ describe("ProfileSocialLinks", () => {
       "href",
       "/profile/7/friends",
     );
+  });
+
+  it("shows the aura value under the social links when allowed", () => {
+    state.socialCounts = {
+      "u-1": { subscribers: 2, subscriptions: 3, friends: 1 },
+    };
+    render(
+      <MemoryRouter>
+        <ProfileSocialLinks profile={{ ...profile, aura: 12.34 }} showAura />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByTestId("profile-aura")).toHaveTextContent(/Аура\s*12,3/);
+  });
+
+  it("does not show the aura value when hidden", () => {
+    state.socialCounts = {
+      "u-1": { subscribers: 2, subscriptions: 3, friends: 1 },
+    };
+    render(
+      <MemoryRouter>
+        <ProfileSocialLinks profile={{ ...profile, aura: 12.34 }} />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByTestId("profile-aura")).not.toBeInTheDocument();
   });
 
   it("hides lists that privacy returned as null", () => {

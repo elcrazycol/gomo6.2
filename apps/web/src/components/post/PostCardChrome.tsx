@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { Link } from "react-router-dom";
-import { Eye } from "lucide-react";
+import { Eye, Pin } from "lucide-react";
 
 import { Card, CardContent } from "@/components/ui/card";
 import { UserAvatar } from "@/components/UserAvatar";
@@ -228,6 +228,8 @@ interface PostCardHeaderProps {
   hideTimestampOnCompactMobile?: boolean;
   /** Chips rendered on the meta line under the author (source, pinned, …). */
   chips?: ReactNode;
+  /** Pinned marker rendered as a small pin left of the timestamp. */
+  pinned?: boolean;
   /** Shown as tiny `Nv` next to the timestamp (opened post pages only). */
   viewsCount?: number | null;
   /** Trailing slot at the far right of the identity line (management menu, …). */
@@ -253,6 +255,7 @@ export const PostCardHeader = ({
   timeStyle = "compact",
   hideTimestampOnCompactMobile = false,
   chips,
+  pinned = false,
   viewsCount,
   trailing,
 }: PostCardHeaderProps) => {
@@ -327,6 +330,15 @@ export const PostCardHeader = ({
           </div>
           {chips}
           <span className="inline-flex shrink-0 items-baseline gap-1">
+            {pinned && (
+              <span
+                title="Закреплено"
+                aria-label="Закреплено"
+                className="inline-flex shrink-0 self-center text-muted-foreground/80"
+              >
+                <Pin className="h-3 w-3" aria-hidden="true" />
+              </span>
+            )}
             {timeNode}
             {viewsCount != null && (
               <span

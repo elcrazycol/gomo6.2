@@ -34,7 +34,7 @@ const profile = {
   comment_count: 0,
   likes_received_count: 0,
   views_received_count: 0,
-  garma: 0,
+  aura: 0,
   drops: 0,
   created_at: "2025-01-01T00:00:00Z",
 } as Profile;

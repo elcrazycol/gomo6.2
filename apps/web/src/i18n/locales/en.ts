@@ -163,7 +163,7 @@ const en: LocaleResources = {
     privShowStatsDesc: "The stats block in your profile",
     privShowDetailedStatsDesc: "Access to the /stats page and charts",
     privStatsMetricsTitle: "Which metrics to show",
-    statGarma: "Garma",
+    statAura: "Aura",
     statPosts: "Posts",
     statThreads: "Board posts",
     statPostLikes: "Post likes",
@@ -927,7 +927,7 @@ const en: LocaleResources = {
     postsComments: "Posts/Comments",
     likes: "Upvotes",
     views: "Views",
-    karma: "Karma",
+    aura: "Aura",
     studio: "Studio",
     editBio: "Edit bio",
     bioEmpty: "Add a description or media",
@@ -962,6 +962,10 @@ const en: LocaleResources = {
     perkLootboxDiscount: "−{{value}}% off lootboxes permanently",
     allAchievements: "All achievements",
     noThreads: "No posts yet",
+    noComments: "No comments yet",
+    toThread: "Open thread",
+    toWallPost: "Open wall post",
+    commentsLoadError: "Could not load comments",
     pinnedThreads: "Pinned threads",
     pinnedThreadsEmpty: "Pin up to 3 threads to show them here",
     pinnedThreadMenu: "Pinned thread menu",
@@ -1654,6 +1658,7 @@ const en: LocaleResources = {
     loadFailed: "Could not load the pass",
     retry: "Retry",
   },
+
 };
 
 export default en;

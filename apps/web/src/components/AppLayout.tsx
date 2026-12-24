@@ -25,7 +25,7 @@ import { CookieBanner } from "@/components/CookieBanner";
 import { GuestSignupBanner } from "@/components/GuestSignupBanner";
 import { Gomo6Mark } from "@/components/Gomo6Mark";
 import { HeaderStoriesCompact } from "@/components/stories/HeaderStoriesCompact";
-import { Settings, SkipBack, SkipForward, Play, Pause, Volume2, X, Search, ScrollText, Ticket } from "lucide-react";
+import { Gavel, Settings, SkipBack, SkipForward, Play, Pause, Volume2, X, Search, ScrollText, Ticket } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { searchGlobal, type GlobalSearchResult } from "@/utils/globalSearch";
 import { TelegramSearchPanel } from "@/components/search/TelegramSearchPanel";
@@ -1092,9 +1092,19 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
       setIsModerator(false);
       return;
     }
+    let alive = true;
     loadProfile(user.id).then((data) => {
-      setIsModerator(data.isAdmin);
+      if (!alive) return;
+      // Moderation entry is for every staff role (helper/moderator/admin),
+      // not only admins — matches ModerationNavCard and /moderation gates.
+      const roles = data.roles ?? [];
+      setIsModerator(
+        data.isAdmin || roles.some((r) => r === "helper" || r === "moderator" || r === "admin"),
+      );
     });
+    return () => {
+      alive = false;
+    };
   }, [user?.id, loadProfile]);
 
   // Initialize centralized event manager for notifications + messenger
@@ -1551,6 +1561,18 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
                 <Settings className="h-4 w-4" />
               </HeaderIconLink>
             </div>
+            {user && isModerator && (
+              <div className="hidden lg:block">
+                <HeaderIconLink
+                  to="/moderation"
+                  label={t('nav.moderation')}
+                  title={t('nav.moderation')}
+                  active={location.pathname.startsWith("/moderation")}
+                >
+                  <Gavel className="h-4 w-4" />
+                </HeaderIconLink>
+              </div>
+            )}
             {user && <NotificationBell userId={user.id} />}
             {/* Quests moved into the side menu on phones; desktop has no side
                 menu, so keep a header entry there. */}

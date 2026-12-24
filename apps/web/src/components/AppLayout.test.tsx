@@ -30,6 +30,7 @@ const { mockAuth, mockProfileCache, mockSearchGlobal, mockEventManager, mockAnim
     mockEventManager: {
       init: vi.fn(),
       cleanup: vi.fn(),
+      on: vi.fn(() => vi.fn()),
       subscribeConversation: vi.fn(),
       unsubscribeConversation: vi.fn(),
     },

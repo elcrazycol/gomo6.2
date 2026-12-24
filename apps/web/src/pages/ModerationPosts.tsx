@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
-import { useDateLocale } from "@/i18n/dateLocale";
 import {
   CheckCheck, ChevronDown, ChevronRight, ExternalLink, Flag, Loader2, Trash2,
 } from "lucide-react";
@@ -16,6 +15,8 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { REPORT_CATEGORIES } from "@/components/moderation/ReportDialog";
+import { ModerationShell } from "@/components/moderation/ModerationShell";
+import { TARGET_LABELS, deleteTargetRequest } from "@/components/moderation/meta";
 import { safeDate } from "@/utils/safeDate";
 import { cn } from "@/lib/utils";
 
@@ -61,27 +62,11 @@ interface QueuePage {
   offset: number;
 }
 
-const TARGET_LABELS: Record<string, string> = {
-  wall_post: "Запись на стене",
-  wall_comment: "Комментарий на стене",
-  thread: "Запись в сабе",
-  post: "Комментарий",
-  user: "Пользователь",
-  gomosub: "Саб",
-};
-
 const STATUS_LABELS: Record<string, string> = {
   open: "Открытые жалобы",
   resolved: "Оставленные",
   rejected: "Отклонённые",
   all: "Все",
-};
-
-// Target types with a moderator delete path.
-const DELETE_ENDPOINT: Record<string, (id: string) => { url: string; method: string }> = {
-  wall_post: (id) => ({ url: `/api/v1/moderation/posts/${id}`, method: "DELETE" }),
-  thread: (id) => ({ url: `/api/v1/threads?id=eq.${encodeURIComponent(id)}`, method: "DELETE" }),
-  post: (id) => ({ url: `/api/v1/posts?id=eq.${encodeURIComponent(id)}`, method: "DELETE" }),
 };
 
 const categoryLabel = (value: string): string =>
@@ -112,8 +97,7 @@ const categoryCounts = (reports: QueueReport[]): { label: string; count: number 
  * Fresh reports arrive over the "moderation" WebSocket room.
  */
 const ModerationPosts = () => {
-  const { isModerator, canReadModeration } = useModeratorGate();
-  const dateLocale = useDateLocale();
+  const { isModerator, isAdmin, canReadModeration } = useModeratorGate();
 
   const [page, setPage] = useState<QueuePage>({ items: [], total: 0, limit: 50, offset: 0 });
   const [loading, setLoading] = useState(true);
@@ -158,14 +142,6 @@ const ModerationPosts = () => {
     };
   }, [canReadModeration, loadQueue]);
 
-  const totals = useMemo(
-    () => ({
-      open: page.items.reduce((sum, g) => sum + g.open_count, 0),
-      targets: page.total,
-    }),
-    [page],
-  );
-
   const toggleExpanded = (key: string) => {
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -196,12 +172,12 @@ const ModerationPosts = () => {
   const handleDelete = async () => {
     if (!deleteTarget) return;
     const { type, id } = deleteTarget.target;
-    const endpoint = DELETE_ENDPOINT[type];
+    const endpoint = deleteTargetRequest(type, id);
     if (!endpoint) return;
     const key = `${type}:${id}`;
     setBusy(key);
     try {
-      const { url, method } = endpoint(id);
+      const { url, method } = endpoint;
       await apiClient.rawRequest(url, { method });
       toast.success("Контент удалён");
       setDeleteTarget(null);
@@ -216,25 +192,7 @@ const ModerationPosts = () => {
   if (!canReadModeration) return null;
 
   return (
-    <div className="bg-background min-h-screen">
-      <main className="mx-auto max-w-3xl p-4 pb-16">
-        <header className="mb-5">
-          <Link to="/moderation" className="text-sm text-muted-foreground transition-colors hover:text-primary">
-            ← Модерация
-          </Link>
-          <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold">
-            <Flag className="h-5 w-5 text-primary" />
-            Жалобы
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {loading
-              ? "Загружаем…"
-              : totals.open === 0
-                ? "Открытых жалоб нет"
-                : `${totals.open} ${plural(totals.open, "открытая жалоба", "открытые жалобы", "открытых жалоб")} на ${totals.targets} ${plural(totals.targets, "объект", "объекта", "объектов")}`}
-          </p>
-        </header>
-
+    <ModerationShell active="reports" isModerator={isModerator} isAdmin={isAdmin}>
         <div className="mb-4 flex flex-wrap gap-2">
           <Select value={status} onValueChange={setStatus}>
             <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
@@ -282,7 +240,7 @@ const ModerationPosts = () => {
               const isExpanded = expanded.has(key);
               const isBusy = busy === key;
               const cats = categoryCounts(group.reports);
-              const canDelete = !!DELETE_ENDPOINT[group.target.type] && group.target.exists;
+              const canDelete = !!deleteTargetRequest(group.target.type, group.target.id) && group.target.exists;
 
               return (
                 <article key={key} className="overflow-hidden rounded-xl border border-border/70 bg-surface">
@@ -472,7 +430,6 @@ const ModerationPosts = () => {
             )}
           </div>
         )}
-      </main>
 
       <Dialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
         <DialogContent className="max-w-sm">
@@ -494,7 +451,7 @@ const ModerationPosts = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </ModerationShell>
   );
 };
 

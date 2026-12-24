@@ -83,6 +83,8 @@ export interface ProfileHeaderProps {
   storyCloseFriends?: boolean;
   /** Opens the story viewer at the first unread slide. */
   onOpenStories?: () => void;
+  /** Show the public aura counter under the social links. */
+  showAura?: boolean;
   /** The avatar circle — the page uses it as the origin of the
       avatar → gallery morph (see components/profile/AvatarMorph). */
   avatarRef?: (el: HTMLElement | null) => void;
@@ -123,6 +125,7 @@ export function ProfileHeader({
   onOpenMessages,
   blockedByMe = false,
   onToggleBlock,
+  showAura = false,
   forumMode = false,
   storyCount = 0,
   storyReadCount = 0,
@@ -506,7 +509,7 @@ export function ProfileHeader({
               </div>
               {usernameRow}
               {flairElement}
-              <ProfileSocialLinks profile={profile} className="mt-2" />
+              <ProfileSocialLinks profile={profile} showAura={showAura} className="mt-2" />
             </motion.div>
           </div>
         </div>
@@ -526,7 +529,7 @@ export function ProfileHeader({
               {usernameRow}
             </div>
             {flairElement}
-            <ProfileSocialLinks profile={profile} centered className="mt-2" />
+            <ProfileSocialLinks profile={profile} showAura={showAura} centered className="mt-2" />
             {profileActionsElement}
           </motion.div>
         </div>

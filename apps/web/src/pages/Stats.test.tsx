@@ -53,10 +53,10 @@ const detailedPayload = {
     likes_received: 5,
     likes_given: 6,
     views_received: 7,
-    garma: 42,
+    aura: 42,
     session_minutes: 300,
   },
-  garma_breakdown: [{ key: "threads", weight: 4, raw: 10, value: 40 }],
+  aura_breakdown: [{ key: "post_votes", weight: 1, raw: 10, value: 40 }],
   activity_daily: [{ date: "2026-09-29", events: 3 }],
   activity_days: 30,
   activity_series: { threads: [{ date: "2026-09-29", events: 10 }] },
@@ -102,7 +102,7 @@ describe("Stats", () => {
 
   it("hides a private profile the viewer may not see", async () => {
     searchParamsHolder.params = new URLSearchParams(`user=${FOREIGN_ID}`);
-    setupStatsEndpoint({ ...detailedPayload, can_view: false, totals: null, garma_breakdown: null, activity_series: null });
+    setupStatsEndpoint({ ...detailedPayload, can_view: false, totals: null, aura_breakdown: null, activity_series: null });
 
     render(<StatsComponent />);
 
@@ -113,7 +113,7 @@ describe("Stats", () => {
 
   it("hides stats when the owner disabled them", async () => {
     searchParamsHolder.params = new URLSearchParams(`user=${FOREIGN_ID}`);
-    setupStatsEndpoint({ ...detailedPayload, stats_hidden: true, totals: null, garma_breakdown: null, activity_series: null });
+    setupStatsEndpoint({ ...detailedPayload, stats_hidden: true, totals: null, aura_breakdown: null, activity_series: null });
 
     render(<StatsComponent />);
 
@@ -122,7 +122,7 @@ describe("Stats", () => {
     });
   });
 
-  it("renders totals and the exact garma breakdown when detailed", async () => {
+  it("renders totals and the exact aura breakdown when detailed", async () => {
     searchParamsHolder.params = new URLSearchParams(`user=${FOREIGN_ID}`);
     setupStatsEndpoint(detailedPayload);
 
@@ -131,14 +131,14 @@ describe("Stats", () => {
     await waitFor(() => {
       expect(screen.getByText("Статистика anon")).toBeInTheDocument();
     });
-    expect(screen.getByText("42")).toBeInTheDocument(); // garma total
-    expect(screen.getByText("Вклад в гарму")).toBeInTheDocument();
+    expect(screen.getByText("42")).toBeInTheDocument(); // aura total
+    expect(screen.getByText("Вклад в ауру")).toBeInTheDocument();
     expect(screen.getByText("Динамика")).toBeInTheDocument();
   });
 
   it("shows totals only when the owner hid detailed stats", async () => {
     searchParamsHolder.params = new URLSearchParams(`user=${FOREIGN_ID}`);
-    setupStatsEndpoint({ ...detailedPayload, detailed: false, garma_breakdown: null, activity_series: null });
+    setupStatsEndpoint({ ...detailedPayload, detailed: false, aura_breakdown: null, activity_series: null });
 
     render(<StatsComponent />);
 
@@ -146,7 +146,7 @@ describe("Stats", () => {
       expect(screen.getByText("Статистика anon")).toBeInTheDocument();
     });
     expect(screen.getByText("42")).toBeInTheDocument();
-    expect(screen.queryByText("Вклад в гарму")).not.toBeInTheDocument();
+    expect(screen.queryByText("Вклад в ауру")).not.toBeInTheDocument();
     expect(screen.getByText(/скрыл детальную статистику/i)).toBeInTheDocument();
   });
 

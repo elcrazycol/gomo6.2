@@ -21,7 +21,7 @@ export interface Profile {
   comment_count: number;
   likes_received_count: number;
   views_received_count: number;
-  garma: number;
+  aura: number;
   drops: number;
   created_at: string;
   avatar_url?: string | null;

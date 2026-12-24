@@ -294,22 +294,13 @@ export const WallPostCard = ({
           isAnonymous={post.author.is_anonymous}
           avatarUrl={post.author.avatar_url}
           createdAt={post.created_at}
+          pinned={post.is_pinned}
           chips={
-            post.is_pinned || post.repost_of_post_id ? (
-              <>
-                {post.is_pinned && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-primary/20 bg-primary/5 px-2.5 py-1 text-[11px] font-medium leading-none text-primary">
-                    <Pin className="h-3 w-3" />
-                    Закреплено
-                  </span>
-                )}
-                {!!(post.repost_of_post_id) && (
-                  <span className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2.5 py-1 text-[11px] leading-none text-muted-foreground">
-                    <Repeat2 className="h-3 w-3" />
-                    Репост
-                  </span>
-                )}
-              </>
+            post.repost_of_post_id ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2.5 py-1 text-[11px] leading-none text-muted-foreground">
+                <Repeat2 className="h-3 w-3" />
+                Репост
+              </span>
             ) : undefined
           }
           trailing={

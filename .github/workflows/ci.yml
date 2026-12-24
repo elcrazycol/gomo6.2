@@ -284,6 +284,8 @@ jobs:
       - name: TypeScript
         run: |
           set -euo pipefail
+          # witchhut-bot imports @gomo6/bot types from the workspace package dist.
+          npm run build --workspace=@gomo6/bot
           npx tsc --noEmit -p apps/web/tsconfig.app.json
           npx tsc --noEmit -p apps/dev-dashboard/tsconfig.json
           npx tsc --noEmit -p apps/docs/tsconfig.json

@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { BarChart3, Eye, Loader2, MousePointerClick } from "lucide-react";
+import { Eye, Loader2, MousePointerClick } from "lucide-react";
 import { toast } from "sonner";
 
 import { apiClient } from "@/integrations/api/client";
 import { useModeratorGate } from "@/hooks/useModeratorGate";
+import { ModerationShell } from "@/components/moderation/ModerationShell";
 import { Button } from "@/components/ui/button";
 
 interface FeedStatsSummary {
@@ -43,7 +43,7 @@ const num = (value: number): string => new Intl.NumberFormat("ru-RU").format(val
 
 /** Minimal admin analytics for feed impressions / clicks / CTR. */
 const ModerationFeedStats = () => {
-  const { canReadModeration } = useModeratorGate();
+  const { isModerator, isAdmin, canReadModeration } = useModeratorGate();
   const [days, setDays] = useState(7);
   const [data, setData] = useState<FeedStatsPayload | null>(null);
   const [loading, setLoading] = useState(true);
@@ -73,21 +73,7 @@ const ModerationFeedStats = () => {
   const maxImpressions = Math.max(1, ...(data?.daily ?? []).map((d) => d.impressions));
 
   return (
-    <div className="bg-background min-h-screen">
-      <main className="mx-auto max-w-4xl space-y-5 p-4 pb-16">
-        <header className="space-y-1">
-          <Link to="/moderation" className="text-xs text-muted-foreground hover:text-foreground">
-            ← Модерация
-          </Link>
-          <h1 className="flex items-center gap-2 text-2xl font-bold">
-            <BarChart3 className="h-5 w-5 text-primary" />
-            Статистика ленты
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Показы карточек и открытия постов из ленты за период.
-          </p>
-        </header>
-
+    <ModerationShell active="feed-stats" isModerator={isModerator} isAdmin={isAdmin}>
         <div className="flex gap-2">
           {[7, 30].map((d) => (
             <Button
@@ -184,8 +170,7 @@ const ModerationFeedStats = () => {
             </section>
           </>
         )}
-      </main>
-    </div>
+    </ModerationShell>
   );
 };
 

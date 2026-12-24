@@ -378,11 +378,6 @@ func TestDeleteThread_Success(t *testing.T) {
 		WithArgs("t1").
 		WillReturnRows(sqlmock.NewRows([]string{"user_id", "board_id"}).AddRow("u1", "b1"))
 
-	// Authors of the thread's posts (for counter recompute) — none here.
-	mock.ExpectQuery(`SELECT DISTINCT user_id FROM posts WHERE thread_id = \$1.*`).
-		WithArgs("t1").
-		WillReturnRows(sqlmock.NewRows([]string{"user_id"}))
-
 	// Delete thread
 	mock.ExpectExec(`DELETE FROM threads WHERE id = \$1`).
 		WithArgs("t1").
@@ -473,10 +468,6 @@ func TestDeleteThread_ModeratorAllowed(t *testing.T) {
 	mock.ExpectQuery(`SELECT EXISTS \(SELECT 1 FROM user_roles WHERE user_id = \$1 AND role IN \('moderator', 'admin'\)\)`).
 		WithArgs("u2").
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
-
-	mock.ExpectQuery(`SELECT DISTINCT user_id FROM posts WHERE thread_id = \$1.*`).
-		WithArgs("t1").
-		WillReturnRows(sqlmock.NewRows([]string{"user_id"}))
 
 	mock.ExpectExec(`DELETE FROM threads WHERE id = \$1`).
 		WithArgs("t1").

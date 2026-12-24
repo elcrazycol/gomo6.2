@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Loader2, UserPlus, Users, X } from "lucide-react";
+import { Loader2, UserPlus, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { apiClient } from "@/integrations/api/client";
 import { useModeratorGate } from "@/hooks/useModeratorGate";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ModerationShell } from "@/components/moderation/ModerationShell";
 
 interface StaffMember {
   user_id: string;
@@ -16,9 +17,23 @@ interface StaffMember {
   roles: string[];
 }
 
+const ROLE_NAMES: Record<string, string> = {
+  helper: "Наблюдатель",
+  moderator: "Модератор",
+  curator: "Куратор наград",
+  admin: "Администратор",
+};
+
+const ROLE_HINTS: Record<string, string> = {
+  helper: "только читает очередь, журнал и карточки — без действий",
+  moderator: "разбирает жалобы, удаляет нарушающий контент, выдаёт санкции",
+  curator: "управляет каталогом наград; контент не модерирует",
+  admin: "управляет сайтом и ролями; назначается вручную в БД",
+};
+
 /** Staff roles (route /moderation/staff): who may read/act, granted by admins. */
 const ModerationStaff = () => {
-  const { isAdmin, canReadModeration } = useModeratorGate();
+  const { isModerator, isAdmin, canReadModeration } = useModeratorGate();
 
   const [items, setItems] = useState<StaffMember[]>([]);
   const [loading, setLoading] = useState(true);
@@ -76,8 +91,7 @@ const ModerationStaff = () => {
       await load();
     } catch (err) {
       const e = err as { code?: string; message?: string };
-      if (e.code === "last_admin") toast.error("Это последний админ");
-      else if (e.code === "cannot_revoke_self") toast.error("Нельзя снять админку с себя");
+      if (e.code === "role_admin_locked") toast.error("Роль admin через интерфейс не меняется");
       else toast.error(e.message || "Не удалось снять роль");
     } finally {
       setBusy(null);
@@ -87,19 +101,16 @@ const ModerationStaff = () => {
   if (!canReadModeration) return null;
 
   return (
-    <div className="bg-background min-h-screen">
-      <main className="mx-auto max-w-3xl space-y-4 p-4 pb-16">
-        <div>
-          <Link to="/moderation" className="text-sm text-muted-foreground transition-colors hover:text-primary">
-            ← Модерация
-          </Link>
-          <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold">
-            <Users className="h-5 w-5 text-primary" />
-            Персонал
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {isAdmin ? "Вы можете выдавать и снимать роли. Роль admin — только вручную в БД." : "Только просмотр — роли меняет админ."}
-          </p>
+    <ModerationShell active="staff" isModerator={isModerator} isAdmin={isAdmin}>
+        <div className="grid gap-2 rounded-xl border border-border/70 bg-surface p-3 text-xs text-muted-foreground sm:grid-cols-2">
+          {Object.entries(ROLE_HINTS).map(([role, hint]) => (
+            <div key={role} className="flex items-start gap-2">
+              <span className="shrink-0 rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 font-medium text-foreground/80">
+                {ROLE_NAMES[role] ?? role}
+              </span>
+              <span>{hint}</span>
+            </div>
+          ))}
         </div>
 
         {isAdmin && (
@@ -145,6 +156,7 @@ const ModerationStaff = () => {
                   {m.roles.map((r) => (
                     <span
                       key={r}
+                      title={ROLE_NAMES[r] ? `${ROLE_NAMES[r]} — ${ROLE_HINTS[r]}` : r}
                       className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] text-primary"
                     >
                       {r}
@@ -166,8 +178,7 @@ const ModerationStaff = () => {
             ))}
           </div>
         )}
-      </main>
-    </div>
+    </ModerationShell>
   );
 };
 

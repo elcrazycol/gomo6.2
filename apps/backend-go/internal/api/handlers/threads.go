@@ -747,21 +747,6 @@ func (h *ThreadsHandler) DeleteThread(c *gin.Context) {
 		moderatorDelete = true
 	}
 
-	// The thread's posts cascade-delete with it (migration 107) — recompute the
-	// counters of every author whose posts disappear. Best-effort: a failure
-	// here must never fail the delete.
-	var postAuthors []string
-	authorRows, authorErr := h.db.Query(`SELECT DISTINCT user_id FROM posts WHERE thread_id = $1 AND user_id IS NOT NULL`, id)
-	if authorErr == nil {
-		for authorRows.Next() {
-			var aid string
-			if err := authorRows.Scan(&aid); err == nil && aid != "" {
-				postAuthors = append(postAuthors, aid)
-			}
-		}
-		authorRows.Close()
-	}
-
 	result, err := h.db.Exec("DELETE FROM threads WHERE id = $1", id)
 	if err != nil {
 		httpx.ServerError(c, "handler error", err)

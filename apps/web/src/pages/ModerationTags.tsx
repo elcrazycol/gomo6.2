@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
-import { Check, GitMerge, Loader2, Tags, Trash2 } from "lucide-react";
+import { Check, GitMerge, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { apiClient } from "@/integrations/api/client";
 import { invalidateTagsCatalog, useTagsCatalog } from "@/hooks/useTagsCatalog";
 import { useModeratorGate } from "@/hooks/useModeratorGate";
-import { useDateLocale } from "@/i18n/dateLocale";
+import { ModerationShell } from "@/components/moderation/ModerationShell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -51,8 +51,7 @@ interface PendingResponse {
  * an existing trusted tag (the grey spelling then behaves as an alias).
  */
 const ModerationTags = () => {
-  const { isAdmin, canReadModeration } = useModeratorGate();
-  const dateLocale = useDateLocale();
+  const { isModerator, isAdmin, canReadModeration } = useModeratorGate();
   const catalog = useTagsCatalog();
 
   const [items, setItems] = useState<PendingTagThread[]>([]);
@@ -153,30 +152,16 @@ const ModerationTags = () => {
 
   if (!isAdmin) {
     return (
-      <div className="bg-background min-h-screen">
-        <main className="mx-auto max-w-3xl p-4">
+      <ModerationShell active="tags" isModerator={isModerator} isAdmin={isAdmin}>
+        <div className="rounded-xl border border-dashed border-border/70 bg-surface px-4 py-8 text-center">
           <p className="text-sm text-muted-foreground">Раздел доступен только администраторам.</p>
-        </main>
-      </div>
+        </div>
+      </ModerationShell>
     );
   }
 
   return (
-    <div className="bg-background min-h-screen">
-      <main className="mx-auto max-w-3xl space-y-5 p-4 pb-16">
-        <header className="space-y-1">
-          <Link to="/moderation" className="text-xs text-muted-foreground hover:text-foreground">
-            ← Модерация
-          </Link>
-          <h1 className="flex items-center gap-2 text-2xl font-bold">
-            <Tags className="h-5 w-5 text-primary" />
-            Серые теги
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Посты с тегами, которые пользователи добавили сами. Одобри тег, удали или слей с уже доверенным.
-          </p>
-        </header>
-
+    <ModerationShell active="tags" isModerator={isModerator} isAdmin={isAdmin}>
         {loading && items.length === 0 ? (
           <div className="flex items-center gap-2 text-muted-foreground">
             <Loader2 className="h-5 w-5 animate-spin" /> Загружаем…
@@ -278,7 +263,6 @@ const ModerationTags = () => {
             })}
           </div>
         )}
-      </main>
 
       <Dialog open={Boolean(rejectTarget)} onOpenChange={(open) => !open && setRejectTarget(null)}>
         <DialogContent className="max-w-sm">
@@ -343,7 +327,7 @@ const ModerationTags = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </ModerationShell>
   );
 };
 

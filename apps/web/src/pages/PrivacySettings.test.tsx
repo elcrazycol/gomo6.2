@@ -58,7 +58,7 @@ const settings = {
   replies_policy: "everyone",
   show_detailed_stats: false,
   stats_metrics: {
-    garma: false,
+    aura: false,
     posts: false,
     threads: false,
     postLikes: false,

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { format } from "date-fns";
 import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
+import { formatCompactNumber } from "@/utils/formatNumber";
 import { useDateLocale } from "@/i18n/dateLocale";
 import {
   AlertTriangle, Ban, Check, ExternalLink, Flag, Gavel, Loader2, StickyNote, Trash2, Undo2,
@@ -16,6 +17,8 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { REPORT_CATEGORIES } from "@/components/moderation/ReportDialog";
+import { ModerationShell } from "@/components/moderation/ModerationShell";
+import { SANCTION_LABELS } from "@/components/moderation/meta";
 import { safeDate } from "@/utils/safeDate";
 import { storageUrl } from "@/utils/storage";
 import { cn } from "@/lib/utils";
@@ -29,7 +32,7 @@ interface CardUser {
   avatar_url?: string;
   created_at?: string;
   is_online: boolean;
-  garma: number;
+  aura: number;
   posts: number;
   threads: number;
   wall_posts: number;
@@ -94,12 +97,6 @@ interface ActivityItem {
   created_at?: string;
 }
 
-const SANCTION_LABELS: Record<string, string> = {
-  warn: "Предупреждение",
-  mute: "Запрет писать",
-  ban: "Блокировка",
-};
-
 const SANCTION_STYLES: Record<string, string> = {
   warn: "border-amber-500/30 bg-amber-500/10 text-amber-600",
   mute: "border-orange-500/30 bg-orange-500/10 text-orange-600",
@@ -138,7 +135,7 @@ const categoryLabel = (value: string): string =>
 const plural = (n: number, one: string, few: string, many: string): string =>
   n === 1 ? one : n < 5 ? few : many;
 
-function Counter({ label, value }: { label: string; value: number }) {
+function Counter({ label, value }: { label: string; value: number | string }) {
   return (
     <div className="rounded-lg border border-border/60 bg-surface px-3 py-2">
       <div className="text-lg font-bold leading-none">{value}</div>
@@ -184,7 +181,7 @@ function ReportRow({ report, dateLocale }: { report: CardReport; dateLocale: Ret
  * append-only activity ledger.
  */
 const ModerationUser = () => {
-  const { isModerator, canReadModeration } = useModeratorGate();
+  const { isModerator, isAdmin, canReadModeration } = useModeratorGate();
   const { userId } = useParams<{ userId: string }>();
   const dateLocale = useDateLocale();
 
@@ -337,20 +334,22 @@ const ModerationUser = () => {
 
   if (loading && !card) {
     return (
-      <div className="mx-auto max-w-3xl p-4">
-        <div className="flex items-center gap-2 text-muted-foreground">
-          <Loader2 className="h-5 w-5 animate-spin" /> Загружаем…
+      <ModerationShell active="reports" isModerator={isModerator} isAdmin={isAdmin}>
+        <div className="flex items-center gap-2 rounded-xl border border-border/70 bg-surface px-4 py-8 text-muted-foreground">
+          <Loader2 className="h-5 w-5 animate-spin" /> Загружаем карточку…
         </div>
-      </div>
+      </ModerationShell>
     );
   }
 
   if (!card) {
     return (
-      <div className="mx-auto max-w-3xl p-4">
-        <Link to="/moderation" className="text-sm text-muted-foreground hover:text-primary">← Модерация</Link>
-        <p className="mt-4 text-muted-foreground">Пользователь не найден</p>
-      </div>
+      <ModerationShell active="reports" isModerator={isModerator} isAdmin={isAdmin}>
+        <div className="rounded-xl border border-dashed border-border/70 bg-surface px-4 py-8 text-center">
+          <p className="text-muted-foreground">Пользователь не найден</p>
+          <Link to="/moderation/reports" className="mt-2 inline-block text-sm text-primary hover:underline">← К очереди жалоб</Link>
+        </div>
+      </ModerationShell>
     );
   }
 
@@ -358,12 +357,8 @@ const ModerationUser = () => {
   const activeSanctions = card.sanctions.filter((s) => s.active);
 
   return (
-    <div className="bg-background min-h-screen">
-      <main className="mx-auto max-w-3xl space-y-5 p-4 pb-16">
-        <Link to="/moderation" className="text-sm text-muted-foreground hover:text-primary transition-colors">
-          ← Модерация
-        </Link>
-
+    <ModerationShell active="reports" isModerator={isModerator} isAdmin={isAdmin}>
+      <div className="space-y-4">
         {/* Header */}
         <header className="flex flex-wrap items-center gap-3">
           {u.avatar_url ? (
@@ -401,7 +396,7 @@ const ModerationUser = () => {
 
         {/* Counters */}
         <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-          <Counter label="Гарма" value={u.garma} />
+          <Counter label="Аура" value={formatCompactNumber(u.aura)} />
           <Counter label="Посты" value={u.posts} />
           <Counter label="Комментарии" value={u.comments} />
           <Counter label="Апвоуты" value={u.likes_received} />
@@ -424,7 +419,7 @@ const ModerationUser = () => {
             {!isModerator ? (
               <p className="text-sm text-muted-foreground">Только просмотр. Действия доступны модераторам.</p>
             ) : u.is_staff ? (
-              <p className="text-sm text-muted-foreground">Это модератор — санкции к персоналу не применяются.</p>
+              <p className="text-sm text-muted-foreground">Это модератор или сотрудник платформы — санкции к персоналу не применяются.</p>
             ) : (
               <div className="space-y-2">
                 <div className="flex flex-wrap gap-2">
@@ -654,7 +649,7 @@ const ModerationUser = () => {
             )}
           </div>
         </section>
-      </main>
+      </div>
 
       {/* Revoke confirmation */}
       <Dialog open={!!revokeTarget} onOpenChange={(open) => !open && setRevokeTarget(null)}>
@@ -691,7 +686,7 @@ const ModerationUser = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </ModerationShell>
   );
 };
 

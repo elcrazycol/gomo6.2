@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
-import { Check, Loader2, Scale, X } from "lucide-react";
+import { Check, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { apiClient } from "@/integrations/api/client";
 import { useModeratorGate } from "@/hooks/useModeratorGate";
 import { wsService } from "@/services/websocket";
 import { Button } from "@/components/ui/button";
+import { ModerationShell } from "@/components/moderation/ModerationShell";
+import { SANCTION_LABELS } from "@/components/moderation/meta";
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
-import { useDateLocale } from "@/i18n/dateLocale";
 import { safeDate } from "@/utils/safeDate";
 
 interface AppealItem {
@@ -23,24 +24,19 @@ interface AppealItem {
   status: "open" | "accepted" | "rejected";
   sanction_kind: string;
   sanction_reason: string;
+  sanction_issued_by?: string;
+  can_decide?: boolean;
   decision_note?: string | null;
   decided_by?: string;
   created_at?: string;
 }
-
-const KIND_LABELS: Record<string, string> = {
-  warn: "Предупреждение",
-  mute: "Запрет писать",
-  ban: "Блокировка",
-};
 
 /**
  * Sanction appeals queue (route /moderation/appeals). Accepting an appeal lifts
  * the sanction automatically; both decisions notify the user.
  */
 const ModerationAppeals = () => {
-  const { isModerator, canReadModeration } = useModeratorGate();
-  const dateLocale = useDateLocale();
+  const { isModerator, isAdmin, canReadModeration } = useModeratorGate();
 
   const [items, setItems] = useState<AppealItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -93,7 +89,12 @@ const ModerationAppeals = () => {
       setNote("");
       await load();
     } catch (err) {
-      toast.error((err as Error)?.message || "Не удалось обработать апелляцию");
+      const e = err as { code?: string; message?: string };
+      if (e.code === "appeal_own_decision") {
+        toast.error("Эту апелляцию должен рассмотреть другой модератор");
+      } else {
+        toast.error(e.message || "Не удалось обработать апелляцию");
+      }
     } finally {
       setBusy(null);
     }
@@ -102,21 +103,7 @@ const ModerationAppeals = () => {
   if (!canReadModeration) return null;
 
   return (
-    <div className="bg-background min-h-screen">
-      <main className="mx-auto max-w-3xl p-4 pb-16">
-        <div className="mb-4">
-          <Link to="/moderation" className="text-sm text-muted-foreground transition-colors hover:text-primary">
-            ← Модерация
-          </Link>
-          <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold">
-            <Scale className="h-5 w-5 text-primary" />
-            Апелляции
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {loading ? "Загружаем…" : items.length === 0 ? "Открытых апелляций нет" : `${items.length} на рассмотрении`}
-          </p>
-        </div>
-
+    <ModerationShell active="appeals" isModerator={isModerator} isAdmin={isAdmin}>
         {loading ? (
           <div className="space-y-3">
             {[0, 1].map((i) => (
@@ -133,7 +120,7 @@ const ModerationAppeals = () => {
               <article key={a.id} className="rounded-xl border border-border/70 bg-surface p-4">
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   <span className="rounded-full border border-border/60 bg-muted/40 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-                    {KIND_LABELS[a.sanction_kind] ?? a.sanction_kind}
+                    {SANCTION_LABELS[a.sanction_kind] ?? a.sanction_kind}
                   </span>
                   <Link to={`/moderation/users/${a.user_id}`} className="font-medium hover:text-primary hover:underline">
                     {a.username}
@@ -146,10 +133,15 @@ const ModerationAppeals = () => {
                 </div>
                 <p className="mt-2 text-xs text-muted-foreground">
                   Санкция: {a.sanction_reason}
+                  {a.sanction_issued_by ? ` · выдал @${a.sanction_issued_by}` : ""}
                 </p>
                 <p className="mt-2 whitespace-pre-wrap break-words text-sm">{a.body}</p>
 
-                {isModerator && (
+                {isModerator && (a.can_decide === false ? (
+                  <p className="mt-3 rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                    Эту апелляцию рассматривает другой модератор: нельзя пересматривать собственную санкцию.
+                  </p>
+                ) : (
                   <div className="mt-3 flex gap-2 border-t border-border/50 pt-3">
                     <Button
                       size="sm"
@@ -169,12 +161,11 @@ const ModerationAppeals = () => {
                       <X className="h-4 w-4" /> Отклонить
                     </Button>
                   </div>
-                )}
+                ))}
               </article>
             ))}
           </div>
         )}
-      </main>
 
       <Dialog open={!!decision} onOpenChange={(open) => !open && setDecision(null)}>
         <DialogContent className="max-w-md">
@@ -201,7 +192,7 @@ const ModerationAppeals = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </ModerationShell>
   );
 };
 

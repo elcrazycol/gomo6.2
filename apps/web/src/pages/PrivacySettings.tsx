@@ -124,7 +124,7 @@ const FIELDS: FieldDef[] = [
 
 const GROUPS: Group[] = ["profile", "content", "presence", "interactions", "search"];
 
-const STAT_KEYS = ["garma", "posts", "comments", "likes", "time"] as const;
+const STAT_KEYS = ["aura", "posts", "comments", "likes", "time"] as const;
 
 type Copy = Record<string, string>;
 
@@ -167,7 +167,7 @@ const COPY = {
     detailed_stats: "Подробная статистика",
     detailed_stats_hint: "Графики и разбивка по метрикам.",
     stats_metrics: "Метрики",
-    stat_garma: "Гарма",
+    stat_aura: "Аура",
     stat_posts: "Посты",
     stat_comments: "Комментарии",
     stat_likes: "Апвоуты",
@@ -297,7 +297,7 @@ const COPY = {
     detailed_stats: "Detailed statistics",
     detailed_stats_hint: "Charts and per-metric breakdown.",
     stats_metrics: "Metrics",
-    stat_garma: "Garma",
+    stat_aura: "Aura",
     stat_posts: "Posts",
     stat_comments: "Comments",
     stat_likes: "Upvotes",
@@ -323,7 +323,7 @@ const COPY = {
     bio_visibility_hint: "Bio and rich description.",
     counters_visibility: "Counters",
     counters_visibility_question: "Who can see my counters",
-    counters_visibility_hint: "Posts, threads, likes, views, garma, subscribers, subscriptions, friends.",
+    counters_visibility_hint: "Posts, threads, likes, views, aura, subscribers, subscriptions, friends.",
     join_date_visibility: "Join date",
     join_date_visibility_question: "Who can see my join date",
     join_date_visibility_hint: "When the account was created.",
@@ -574,7 +574,7 @@ export default function PrivacySettings() {
       if (!payload) throw new Error("empty response");
       const rawMetrics = payload.settings.stats_metrics || {};
       const normalizedMetrics: Record<string, boolean> = {
-        garma: Boolean(rawMetrics.garma),
+        aura: Boolean(rawMetrics.aura),
         posts: Boolean(rawMetrics.posts),
         comments: Boolean(rawMetrics.comments ?? rawMetrics.replies),
         likes: Boolean(rawMetrics.likes ?? rawMetrics.postLikes ?? rawMetrics.threadLikes),
@@ -686,7 +686,7 @@ export default function PrivacySettings() {
       if (!payload) throw new Error("empty response");
       const rawMetrics = payload.settings.stats_metrics || {};
       const normalizedMetrics: Record<string, boolean> = {
-        garma: Boolean(rawMetrics.garma),
+        aura: Boolean(rawMetrics.aura),
         posts: Boolean(rawMetrics.posts),
         comments: Boolean(rawMetrics.comments ?? rawMetrics.replies),
         likes: Boolean(rawMetrics.likes ?? rawMetrics.postLikes ?? rawMetrics.threadLikes),

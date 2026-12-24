@@ -621,21 +621,6 @@ func (h *PostsHandler) DeletePost(c *gin.Context) {
 		moderatorDelete = true
 	}
 
-	// The post's likes and reply subtree cascade-delete with it (migration
-	// 107) — recompute the counters of every author whose replies disappear.
-	// Best-effort: a failure here must never fail the delete.
-	var replyAuthors []string
-	authorRows, authorErr := h.db.Query(`WITH RECURSIVE sub AS (SELECT id FROM posts WHERE id = $1 UNION ALL SELECT p.id FROM posts p JOIN sub s ON p.reply_to = s.id) SELECT DISTINCT user_id FROM posts WHERE id IN (SELECT id FROM sub) AND user_id IS NOT NULL`, id)
-	if authorErr == nil {
-		for authorRows.Next() {
-			var aid string
-			if err := authorRows.Scan(&aid); err == nil && aid != "" {
-				replyAuthors = append(replyAuthors, aid)
-			}
-		}
-		authorRows.Close()
-	}
-
 	query := `DELETE FROM posts WHERE id = $1`
 
 	result, err := h.db.Exec(query, id)

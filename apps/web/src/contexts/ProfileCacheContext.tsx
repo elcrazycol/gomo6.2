@@ -13,6 +13,8 @@ interface ProfileData {
   displayName?: string | null;
   customization: unknown;
   isAdmin: boolean;
+  /** Full role list; only populated for the signed-in user's own summary row. */
+  roles: string[];
   avatarUrl?: string;
   nickname_emoji_id?: string | null;
   /** Public number of the viewed profile, for /profile/<n> links. */
@@ -31,6 +33,7 @@ const EMPTY_PROFILE: ProfileData = {
   username: '',
   customization: null,
   isAdmin: false,
+  roles: [],
   avatarUrl: undefined,
 };
 
@@ -40,6 +43,7 @@ const toProfileData = (summary: ProfileSummary): ProfileData => ({
   displayName: summary.display_name ?? null,
   customization: summary.customization ?? null,
   isAdmin: Boolean(summary.is_admin),
+  roles: summary.roles ?? [],
   avatarUrl: summary.avatar_url || undefined,
   nickname_emoji_id: summary.nickname_emoji_id ?? null,
   public_id: summary.public_id ?? null,
