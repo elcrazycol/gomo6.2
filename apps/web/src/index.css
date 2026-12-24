@@ -1305,3 +1305,44 @@ html.perf-lite .gomo-mark-halo {
     overscroll-behavior: contain;
   }
 }
+
+/* ── Global notifications (Sonner) ────────────────────────────────────────
+   Top-center below the header, quick to dismiss: shorter enter/exit motion,
+   a clearly visible inside close button, and swipe-any-direction dismissal is
+   configured on the Toaster component. */
+[data-sonner-toaster] {
+  --border-radius: 14px;
+}
+
+[data-sonner-toaster] [data-sonner-toast] {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease, height 180ms ease, box-shadow 180ms ease;
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-swipe-out="true"] {
+  animation-duration: 160ms;
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] {
+  padding-right: 42px;
+  box-shadow: 0 10px 28px -12px oklch(0 0 0 / 0.32);
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-close-button]:not([data-disabled="true"]) {
+  left: auto;
+  right: 8px;
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  border: 1px solid oklch(var(--border));
+  border-radius: 50%;
+  background: oklch(var(--card) / 0.92);
+  color: oklch(var(--foreground));
+  transform: translateY(-50%);
+  z-index: 2;
+}
+
+[data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-close-button]:not([data-disabled="true"]):hover {
+  background: oklch(var(--muted));
+  border-color: oklch(var(--primary) / 0.35);
+}
+
