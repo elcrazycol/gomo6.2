@@ -8,7 +8,7 @@ interface Props {
 
 /** Persistent reply keyboard shown above the composer for bot chats. */
 export function BotReplyKeyboard({ markup, onPress }: Props) {
-  const rows = markup.reply_keyboard ?? [];
+  const rows = useMemo(() => markup.reply_keyboard ?? [], [markup.reply_keyboard]);
   const rootRef = useRef<HTMLDivElement>(null);
   const rowsKey = useMemo(() => rows.map((row) => row.map((b) => b.text).join("|")).join("/"), [rows]);
 
