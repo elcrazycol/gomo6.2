@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.51.0](https://github.com/elcrazycol/gomo6.2/compare/v2.50.0...v2.51.0) (2026-12-24)
+
+
+### Features
+
+* bot platform and WitchHutBot + aura, moderation and profile overhaul ([#630](https://github.com/elcrazycol/gomo6.2/issues/630)) ([855506a](https://github.com/elcrazycol/gomo6.2/commit/855506af5ecb243489ec5fba1760d02f1a49fbad))
+* **messenger:** message actions, forwarding, mobile polish, notes and header search ([#634](https://github.com/elcrazycol/gomo6.2/issues/634)) ([c01329b](https://github.com/elcrazycol/gomo6.2/commit/c01329b3e9454ace9892b9a004b212bc27a3c4b1))
+
+
+### Bug Fixes
+
+* witchhut-bot runtime deps, search indexing and messenger prod regressions ([#632](https://github.com/elcrazycol/gomo6.2/issues/632)) ([62ea3c5](https://github.com/elcrazycol/gomo6.2/commit/62ea3c58f87d028343d37da4cf61170159d8bbea))
+
 ## [2.50.0](https://github.com/elcrazycol/gomo6.2/compare/v2.49.0...v2.50.0) (2026-12-19)
 
 
