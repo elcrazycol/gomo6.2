@@ -950,13 +950,12 @@ describe("MessageBubble", () => {
     // mounted for the length of the exit, flagged as leaving…
     expect(document.querySelector(".msg-action-panel.is-closing")).not.toBeNull();
     expect(document.querySelector(".msg-action-popover.is-closing")).not.toBeNull();
-    // …the chat keeps its dim while the scrim plays its brighten-out (it is not
-    // cut at the same frame the class would be dropped)…
+    // The rest of the chat is not dimmed/blurred: only the panel leaves.
     const chatPanel = container.querySelector(".chat-panel");
     expect(chatPanel?.className).toContain("has-message-menu");
-    expect(chatPanel?.className).toContain("is-menu-closing");
+    expect(chatPanel?.className).not.toContain("is-menu-closing");
 
-    // …and the copy is released once the message has landed.
+    // …and the overlay is released once the panel has left.
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
     expect(container.querySelector(".chat-panel")?.className).not.toContain("has-message-menu");
     expect(container.querySelector(".message-bubble")).not.toBeNull();

@@ -477,10 +477,9 @@ export const MessageBubble = memo(function MessageBubble({
     clearLongPress();
   }, [clearLongPress]);
 
-  // While the panel is open: every chat surface except this message is dimmed,
-  // this row ("is-menu-host") and its panel paint above it and stay crisp,
-  // touch scrolling is frozen, and the panel dismisses on scroll / outside tap
-  // / Escape.
+  // While the panel is open the rest of the chat stays untouched (no dim/blur);
+  // the host row is flagged only for the swipe-back gate, and the panel
+  // dismisses on scroll / outside tap / Escape.
   useEffect(() => {
     if (!menuOpen) return;
     const rowEl = rowInnerRef.current;
@@ -546,16 +545,6 @@ export const MessageBubble = memo(function MessageBubble({
       scroller?.removeEventListener("scroll", onScroll);
     };
   }, [menuOpen, dismissMenu, message.id]);
-
-  // The scrim fades home on its own clock (see `chat-scrim-out`): the flag
-  // lives as long as the exit animation, not just the open state.
-  useEffect(() => {
-    if (!menuClosing) return;
-    const chatEl = rowInnerRef.current?.closest(".chat-panel");
-    if (!chatEl) return;
-    chatEl.classList.add("is-menu-closing");
-    return () => chatEl.classList.remove("is-menu-closing");
-  }, [menuClosing]);
 
   const getStatusIcon = () => {
     // Telegram's clock while the outbox still owns the message.

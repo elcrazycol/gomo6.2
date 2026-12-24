@@ -42,18 +42,6 @@
   pointer-events: none;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .chat-panel.has-message-menu .chat-header-group,
-  .chat-panel.has-message-menu .composer,
-  .chat-panel.has-message-menu .notes-key-banner,
-  .chat-panel.has-message-menu .notes-filter-bar,
-  .chat-panel.has-message-menu .scroll-to-bottom-btn,
-  .chat-panel.has-message-menu .msg-history-loader,
-  .chat-panel.has-message-menu .message-row:not(.is-menu-host) {
-    transition-duration: 1ms;
-  }
-}
-
 .msg-action-item {
   display: flex;
   align-items: center;
@@ -95,50 +83,9 @@
   background: oklch(var(--border));
 }
 
-/* Dim every chat surface except the selected message and its panel. */
-.chat-panel.has-message-menu :is(
-  .chat-header-group,
-  .composer,
-  .notes-key-banner,
-  .notes-filter-bar,
-  .scroll-to-bottom-btn,
-  .msg-history-loader,
-  .message-row:not(.is-menu-host)
-) {
-  opacity: 0.68;
-  transition: opacity 0.18s ease;
-}
-
-/* The scrim's way home (brighten out under the leaving panel). */
-.chat-panel.has-message-menu.is-menu-closing :is(
-  .chat-header-group,
-  .composer,
-  .notes-key-banner,
-  .notes-filter-bar,
-  .scroll-to-bottom-btn,
-  .msg-history-loader,
-  .message-row:not(.is-menu-host)
-) {
-  animation: chat-scrim-out 0.18s ease forwards;
-}
-
-@keyframes chat-scrim-out {
-  to { opacity: 1; }
-}
-
-/* Freeze touch scrolling while the panel is open. */
-.chat-panel.has-message-menu { touch-action: none; }
-
-.chat-panel.has-message-menu .message-row.is-menu-host {
-  position: relative;
-  z-index: 55;
-}
-
-/* Keep the tapped bubble readable above the dimmed siblings; it stays in place
-   under the popover (the panel can cover part of it when space is tight). */
-.chat-panel.has-message-menu .message-row.is-menu-host .message-bubble {
-  box-shadow: 0 0 0 1.5px oklch(var(--primary) / 0.28);
-}
+/* While the action popover is open nothing else in the chat changes: no dim,
+   no blur, no header/composer fade. The panel simply floats above the
+   conversation (the message itself stays visible in its place). */
 
 /* Prevent text selection on message bubbles by default. */
 .message-bubble {
