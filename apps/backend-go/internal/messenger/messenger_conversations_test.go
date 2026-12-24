@@ -62,6 +62,48 @@ func TestListConversations_Success(t *testing.T) {
 	}
 }
 
+// Regression: a group with N members used to return N-1 duplicate rows because
+// the peer-membership join was not restricted to 1:1 chats. The query must
+// scope cm2 to c.is_group = false and return exactly one row per group.
+func TestListConversations_GroupNotDuplicated(t *testing.T) {
+	handler, mock := setupMessengerHandler(t)
+
+	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
+	c, w := testutil.NewGETContext("/api/v1/messenger/conversations", nil)
+	c.Set("claims", claims)
+
+	now := time.Now()
+	rows := sqlmock.NewRows([]string{
+		"id", "last_message_at", "last_message_preview",
+		"last_message_sender_id", "pinned_message_id", "updated_at",
+		"unread_count", "is_muted", "blocked_by_me", "presence_hidden", "is_group", "group_name", "group_avatar_url", "is_notes", "encryption_mode", "member_count",
+		"other_id", "other_username", "other_display_name", "other_nickname_emoji_id",
+		"other_avatar_url", "other_account_number", "other_is_online", "other_last_seen_at", "other_last_read_at",
+		"last_read_at",
+	}).AddRow(testConv1, now, "group msg", testUser2, nil, now, 1, false, false, false, true, "Friends", nil, false, "server", 5, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+
+	mock.ExpectQuery(`LEFT JOIN chat_members cm2 ON cm2\.conversation_id = cm\.conversation_id AND cm2\.user_id != \$1 AND c\.is_group = false`).
+		WithArgs(testUser1).
+		WillReturnRows(rows)
+
+	handler.ListConversations(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	data, err := stripJSONArray(w.Body.Bytes())
+	if err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(data) != 1 {
+		t.Fatalf("expected one group row, got %d", len(data))
+	}
+	row := data[0].(map[string]interface{})
+	if row["is_group"] != true || row["group_name"] != "Friends" {
+		t.Fatalf("unexpected group row: %#v", row)
+	}
+}
+
 func TestListConversations_Empty(t *testing.T) {
 	handler, mock := setupMessengerHandler(t)
 

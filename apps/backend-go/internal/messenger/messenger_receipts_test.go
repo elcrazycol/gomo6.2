@@ -357,28 +357,47 @@ func TestTogglePin_Success(t *testing.T) {
 	body := map[string]string{"message_id": testMsg1}
 	c, w := testutil.NewPOSTContext("/api/v1/messenger/conversations/10000000-0000-0000-0000-000000000001/pin", body, claims, map[string]string{"id": testConv1})
 
-	// Membership check
 	expectConversationAccess(mock, testConv1, testUser1, "", false, false, false, "server")
 
-	// Verify message belongs to conversation (NEW)
 	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM chat_messages WHERE id = \$1 AND conversation_id = \$2 AND is_deleted = false\)`).
 		WithArgs(testMsg1, testConv1).
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 
-	// Get current pin — NULL
-	mock.ExpectQuery(`SELECT pinned_message_id FROM chat_conversations WHERE id = \$1`).
-		WithArgs(testConv1).
-		WillReturnRows(sqlmock.NewRows([]string{"pinned_message_id"}).AddRow(nil))
+	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM chat_pinned_messages WHERE conversation_id = \$1 AND message_id = \$2\)`).
+		WithArgs(testConv1, testMsg1).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 
-	// Pin
+	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM chat_pinned_messages WHERE conversation_id = \$1`).
+		WithArgs(testConv1).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+
+	mock.ExpectExec(`INSERT INTO chat_pinned_messages`).
+		WithArgs(testConv1, testMsg1, testUser1).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+
+	mock.ExpectQuery(`SELECT message_id::text`).
+		WithArgs(testConv1).
+		WillReturnRows(sqlmock.NewRows([]string{"message_id"}).AddRow(testMsg1))
+
 	mock.ExpectExec(`UPDATE chat_conversations SET pinned_message_id = \$2 WHERE id = \$1`).
 		WithArgs(testConv1, testMsg1).
 		WillReturnResult(sqlmock.NewResult(1, 1))
+
+	mock.ExpectQuery(`SELECT message_id::text`).
+		WithArgs(testConv1, 10).
+		WillReturnRows(sqlmock.NewRows([]string{"message_id"}).AddRow(testMsg1))
 
 	handler.TogglePin(c)
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d. Body: %s", w.Code, w.Body.String())
+	}
+	data, err := stripJSON(w.Body.Bytes())
+	if err != nil {
+		t.Fatalf("failed to unmarshal: %v", err)
+	}
+	if data["pinned"] != true || data["pinned_message_id"] != testMsg1 {
+		t.Fatalf("unexpected response: %#v", data)
 	}
 }
 
@@ -395,15 +414,25 @@ func TestTogglePin_Unpin(t *testing.T) {
 		WithArgs(testMsg1, testConv1).
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 
-	// Already pinned to msg-1
-	mock.ExpectQuery(`SELECT pinned_message_id FROM chat_conversations WHERE id = \$1`).
-		WithArgs(testConv1).
-		WillReturnRows(sqlmock.NewRows([]string{"pinned_message_id"}).AddRow(testMsg1))
+	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM chat_pinned_messages WHERE conversation_id = \$1 AND message_id = \$2\)`).
+		WithArgs(testConv1, testMsg1).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 
-	// Unpin
-	mock.ExpectExec(`UPDATE chat_conversations SET pinned_message_id = NULL WHERE id = \$1`).
+	mock.ExpectExec(`DELETE FROM chat_pinned_messages WHERE conversation_id = \$1 AND message_id = \$2`).
+		WithArgs(testConv1, testMsg1).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	mock.ExpectQuery(`SELECT message_id::text`).
 		WithArgs(testConv1).
+		WillReturnRows(sqlmock.NewRows([]string{"message_id"}))
+
+	mock.ExpectExec(`UPDATE chat_conversations SET pinned_message_id = \$2 WHERE id = \$1`).
+		WithArgs(testConv1, nil).
 		WillReturnResult(sqlmock.NewResult(1, 1))
+
+	mock.ExpectQuery(`SELECT message_id::text`).
+		WithArgs(testConv1, 10).
+		WillReturnRows(sqlmock.NewRows([]string{"message_id"}))
 
 	handler.TogglePin(c)
 

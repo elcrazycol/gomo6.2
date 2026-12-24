@@ -928,6 +928,8 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 				messengerRead.GET("/messenger/unread-count", messengerHandler.GetUnreadCount)
 				messengerRead.GET("/messenger/conversations", messengerHandler.ListConversations)
 				messengerRead.GET("/messenger/conversations/:id/messages", messengerHandler.GetMessages)
+				messengerRead.GET("/messenger/conversations/:id/messages/search", messengerHandler.SearchMessages)
+				messengerRead.GET("/messenger/conversations/:id/pins", messengerHandler.ListPinnedMessages)
 				messengerRead.GET("/messenger/conversations/:id/receipts", messengerHandler.GetReceipts)
 				messengerRead.GET("/messenger/conversations/:id/attachments", messengerHandler.ListSharedAttachments)
 				messengerRead.GET("/messenger/blocks", messengerHandler.ListBlockedUsers)

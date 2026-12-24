@@ -438,6 +438,8 @@ var expectedRoutes = []string{
 	"GET /api/v1/messenger/unread-count",
 	"GET /api/v1/messenger/conversations",
 	"GET /api/v1/messenger/conversations/:id/messages",
+	"GET /api/v1/messenger/conversations/:id/messages/search",
+	"GET /api/v1/messenger/conversations/:id/pins",
 	"GET /api/v1/messenger/conversations/:id/receipts",
 	"GET /api/v1/messenger/conversations/:id/attachments",
 	"GET /api/v1/messenger/blocks",

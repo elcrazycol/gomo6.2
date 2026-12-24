@@ -150,9 +150,20 @@ func (h *MessengerHandler) deleteMessageArtifacts(c *gin.Context, conversationID
 	if _, err := db.Exec(`DELETE FROM chat_receipts WHERE message_id = $1`, messageID); err != nil {
 		return err
 	}
+	// Drop the message from the multi-pin table first, then recompute the
+	// legacy single-pin column from whatever new pin remains.
+	if _, err := db.Exec(`DELETE FROM chat_pinned_messages WHERE conversation_id = $1 AND message_id = $2`, conversationID, messageID); err != nil {
+		return err
+	}
 	if _, err := db.Exec(`
 		UPDATE chat_conversations
-		SET pinned_message_id = NULL
+		SET pinned_message_id = (
+			SELECT message_id
+			FROM chat_pinned_messages
+			WHERE conversation_id = $1
+			ORDER BY pinned_at DESC, message_id DESC
+			LIMIT 1
+		)
 		WHERE id = $1 AND pinned_message_id = $2
 	`, conversationID, messageID); err != nil {
 		return err
