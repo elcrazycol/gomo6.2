@@ -370,6 +370,26 @@ async function decryptNotesPreviews(conversations: ConversationView[]): Promise<
   );
 }
 
+/** Chat-list ordering: pinned chats above all unpinned, newest pin first,
+ *  then unpinned chats by latest message. */
+function compareConversations(a: ConversationView, b: ConversationView): number {
+  const aPinned = Boolean(a.is_pinned);
+  const bPinned = Boolean(b.is_pinned);
+  if (aPinned !== bPinned) return aPinned ? -1 : 1;
+  if (aPinned) {
+    const at = a.pinned_at ? Date.parse(a.pinned_at) : 0;
+    const bt = b.pinned_at ? Date.parse(b.pinned_at) : 0;
+    const av = Number.isFinite(at) ? at : 0;
+    const bv = Number.isFinite(bt) ? bt : 0;
+    if (av !== bv) return bv - av;
+  }
+  const ta = a.last_message_at ? Date.parse(a.last_message_at) : 0;
+  const tb = b.last_message_at ? Date.parse(b.last_message_at) : 0;
+  const av = Number.isFinite(ta) ? ta : 0;
+  const bv = Number.isFinite(tb) ? tb : 0;
+  return bv - av;
+}
+
 function canApplyMessageLoad(ownerId: string | null, conversationId: string, generation: number): boolean {
   const state = useMessengerStore.getState();
   const selected = state.selectedConversationId;
@@ -927,7 +947,9 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       // The open conversation is considered read locally immediately. This
       // prevents a reconnect/poll response that crossed the mark-read request
       // from flashing the old server counter back into the UI.
-      const updated = convs.map((conversation) => normalizeConversationUnread(conversation, selectedId));
+      const updated = convs
+        .map((conversation) => normalizeConversationUnread(conversation, selectedId))
+        .sort(compareConversations);
       set({ conversations: updated });
       conversationsLoadedAt = Date.now();
       return updated;
@@ -2791,6 +2813,43 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
     }));
   },
 
+  setConversationPinned: async (conversationId, pinned) => {
+    const current = get().conversations.find((c) => c.id === conversationId);
+    if (!current) return false;
+    if (Boolean(current.is_pinned) === pinned) return true;
+    if (pinned && get().conversations.filter((c) => c.is_pinned).length >= 3) {
+      toast.error("Можно закрепить не больше 3 чатов");
+      return false;
+    }
+    const optimisticPinnedAt = pinned ? new Date().toISOString() : null;
+    const apply = (isPinned: boolean, pinnedAt: string | null) => {
+      set((s) => ({
+        conversations: s.conversations
+          .map((conversation) =>
+            conversation.id === conversationId
+              ? { ...conversation, is_pinned: isPinned, pinned_at: pinnedAt }
+              : conversation,
+          )
+          .sort(compareConversations),
+      }));
+    };
+    apply(pinned, optimisticPinnedAt);
+    try {
+      const resp = await messengerApi.setConversationPinned(conversationId, pinned);
+      apply(
+        Boolean(resp.pinned),
+        resp.pinned_at ?? (resp.pinned ? optimisticPinnedAt : null),
+      );
+      return true;
+    } catch (e) {
+      apply(Boolean(current.is_pinned), current.pinned_at ?? null);
+      const msg = e instanceof Error ? e.message : "";
+      if (/pin limit|limit reached/i.test(msg)) toast.error("Можно закрепить не больше 3 чатов");
+      else toast.error(pinned ? "Не удалось закрепить чат" : "Не удалось открепить чат");
+      return false;
+    }
+  },
+
   setConversationBlockedByMe: (conversationId, blocked) => {
     // As in Telegram, blocking changes nothing about what the blocker sees of
     // the peer: their avatar, history and real presence stay exactly as they
@@ -2851,12 +2910,8 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
         }
         return updated;
       });
-      // Re-sort by last_message_at descending so conversations with new messages move to top
-      updatedConversations.sort((a, b) => {
-        const ta = a.last_message_at ? new Date(a.last_message_at).getTime() : 0;
-        const tb = b.last_message_at ? new Date(b.last_message_at).getTime() : 0;
-        return tb - ta;
-      });
+      // Pinned chats stay above the rest; unpinned sort by last message.
+      updatedConversations.sort(compareConversations);
       return { conversations: updatedConversations };
     });
   },

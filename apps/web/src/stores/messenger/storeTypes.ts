@@ -160,6 +160,8 @@ export type MessengerStore = {
   /** Optimistic local mute state for a conversation (server is updated by the
    *  caller through messengerApi.setMuted). */
   setConversationMuted: (conversationId: string, muted: boolean) => void;
+  /** Pins or unpins a chat in the caller's list (optimistic; max 3). */
+  setConversationPinned: (conversationId: string, pinned: boolean) => Promise<boolean>;
   /** Optimistic block flag: flips the composer to the unblock panel (or back)
    *  the moment the block API answers, without waiting for a list refetch. */
   setConversationBlockedByMe: (conversationId: string, blocked: boolean) => void;

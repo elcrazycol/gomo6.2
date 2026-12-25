@@ -424,6 +424,14 @@ export const messengerApi = {
   },
 
   /** Toggles my notification mute for one conversation. */
+  /** Pins or unpins a chat in the caller's chat list (max 3 pinned chats). */
+  async setConversationPinned(conversationId: string, pinned: boolean): Promise<{ pinned: boolean; pinned_at?: string | null }> {
+    return req(`/conversations/${conversationId}/pin-chat`, {
+      method: "PUT",
+      body: JSON.stringify({ pinned }),
+    });
+  },
+
   async setMuted(conversationId: string, muted: boolean): Promise<{ muted: boolean }> {
     return req<{ muted: boolean }>(`/conversations/${conversationId}/mute`, {
       method: "PUT",

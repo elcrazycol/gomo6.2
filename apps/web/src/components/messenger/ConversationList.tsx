@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BellOff, Gift, Link2, MessageCircle, StickyNote, UserPlus } from "lucide-react";
+import { BellOff, Gift, Link2, MessageCircle, Pin, StickyNote, UserPlus } from "lucide-react";
 import { PentagramLoader } from "@/components/PentagramLoader";
 import { UserBadge } from "@/components/UserBadge";
 import { UserAvatar } from "@/components/UserAvatar";
@@ -201,6 +201,9 @@ const ConversationCard = memo(function ConversationCard({
             </div>
           </div>
           <div className="conversation-last-meta" aria-label={`Последнее сообщение: ${formatConversationDate(conversation.last_message_at)}`}>
+            {conversation.is_pinned && (
+              <Pin size={12} className="conversation-pin-icon" aria-label="Закреплён" />
+            )}
             {lastMessageIsMine && !conversation.is_notes && (
               <span
                 className={`conversation-status ${peerRead ? "status-double-check is-read" : "status-check"}`}
@@ -296,6 +299,9 @@ const NotesCard = memo(function NotesCard({
             </div>
           </div>
           <div className="conversation-last-meta" aria-label={`Последнее сообщение: ${formatConversationDate(notes?.last_message_at)}`}>
+            {notes?.is_pinned && (
+              <Pin size={12} className="conversation-pin-icon" aria-label="Закреплён" />
+            )}
             {lastMessageIsMine && <span className="conversation-status" aria-label="Отправлено">✓</span>}
             <span className="conversation-time">
               {formatConversationDate(notes?.last_message_at)}
@@ -348,6 +354,12 @@ function listItemTime(item: ConversationListItem): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+function listItemPinTime(item: ConversationListItem): number {
+  const value = item.conversation?.pinned_at;
+  const parsed = value ? Date.parse(value) : Number.NaN;
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
 export const ConversationList = memo(function ConversationList({
   onStartChat,
   onSelectConversation,
@@ -363,12 +375,13 @@ export const ConversationList = memo(function ConversationList({
   const initLoading = useMessengerStore((s) => s.isInitialLoading);
   const deleteConversation = useMessengerStore((s) => s.deleteConversation);
   const clearConversationHistory = useMessengerStore((s) => s.clearConversationHistory);
+  const setConversationPinned = useMessengerStore((s) => s.setConversationPinned);
   const [notesCreating, setNotesCreating] = useState(false);
   const [actionsTarget, setActionsTarget] = useState<{
     conversation: ConversationView;
     point: ConversationActionPoint;
   } | null>(null);
-  const [actionBusy, setActionBusy] = useState<"delete" | "clear" | null>(null);
+  const [actionBusy, setActionBusy] = useState<"delete" | "clear" | "pin" | null>(null);
 
   const notesConversation = useMemo(() => conversations.find((c) => c.is_notes) ?? null, [conversations]);
 
@@ -378,9 +391,18 @@ export const ConversationList = memo(function ConversationList({
       .map((conversation) => ({ kind: "conversation" as const, conversation }));
     items.push({ kind: "notes", conversation: notesConversation });
 
-    // Notes are a normal chat-list row: they sink and rise with their
-    // last_message_at instead of being pinned above every conversation.
-    return items.sort((a, b) => listItemTime(b) - listItemTime(a));
+    // Pinned chats stay above every unpinned chat; within the pinned group
+    // the newest pin goes on top. Notes are a normal row in that ordering.
+    return items.sort((a, b) => {
+      const aPinned = Boolean(a.conversation?.is_pinned);
+      const bPinned = Boolean(b.conversation?.is_pinned);
+      if (aPinned !== bPinned) return aPinned ? -1 : 1;
+      if (aPinned) {
+        const byPin = listItemPinTime(b) - listItemPinTime(a);
+        if (byPin !== 0) return byPin;
+      }
+      return listItemTime(b) - listItemTime(a);
+    });
   }, [conversations, notesConversation]);
 
   const handleStartChat = useCallback(() => {
@@ -421,6 +443,15 @@ export const ConversationList = memo(function ConversationList({
     setActionBusy(null);
     if (ok) setActionsTarget(null);
   }, [actionBusy, actionsTarget, clearConversationHistory]);
+
+  const handleTogglePin = useCallback(async () => {
+    if (!actionsTarget || actionBusy) return;
+    setActionBusy("pin");
+    const target = actionsTarget.conversation;
+    const ok = await setConversationPinned(target.id, !target.is_pinned);
+    setActionBusy(null);
+    if (ok) setActionsTarget(null);
+  }, [actionBusy, actionsTarget, setConversationPinned]);
 
   const handleCloseActions = useCallback(() => {
     if (!actionBusy) setActionsTarget(null);
@@ -496,6 +527,7 @@ export const ConversationList = memo(function ConversationList({
         anchor={actionsTarget?.point ?? null}
         busy={actionBusy}
         onClose={handleCloseActions}
+        onPin={() => void handleTogglePin()}
         onDelete={() => void handleDeleteChat()}
         onClear={() => void handleClearHistory()}
       />

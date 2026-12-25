@@ -78,6 +78,10 @@ export type ConversationView = {
    */
   last_read_at?: string | null;
   is_muted: boolean;
+  /** Pinned in the caller's chat list (max 3 per user). Pinned chats sort above unpinned. */
+  is_pinned?: boolean;
+  /** When the chat was pinned (RFC3339); newer pins sort above older pinned chats. */
+  pinned_at?: string | null;
   /** The viewer blocked the peer (1:1 only). Drives the unblock panel instead
    *  of the composer; the blocked side never receives this flag. */
   blocked_by_me?: boolean;

@@ -28,6 +28,7 @@ vi.mock("@/services/messengerApi", () => ({
     markDelivered: vi.fn(),
     deleteConversation: vi.fn(),
     clearConversationHistory: vi.fn(),
+    setConversationPinned: vi.fn(),
     getOrCreateConversation: vi.fn(),
     getOrCreateNotes: vi.fn(),
     togglePin: vi.fn(),
@@ -1347,6 +1348,46 @@ describe("messengerStore", () => {
       expect(state.conversations.map((c) => c.id)).toEqual(["conv-2"]);
       expect(state.selectedConversationId).toBeNull();
       expect(state.messages).toEqual([]);
+    });
+
+    it("pins a chat optimistically above the rest and persists the server order", async () => {
+      vi.mocked(messengerApi.setConversationPinned).mockResolvedValue({
+        pinned: true,
+        pinned_at: "2026-06-02T12:00:00Z",
+      });
+      useMessengerStore.setState({
+        conversations: [
+          mockConv({ id: "conv-1", last_message_at: "2026-06-01T12:00:00Z" }),
+          mockConv({ id: "conv-2", last_message_at: "2026-05-01T12:00:00Z", is_pinned: true, pinned_at: "2026-05-02T00:00:00Z" }),
+        ],
+      });
+
+      const ok = await useMessengerStore.getState().setConversationPinned("conv-1", true);
+
+      expect(ok).toBe(true);
+      expect(messengerApi.setConversationPinned).toHaveBeenCalledWith("conv-1", true);
+      const conversations = useMessengerStore.getState().conversations;
+      expect(conversations.map((c) => c.id)).toEqual(["conv-1", "conv-2"]);
+      expect(conversations[0]).toMatchObject({ is_pinned: true, pinned_at: "2026-06-02T12:00:00Z" });
+    });
+
+    it("refuses a fourth pinned chat and reverts on failure", async () => {
+      useMessengerStore.setState({
+        conversations: [
+          mockConv({ id: "p1", is_pinned: true, pinned_at: "2026-01-03T00:00:00Z" }),
+          mockConv({ id: "p2", is_pinned: true, pinned_at: "2026-01-02T00:00:00Z" }),
+          mockConv({ id: "p3", is_pinned: true, pinned_at: "2026-01-01T00:00:00Z" }),
+          mockConv({ id: "p4" }),
+        ],
+      });
+      expect(await useMessengerStore.getState().setConversationPinned("p4", true)).toBe(false);
+      expect(messengerApi.setConversationPinned).not.toHaveBeenCalled();
+
+      vi.mocked(messengerApi.setConversationPinned).mockRejectedValueOnce(new Error("boom"));
+      useMessengerStore.setState({ conversations: [mockConv({ id: "p4" })] });
+      expect(await useMessengerStore.getState().setConversationPinned("p4", true)).toBe(false);
+      expect(messengerApi.setConversationPinned).toHaveBeenCalledWith("p4", true);
+      expect(useMessengerStore.getState().conversations.find((c) => c.id === "p4")?.is_pinned).toBeFalsy();
     });
 
     it("clearConversationHistory keeps the chat row but empties its messages and preview", async () => {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Eraser, Trash2 } from "lucide-react";
+import { Eraser, Pin, PinOff, Trash2 } from "lucide-react";
 import type { ConversationView } from "./types";
 
 export interface ConversationActionPoint {
@@ -11,15 +11,16 @@ export interface ConversationActionPoint {
 interface Props {
   conversation: ConversationView | null;
   anchor: ConversationActionPoint | null;
-  busy: "delete" | "clear" | null;
+  busy: "delete" | "clear" | "pin" | null;
   onClose: () => void;
+  onPin: () => void;
   onDelete: () => void;
   onClear: () => void;
 }
 
 const VIEWPORT_MARGIN = 8;
 const FALLBACK_WIDTH = 224;
-const FALLBACK_HEIGHT = 104;
+const FALLBACK_HEIGHT = 128;
 
 /**
  * Right-click / long-press context menu for a chat-list row.
@@ -34,6 +35,7 @@ export function ConversationActionsMenu({
   anchor,
   busy,
   onClose,
+  onPin,
   onDelete,
   onClear,
 }: Props) {
@@ -122,6 +124,25 @@ export function ConversationActionsMenu({
       style={{ left: anchor.x, top: anchor.y }}
       tabIndex={-1}
     >
+      <button
+        type="button"
+        role="menuitem"
+        className="conversation-menu-item"
+        disabled={Boolean(busy)}
+        onClick={onPin}
+      >
+        <span className="conversation-menu-icon">
+          {conversation.is_pinned ? <PinOff size={18} /> : <Pin size={18} />}
+        </span>
+        <span>
+          {busy === "pin"
+            ? "Сохраняем…"
+            : conversation.is_pinned
+              ? "Открепить"
+              : "Закрепить"}
+        </span>
+      </button>
+      <div className="conversation-menu-divider" role="separator" />
       <button
         type="button"
         role="menuitem"
