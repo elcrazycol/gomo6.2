@@ -36,8 +36,13 @@ import type {
   SendDocumentParams,
   SendPhotoParams,
   SendVideoParams,
+  SendStickerParams,
+  SendRichMessageParams,
+  InputRichMessage,
+  SendMediaGroupParams,
   Message,
   MessageDeleted,
+  Sticker,
   SendChatActionParams,
   SendMessageParams,
   SetMyCommandsParams,
@@ -93,6 +98,11 @@ export class MessageContext {
 
   get attachments(): NonNullable<Message["attachments"]> {
     return this.message.attachments ?? [];
+  }
+
+  /** Sticker snapshot for `type: "sticker"` messages. */
+  get sticker(): Sticker | undefined {
+    return this.message.sticker;
   }
 
   get chatId(): string {
@@ -178,6 +188,46 @@ export class MessageContext {
     });
   }
 
+  async replyWithRichMessage(richMessage: InputRichMessage, options: MessageContextOptions = {}): Promise<Message> {
+    return this.bot.sendRichMessage({
+      chat_id: this.chatId,
+      rich_message: richMessage,
+      reply_to_message_id: options.reply_to_message_id ?? this.message.message_id,
+      reply_markup: options.reply_markup,
+      client_id: options.client_id,
+    });
+  }
+
+  async sendRichMessage(richMessage: InputRichMessage, options: MessageContextOptions = {}): Promise<Message> {
+    return this.bot.sendRichMessage({
+      chat_id: this.chatId,
+      rich_message: richMessage,
+      reply_to_message_id: options.reply_to_message_id,
+      reply_markup: options.reply_markup,
+      client_id: options.client_id,
+    });
+  }
+
+  async replyWithSticker(sticker: string, options: MessageContextOptions = {}): Promise<Message> {
+    return this.bot.sendSticker({
+      chat_id: this.chatId,
+      sticker,
+      reply_to_message_id: options.reply_to_message_id ?? this.message.message_id,
+      reply_markup: options.reply_markup,
+      client_id: options.client_id,
+    });
+  }
+
+  async replyWithMediaGroup(media: InputMedia[], options: MessageContextOptions = {}): Promise<Message> {
+    return this.bot.sendMediaGroup({
+      chat_id: this.chatId,
+      media,
+      reply_to_message_id: options.reply_to_message_id ?? this.message.message_id,
+      reply_markup: options.reply_markup,
+      client_id: options.client_id,
+    });
+  }
+
   async edit(text: string, parseMode?: "HTML"): Promise<Message> {
     return this.bot.editMessageText({
       chat_id: this.chatId,
@@ -245,6 +295,22 @@ export class CallbackContext {
 
   get from(): User {
     return this.callbackQuery.from;
+  }
+
+  /** Sends a new message into the chat where the button was tapped. */
+  async reply(text: string, options: MessageContextOptions = {}): Promise<Message> {
+    return this.bot.sendMessage({
+      chat_id: this.chatId,
+      text,
+      parse_mode: options.parse_mode,
+      reply_to_message_id: options.reply_to_message_id,
+      client_id: options.client_id,
+      reply_markup: options.reply_markup,
+    });
+  }
+
+  async send(text: string, options: MessageContextOptions = {}): Promise<Message> {
+    return this.reply(text, options);
   }
 
   /** Shows a toast (or alert with show_alert: true) to the user who tapped. */
@@ -511,6 +577,39 @@ export class Bot {
 
   sendVideo(params: SendVideoParams): Promise<Message> {
     return this.call<Message>("sendVideo", { ...params });
+  }
+
+  sendSticker(params: SendStickerParams): Promise<Message> {
+    return this.call<Message>("sendSticker", { ...params });
+  }
+
+  sendRichMessage(params: SendRichMessageParams): Promise<Message> {
+    return this.call<Message>("sendRichMessage", { ...params });
+  }
+
+  sendMediaGroup(params: SendMediaGroupParams): Promise<Message> {
+    const blobs: Array<{ field: string; blob: Blob; filename: string }> = [];
+    const media = params.media.map((item, index) => {
+      if (typeof Blob !== "undefined" && item.media instanceof Blob) {
+        const field = `file${index}`;
+        const filename = typeof File !== "undefined" && item.media instanceof File ? item.media.name : field;
+        blobs.push({ field, blob: item.media, filename });
+        return { ...item, media: `attach://${field}` };
+      }
+      return item;
+    });
+    if (blobs.length === 0) {
+      return this.call<Message>("sendMediaGroup", { ...params, media });
+    }
+    const form = new FormData();
+    for (const [key, value] of Object.entries({ ...params, media } as Record<string, unknown>)) {
+      if (value === undefined || value === null) continue;
+      form.append(key, typeof value === "object" ? JSON.stringify(value) : String(value));
+    }
+    for (const entry of blobs) {
+      form.append(entry.field, entry.blob, entry.filename);
+    }
+    return this.call<Message>("sendMediaGroup", {}, form);
   }
 
   forwardMessage(params: ForwardMessageParams): Promise<Message> {

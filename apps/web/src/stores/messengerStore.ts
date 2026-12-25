@@ -70,6 +70,7 @@ import {
 } from "@/utils/messengerCrypto";
 import type { NotesMeta } from "@/utils/notesCrypto";
 import { messengerPlainPreview, messengerTextToPlain, stripDanglingTagFragment } from "@/components/messenger/messengerRichTextUtils";
+import { parseRichMessageContent, richMessagePlainText } from "@/components/messenger/core/richMessage";
 import { attachmentPreviewText } from "@/components/messenger/attachmentPreview";
 import { appendMessages, mergeMessages, prependOlder, sortBySentAt } from "@/components/messenger/core/messageModel";
 import { deleteExitDuration } from "@/components/messenger/core/deleteAnimation";
@@ -327,7 +328,11 @@ async function decryptNotesMessages(conversationId: string, messages: MessageVie
 // verbatim so the list can decorate them with their real labels/names.
 function sanitizeServerPreview(preview: string | null | undefined): string {
   if (!preview) return "";
-  return messengerTextToPlain(stripDanglingTagFragment(preview))
+  const richDoc = parseRichMessageContent(preview);
+  const base = richDoc
+    ? richMessagePlainText(richDoc)
+    : messengerTextToPlain(stripDanglingTagFragment(preview));
+  return base
     .replace(/◆/g, "")
     .replace(/[ \t]+/g, " ")
     .trim()

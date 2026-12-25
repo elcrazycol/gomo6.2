@@ -35,7 +35,7 @@ const externalLinks = [
   {
     label: "Документация",
     url: () =>
-      `//docs.${window.location.hostname.replace(/^(docs|dev|www)\./, "")}/oauth`,
+      `//docs.${window.location.hostname.replace(/^(docs|dev|www)\./, "")}/`,
     icon: BookOpen,
   },
   {

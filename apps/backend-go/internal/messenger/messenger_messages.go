@@ -195,7 +195,7 @@ func (h *MessengerHandler) EditMessage(c *gin.Context) {
 	result, err := h.dbFor(c).Exec(`
 		UPDATE chat_messages
 		SET content = $4, enc_v = $5, enc_alg = $6, is_edited = true, edited_at = NOW(), event_id = nextval('chat_messages_event_id_seq')
-		WHERE id = $1 AND conversation_id = $2 AND sender_user_id = $3 AND is_deleted = false AND type <> 'sticker'
+		WHERE id = $1 AND conversation_id = $2 AND sender_user_id = $3 AND is_deleted = false AND type NOT IN ('sticker', 'rich')
 	`, messageID, conversationID, claims.UserID, encryptedContent, encV, nullString(encAlg))
 	if err != nil {
 		httpx.ServerError(c, "edit message", err)

@@ -1,30 +1,34 @@
-import { useState } from 'react'
+import { useState } from "react";
 
 interface CodeBlockProps {
-  code: string
-  language?: string
+  code: string;
+  language?: string;
 }
 
-export function CodeBlock({ code, language = 'lua' }: CodeBlockProps) {
-  const [copied, setCopied] = useState(false)
+export function CodeBlock({ code, language = "text" }: CodeBlockProps) {
+  const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
-    await navigator.clipboard.writeText(code)
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
-  }
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard unavailable (insecure context): leave the button text as is.
+    }
+  };
 
   return (
-    <div className="relative group">
-      <pre className="bg-gray-900 text-gray-100 p-4 rounded-lg overflow-x-auto">
+    <div className="doc-code">
+      <div className="doc-code-head">
+        <span className="doc-code-lang">{language}</span>
+        <button type="button" className="doc-code-copy" onClick={handleCopy}>
+          {copied ? "Скопировано" : "Копировать"}
+        </button>
+      </div>
+      <pre>
         <code className={`language-${language}`}>{code}</code>
       </pre>
-      <button
-        onClick={handleCopy}
-        className="absolute top-3 right-3 opacity-0 group-hover:opacity-100 transition-opacity bg-gray-700 hover:bg-gray-600 text-white px-3 py-1.5 rounded text-sm font-medium"
-      >
-        {copied ? '✓ Скопировано' : 'Копировать'}
-      </button>
     </div>
-  )
+  );
 }

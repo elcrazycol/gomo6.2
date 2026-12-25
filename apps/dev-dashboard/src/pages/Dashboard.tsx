@@ -73,10 +73,10 @@ const Dashboard = () => {
     },
     {
       title: "Документация API",
-      description: "Подробная документация по OAuth 2.0 API gomo6",
+      description: "Bot API, OAuth 2.0 и REST API gomo6",
       icon: BookOpen,
       external: true,
-      url: `//docs.${window.location.hostname.replace(/^(docs|dev|www)\./, "")}/oauth`,
+      url: `//docs.${window.location.hostname.replace(/^(docs|dev|www)\./, "")}/`,
       color: "blue",
     },
   ];

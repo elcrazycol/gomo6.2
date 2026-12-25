@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -17,13 +18,17 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gomo6/backend/internal/bots"
 	"github.com/gomo6/backend/internal/messenger"
+	"github.com/gomo6/backend/internal/richmsg"
 )
 
 // MessengerBridge is the subset of messenger domain actions the Bot API uses.
 // Implemented by *messenger.MessengerHandler.
 type MessengerBridge interface {
 	BotSendMessage(ctx context.Context, botUserID, botUsername, conversationID, content string, replyTo *string, clientID string, replyMarkup json.RawMessage) (*messenger.MessageResponse, error)
+	BotSendSticker(ctx context.Context, botUserID, botUsername, conversationID, stickerID string, replyTo *string, clientID string, replyMarkup json.RawMessage) (*messenger.MessageResponse, error)
+	BotSendRichMessage(ctx context.Context, botUserID, botUsername, conversationID, content string, replyTo *string, clientID string, replyMarkup json.RawMessage) (*messenger.MessageResponse, error)
 	BotSendMedia(ctx context.Context, botUserID, botUsername, conversationID string, media messenger.BotMediaInput, caption string, replyTo *string, clientID string, replyMarkup json.RawMessage) (*messenger.MessageResponse, error)
+	BotSendMediaGroup(ctx context.Context, botUserID, botUsername, conversationID string, items []messenger.BotMediaGroupItem, replyTo *string, clientID string, replyMarkup json.RawMessage) (*messenger.MessageResponse, error)
 	BotEditMessage(ctx context.Context, botUserID, botUsername, conversationID, messageID, content string, replyMarkup json.RawMessage, markupSet bool) (*messenger.MessageResponse, error)
 	BotEditMessageReplyMarkup(ctx context.Context, botUserID, botUsername, conversationID, messageID string, replyMarkup json.RawMessage) (*messenger.MessageResponse, error)
 	BotEditMessageCaption(ctx context.Context, botUserID, botUsername, conversationID, messageID, caption string, replyMarkup json.RawMessage, markupSet bool) (*messenger.MessageResponse, error)
@@ -253,13 +258,6 @@ func commandsParam(p map[string]any) []bots.BotCommand {
 	return out
 }
 
-func formatOptionalText(text, parseMode string) (string, error) {
-	if strings.TrimSpace(text) == "" {
-		return "", nil
-	}
-	return bots.FormatOutgoing(text, parseMode)
-}
-
 func readMultipartFile(c *gin.Context, field string) (messenger.BotMediaInput, error) {
 	file, header, err := c.Request.FormFile(field)
 	if err != nil {
@@ -277,6 +275,37 @@ func readMultipartFile(c *gin.Context, field string) (messenger.BotMediaInput, e
 	return messenger.BotMediaInput{Filename: header.Filename, Mime: ct, Data: data}, nil
 }
 
+func readMediaSource(c *gin.Context, rawMedia string, bridge MessengerBridge, botUserID string) (messenger.BotMediaInput, error) {
+	rawMedia = strings.TrimSpace(rawMedia)
+	if rawMedia == "" {
+		return messenger.BotMediaInput{}, errors.New("media is required")
+	}
+	lower := strings.ToLower(rawMedia)
+	if strings.HasPrefix(lower, "attach://") {
+		field := strings.TrimPrefix(rawMedia, "attach://")
+		if field == "" {
+			field = "file"
+		}
+		if !strings.HasPrefix(strings.ToLower(c.GetHeader("Content-Type")), "multipart/form-data") {
+			return messenger.BotMediaInput{}, errors.New("attach:// requires multipart/form-data")
+		}
+		return readMultipartFile(c, field)
+	}
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+		data, filename, ct, err := bots.FetchMediaURL(c.Request.Context(), rawMedia)
+		if err != nil {
+			return messenger.BotMediaInput{}, err
+		}
+		return messenger.BotMediaInput{Filename: filename, Mime: ct, Data: data}, nil
+	}
+	// Anything else is a file_id resolved from an attachment the bot can see.
+	existing, err := bridge.BotResolveFileID(c.Request.Context(), botUserID, rawMedia)
+	if err != nil {
+		return messenger.BotMediaInput{}, err
+	}
+	return messenger.BotMediaInput{Filename: existing.Name, Mime: existing.Mime, Existing: existing}, nil
+}
+
 func readMediaUpload(c *gin.Context, params map[string]any, field string, bridge MessengerBridge, botUserID string) (messenger.BotMediaInput, error) {
 	isMultipart := strings.HasPrefix(strings.ToLower(c.GetHeader("Content-Type")), "multipart/form-data")
 	if isMultipart {
@@ -286,20 +315,7 @@ func readMediaUpload(c *gin.Context, params map[string]any, field string, bridge
 	if raw == "" {
 		return messenger.BotMediaInput{}, errors.New(field + " is required")
 	}
-	lower := strings.ToLower(raw)
-	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
-		data, filename, ct, err := bots.FetchMediaURL(c.Request.Context(), raw)
-		if err != nil {
-			return messenger.BotMediaInput{}, err
-		}
-		return messenger.BotMediaInput{Filename: filename, Mime: ct, Data: data}, nil
-	}
-	// Anything else is a file_id resolved from an attachment the bot can see.
-	existing, err := bridge.BotResolveFileID(c.Request.Context(), botUserID, raw)
-	if err != nil {
-		return messenger.BotMediaInput{}, err
-	}
-	return messenger.BotMediaInput{Filename: existing.Name, Mime: existing.Mime, Existing: existing}, nil
+	return readMediaSource(c, raw, bridge, botUserID)
 }
 
 func handleMediaMethod(c *gin.Context, h *Handler, bc botCtx, params map[string]any, kind, field string) {
@@ -315,8 +331,14 @@ func handleMediaMethod(c *gin.Context, h *Handler, bc botCtx, params map[string]
 	}
 	mediaInput.Kind = kind
 	caption := ""
-	if rawCaption := strParam(params, "caption"); rawCaption != "" {
-		formatted, ferr := formatOptionalText(rawCaption, strParam(params, "parse_mode"))
+	rawCaption := strParam(params, "caption")
+	captionEntities := rawJSONParam(params, "caption_entities")
+	if rawCaption != "" || len(captionEntities) > 0 {
+		if rawCaption == "" {
+			writeError(c, http.StatusBadRequest, "caption is required")
+			return
+		}
+		formatted, ferr := bots.FormatOutgoingWithEntities(rawCaption, captionEntities, strParam(params, "parse_mode"))
 		if ferr != nil {
 			writeError(c, http.StatusBadRequest, ferr.Error())
 			return
@@ -360,44 +382,88 @@ func readEditMedia(c *gin.Context, params map[string]any, bridge MessengerBridge
 	if rawMedia == "" {
 		return messenger.BotMediaInput{}, nil, errors.New("media.media is required")
 	}
-	var mediaInput messenger.BotMediaInput
-	lower := strings.ToLower(rawMedia)
-	if strings.HasPrefix(lower, "attach://") {
-		field := strings.TrimPrefix(rawMedia, "attach://")
-		if field == "" {
-			field = "file"
-		}
-		if !strings.HasPrefix(strings.ToLower(c.GetHeader("Content-Type")), "multipart/form-data") {
-			return messenger.BotMediaInput{}, nil, errors.New("attach:// requires multipart/form-data")
-		}
-		parsed, err := readMultipartFile(c, field)
-		if err != nil {
-			return messenger.BotMediaInput{}, nil, err
-		}
-		mediaInput = parsed
-	} else if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
-		data, filename, ct, err := bots.FetchMediaURL(c.Request.Context(), rawMedia)
-		if err != nil {
-			return messenger.BotMediaInput{}, nil, err
-		}
-		mediaInput = messenger.BotMediaInput{Filename: filename, Mime: ct, Data: data}
-	} else {
-		existing, err := bridge.BotResolveFileID(c.Request.Context(), botUserID, rawMedia)
-		if err != nil {
-			return messenger.BotMediaInput{}, nil, err
-		}
-		mediaInput = messenger.BotMediaInput{Filename: existing.Name, Mime: existing.Mime, Existing: existing}
+	mediaInput, err := readMediaSource(c, rawMedia, bridge, botUserID)
+	if err != nil {
+		return messenger.BotMediaInput{}, nil, err
 	}
 	mediaInput.Kind = kind
 	captionText := ""
 	if raw, ok := obj["caption"]; ok && raw != nil {
 		captionText = strParam(obj, "caption")
 	}
-	formatted, err := formatOptionalText(captionText, strParam(obj, "parse_mode"))
-	if err != nil {
-		return messenger.BotMediaInput{}, nil, err
+	captionEntities := rawJSONParam(obj, "caption_entities")
+	formatted := ""
+	if captionText != "" || len(captionEntities) > 0 {
+		if captionText == "" {
+			return messenger.BotMediaInput{}, nil, errors.New("caption is required")
+		}
+		formatted, err = bots.FormatOutgoingWithEntities(captionText, captionEntities, strParam(obj, "parse_mode"))
+		if err != nil {
+			return messenger.BotMediaInput{}, nil, err
+		}
 	}
 	return mediaInput, &formatted, nil
+}
+
+func readMediaGroup(c *gin.Context, h *Handler, bc botCtx, params map[string]any) ([]messenger.BotMediaGroupItem, error) {
+	raw, ok := params["media"]
+	if !ok || raw == nil {
+		return nil, errors.New("media is required")
+	}
+	var rawItems []any
+	switch v := raw.(type) {
+	case string:
+		if err := json.Unmarshal([]byte(v), &rawItems); err != nil {
+			return nil, errors.New("invalid media")
+		}
+	case []any:
+		rawItems = v
+	case []map[string]any:
+		rawItems = make([]any, 0, len(v))
+		for _, item := range v {
+			rawItems = append(rawItems, item)
+		}
+	default:
+		return nil, errors.New("invalid media")
+	}
+	if len(rawItems) < 2 || len(rawItems) > 10 {
+		return nil, errors.New("media must contain 2..10 items")
+	}
+	items := make([]messenger.BotMediaGroupItem, 0, len(rawItems))
+	for i, item := range rawItems {
+		obj, ok := item.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("media[%d] must be an object", i)
+		}
+		kind := strings.ToLower(strParam(obj, "type"))
+		if kind != "photo" && kind != "video" && kind != "document" {
+			return nil, fmt.Errorf("media[%d].type must be photo, video or document", i)
+		}
+		rawMedia := strParam(obj, "media")
+		if rawMedia == "" {
+			return nil, fmt.Errorf("media[%d].media is required", i)
+		}
+		mediaInput, err := readMediaSource(c, rawMedia, h.messenger, bc.UserID)
+		if err != nil {
+			return nil, err
+		}
+		mediaInput.Kind = kind
+		caption := ""
+		rawCaption := strParam(obj, "caption")
+		captionEntities := rawJSONParam(obj, "caption_entities")
+		if rawCaption != "" || len(captionEntities) > 0 {
+			if rawCaption == "" {
+				return nil, fmt.Errorf("media[%d].caption is required", i)
+			}
+			formatted, ferr := bots.FormatOutgoingWithEntities(rawCaption, captionEntities, strParam(obj, "parse_mode"))
+			if ferr != nil {
+				return nil, fmt.Errorf("media[%d]: %w", i, ferr)
+			}
+			caption = formatted
+		}
+		items = append(items, messenger.BotMediaGroupItem{Media: mediaInput, Caption: caption})
+	}
+	return items, nil
 }
 
 func inlineMarkupParam(params map[string]any, key string) (json.RawMessage, bool, error) {
@@ -557,13 +623,105 @@ func (h *Handler) Handle(c *gin.Context) {
 	case "sendVideo":
 		handleMediaMethod(c, h, bc, params, "video", "video")
 
+	case "sendSticker":
+		chatID := strParam(params, "chat_id")
+		if chatID == "" {
+			writeError(c, http.StatusBadRequest, "chat_id is required")
+			return
+		}
+		sticker := strParam(params, "sticker")
+		if sticker == "" {
+			writeError(c, http.StatusBadRequest, "sticker is required")
+			return
+		}
+		var replyTo *string
+		if reply := strParam(params, "reply_to_message_id"); reply != "" {
+			replyTo = &reply
+		}
+		replyMarkup, err := bots.ValidateReplyMarkup(rawJSONParam(params, "reply_markup"))
+		if err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		msg, err := h.messenger.BotSendSticker(ctx, bc.UserID, bc.Username, chatID, sticker, replyTo, strParam(params, "client_id"), replyMarkup)
+		if err != nil {
+			writeBridgeError(c, err)
+			return
+		}
+		writeOK(c, messageResult(msg, bc))
+
+	case "sendMediaGroup":
+		chatID := strParam(params, "chat_id")
+		if chatID == "" {
+			writeError(c, http.StatusBadRequest, "chat_id is required")
+			return
+		}
+		items, err := readMediaGroup(c, h, bc, params)
+		if err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		var replyTo *string
+		if reply := strParam(params, "reply_to_message_id"); reply != "" {
+			replyTo = &reply
+		}
+		replyMarkup, err := bots.ValidateReplyMarkup(rawJSONParam(params, "reply_markup"))
+		if err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		msg, err := h.messenger.BotSendMediaGroup(ctx, bc.UserID, bc.Username, chatID, items, replyTo, strParam(params, "client_id"), replyMarkup)
+		if err != nil {
+			writeBridgeError(c, err)
+			return
+		}
+		writeOK(c, messageResult(msg, bc))
+
+	case "sendRichMessage":
+		chatID := strParam(params, "chat_id")
+		if chatID == "" {
+			writeError(c, http.StatusBadRequest, "chat_id is required")
+			return
+		}
+		rawRich := params["rich_message"]
+		var richRaw json.RawMessage
+		switch v := rawRich.(type) {
+		case string:
+			richRaw = json.RawMessage(strings.TrimSpace(v))
+		case map[string]any:
+			richRaw = rawJSONParam(params, "rich_message")
+		default:
+			writeError(c, http.StatusBadRequest, "rich_message is required")
+			return
+		}
+		canonical, err := richmsg.CompileInput(richRaw)
+		if err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		var replyTo *string
+		if reply := strParam(params, "reply_to_message_id"); reply != "" {
+			replyTo = &reply
+		}
+		replyMarkup, err := bots.ValidateReplyMarkup(rawJSONParam(params, "reply_markup"))
+		if err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		msg, err := h.messenger.BotSendRichMessage(ctx, bc.UserID, bc.Username, chatID, canonical, replyTo, strParam(params, "client_id"), replyMarkup)
+		if err != nil {
+			writeBridgeError(c, err)
+			return
+		}
+		writeOK(c, messageResult(msg, bc))
+
 	case "sendMessage":
 		chatID := strParam(params, "chat_id")
 		if chatID == "" {
 			writeError(c, http.StatusBadRequest, "chat_id is required")
 			return
 		}
-		text, err := bots.FormatOutgoing(strParam(params, "text"), strParam(params, "parse_mode"))
+		text, err := bots.FormatOutgoingWithEntities(strParam(params, "text"), rawJSONParam(params, "entities"), strParam(params, "parse_mode"))
 		if err != nil {
 			writeError(c, http.StatusBadRequest, err.Error())
 			return
@@ -631,7 +789,7 @@ func (h *Handler) Handle(c *gin.Context) {
 			writeError(c, http.StatusBadRequest, "chat_id and message_id are required")
 			return
 		}
-		text, err := bots.FormatOutgoing(strParam(params, "text"), strParam(params, "parse_mode"))
+		text, err := bots.FormatOutgoingWithEntities(strParam(params, "text"), rawJSONParam(params, "entities"), strParam(params, "parse_mode"))
 		if err != nil {
 			writeError(c, http.StatusBadRequest, err.Error())
 			return
@@ -675,10 +833,20 @@ func (h *Handler) Handle(c *gin.Context) {
 			writeError(c, http.StatusBadRequest, "chat_id and message_id are required")
 			return
 		}
-		caption, err := formatOptionalText(strParam(params, "caption"), strParam(params, "parse_mode"))
-		if err != nil {
-			writeError(c, http.StatusBadRequest, err.Error())
-			return
+		caption := ""
+		rawCaption := strParam(params, "caption")
+		captionEntities := rawJSONParam(params, "caption_entities")
+		if strings.TrimSpace(rawCaption) != "" || len(captionEntities) > 0 {
+			if strings.TrimSpace(rawCaption) == "" {
+				writeError(c, http.StatusBadRequest, "caption is required")
+				return
+			}
+			formatted, ferr := bots.FormatOutgoingWithEntities(rawCaption, captionEntities, strParam(params, "parse_mode"))
+			if ferr != nil {
+				writeError(c, http.StatusBadRequest, ferr.Error())
+				return
+			}
+			caption = formatted
 		}
 		markup, markupSet, err := inlineMarkupParam(params, "reply_markup")
 		if err != nil {
@@ -1015,5 +1183,6 @@ func messageResult(msg *messenger.MessageResponse, bc botCtx) map[string]any {
 		IsBotSender:    true,
 		ReplyMarkup:    bots.ReplyMarkupFromPayload(msg.Payload),
 		Attachments:    attachments,
+		Payload:        msg.Payload,
 	})
 }

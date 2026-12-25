@@ -12,7 +12,7 @@ import { PentagramLoader } from "@/components/PentagramLoader";
 import { toast } from "sonner";
 import {
   ArrowLeft, Copy, Check, RotateCcw, Trash2, Bot, Calendar, Clock,
-  AlertTriangle, Settings, ToggleLeft, ToggleRight, Key,
+  AlertTriangle, Settings, ToggleLeft, ToggleRight, Key, BookOpen,
 } from "lucide-react";
 
 interface BotDetail {
@@ -146,9 +146,20 @@ const BotDetailPage = () => {
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 space-y-6">
       {/* Back button */}
-      <Button variant="ghost" onClick={() => navigate("/bots")} className="gap-2">
-        <ArrowLeft className="w-4 h-4" /> Назад к ботам
-      </Button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button variant="ghost" onClick={() => navigate("/bots")} className="gap-2">
+          <ArrowLeft className="w-4 h-4" /> Назад к ботам
+        </Button>
+        <a
+          href={`//docs.${window.location.hostname.replace(/^(docs|dev|www)\./, "")}/bots`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 px-2 text-xs font-medium text-muted-foreground hover:text-emerald-400 transition-colors"
+        >
+          <BookOpen className="w-3.5 h-3.5" />
+          Документация Bot API
+        </a>
+      </div>
 
       {/* Bot Header */}
       <Card className="overflow-hidden">

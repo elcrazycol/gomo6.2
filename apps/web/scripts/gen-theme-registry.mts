@@ -37,6 +37,28 @@ interface Palette {
   boardHeaderFg: string;
   quote?: string;
   link?: string;
+  /** Optional per-theme overrides — defaults mirror the other themes. */
+  ring?: string;
+  secondaryFg?: string;
+  accentFg?: string;
+  threadHover?: string;
+  postHeader?: string;
+  destructive?: string;
+  destructiveFg?: string;
+  success?: string;
+  successFg?: string;
+  warning?: string;
+  warningFg?: string;
+  info?: string;
+  infoFg?: string;
+}
+
+interface SurfaceExtras {
+  bgImage?: string;
+  bgSize?: string;
+  bgRepeat?: string;
+  shadow?: string;
+  sheen?: string;
 }
 
 interface CatalogueTheme {
@@ -50,6 +72,46 @@ interface CatalogueTheme {
 }
 
 const CATALOGUE: CatalogueTheme[] = [
+  {
+    // Official gomo6 palette. Three brand anchors — lavender #B8A4F8, orchid
+    // pink #F5A3E6 and warm cream #FFF6EC — expanded into a full tonal system:
+    // aubergine ink, dusty mauve borders and deep violet action colour for
+    // daylight; velvet night surfaces with the lavender and pink as light.
+    id: "g6",
+    group: "vivid",
+    nameKey: "themeG6",
+    radius: "1rem",
+    palettes: {
+      light: {
+        bg: "#FFF6EC", card: "#FFFBF6", fg: "#2A1B3D", mutedFg: "#6B5A7F",
+        primary: "#6B52D9", primaryFg: "#FFF6EC",
+        secondary: "#EDE4FF", secondaryFg: "#2A1B3D",
+        muted: "#F7EDF1", accent: "#F5A3E6", accentFg: "#2A1B3D",
+        border: "#DEC9DE",
+        boardHeader: "#B8A4F8", boardHeaderFg: "#2A1B3D",
+        quote: "#9A3A8C", link: "#6B52D9", ring: "#6B52D9",
+        threadHover: "#F9E9F7", postHeader: "#FFF1F9",
+        destructive: "#BE2F5C", destructiveFg: "#FFF6EC",
+        success: "#1E7F5C", successFg: "#FFF6EC",
+        warning: "#9A6700", warningFg: "#FFF6EC",
+        info: "#3D63C9", infoFg: "#FFF6EC",
+      },
+      dark: {
+        bg: "#17111F", card: "#211A2D", fg: "#FFF6EC", mutedFg: "#B9AAC9",
+        primary: "#B8A4F8", primaryFg: "#1B1328",
+        secondary: "#2D2340", secondaryFg: "#F3ECFF",
+        muted: "#261E34", accent: "#F5A3E6", accentFg: "#2A1425",
+        border: "#433552",
+        boardHeader: "#2A2040", boardHeaderFg: "#FFF6EC",
+        quote: "#F5A3E6", link: "#F5A3E6", ring: "#B8A4F8",
+        threadHover: "#2A2238", postHeader: "#1D1628",
+        destructive: "#FF8AA8", destructiveFg: "#2B0D18",
+        success: "#6EE0B0", successFg: "#0C2A1E",
+        warning: "#F7C96B", warningFg: "#2A1D04",
+        info: "#9DB9FF", infoFg: "#101C3A",
+      },
+    },
+  },
   {
     id: "noctis",
     group: "mineral",
@@ -372,6 +434,21 @@ const CATALOGUE: CatalogueTheme[] = [
 const DEFAULT_THEME_ID = "nord";
 const CONTRAST_IDS = new Set(["contrast"]);
 
+/**
+ * Per-theme material extras. The official g6 palette gets a soft lavender/pink
+ * aurora over cream (daylight) or aubergine (night), plus a diffused shadow so
+ * cards sit on the page like paper rather than hard slabs. Everything reads
+ * theme tokens, so both modes share the same rule.
+ */
+const SURFACE_EXTRAS: Record<string, SurfaceExtras> = {
+  g6: {
+    bgImage:
+      "radial-gradient(70% 55% at 6% -4%, oklch(var(--primary) / 0.16), transparent 62%), radial-gradient(58% 48% at 96% 2%, oklch(var(--accent) / 0.2), transparent 60%), radial-gradient(62% 46% at 72% 108%, oklch(var(--primary) / 0.08), transparent 62%)",
+    shadow:
+      "0 1px 2px oklch(0 0 0 / 0.04), 0 18px 44px -30px oklch(0.42 0.14 305 / 0.38)",
+  },
+};
+
 /* ── Build ───────────────────────────────────────────────────────────────── */
 
 const hex = (value: string): Oklch => {
@@ -383,32 +460,46 @@ const hex = (value: string): Oklch => {
   });
 };
 
-const tokensFromPalette = (p: Palette): Record<string, Oklch> => ({
-  "--background": hex(p.bg),
-  "--foreground": hex(p.fg),
-  "--card": hex(p.card),
-  "--card-foreground": hex(p.fg),
-  "--popover": hex(p.card),
-  "--popover-foreground": hex(p.fg),
-  "--primary": hex(p.primary),
-  "--primary-foreground": hex(p.primaryFg),
-  "--secondary": hex(p.secondary),
-  "--secondary-foreground": hex(p.fg),
-  "--muted": hex(p.muted),
-  "--muted-foreground": hex(p.mutedFg),
-  "--accent": hex(p.accent),
-  "--accent-foreground": hex(p.fg),
-  "--border": hex(p.border),
-  "--input": hex(p.border),
-  "--ring": hex(p.primary),
-  "--board-header": hex(p.boardHeader),
-  "--board-header-foreground": hex(p.boardHeaderFg),
-  "--thread-hover": hex(p.accent),
-  "--post-header": hex(p.card),
-  "--quote-text": hex(p.quote ?? p.primary),
-  "--link-text": hex(p.link ?? p.primary),
-  "--link": hex(p.link ?? p.primary),
-});
+const tokensFromPalette = (p: Palette): Record<string, Oklch> => {
+  const tokens: Record<string, Oklch> = {
+    "--background": hex(p.bg),
+    "--foreground": hex(p.fg),
+    "--card": hex(p.card),
+    "--card-foreground": hex(p.fg),
+    "--popover": hex(p.card),
+    "--popover-foreground": hex(p.fg),
+    "--primary": hex(p.primary),
+    "--primary-foreground": hex(p.primaryFg),
+    "--secondary": hex(p.secondary),
+    "--secondary-foreground": hex(p.secondaryFg ?? p.fg),
+    "--muted": hex(p.muted),
+    "--muted-foreground": hex(p.mutedFg),
+    "--accent": hex(p.accent),
+    "--accent-foreground": hex(p.accentFg ?? p.fg),
+    "--border": hex(p.border),
+    "--input": hex(p.border),
+    "--ring": hex(p.ring ?? p.primary),
+    "--board-header": hex(p.boardHeader),
+    "--board-header-foreground": hex(p.boardHeaderFg),
+    "--thread-hover": hex(p.threadHover ?? p.accent),
+    "--post-header": hex(p.postHeader ?? p.card),
+    "--quote-text": hex(p.quote ?? p.primary),
+    "--link-text": hex(p.link ?? p.primary),
+    "--link": hex(p.link ?? p.primary),
+  };
+  const semantic: Array<[string, string | undefined]> = [
+    ["--destructive", p.destructive],
+    ["--destructive-foreground", p.destructiveFg],
+    ["--success", p.success],
+    ["--success-foreground", p.successFg],
+    ["--warning", p.warning],
+    ["--warning-foreground", p.warningFg],
+    ["--info", p.info],
+    ["--info-foreground", p.infoFg],
+  ];
+  for (const [key, value] of semantic) if (value) tokens[key] = hex(value);
+  return tokens;
+};
 
 const adjustments: string[] = [];
 const failures: string[] = [];
@@ -455,7 +546,12 @@ const emitted: EmittedTheme[] = CATALOGUE.map((theme) => {
     modes[mode] = compile(theme.id, tokensFromPalette(palette), mode, theme.monoSemantic);
   }
   return { id: theme.id, group: theme.group, nameKey: theme.nameKey, radius: theme.radius, modes };
-}).sort((a, b) => a.id.localeCompare(b.id));
+}).sort((a, b) => {
+  // The official theme leads the picker; everything else is alphabetical.
+  if (a.id === "g6") return -1;
+  if (b.id === "g6") return 1;
+  return a.id.localeCompare(b.id);
+});
 
 /* ── Emit ────────────────────────────────────────────────────────────────── */
 
@@ -516,6 +612,7 @@ out.push("};");
 // ── Character: flat surfaces for every theme; contrast gets heavier borders ─
 for (const theme of emitted) {
   const contrast = CONTRAST_IDS.has(theme.id);
+  const extras = SURFACE_EXTRAS[theme.id] ?? {};
   css.push(`[data-theme="${theme.id}"] {`);
   css.push(`  --radius: ${theme.radius};`);
   css.push(`  --surface-blur: 0px;`);
@@ -524,12 +621,12 @@ for (const theme of emitted) {
   css.push(`  --surface-tint: 100%;`);
   css.push(`  --surface-border-width: ${contrast ? "2px" : "1px"};`);
   css.push(`  --surface-border-alpha: 1;`);
-  css.push(`  --surface-shadow: none;`);
+  css.push(`  --surface-shadow: ${extras.shadow ?? "none"};`);
   css.push(`  --surface-grain: 0;`);
-  css.push(`  --surface-sheen: none;`);
-  css.push(`  --bg-image: none;`);
-  css.push(`  --bg-size: cover;`);
-  css.push(`  --bg-repeat: no-repeat;`);
+  css.push(`  --surface-sheen: ${extras.sheen ?? "none"};`);
+  css.push(`  --bg-image: ${extras.bgImage ?? "none"};`);
+  css.push(`  --bg-size: ${extras.bgSize ?? "cover"};`);
+  css.push(`  --bg-repeat: ${extras.bgRepeat ?? "no-repeat"};`);
   css.push("}");
   css.push("");
 }

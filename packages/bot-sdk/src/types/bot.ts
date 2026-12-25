@@ -32,6 +32,17 @@ export interface MessageEntity {
   offset: number;
   length: number;
   url?: string;
+  /** Custom emoji id; set on `custom_emoji` entities (the token stays in text). */
+  id?: string;
+}
+
+/** Compact sticker snapshot attached to a `type: "sticker"` message. */
+export interface Sticker {
+  id: string;
+  pack_id: string;
+  name: string;
+  url?: string;
+  animated: boolean;
 }
 
 export interface Message {
@@ -44,6 +55,7 @@ export interface Message {
   caption?: string;
   type?: string;
   entities?: MessageEntity[];
+  sticker?: Sticker;
   attachments?: MessageAttachment[];
   reply_to_message_id?: string;
   reply_to_message?: Message;
@@ -182,6 +194,7 @@ export interface SendPhotoParams {
   photo: MediaInput;
   caption?: string;
   parse_mode?: "HTML";
+  caption_entities?: MessageEntity[];
   reply_to_message_id?: string;
   reply_markup?: ReplyMarkup;
   client_id?: string;
@@ -192,6 +205,7 @@ export interface SendDocumentParams {
   document: MediaInput;
   caption?: string;
   parse_mode?: "HTML";
+  caption_entities?: MessageEntity[];
   reply_to_message_id?: string;
   reply_markup?: ReplyMarkup;
   client_id?: string;
@@ -202,6 +216,7 @@ export interface SendVideoParams {
   video: MediaInput;
   caption?: string;
   parse_mode?: "HTML";
+  caption_entities?: MessageEntity[];
   reply_to_message_id?: string;
   reply_markup?: ReplyMarkup;
   client_id?: string;
@@ -211,9 +226,73 @@ export interface SendMessageParams {
   chat_id: string;
   text: string;
   parse_mode?: "HTML";
+  /** Compact entities (custom_emoji, bold, italic, underline, strikethrough, spoiler, text_link); mutually exclusive with parse_mode. */
+  entities?: MessageEntity[];
   reply_to_message_id?: string;
   client_id?: string;
   reply_markup?: ReplyMarkup;
+}
+
+export interface RichMessageListItem {
+  text: string;
+  checked?: boolean;
+}
+
+export interface RichMessageImage {
+  url: string;
+  caption?: string;
+  credit?: string;
+}
+
+export interface RichMessageButton {
+  text: string;
+  url?: string;
+  callback_data?: string;
+  copy_text?: string;
+  switch_inline_query?: string;
+  style?: "primary" | "success" | "danger" | "link";
+  disabled?: boolean;
+}
+
+export type RichMessageBlock =
+  | { type: "heading"; level?: 1 | 2 | 3 | 4 | 5 | 6; text: string }
+  | { type: "paragraph"; text: string }
+  | { type: "list"; ordered?: boolean; items: RichMessageListItem[] }
+  | { type: "quote"; text: string; author?: string }
+  | { type: "code"; language?: string; text: string }
+  | { type: "divider" }
+  | { type: "image"; url: string; caption?: string; credit?: string }
+  | { type: "gallery"; images: RichMessageImage[] }
+  | { type: "table"; header?: string[]; rows?: string[][] }
+  | { type: "buttons"; align?: "left" | "center" | "right"; buttons: RichMessageButton[] };
+
+/**
+ * Input for `sendRichMessage`: exactly one of `markdown`, `html` or `blocks`.
+ * Inline text supports messenger wire marks (`**bold**`, `_italic_`,
+ * `~~strike~~`, `==mark==`, `||spoiler||`, `` `code` ``, `[text](https://…)`)
+ * and custom emojis `![👍](tg://emoji?id=<uuid>)` / `[e:<uuid>]`.
+ */
+export interface InputRichMessage {
+  markdown?: string;
+  html?: string;
+  blocks?: RichMessageBlock[];
+}
+
+export interface SendRichMessageParams {
+  chat_id: string;
+  rich_message: InputRichMessage;
+  reply_to_message_id?: string;
+  reply_markup?: ReplyMarkup;
+  client_id?: string;
+}
+
+export interface SendStickerParams {
+  chat_id: string;
+  /** Sticker UUID from the catalog or a received message.sticker.id. */
+  sticker: string;
+  reply_to_message_id?: string;
+  reply_markup?: ReplyMarkup;
+  client_id?: string;
 }
 
 export interface EditMessageTextParams {
@@ -221,6 +300,7 @@ export interface EditMessageTextParams {
   message_id: string;
   text: string;
   parse_mode?: "HTML";
+  entities?: MessageEntity[];
   reply_markup?: InlineKeyboardMarkup;
 }
 
@@ -235,6 +315,7 @@ export interface EditMessageCaptionParams {
   message_id: string;
   caption?: string;
   parse_mode?: "HTML";
+  caption_entities?: MessageEntity[];
   reply_markup?: InlineKeyboardMarkup;
 }
 
@@ -243,6 +324,16 @@ export interface InputMedia {
   media: MediaInput;
   caption?: string;
   parse_mode?: "HTML";
+  caption_entities?: MessageEntity[];
+}
+
+export interface SendMediaGroupParams {
+  chat_id: string;
+  /** 2..10 album items; returned as one album message with attachments[]. */
+  media: InputMedia[];
+  reply_to_message_id?: string;
+  reply_markup?: ReplyMarkup;
+  client_id?: string;
 }
 
 export interface EditMessageMediaParams {

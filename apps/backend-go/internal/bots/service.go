@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gomo6/backend/internal/richmsg"
 	"github.com/gomo6/backend/internal/storage"
 	"github.com/gomo6/backend/internal/websocket"
 	"github.com/google/uuid"
@@ -135,6 +136,7 @@ type MessageObjectInput struct {
 	IsBotSender    bool
 	ReplyMarkup    json.RawMessage
 	Attachments    []map[string]any
+	Payload        json.RawMessage
 }
 
 // BuildMessageObject returns the clean Bot API message shape used in updates
@@ -156,6 +158,12 @@ func BuildMessageObject(in MessageObjectInput) map[string]any {
 	msgType := strings.TrimSpace(in.Type)
 	if msgType == "" {
 		msgType = "text"
+	}
+	if msgType == "rich" {
+		if richText := richmsg.PlainTextFromContent(in.Text); richText != "" {
+			plain = richText
+			entities = nil
+		}
 	}
 	if len(in.Attachments) > 0 {
 		attType, _ := in.Attachments[0]["type"].(string)
@@ -188,14 +196,17 @@ func BuildMessageObject(in MessageObjectInput) map[string]any {
 		"from": from,
 		"type": msgType,
 	}
-	if msgType == "text" {
+	if msgType == "text" || msgType == "rich" {
 		msg["text"] = plain
-	} else {
-		if plain != "" {
-			msg["caption"] = plain
-		}
+	} else if plain != "" {
+		msg["caption"] = plain
 		// Backward-compatible text field (older bots/SDK read message.text).
 		msg["text"] = plain
+	}
+	if msgType == "sticker" {
+		if sticker := stickerFromPayload(in.Payload); sticker != nil {
+			msg["sticker"] = sticker
+		}
 	}
 	if length := botCommandEntityLength(plain); length > 0 {
 		cmdLen := utf16Len(plain[:length])
@@ -279,6 +290,52 @@ func BuildMessageObject(in MessageObjectInput) map[string]any {
 		}
 	}
 	return msg
+}
+
+// stickerFromPayload maps the canonical sticker snapshot stored on a message
+// into the compact Bot API sticker object: {id, pack_id, name, url, animated}.
+// The URL is the same storage URL the client loads.
+func stickerFromPayload(raw json.RawMessage) map[string]any {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var payload struct {
+		StickerID  string `json:"sticker_id"`
+		PackID     string `json:"pack_id"`
+		ImageURL   string `json:"image_url"`
+		Name       string `json:"name"`
+		IsAnimated bool   `json:"is_animated"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil || strings.TrimSpace(payload.StickerID) == "" {
+		return nil
+	}
+	sticker := map[string]any{
+		"id":       payload.StickerID,
+		"pack_id":  payload.PackID,
+		"name":     payload.Name,
+		"animated": payload.IsAnimated,
+	}
+	if image := strings.TrimSpace(payload.ImageURL); image != "" {
+		sticker["url"] = stickerStorageURL(image)
+	}
+	return sticker
+}
+
+// stickerStorageURL turns a sticker object key into the public emojis bucket
+// URL, preserving absolute/relative URLs as-is.
+func stickerStorageURL(imageURL string) string {
+	if strings.HasPrefix(imageURL, "/") ||
+		strings.HasPrefix(imageURL, "http://") ||
+		strings.HasPrefix(imageURL, "https://") {
+		return imageURL
+	}
+	parts := strings.Split(imageURL, "/")
+	for i, part := range parts {
+		if part != "" {
+			parts[i] = neturl.PathEscape(part)
+		}
+	}
+	return "/storage/v1/object/emojis/" + strings.Join(parts, "/")
 }
 
 func toInt64(v any) int64 {
@@ -390,6 +447,7 @@ func (s *Service) EnqueueMessageEvent(ctx context.Context, ev MessageEvent) erro
 					ReplyTo:        ev.ReplyTo,
 					ReplyMarkup:    ReplyMarkupFromPayload(ev.Payload),
 					Attachments:    ev.Attachments,
+					Payload:        ev.Payload,
 				})
 				if ev.ReplyTo != nil && *ev.ReplyTo != "" {
 					if reply := s.loadReplyMessageObject(ctx, ev.ConversationID, *ev.ReplyTo); reply != nil {
@@ -413,6 +471,7 @@ func (s *Service) EnqueueMessageEvent(ctx context.Context, ev MessageEvent) erro
 					ReplyTo:        ev.ReplyTo,
 					EditedAt:       ev.EditedAt,
 					ReplyMarkup:    ReplyMarkupFromPayload(ev.Payload),
+					Payload:        ev.Payload,
 				})
 				if ev.ReplyTo != nil && *ev.ReplyTo != "" {
 					if reply := s.loadReplyMessageObject(ctx, ev.ConversationID, *ev.ReplyTo); reply != nil {
@@ -701,6 +760,7 @@ type CallbackEvent struct {
 	SenderUserID   string
 	SenderUsername string
 	MessageID      string
+	MessageType    string
 	MessageContent string
 	MessageSentAt  time.Time
 	Data           string
@@ -747,7 +807,7 @@ func (s *Service) EnqueueCallbackQuery(ctx context.Context, ev CallbackEvent) (s
 			"from": map[string]any{"id": ev.SenderUserID, "is_bot": false, "username": ev.SenderUsername, "first_name": ev.SenderUsername},
 			"message": BuildMessageObject(MessageObjectInput{
 				ID: ev.MessageID, ConversationID: ev.ConversationID, SenderID: botUserID,
-				SenderUsername: botUsername, Text: ev.MessageContent, SentAt: ev.MessageSentAt, IsBotSender: true,
+				SenderUsername: botUsername, Type: ev.MessageType, Text: ev.MessageContent, SentAt: ev.MessageSentAt, IsBotSender: true,
 			}),
 			"chat_instance": ev.ConversationID,
 			"data":          ev.Data,

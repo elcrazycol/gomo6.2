@@ -17,6 +17,7 @@ import (
 	"github.com/gomo6/backend/internal/bots"
 	"github.com/gomo6/backend/internal/httpx"
 	"github.com/gomo6/backend/internal/models"
+	"github.com/gomo6/backend/internal/richmsg"
 	"github.com/gomo6/backend/internal/websocket"
 	"github.com/google/uuid"
 )
@@ -254,6 +255,102 @@ func (h *MessengerHandler) BotSendMessage(ctx context.Context, botUserID, botUse
 			return nil, err
 		}
 		body.Payload = payload
+	}
+	resp, _, err := h.invokeBotHandler(ctx, h.SendMessage, http.MethodPost,
+		"/api/v1/messenger/conversations/"+conversationID+"/messages",
+		gin.Params{{Key: "id", Value: conversationID}}, body, botUserID, botUsername)
+	if err != nil {
+		return nil, err
+	}
+	msg, err := decodeMessageResponse(resp)
+	if err != nil {
+		return nil, err
+	}
+	msg.SenderUsername = botUsername
+	return msg, nil
+}
+
+// BotSendRichMessage sends a canonical rich-message post (headings, lists,
+// quotes, code, tables, images and buttons inside the body) from a bot into a
+// private 1:1 chat. content is canonical richmsg JSON.
+func (h *MessengerHandler) BotSendRichMessage(ctx context.Context, botUserID, botUsername, conversationID, content string, replyTo *string, clientID string, replyMarkup json.RawMessage) (*MessageResponse, error) {
+	if !isUUID(conversationID) {
+		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "invalid chat_id"}
+	}
+	if err := h.checkBotPrivateChat(ctx, botUserID, conversationID); err != nil {
+		return nil, err
+	}
+	if _, err := richmsg.Decode(content); err != nil {
+		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "invalid rich_message"}
+	}
+	if strings.TrimSpace(clientID) == "" {
+		clientID = uuid.NewString()
+	}
+	body := SendMessageRequest{
+		Type:            "rich",
+		Content:         content,
+		ClientID:        clientID,
+		ParentMessageID: replyTo,
+	}
+	if len(replyMarkup) > 0 && string(replyMarkup) != "null" {
+		payload, err := json.Marshal(map[string]json.RawMessage{"reply_markup": replyMarkup})
+		if err != nil {
+			return nil, err
+		}
+		body.Payload = payload
+	}
+	resp, _, err := h.invokeBotHandler(ctx, h.SendMessage, http.MethodPost,
+		"/api/v1/messenger/conversations/"+conversationID+"/messages",
+		gin.Params{{Key: "id", Value: conversationID}}, body, botUserID, botUsername)
+	if err != nil {
+		return nil, err
+	}
+	msg, err := decodeMessageResponse(resp)
+	if err != nil {
+		return nil, err
+	}
+	msg.SenderUsername = botUsername
+	return msg, nil
+}
+
+// BotSendSticker sends a catalog sticker by id from a bot into a private 1:1
+// chat. The server resolves the canonical sticker snapshot (pack visibility is
+// enforced for the bot user) before persisting the message.
+func (h *MessengerHandler) BotSendSticker(ctx context.Context, botUserID, botUsername, conversationID, stickerID string, replyTo *string, clientID string, replyMarkup json.RawMessage) (*MessageResponse, error) {
+	if !isUUID(conversationID) {
+		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "invalid chat_id"}
+	}
+	if err := h.checkBotPrivateChat(ctx, botUserID, conversationID); err != nil {
+		return nil, err
+	}
+	stickerID = strings.TrimSpace(stickerID)
+	if stickerID == "" {
+		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "sticker is required"}
+	}
+	if !isUUID(stickerID) {
+		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "invalid sticker_id"}
+	}
+	if strings.TrimSpace(clientID) == "" {
+		clientID = uuid.NewString()
+	}
+	payloadObj := map[string]json.RawMessage{}
+	stickerRaw, err := json.Marshal(stickerID)
+	if err != nil {
+		return nil, err
+	}
+	payloadObj["sticker_id"] = stickerRaw
+	if len(replyMarkup) > 0 && string(replyMarkup) != "null" {
+		payloadObj["reply_markup"] = replyMarkup
+	}
+	payload, err := json.Marshal(payloadObj)
+	if err != nil {
+		return nil, err
+	}
+	body := SendMessageRequest{
+		Type:            "sticker",
+		Payload:         payload,
+		ClientID:        clientID,
+		ParentMessageID: replyTo,
 	}
 	resp, _, err := h.invokeBotHandler(ctx, h.SendMessage, http.MethodPost,
 		"/api/v1/messenger/conversations/"+conversationID+"/messages",

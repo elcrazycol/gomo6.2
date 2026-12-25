@@ -52,7 +52,6 @@ import { flushDrafts, readDraft, writeDraft } from "./core/drafts";
 import { dataUrlExtension, dataUrlToBlob } from "@/utils/dataUrl";
 import { optimisticAttachment, seedStagedPreviewCache } from "./chatViewStaging";
 import { ChatMediaPreviewLayer } from "./ChatMediaPreviewLayer";
-import { BotReplyKeyboard, BotReplyKeyboardRestore } from "./BotReplyKeyboard";
 import { replyMarkupOf } from "./core/botMarkup";
 import {
   AlertDialog,
@@ -145,9 +144,6 @@ export const ChatView = memo(function ChatView({
   }, [applyDraft, editingMessageId]);
   const [showUserInfo, setShowUserInfo] = useState(false);
   const [botCommands, setBotCommands] = useState<BotCommand[]>([]);
-  // Reply keyboard can be collapsed by the reader; a different keyboard (or
-  // another chat) shows up again.
-  const [collapsedReplyKeyboardKey, setCollapsedReplyKeyboardKey] = useState<string | null>(null);
   const [showNotesInfo, setShowNotesInfo] = useState(false);
   const [giftDetailId, setGiftDetailId] = useState<string | null>(null);
   const [giftDetailRecipientId, setGiftDetailRecipientId] = useState<string | null>(null);
@@ -437,16 +433,6 @@ export const ChatView = memo(function ChatView({
     return null;
   }, [conversation?.id, conversation?.is_notes, conversation?.is_group, messages, me?.id]);
 
-  const replyKeyboardKey = useMemo(() => {
-    if (!replyKeyboardMarkup?.reply_keyboard) return null;
-    return replyKeyboardMarkup.reply_keyboard
-      .map((row) => row.map((button) => button.text).join("|"))
-      .join("/");
-  }, [replyKeyboardMarkup]);
-  const replyKeyboardVisible = Boolean(
-    replyKeyboardMarkup && replyKeyboardKey && collapsedReplyKeyboardKey !== replyKeyboardKey,
-  );
-
   // 1:1 chat with a *_bot peer (backend enforces the username suffix).
   const isBotChat = Boolean(
     conversation
@@ -520,7 +506,6 @@ export const ChatView = memo(function ChatView({
     setPreviewCaption("");
     setPreviewCaptionDirty(false);
     setSearchOpen(false);
-    setCollapsedReplyKeyboardKey(null);
   }, [activeConversationId]);
 
   // A message that disappears (deleted here or on another device) must not stay
@@ -1397,19 +1382,10 @@ export const ChatView = memo(function ChatView({
         onSendCommand={handleSendCommand}
         onInlineQuery={!conversation.is_group && !conversation.is_notes ? handleInlineQuery : undefined}
         onInlineResult={!conversation.is_group && !conversation.is_notes ? handleInlineResult : undefined}
+        botReplyMarkup={replyKeyboardMarkup}
+        onBotReplyKeyboardPress={sendTextImmediate}
         placeholder={conversation.is_notes ? "Запиши мысль..." : undefined}
       />
-      )}
-
-      {replyKeyboardMarkup && replyKeyboardVisible && (
-        <BotReplyKeyboard
-          markup={replyKeyboardMarkup}
-          onPress={sendTextImmediate}
-          onCollapse={() => setCollapsedReplyKeyboardKey(replyKeyboardKey)}
-        />
-      )}
-      {replyKeyboardMarkup && !replyKeyboardVisible && (
-        <BotReplyKeyboardRestore onShow={() => setCollapsedReplyKeyboardKey(null)} />
       )}
 
       {/* Staged media: the picked batch owns the screen until «Отправить».

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gomo6/backend/internal/richmsg"
 )
 
 // ─── Conversation lifecycle ──────────────────────────────────────────────────
@@ -74,6 +75,11 @@ func (h *MessengerHandler) refreshConversationPreview(c *gin.Context, conversati
 		plain, derr := decryptContentForConversation(conversationID, content)
 		if derr != nil {
 			plain, derr = decryptContent(content)
+		}
+		if derr == nil {
+			if richText := richmsg.PlainTextFromContent(plain); richText != "" {
+				plain = richText
+			}
 		}
 		if derr != nil {
 			// Undecryptable (legacy/corrupt): keep the raw ciphertext so the

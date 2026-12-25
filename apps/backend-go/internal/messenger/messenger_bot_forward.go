@@ -84,7 +84,7 @@ func (h *MessengerHandler) BotCopyMessage(ctx context.Context, botUserID, botUse
 
 	// Unknown/internal message types degrade to text (or media when files are
 	// present) because the send handler validates the type allow-list.
-	allowedType := map[string]bool{"text": true, "media": true, "voice": true, "gift": true, "share": true}
+	allowedType := map[string]bool{"text": true, "media": true, "voice": true, "gift": true, "share": true, "sticker": true, "rich": true}
 	outType := msgType
 	if !allowedType[outType] {
 		outType = "text"
@@ -94,6 +94,19 @@ func (h *MessengerHandler) BotCopyMessage(ctx context.Context, botUserID, botUse
 	}
 
 	payloadObj := map[string]json.RawMessage{}
+	// Preserve the source message payload (sticker snapshot, share target, gift
+	// metadata), but never carry old bot keyboards or nested forward headers.
+	if len(payloadRaw) > 0 {
+		var existing map[string]json.RawMessage
+		if json.Unmarshal(payloadRaw, &existing) == nil {
+			for key, value := range existing {
+				if key == "reply_markup" || strings.HasPrefix(key, "forward_") {
+					continue
+				}
+				payloadObj[key] = value
+			}
+		}
+	}
 	if asForward {
 		if senderShowForward {
 			from := map[string]any{

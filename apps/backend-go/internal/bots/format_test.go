@@ -59,9 +59,9 @@ func TestFormatOutgoingHTMLAllTags(t *testing.T) {
 	}
 }
 
-func TestWireToPlainStripsTags(t *testing.T) {
+func TestWireToPlainStripsTagsButKeepsCustomEmojiTokens(t *testing.T) {
 	got := WireToPlain(`[b]bold[/b] [blur]sp[/blur] [e:abc] [url=https://x.y]link[/url] &amp;`)
-	if got != "bold sp  link &" {
+	if got != "bold sp [e:abc] link &" {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -127,5 +127,130 @@ func TestWireToPlainAndEntities(t *testing.T) {
 	}
 	if entities[2]["type"] != "text_link" || entities[2]["url"] != "https://x.y" {
 		t.Fatalf("unexpected link entity: %#v", entities[2])
+	}
+}
+
+func TestWireToPlainAndEntitiesCustomEmoji(t *testing.T) {
+	plain, entities := WireToPlainAndEntities(`hi [e:em-1] [b]ok[/b] [e:em-2]`)
+	if plain != `hi [e:em-1] ok [e:em-2]` {
+		t.Fatalf("plain=%q", plain)
+	}
+	if len(entities) != 3 {
+		t.Fatalf("expected 3 entities, got %#v", entities)
+	}
+	first := entities[0]
+	if first["type"] != "custom_emoji" || first["offset"] != 3 || first["length"] != 8 || first["id"] != "em-1" {
+		t.Fatalf("unexpected first emoji entity: %#v", first)
+	}
+	bold := entities[1]
+	if bold["type"] != "bold" || bold["offset"] != 12 || bold["length"] != 2 {
+		t.Fatalf("unexpected bold entity: %#v", bold)
+	}
+	second := entities[2]
+	if second["type"] != "custom_emoji" || second["offset"] != 15 || second["length"] != 8 || second["id"] != "em-2" {
+		t.Fatalf("unexpected second emoji entity: %#v", second)
+	}
+}
+
+func TestWireToPlainAndEntitiesCustomEmojiUTF16Offsets(t *testing.T) {
+	// А non-BMP emoji before the token counts as 2 UTF-16 units.
+	plain, entities := WireToPlainAndEntities(`😺[e:x]`)
+	if plain != `😺[e:x]` {
+		t.Fatalf("plain=%q", plain)
+	}
+	if len(entities) != 1 {
+		t.Fatalf("expected one entity, got %#v", entities)
+	}
+	if entities[0]["offset"] != 2 || entities[0]["length"] != 5 || entities[0]["id"] != "x" {
+		t.Fatalf("unexpected UTF-16 entity: %#v", entities[0])
+	}
+}
+
+func TestFormatOutgoingWithEntitiesCustomEmojiAndNesting(t *testing.T) {
+	// "hi 😺!" — the surrogate-pair emoji occupies 2 UTF-16 units at offset 3.
+	wire, err := FormatOutgoingWithEntities(
+		"hi 😺!",
+		[]byte(`[{"type":"bold","offset":0,"length":5},{"type":"custom_emoji","offset":3,"length":2,"id":"em-1"}]`),
+		"",
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if wire != "[b]hi [e:em-1][/b]!" {
+		t.Fatalf("wire=%q", wire)
+	}
+}
+
+func TestFormatOutgoingWithEntitiesFormattingAndLink(t *testing.T) {
+	wire, err := FormatOutgoingWithEntities(
+		"a b c",
+		[]byte(`[
+			{"type":"italic","offset":0,"length":1},
+			{"type":"underline","offset":2,"length":1},
+			{"type":"strikethrough","offset":4,"length":1},
+			{"type":"spoiler","offset":4,"length":1},
+			{"type":"text_link","offset":2,"length":1,"url":"https://x.y"}
+		]`),
+		"",
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := "[i]a[/i] [u][url=https://x.y]b[/url][/u] [s][blur]c[/blur][/s]"
+	if wire != want {
+		t.Fatalf("wire=%q want %q", wire, want)
+	}
+}
+
+func TestFormatOutgoingWithEntitiesBotCommandIsIgnored(t *testing.T) {
+	wire, err := FormatOutgoingWithEntities(
+		"/start go",
+		[]byte(`[{"type":"bot_command","offset":0,"length":6},{"type":"bold","offset":7,"length":2}]`),
+		"",
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if wire != "/start [b]go[/b]" {
+		t.Fatalf("wire=%q", wire)
+	}
+}
+
+func TestFormatOutgoingWithEntitiesRejectsInvalid(t *testing.T) {
+	cases := []struct {
+		name     string
+		text     string
+		entities string
+		mode     string
+	}{
+		{"combined with parse_mode", "hi", `[{"type":"bold","offset":0,"length":2}]`, "HTML"},
+		{"out of range", "hi", `[{"type":"bold","offset":0,"length":3}]`, ""},
+		{"surrogate split", "😺", `[{"type":"bold","offset":1,"length":1}]`, ""},
+		{"zero length", "hi", `[{"type":"bold","offset":0,"length":0}]`, ""},
+		{"unknown type", "hi", `[{"type":"code","offset":0,"length":2}]`, ""},
+		{"bad custom id", "hi", `[{"type":"custom_emoji","offset":0,"length":2,"id":"bad id"}]`, ""},
+		{"nested inside custom", "hi", `[{"type":"custom_emoji","offset":0,"length":2,"id":"em-1"},{"type":"bold","offset":0,"length":1}]`, ""},
+		{"crossing overlap", "abcd", `[{"type":"bold","offset":0,"length":3},{"type":"italic","offset":2,"length":2}]`, ""},
+		{"unsafe link", "hi", `[{"type":"text_link","offset":0,"length":2,"url":"javascript:1"}]`, ""},
+		{"invalid json", "hi", `{`, ""},
+		{"empty text", " ", `[{"type":"bold","offset":0,"length":1}]`, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := FormatOutgoingWithEntities(tc.text, []byte(tc.entities), tc.mode); err == nil {
+				t.Fatal("expected error")
+			}
+		})
+	}
+}
+
+func TestFormatOutgoingWithEntitiesNoEntitiesDelegates(t *testing.T) {
+	wire, err := FormatOutgoingWithEntities("  hi  ", []byte(`[]`), "")
+	if err != nil || wire != "hi" {
+		t.Fatalf("wire=%q err=%v", wire, err)
+	}
+	wire, err = FormatOutgoingWithEntities("<b>hi</b>", nil, "HTML")
+	if err != nil || wire != "[b]hi[/b]" {
+		t.Fatalf("wire=%q err=%v", wire, err)
 	}
 }

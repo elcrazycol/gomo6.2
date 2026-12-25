@@ -488,7 +488,7 @@ npx tsc --noEmit -p apps/docs/tsconfig.json
 `docs/wiki/`: [DEPLOYMENT](docs/wiki/DEPLOYMENT.md) · [SELF_HOSTED_RUNNER](docs/wiki/SELF_HOSTED_RUNNER.md) ·
 [DOCKER_SETUP](docs/wiki/DOCKER_SETUP.md) · [SECURITY_AUDIT](docs/wiki/SECURITY_AUDIT.md) ·
 [MESSENGER_SECURITY](docs/wiki/MESSENGER_SECURITY.md) · [OAUTH_API](docs/wiki/OAUTH_API.md) ·
-[PUBLIC_IDS](docs/wiki/PUBLIC_IDS.md) · [BOT_SYSTEM_ARCHITECTURE](docs/wiki/BOT_SYSTEM_ARCHITECTURE.md) ·
+[PUBLIC_IDS](docs/wiki/PUBLIC_IDS.md) · [BOT_API](docs/wiki/BOT_API.md) ·
 [MESSENGER_CHAT_SCROLL](docs/wiki/MESSENGER_CHAT_SCROLL.md) ·
 [MESSENGER_OUTBOX](docs/wiki/MESSENGER_OUTBOX.md) ·
 [MESSENGER_MEDIA_PIPELINE](docs/wiki/MESSENGER_MEDIA_PIPELINE.md) ·

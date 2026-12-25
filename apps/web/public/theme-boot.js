@@ -3,7 +3,7 @@
       // Keep the id list in sync with src/theme/registry.ts (guarded by a test).
       (function () {
         try {
-          var THEMES = ["ayu", "catppuccin", "contrast", "dracula", "everforest", "flexoki", "github", "gruvbox", "kanagawa", "modusVivendi", "monokaiPro", "noctis", "nord", "oneDark", "oneLight", "solarized", "tokyoNight"];
+          var THEMES = ["ayu", "catppuccin", "contrast", "dracula", "everforest", "flexoki", "g6", "github", "gruvbox", "kanagawa", "modusVivendi", "monokaiPro", "noctis", "nord", "oneDark", "oneLight", "solarized", "tokyoNight"];
           var store = window.localStorage;
           var theme = store.getItem("color-theme");
           if (THEMES.indexOf(theme) === -1) theme = "nord";

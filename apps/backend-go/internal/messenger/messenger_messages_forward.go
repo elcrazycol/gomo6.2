@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gomo6/backend/internal/httpx"
 	"github.com/gomo6/backend/internal/models"
+	"github.com/gomo6/backend/internal/richmsg"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 )
@@ -171,13 +172,20 @@ func (h *MessengerHandler) ForwardMessages(c *gin.Context) {
 		} else if dec, decErr = decryptContent(src.Content); decErr == nil {
 			plainContent = dec
 		}
-		if len([]rune(plainContent)) > 4000 {
-			c.JSON(http.StatusBadRequest, models.ErrorResponse("content exceeds 4000 characters"))
-			return
-		}
-		if hasHTML(plainContent) {
-			c.JSON(http.StatusBadRequest, models.ErrorResponse("HTML content is not allowed"))
-			return
+		if src.Type == "rich" {
+			if len([]rune(plainContent)) > maxRichContentRunes {
+				c.JSON(http.StatusBadRequest, models.ErrorResponse("rich content is too large"))
+				return
+			}
+		} else {
+			if len([]rune(plainContent)) > 4000 {
+				c.JSON(http.StatusBadRequest, models.ErrorResponse("content exceeds 4000 characters"))
+				return
+			}
+			if hasHTML(plainContent) {
+				c.JSON(http.StatusBadRequest, models.ErrorResponse("HTML content is not allowed"))
+				return
+			}
 		}
 		if strings.TrimSpace(plainContent) == "" && len(src.AttachmentInputs) == 0 && len(src.Payload) == 0 {
 			c.JSON(http.StatusBadRequest, models.ErrorResponse("Content or attachments required"))
@@ -239,6 +247,11 @@ func (h *MessengerHandler) ForwardMessages(c *gin.Context) {
 		previewBody := plainContent
 		if src.Type == "sticker" {
 			previewBody = "Стикер"
+		} else if src.Type == "rich" {
+			previewBody = richmsg.PlainTextFromContent(plainContent)
+			if previewBody == "" {
+				previewBody = "Сообщение"
+			}
 		} else if strings.TrimSpace(previewBody) == "" {
 			if label := attachmentPreviewLabel(src.AttachmentInputs); label != "" {
 				previewBody = label
@@ -279,7 +292,7 @@ func (h *MessengerHandler) ForwardMessages(c *gin.Context) {
 		// Normalize the persisted type to the allow-list computed above.
 		msgType := item.source.Type
 		switch msgType {
-		case "text", "media", "voice", "gift", "share", "sticker":
+		case "text", "media", "voice", "gift", "share", "sticker", "rich":
 		default:
 			if len(item.attachmentInputs) > 0 {
 				msgType = "media"

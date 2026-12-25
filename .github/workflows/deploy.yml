@@ -183,7 +183,7 @@ jobs:
           else
             echo "$DIFF" | grep -qE '^apps/backend-go/'     && SEL="$SEL backend"
             echo "$DIFF" | grep -qE '^apps/web/'            && SEL="$SEL web"
-            echo "$DIFF" | grep -qE '^apps/docs/'           && SEL="$SEL docs"
+            echo "$DIFF" | grep -qE '^(apps/docs/|docs/wiki/BOT_API\.md$)' && SEL="$SEL docs"
             echo "$DIFF" | grep -qE '^apps/dev-dashboard/'  && SEL="$SEL dev-dashboard"
             echo "$DIFF" | grep -qE '^apps/witchhut-bot/'   && SEL="$SEL witchhut-bot"
             true

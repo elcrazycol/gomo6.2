@@ -29,6 +29,9 @@ import { isVoiceAttachment } from "./voice";
 import { hasBotCommand } from "./core/botCommands";
 import type { Attachment } from "./types";
 import { parseStickerPayload } from "./core/stickers";
+import { parseRichMessageContent } from "./core/richMessage";
+import { RichMessageContent } from "./RichMessageContent";
+import type { MessageType } from "./types";
 
 // ─── Gift message (exported for ChatView) ────────────────────────────────────
 
@@ -140,6 +143,14 @@ interface MessageContentProps {
   onVoiceListen?: () => void;
   /** Bot chat only: tapping a `/command` in the text sends it immediately. */
   onBotCommand?: (command: string) => void;
+  /** Message type (used to recognise canonical rich-message content). */
+  messageType?: MessageType;
+  messageId?: string;
+  /** Bot chat only: callback buttons inside a rich message body. */
+  onBotCallback?: (messageId: string, data: string) => void;
+  /** Bot chat only: inline-query buttons inside a rich message body. */
+  onBotSwitchInline?: (botUsername: string, query: string) => void;
+  botUsername?: string;
   /** Invisible inline twin of the time/status pill. It sits at the end of the
    *  text so normal line breaking reserves the pill's exact width — no DOM
    *  measurement, no overlap, no second layout pass. */
@@ -312,8 +323,15 @@ function AttachmentView({
 
 export const MessageContent = memo(function MessageContent({
   content, payload, attachments, hasQuotedMessage = false, isMine = false, onVoiceListen, onBotCommand, trailingMeta,
+  messageType, messageId, onBotCallback, onBotSwitchInline, botUsername,
 }: MessageContentProps) {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  // Only messages explicitly typed "rich" by the server may render as rich
+  // posts: a regular user must not be able to spoof the UI with JSON text.
+  const richDoc = useMemo(
+    () => (messageType === "rich" ? parseRichMessageContent(content) : null),
+    [content, messageType],
+  );
 
   const hasAttachments = attachments && attachments.length > 0;
   // Anything beyond plain text needs the BBCode/link renderer: emoji tokens,
@@ -360,6 +378,21 @@ export const MessageContent = memo(function MessageContent({
     );
   }
 
+
+  if (richDoc) {
+    return (
+      <div className="message-content message-content-rich">
+        <RichMessageContent
+          doc={richDoc}
+          messageId={messageId}
+          onBotCommand={onBotCommand}
+          onBotCallback={onBotCallback}
+          onBotSwitchInline={onBotSwitchInline}
+          botUsername={botUsername}
+        />
+      </div>
+    );
+  }
 
   if (!hasRichText && !hasAttachments) {
     return (

@@ -118,7 +118,10 @@ export const tuneForAA = (fixed: Oklch, variable: Oklch): Oklch => {
 /** Add the fixed semantic tokens for a mode. */
 export const withSemantic = (tokens: Record<string, Oklch>, mode: ThemeModeName): Record<string, Oklch> => {
   const out = { ...tokens };
-  for (const [key, val] of Object.entries(SEMANTIC_TOKENS)) out[key] = { ...val[mode] };
+  for (const [key, val] of Object.entries(SEMANTIC_TOKENS)) {
+    // A palette may ship its own tuned status colours; only fill gaps.
+    if (!(key in out)) out[key] = { ...val[mode] };
+  }
   return out;
 };
 

@@ -43,7 +43,7 @@ Every screenshot below is a real instance running the [demo dataset](scripts/see
 
 ![Feed, ash theme](docs/assets/readme/feed-dark.png)
 
-**Themes** — 18 built-in themes, light and dark, applied instantly across the whole app.
+**Themes** — 18 built-in themes, including the official G6 Palette (lavender, orchid pink and warm cream), light and dark, applied instantly across the whole app.
 
 ![Switching themes on the appearance page](docs/assets/readme/themes.gif)
 

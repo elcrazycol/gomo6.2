@@ -58,6 +58,7 @@ import { MessageActionOverlay } from "./MessageActionOverlay";
 import type { MessageView } from "./types";
 import { replyMarkupOf } from "./core/botMarkup";
 import { parseStickerPayload } from "./core/stickers";
+import { parseRichMessageContent } from "./core/richMessage";
 import { useLanguageStore } from "@/stores/languageStore";
 import { hapticTick, hapticSuccess } from "@/lib/haptics";
 import { ReactionChips } from "./ReactionChips";
@@ -714,6 +715,7 @@ export const MessageBubble = memo(function MessageBubble({
   // skip the whole inline-meta path for it.
   const isShareMessage = message.type === "share" || (message.content?.startsWith("__SHARE__") ?? false);
   const isStickerMessage = message.type === "sticker" || Boolean(parseStickerPayload(message.payload));
+  const isRichMessage = message.type === "rich" && Boolean(parseRichMessageContent(message.content));
   const forwardRaw = message.payload?.forward_from;
   const forwardFrom = forwardRaw && typeof forwardRaw === "object"
     ? forwardRaw as { id?: string; username?: string; first_name?: string; is_bot?: boolean }
@@ -726,6 +728,7 @@ export const MessageBubble = memo(function MessageBubble({
     && !isMediaBubble
     && !isShareMessage
     && !isStickerMessage
+    && !isRichMessage
     && !hasInlineKeyboard
     && !message.attachments?.length
     && message.localStatus !== "failed";
@@ -840,7 +843,7 @@ export const MessageBubble = memo(function MessageBubble({
             never moves or disappears. */}
         <div
           ref={messageBubbleRef}
-          className={`message-bubble${isMine ? " is-mine" : ""}${isVoiceBubble ? " is-voice-bubble" : ""}${isPinned ? " is-pinned" : ""}${message.localStatus === "failed" ? " is-stuck" : ""}${isMediaBubble ? " is-media-bubble" : ""}${isMediaBubble && (message.attachments?.length ?? 0) > 1 ? " is-media-album" : ""}${isMediaBubble && message.content.trim() ? " has-caption" : ""}${isShareMessage ? " is-share-bubble" : ""}${isStickerMessage ? " is-sticker-bubble" : ""}${hasInlineKeyboard ? " has-inline-keyboard" : ""}${isSelected ? " is-selected" : ""}${selectionGestureLocked ? " is-select-locked" : ""}`}
+          className={`message-bubble${isMine ? " is-mine" : ""}${isVoiceBubble ? " is-voice-bubble" : ""}${isPinned ? " is-pinned" : ""}${message.localStatus === "failed" ? " is-stuck" : ""}${isMediaBubble ? " is-media-bubble" : ""}${isMediaBubble && (message.attachments?.length ?? 0) > 1 ? " is-media-album" : ""}${isMediaBubble && message.content.trim() ? " has-caption" : ""}${isShareMessage ? " is-share-bubble" : ""}${isStickerMessage ? " is-sticker-bubble" : ""}${isRichMessage ? " is-rich-bubble" : ""}${hasInlineKeyboard ? " has-inline-keyboard" : ""}${isSelected ? " is-selected" : ""}${selectionGestureLocked ? " is-select-locked" : ""}`}
           data-message-id={message.id}
         >
           {quotedMessage && (() => {
@@ -915,6 +918,11 @@ export const MessageBubble = memo(function MessageBubble({
               isMine={isMine}
               onVoiceListen={onVoiceListen}
               onBotCommand={onBotCommand}
+              messageType={message.type}
+              messageId={message.id}
+              onBotCallback={onBotCallback}
+              onBotSwitchInline={onBotSwitchInline}
+              botUsername={message.sender_username}
               trailingMeta={canUseInlineMeta ? (
                 <span className="message-meta-reserve" aria-hidden="true">
                   {metaChildren}

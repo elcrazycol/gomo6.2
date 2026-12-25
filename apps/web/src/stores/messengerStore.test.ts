@@ -657,6 +657,83 @@ describe("messengerStore", () => {
       expect(queued.map((entry) => entry.clientId)).toContain("client-net");
     });
 
+    it("keeps sticker type, payload and reply in the outbox and retries them intact", async () => {
+      useMessengerStore.setState({
+        me: { id: "u1", username: "test" },
+        conversations: [mockConv({ last_message_preview: "Hello!" })],
+        selectedConversationId: "conv-1",
+      });
+      const payload = {
+        sticker_id: "30000000-0000-0000-0000-000000000001",
+        pack_id: "40000000-0000-0000-0000-000000000001",
+        image_url: "u1/p/cat.webp",
+        name: "cat",
+        is_animated: false,
+      };
+      vi.mocked(messengerApi.sendMessage).mockRejectedValueOnce(new Error("network down"));
+
+      const msgId = await useMessengerStore.getState().sendMessage(
+        "",
+        "client-sticker",
+        "parent-1",
+        undefined,
+        undefined,
+        { type: "sticker", payload },
+      );
+
+      expect(msgId).toBe("temp_client-sticker");
+      let state = useMessengerStore.getState();
+      expect(state.messages[0]).toMatchObject({
+        id: "temp_client-sticker",
+        type: "sticker",
+        payload,
+        parent_message_id: "parent-1",
+        localStatus: "sending",
+      });
+      expect(state.conversations[0].last_message_preview).toBe("Стикер");
+      const queued = await listOutbox("u1");
+      expect(queued).toHaveLength(1);
+      expect(queued[0]).toMatchObject({
+        type: "sticker",
+        payload,
+        parentMessageId: "parent-1",
+        content: "",
+      });
+
+      // A later retry must send the same envelope and replace the optimistic
+      // bubble with the server's canonical sticker message.
+      await putOutbox({ ...queued[0], nextAttemptAt: 0 });
+      vi.mocked(messengerApi.sendMessage).mockResolvedValueOnce(
+        mockMsg({
+          id: "srv-sticker",
+          client_id: "client-sticker",
+          content: "",
+          type: "sticker",
+          payload,
+          parent_message_id: "parent-1",
+        }),
+      );
+      await useMessengerStore.getState().flushOutbox();
+
+      expect(messengerApi.sendMessage).toHaveBeenLastCalledWith(
+        "conv-1",
+        "",
+        "client-sticker",
+        "parent-1",
+        undefined,
+        { type: "sticker", payload },
+      );
+      state = useMessengerStore.getState();
+      expect(state.messages).toHaveLength(1);
+      expect(state.messages[0]).toMatchObject({
+        id: "srv-sticker",
+        type: "sticker",
+        payload,
+        localStatus: "sent",
+      });
+      expect(await listOutbox("u1")).toHaveLength(0);
+    });
+
     it("marks a permanently refused message as failed and drops it from the queue", async () => {
       useMessengerStore.setState({ me: { id: "u1", username: "test" }, selectedConversationId: "conv-1" });
       const refused = Object.assign(new Error("bad request"), { status: 400 });
