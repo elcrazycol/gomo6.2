@@ -114,7 +114,7 @@ export function ConversationActionsMenu({
 
   return createPortal(
     <div
-      key={`${conversation.id}:${Math.round(anchor.x)}:${Math.round(anchor.y)}`}
+      key={conversation.id}
       ref={menuRef}
       className="conversation-context-menu"
       role="menu"

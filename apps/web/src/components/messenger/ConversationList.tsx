@@ -28,6 +28,12 @@ function useConversationLongPress(onLongPress?: (point: ConversationActionPoint)
   const timerRef = useRef<number | null>(null);
   const originRef = useRef<{ x: number; y: number } | null>(null);
   const firedRef = useRef(false);
+  // On touch, the browser fires its own `contextmenu` around the same moment
+  // as our long-press timer. Opening the menu twice (with slightly different
+  // coordinates) re-mounted/restarted its reveal, which read as a jerk. Keep
+  // track of the touch long-press and swallow that duplicate event.
+  const lastPointerTypeRef = useRef<string>("mouse");
+  const lastTouchOpenAtRef = useRef(0);
 
   const clear = useCallback(() => {
     if (timerRef.current !== null) {
@@ -44,11 +50,15 @@ function useConversationLongPress(onLongPress?: (point: ConversationActionPoint)
     if (event.pointerType === "mouse" && event.button !== 0) return;
     clear();
     firedRef.current = false;
+    lastPointerTypeRef.current = event.pointerType || "mouse";
     originRef.current = { x: event.clientX, y: event.clientY };
     const point = { x: event.clientX, y: event.clientY };
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
+      // The native contextmenu may have opened it first on some engines.
+      if (performance.now() - lastTouchOpenAtRef.current < 1200) return;
       firedRef.current = true;
+      if (event.pointerType !== "mouse") lastTouchOpenAtRef.current = performance.now();
       onLongPress(point);
     }, LONG_PRESS_MS);
   }, [clear, onLongPress]);
@@ -82,11 +92,20 @@ function useConversationLongPress(onLongPress?: (point: ConversationActionPoint)
   const onContextMenu = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
     if (!onLongPress) return;
     event.preventDefault();
+    const now = performance.now();
+    const isTouch = lastPointerTypeRef.current !== "mouse";
+    // Already opened by the long-press timer (or a duplicate native event).
+    if (isTouch && now - lastTouchOpenAtRef.current < 1500) return;
     const rect = event.currentTarget.getBoundingClientRect();
-    onLongPress({
+    const point = {
       x: event.clientX || rect.left + 16,
       y: event.clientY || rect.top + 16,
-    });
+    };
+    if (isTouch) {
+      lastTouchOpenAtRef.current = now;
+      firedRef.current = true;
+    }
+    onLongPress(point);
   }, [onLongPress]);
 
   return {

@@ -386,6 +386,29 @@ describe("ConversationList", () => {
       }
     });
 
+    it("does not re-open or jump the menu when mobile contextmenu fires after long press", () => {
+      vi.useFakeTimers();
+      try {
+        mockStore.conversations = conversations;
+        const { container } = render(<ConversationList />);
+        const card = container.querySelector<HTMLElement>(".conversation-card:not(.notes-card)")!;
+
+        fireEvent.pointerDown(card, { pointerType: "touch", clientX: 30, clientY: 40, button: 0 });
+        act(() => { vi.advanceTimersByTime(500); });
+        const menu = screen.getByRole("menu", { name: "Действия с чатом" });
+        expect(menu.style.left).toBe("30px");
+        expect(menu.style.top).toBe("40px");
+
+        // The browser's native contextmenu arrives right after our timer.
+        fireEvent.contextMenu(card, { clientX: 300, clientY: 500 });
+        expect(screen.getByRole("menu", { name: "Действия с чатом" })).toBe(menu);
+        expect(menu.style.left).toBe("30px");
+        expect(menu.style.top).toBe("40px");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("opens an anchored context menu on right-click without a centered dialog", () => {
       mockStore.conversations = conversations;
       render(<ConversationList />);
