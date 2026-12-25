@@ -31,7 +31,7 @@ interface PendingEmoji {
   sortOrder: number;
 }
 
-const EMOJI_COLUMNS = 'grid-cols-5 sm:grid-cols-8 md:grid-cols-10';
+const EMOJI_COLUMNS = 'grid-cols-8 sm:grid-cols-10 md:grid-cols-12';
 
 export function EmojiPackEditor() {
   const { id } = useParams<{ id: string }>();
@@ -427,11 +427,11 @@ export function EmojiPackEditor() {
         </div>
 
         {pending.length > 0 && (
-          <div className={`mt-3 grid gap-1.5 ${EMOJI_COLUMNS}`}>
+          <div className={`mt-3 grid gap-1 ${EMOJI_COLUMNS}`}>
             {pending.map((item) => (
               <div
                 key={item.id}
-                className="relative grid aspect-square w-full place-items-center rounded-md bg-foreground/[0.04] p-1.5"
+                className="relative grid aspect-square w-full place-items-center rounded-md bg-foreground/[0.04] p-1"
                 title={item.name}
               >
                 <img src={item.previewUrl} alt="" className="h-full w-full object-contain opacity-60" draggable={false} />

@@ -52,7 +52,7 @@ const Tile = memo(function Tile({
   );
 
   const className =
-    'group relative grid aspect-square w-full place-items-center rounded-md p-1.5 transition-colors duration-100 hover:bg-foreground/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50';
+    'group relative grid aspect-square w-full place-items-center rounded-md p-1 transition-colors duration-100 hover:bg-foreground/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50';
 
   if (onClick) {
     return (
@@ -74,7 +74,7 @@ export function EmojiGrid({
   onEdit,
   selectable,
   onSelect,
-  columnsClassName = 'grid-cols-5 sm:grid-cols-7 md:grid-cols-9',
+  columnsClassName = 'grid-cols-8 sm:grid-cols-10 md:grid-cols-12',
   empty,
 }: EmojiGridProps) {
   if (emojis.length === 0) {
@@ -86,7 +86,7 @@ export function EmojiGrid({
   }
 
   return (
-    <div className={`grid gap-1.5 ${columnsClassName}`}>
+    <div className={`grid gap-1 ${columnsClassName}`}>
       {emojis.map((emoji) => {
         const clickable = Boolean(selectable || onEdit || onSelect);
         return (

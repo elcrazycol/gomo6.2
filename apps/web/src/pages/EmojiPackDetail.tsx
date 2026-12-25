@@ -159,7 +159,7 @@ export default function EmojiPackDetail() {
         </div>
         <EmojiGrid
           emojis={emojis}
-          columnsClassName="grid-cols-5 sm:grid-cols-8 md:grid-cols-10"
+          columnsClassName="grid-cols-8 sm:grid-cols-10 md:grid-cols-12"
           empty="В паке пока нет эмодзи"
         />
       </section>
