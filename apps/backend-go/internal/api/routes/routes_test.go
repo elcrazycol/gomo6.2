@@ -466,6 +466,7 @@ var expectedRoutes = []string{
 	"POST /api/v1/messenger/conversations/:id/inline-result",
 	"POST /api/v1/messenger/inline-query",
 	"PUT /api/v1/messenger/conversations/:id/mute",
+	"PUT /api/v1/messenger/conversations/:id/pin-chat",
 	"DELETE /api/v1/messenger/conversations/:id/leave",
 	"POST /api/v1/messenger/conversations/:id/encryption",
 	"PUT /api/v1/messenger/keys",
