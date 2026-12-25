@@ -1,5 +1,6 @@
 import { useMessengerStore, queueMarkDelivered } from "@/stores/messengerStore";
 import { attachmentPreviewLabel } from "@/components/messenger/voice";
+import { messengerPlainPreview } from "@/components/messenger/messengerRichTextUtils";
 import { wsService, type WebSocketMessage } from "@/services/websocket";
 import { toast } from "sonner";
 
@@ -151,8 +152,8 @@ class MessengerWebSocket {
       const preview = data.type === "sticker"
         ? "Стикер"
         : content.trim()
-          ? content.slice(0, 80)
-          : attachmentPreviewLabel(data.attachments as import("@/components/messenger/types").Attachment[] | undefined) ?? content.slice(0, 80);
+          ? messengerPlainPreview(content, 80)
+          : attachmentPreviewLabel(data.attachments as import("@/components/messenger/types").Attachment[] | undefined) ?? messengerPlainPreview(content, 80);
       store.updateConversationFromWs(data.conversation_id as string, {
         last_message_at: data.sent_at as string,
         last_message_preview: preview,
