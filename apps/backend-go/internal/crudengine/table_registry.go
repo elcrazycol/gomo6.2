@@ -635,6 +635,37 @@ var genericTables = []TableMeta{
 		// pre-registry posture — reports go through dedicated handlers anyway.
 	},
 	{
+		Name: "sticker_packs",
+		// Mirrors emoji_packs: private sticker packs are only visible to their
+		// author and subscribers; metadata columns are allow-listed.
+		ReadAccess: GuestRead,
+		Writes:     []TableRoute{{Method: "POST"}, {Method: "PUT", Wildcard: true}, {Method: "DELETE", Wildcard: true}},
+		WriteGroup: RLSWrite,
+		WritableColumns: map[string]bool{
+			"name": true, "slug": true, "description": true, "icon_url": true, "is_public": true,
+		},
+		EmojiVisibility: true,
+		HandlerScope:    "author_id = $%d",
+		PrepareBody:     prepareEmojiPacksBody,
+		InvalidateCache: invalidateStickerPacksCache,
+	},
+	{
+		Name: "stickers",
+		// Sticker images live in the author's own emoji storage namespace
+		// (same upload pipeline as custom emojis). No unicode triggers: a
+		// sticker is sent as a standalone message, never inline.
+		ReadAccess: GuestRead,
+		Writes:     []TableRoute{{Method: "POST"}, {Method: "PUT", Wildcard: true}, {Method: "DELETE", Wildcard: true}},
+		WriteGroup: RLSWrite,
+		WritableColumns: map[string]bool{
+			"pack_id": true, "name": true, "image_url": true, "is_animated": true, "sort_order": true,
+		},
+		EmojiVisibility: true,
+		HandlerScope:    "pack_id IN (SELECT id FROM sticker_packs WHERE author_id = $%d)",
+		PrepareBody:     prepareStickersBody,
+		InvalidateCache: invalidateStickersCache,
+	},
+	{
 		Name:           "thread_custom_message_visits",
 		ReadAccess:     ProtectedRead,
 		ReadWildcard:   true,
@@ -747,6 +778,18 @@ var genericTables = []TableMeta{
 		UserScopedRead: true,
 		PostOwner:      OwnSingle,
 		WriteOwner:     OwnSingle,
+	},
+	{
+		Name:            "user_sticker_subscriptions",
+		ReadAccess:      GuestRead,
+		Writes:          []TableRoute{{Method: "POST"}, {Method: "DELETE"}},
+		WriteGroup:      RLSWrite,
+		WritableColumns: map[string]bool{"pack_id": true},
+		UserScopedRead:  true,
+		PostOwner:       OwnSingle,
+		WriteOwner:      OwnSingle,
+		PrepareBody:     prepareUserStickerSubscriptionsBody,
+		InvalidateCache: invalidateUserStickerSubscriptionsCache,
 	},
 	{
 		Name:            "user_terms_acceptance",

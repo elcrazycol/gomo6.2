@@ -7,6 +7,7 @@ import { processEmojiImage } from '@/utils/emojiCompression';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { PACK_KIND_CONFIG, type PackKind } from '@/lib/assetPacks';
 
 interface EmojiPackFormProps {
   initialData?: {
@@ -21,8 +22,9 @@ interface EmojiPackFormProps {
   onSuccess: (packId?: string) => void;
   /** Omitted in the inline editor — the editor lives on a single page. */
   onCancel?: () => void;
-  /** Shown when no custom icon is set: the pack's first emoji becomes its icon. */
+  /** Shown when no custom icon is set: the pack's first item becomes its icon. */
   autoIconUrl?: string | null;
+  kind?: PackKind;
 }
 
 const TRANSLIT: Record<string, string> = {
@@ -48,7 +50,8 @@ function randomPackSlug(): string {
   return `pack-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export function EmojiPackForm({ initialData, onSuccess, onCancel, autoIconUrl }: EmojiPackFormProps) {
+export function EmojiPackForm({ initialData, onSuccess, onCancel, autoIconUrl, kind = 'emoji' }: EmojiPackFormProps) {
+  const config = PACK_KIND_CONFIG[kind];
   const [name, setName] = useState(initialData?.name || '');
   const [slug, setSlug] = useState(initialData?.slug || '');
   const [description, setDescription] = useState(initialData?.description || '');
@@ -144,7 +147,7 @@ export function EmojiPackForm({ initialData, onSuccess, onCancel, autoIconUrl }:
       }
 
       const isSlugTaken = async (candidate: string): Promise<boolean> => {
-        let query = api.from('emoji_packs', { ttlMs: 0 }).select('id').eq('slug', candidate);
+        let query = api.from(config.packsTable, { ttlMs: 0 }).select('id').eq('slug', candidate);
         if (initialData) query = query.neq('id', initialData.id);
         const { data } = await query.maybeSingle();
         return Boolean(data);
@@ -172,7 +175,7 @@ export function EmojiPackForm({ initialData, onSuccess, onCancel, autoIconUrl }:
           iconUrl = null;
         }
         const { error } = await api
-          .from('emoji_packs')
+          .from(config.packsTable)
           .update({
             name: trimmedName,
             slug: finalSlug,
@@ -198,7 +201,7 @@ export function EmojiPackForm({ initialData, onSuccess, onCancel, autoIconUrl }:
       }
 
       const { data, error } = await api
-        .from('emoji_packs')
+        .from(config.packsTable)
         .insert({
           name: trimmedName,
           slug: finalSlug,
@@ -212,7 +215,7 @@ export function EmojiPackForm({ initialData, onSuccess, onCancel, autoIconUrl }:
         try {
           const iconUrl = await uploadIcon(user.id, packId);
           const { error: iconError } = await api
-            .from('emoji_packs')
+            .from(config.packsTable)
             .update({ icon_url: iconUrl })
             .eq('id', packId);
           if (iconError) throw iconError;
@@ -301,7 +304,7 @@ export function EmojiPackForm({ initialData, onSuccess, onCancel, autoIconUrl }:
           </Label>
           <Input
             id="pack-name"
-            placeholder="Например, Коната"
+            placeholder={config.defaultNamePlaceholder}
             value={name}
             maxLength={100}
             autoFocus={!initialData}
@@ -316,10 +319,10 @@ export function EmojiPackForm({ initialData, onSuccess, onCancel, autoIconUrl }:
             Ссылка
           </Label>
           <div className="flex h-10 items-center gap-1 rounded-md border border-border/70 bg-muted/15 px-3 focus-within:border-primary/50">
-            <span className="shrink-0 text-xs text-muted-foreground">/emojis/pack/</span>
+            <span className="shrink-0 text-xs text-muted-foreground">{config.slugSuffix}</span>
             <input
               id="pack-slug"
-              placeholder="my-emoji-pack"
+              placeholder={config.slugPlaceholder}
               value={slug}
               onChange={(event) => handleSlugChange(event.target.value)}
               disabled={saving}

@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { EmojiTriggerInput } from './EmojiTriggerInput';
+import type { PackKind } from '@/lib/assetPacks';
 
 export interface EmojiDetailsUpdate {
   name: string;
@@ -17,9 +18,10 @@ interface EmojiDetailsDialogProps {
   onClose: () => void;
   onSave: (emoji: EmojiData, update: EmojiDetailsUpdate) => Promise<void>;
   onDelete: (emoji: EmojiData) => Promise<void>;
+  kind?: PackKind;
 }
 
-export function EmojiDetailsDialog({ emoji, onClose, onSave, onDelete }: EmojiDetailsDialogProps) {
+export function EmojiDetailsDialog({ emoji, onClose, onSave, onDelete, kind = 'emoji' }: EmojiDetailsDialogProps) {
   const [name, setName] = useState('');
   const [triggers, setTriggers] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -78,9 +80,9 @@ export function EmojiDetailsDialog({ emoji, onClose, onSave, onDelete }: EmojiDe
     <Dialog open={Boolean(emoji)} onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
       <DialogContent className="gap-4 overflow-hidden rounded-lg border-border/70 bg-card p-5 shadow-xl sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle className="text-base font-semibold">Настройки эмодзи</DialogTitle>
+          <DialogTitle className="text-base font-semibold">{kind === 'sticker' ? 'Настройки стикера' : 'Настройки эмодзи'}</DialogTitle>
           <DialogDescription className="truncate text-xs">
-            {emoji?.name || 'Кастомный эмодзи'}
+            {emoji?.name || (kind === 'sticker' ? 'Стикер' : 'Кастомный эмодзи')}
           </DialogDescription>
         </DialogHeader>
 
@@ -110,7 +112,9 @@ export function EmojiDetailsDialog({ emoji, onClose, onSave, onDelete }: EmojiDe
                 />
               </div>
             </div>
-            <EmojiTriggerInput value={triggers} onChange={setTriggers} disabled={busy} />
+            {kind !== 'sticker' && (
+              <EmojiTriggerInput value={triggers} onChange={setTriggers} disabled={busy} />
+            )}
           </div>
         )}
 

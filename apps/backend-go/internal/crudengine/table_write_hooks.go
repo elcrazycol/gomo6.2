@@ -111,6 +111,72 @@ func ownsEmojiPack(h *Engine, c *gin.Context, packID, userID string) bool {
 	return ownsPack
 }
 
+// prepareStickersBody validates sticker rows on POST/PUT and enforces pack
+// ownership whenever the pack_id is set or changed.
+func prepareStickersBody(h *Engine, c *gin.Context, tableName, method string, data map[string]interface{}) bool {
+	uid := httpx.AuthenticatedUserID(c)
+	if name, ok := data["name"]; ok && name != nil {
+		nameString, isString := name.(string)
+		if !isString || strings.TrimSpace(nameString) == "" {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("name is required"))
+			return false
+		}
+		nameString = strings.TrimSpace(nameString)
+		if len([]rune(nameString)) > 200 {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("name is too long"))
+			return false
+		}
+		data["name"] = nameString
+	} else if method == "POST" {
+		data["name"] = "sticker"
+	}
+	if raw, ok := data["image_url"]; ok {
+		imageURL, isString := raw.(string)
+		if raw == nil || (isString && strings.TrimSpace(imageURL) == "") {
+			delete(data, "image_url")
+		}
+	}
+	if method == "POST" {
+		if _, hasImage := data["image_url"]; !hasImage {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("image_url is required"))
+			return false
+		}
+	}
+	if err := crud.ValidateCustomEmojiAsset(data, uid); err != nil {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
+		return false
+	}
+	hasPackField := false
+	if _, ok := data["pack_id"]; ok {
+		hasPackField = true
+	}
+	if method == "POST" || hasPackField {
+		packID, _ := data["pack_id"].(string)
+		if uid == "" || strings.TrimSpace(packID) == "" {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("pack_id is required"))
+			return false
+		}
+		if !ownsStickerPack(h, c, packID, uid) {
+			c.JSON(http.StatusForbidden, models.ErrorResponse("You can only edit your own sticker pack"))
+			return false
+		}
+	}
+	return true
+}
+
+func ownsStickerPack(h *Engine, c *gin.Context, packID, userID string) bool {
+	if h.db == nil {
+		return false
+	}
+	var ownsPack bool
+	if err := h.db.QueryRowContext(c.Request.Context(),
+		"SELECT EXISTS(SELECT 1 FROM sticker_packs WHERE id = $1 AND author_id = $2)",
+		packID, userID).Scan(&ownsPack); err != nil {
+		return false
+	}
+	return ownsPack
+}
+
 // prepareEmojiPacksBody forces the author of a new emoji pack to the
 // authenticated user, and validates/normalizes the pack metadata: names are
 // trimmed and bounded, slugs are lowercased/sanitized (auto-generated when a
@@ -277,6 +343,38 @@ func prepareUserEmojiSubscriptionsBody(h *Engine, c *gin.Context, tableName, met
 	}
 	if !isPublic && authorID != uid {
 		c.JSON(http.StatusForbidden, models.ErrorResponse("This emoji pack is private"))
+		return false
+	}
+	return true
+}
+
+// prepareUserStickerSubscriptionsBody prevents installing a private sticker
+// pack by guessing its UUID.
+func prepareUserStickerSubscriptionsBody(h *Engine, c *gin.Context, tableName, method string, data map[string]interface{}) bool {
+	if method != "POST" {
+		return true
+	}
+	uid := httpx.AuthenticatedUserID(c)
+	packID, _ := data["pack_id"].(string)
+	packID = strings.TrimSpace(packID)
+	if uid == "" || packID == "" {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("pack_id is required"))
+		return false
+	}
+	if h.db == nil {
+		c.JSON(http.StatusInternalServerError, models.ErrorResponse("database error"))
+		return false
+	}
+	var isPublic bool
+	var authorID string
+	err := h.db.QueryRowContext(c.Request.Context(),
+		"SELECT is_public, author_id::text FROM sticker_packs WHERE id = $1", packID).Scan(&isPublic, &authorID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, models.ErrorResponse("sticker pack not found"))
+		return false
+	}
+	if !isPublic && authorID != uid {
+		c.JSON(http.StatusForbidden, models.ErrorResponse("This sticker pack is private"))
 		return false
 	}
 	return true

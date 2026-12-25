@@ -2,13 +2,15 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { storageUrl } from '@/utils/storage';
 import { Check, Loader2, Package, Pencil, Plus, Users } from 'lucide-react';
-import { useEmojiData, type EmojiPackData } from '@/contexts/EmojiDataContext';
+import type { EmojiPackData } from '@/contexts/EmojiDataContext';
+import { PACK_KIND_CONFIG, usePackData, type PackKind } from '@/lib/assetPacks';
 
 interface EmojiPackCardProps {
   pack: EmojiPackData;
   /** `catalog` = marketplace row with install toggle, `owned` = authored pack,
    *  `installed` = subscribed pack with an uninstall action. */
   variant?: 'catalog' | 'owned' | 'installed';
+  kind?: PackKind;
 }
 
 /** Pack icon, or the first emoji of the pack when no icon is set. */
@@ -38,18 +40,19 @@ export function PackThumb({ pack, className = 'h-11 w-11' }: { pack: EmojiPackDa
   );
 }
 
-export function EmojiPackCard({ pack, variant = 'catalog' }: EmojiPackCardProps) {
+export function EmojiPackCard({ pack, variant = 'catalog', kind = 'emoji' }: EmojiPackCardProps) {
+  const config = PACK_KIND_CONFIG[kind];
   const {
     subscribedPackIds,
     ownedPacks,
     subscribeToPack,
     unsubscribeFromPack,
-  } = useEmojiData();
+  } = usePackData(kind);
   const [busy, setBusy] = useState(false);
 
   const isOwned = ownedPacks.some((item) => item.id === pack.id);
   const isSubscribed = subscribedPackIds.has(pack.id);
-  const to = variant === 'owned' ? `/emojis/edit/${pack.id}` : `/emojis/pack/${pack.slug}`;
+  const to = variant === 'owned' ? `${config.basePath}/edit/${pack.id}` : `${config.basePath}/pack/${pack.slug}`;
 
   const handleToggle = async () => {
     if (busy) return;
@@ -77,7 +80,7 @@ export function EmojiPackCard({ pack, variant = 'catalog' }: EmojiPackCardProps)
             )}
           </div>
           <div className="mt-0.5 truncate text-xs text-muted-foreground">
-            {pack.emoji_count} эмодзи
+            {pack.emoji_count} {config.itemMany}
             {pack.author_username ? ` · @${pack.author_username}` : ''}
           </div>
         </div>
@@ -91,7 +94,7 @@ export function EmojiPackCard({ pack, variant = 'catalog' }: EmojiPackCardProps)
 
         {variant === 'owned' ? (
           <Link
-            to={`/emojis/edit/${pack.id}`}
+            to={`${config.basePath}/edit/${pack.id}`}
             className="inline-flex h-8 items-center gap-1 rounded-md bg-background/60 px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
           >
             <Pencil className="h-3 w-3" />
@@ -108,7 +111,7 @@ export function EmojiPackCard({ pack, variant = 'catalog' }: EmojiPackCardProps)
           </button>
         ) : isOwned ? (
           <Link
-            to={`/emojis/edit/${pack.id}`}
+            to={`${config.basePath}/edit/${pack.id}`}
             className="inline-flex h-8 items-center gap-1 rounded-md bg-background/60 px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
           >
             <Pencil className="h-3 w-3" />

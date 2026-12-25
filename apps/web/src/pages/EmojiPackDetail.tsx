@@ -1,15 +1,18 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { useEmojiData, EmojiPackData, EmojiData } from '@/contexts/EmojiDataContext';
+import { EmojiPackData, EmojiData } from '@/contexts/EmojiDataContext';
+import { normalizeStickerPack } from '@/contexts/StickerDataContext';
+import { PACK_KIND_CONFIG, usePackData, type PackKind } from '@/lib/assetPacks';
 import { toast } from 'sonner';
 import { ArrowLeft, Check, Loader2, Pencil, Plus, Users } from 'lucide-react';
 import { EmojiGrid } from '@/components/emoji/EmojiGrid';
 import { PackThumb } from '@/components/emoji/EmojiPackCard';
 
-export default function EmojiPackDetail() {
+export default function EmojiPackDetail({ kind = 'emoji' }: { kind?: PackKind }) {
+  const config = PACK_KIND_CONFIG[kind];
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
-  const { subscribedPackIds, subscribeToPack, unsubscribeFromPack, ownedPacks } = useEmojiData();
+  const { subscribedPackIds, subscribeToPack, unsubscribeFromPack, ownedPacks } = usePackData(kind);
   const [pack, setPack] = useState<EmojiPackData | null>(null);
   const [emojis, setEmojis] = useState<EmojiData[]>([]);
   const [loading, setLoading] = useState(true);
@@ -18,17 +21,20 @@ export default function EmojiPackDetail() {
   const loadPack = useCallback(async () => {
     if (!slug) return;
     try {
-      const res = await fetch(`/api/v1/emoji_packs/by-slug/${encodeURIComponent(slug)}`, {
+      const res = await fetch(`/api/v1/${config.packsTable}/by-slug/${encodeURIComponent(slug)}`, {
         credentials: 'include',
         cache: 'no-store',
       });
       const json = await res.json();
       if (json.success && json.data) {
-        setPack(json.data);
-        setEmojis(json.data.emojis || []);
+        const normalized = kind === 'sticker'
+          ? normalizeStickerPack(json.data)
+          : (json.data as EmojiPackData);
+        setPack(normalized);
+        setEmojis(normalized.emojis || []);
       } else {
         toast.error('Пак не найден');
-        navigate('/emojis');
+        navigate(config.basePath);
       }
     } catch (err) {
       console.error('Error loading pack:', err);
@@ -36,7 +42,7 @@ export default function EmojiPackDetail() {
     } finally {
       setLoading(false);
     }
-  }, [slug, navigate]);
+  }, [config.basePath, config.packsTable, kind, slug, navigate]);
 
   useEffect(() => { void loadPack(); }, [loadPack]);
 
@@ -88,7 +94,7 @@ export default function EmojiPackDetail() {
         >
           <ArrowLeft className="h-[18px] w-[18px]" />
         </button>
-        <span className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">Пак эмодзи</span>
+        <span className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{config.packDetailTitle}</span>
       </header>
 
       <section className="mt-2 rounded-lg bg-foreground/[0.035] px-3 py-2.5">
@@ -101,7 +107,7 @@ export default function EmojiPackDetail() {
               </h1>
               {isOwned ? (
                 <Link
-                  to={`/emojis/edit/${pack.id}`}
+                  to={`${config.basePath}/edit/${pack.id}`}
                   title="Редактировать"
                   aria-label="Редактировать"
                   className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-foreground/[0.07] text-foreground transition-colors hover:bg-foreground/[0.11] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
@@ -159,7 +165,7 @@ export default function EmojiPackDetail() {
         <EmojiGrid
           emojis={emojis}
           columnsClassName="grid-cols-8 sm:grid-cols-10 md:grid-cols-12"
-          empty="В паке пока нет эмодзи"
+          empty={kind === 'sticker' ? 'В паке пока нет стикеров' : 'В паке пока нет эмодзи'}
         />
       </section>
     </main>

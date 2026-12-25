@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Package, Plus, Search } from 'lucide-react';
 import { EmojiPackCard } from '@/components/emoji/EmojiPackCard';
-import { useEmojiData, type EmojiPackData } from '@/contexts/EmojiDataContext';
+import type { EmojiPackData } from '@/contexts/EmojiDataContext';
+import { normalizeStickerPack } from '@/contexts/StickerDataContext';
+import { PACK_KIND_CONFIG, usePackData, type PackKind } from '@/lib/assetPacks';
 import { cn } from '@/lib/utils';
 
 type Tab = 'catalog' | 'mine' | 'installed';
@@ -13,10 +15,11 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'installed', label: 'Установленные' },
 ];
 
-export default function EmojiPacks() {
+export default function EmojiPacks({ kind = 'emoji' }: { kind?: PackKind }) {
+  const config = PACK_KIND_CONFIG[kind];
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { ownedPacks, subscribedPacks, isLoading: packsLoading } = useEmojiData();
+  const { ownedPacks, subscribedPacks, isLoading: packsLoading } = usePackData(kind);
   const [packs, setPacks] = useState<EmojiPackData[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -33,14 +36,18 @@ export default function EmojiPacks() {
       try {
         const params = new URLSearchParams({ limit: '60' });
         if (query) params.set('q', query);
-        const res = await fetch(`/api/v1/emoji_packs/catalog?${params.toString()}`, {
+        const res = await fetch(`/api/v1/${config.packsTable}/catalog?${params.toString()}`, {
           credentials: 'include',
           cache: 'no-store',
           signal: controller.signal,
         });
         const json = await res.json();
         if (json?.success && Array.isArray(json.data)) {
-          setPacks(json.data as EmojiPackData[]);
+          setPacks(
+            kind === 'sticker'
+              ? (json.data as Parameters<typeof normalizeStickerPack>[0][]).map(normalizeStickerPack)
+              : (json.data as EmojiPackData[]),
+          );
         }
       } catch (err) {
         if ((err as Error)?.name !== 'AbortError') {
@@ -54,7 +61,7 @@ export default function EmojiPacks() {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [search, tab]);
+  }, [config.packsTable, kind, search, tab]);
 
   const setTab = (next: Tab) => {
     const params = new URLSearchParams(searchParams);
@@ -96,9 +103,15 @@ export default function EmojiPacks() {
         >
           <ArrowLeft className="h-[18px] w-[18px]" />
         </button>
-        <h1 className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">Эмодзи-паки</h1>
+        <h1 className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">{config.catalogTitle}</h1>
         <Link
-          to="/emojis/create"
+          to={config.otherPath}
+          className="inline-flex h-8 shrink-0 items-center rounded-full px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-foreground/[0.05] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+        >
+          {config.otherLabel}
+        </Link>
+        <Link
+          to={`${config.basePath}/create`}
           className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-primary/15 px-3 text-xs font-medium text-primary transition-colors hover:bg-primary/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
         >
           <Plus className="h-3.5 w-3.5" />
@@ -162,14 +175,14 @@ export default function EmojiPacks() {
             {hasQuery
               ? 'Ничего не найдено'
               : tab === 'mine'
-                ? 'Вы ещё не создали ни одного пака'
+                ? `Вы ещё не создали ни одного ${kind === 'sticker' ? 'стикер-пака' : 'пака'}`
                 : tab === 'installed'
-                  ? 'Вы не установили ни одного пака'
-                  : 'Пока нет публичных паков'}
+                  ? `Вы не установили ни одного ${kind === 'sticker' ? 'стикер-пака' : 'пака'}`
+                  : `Пока нет публичных ${kind === 'sticker' ? 'стикер-паков' : 'паков'}`}
           </p>
           {!hasQuery && tab === 'mine' && (
             <Link
-              to="/emojis/create"
+              to={`${config.basePath}/create`}
               className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-md bg-background/60 px-3 text-xs font-semibold text-foreground transition-colors hover:bg-background"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -187,7 +200,7 @@ export default function EmojiPacks() {
           )}
           {!hasQuery && tab === 'catalog' && (
             <Link
-              to="/emojis/create"
+              to={`${config.basePath}/create`}
               className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-md bg-background/60 px-3 text-xs font-semibold text-foreground transition-colors hover:bg-background"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -201,6 +214,7 @@ export default function EmojiPacks() {
             <EmojiPackCard
               key={pack.id}
               pack={pack}
+              kind={kind}
               variant={tab === 'mine' ? 'owned' : tab === 'installed' ? 'installed' : 'catalog'}
             />
           ))}

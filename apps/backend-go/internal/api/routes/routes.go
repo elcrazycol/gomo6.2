@@ -341,6 +341,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	// Activity Pass surface (season, own progress, claims, leaderboard).
 	passHandler := handlers.NewPassHandler(db, passService, achEngine)
 	emojiPacksHandler := handlers.NewEmojiPacksHandler(db)
+	stickerPacksHandler := handlers.NewStickerPacksHandler(db)
 	var storageHandler *storageHandlers.StorageHandler
 	storageClient, err := stor.NewStorageClient()
 	if err != nil {
@@ -660,6 +661,8 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			genericRead.GET("/emoji_packs/catalog", emojiPacksHandler.GetCatalog)
 			genericRead.GET("/emoji_packs/by-slug/:slug", emojiPacksHandler.GetPackBySlug)
 			genericRead.POST("/custom_emojis/resolve", emojiPacksHandler.ResolveEmojis)
+			genericRead.GET("/sticker_packs/catalog", stickerPacksHandler.GetCatalog)
+			genericRead.GET("/sticker_packs/by-slug/:slug", stickerPacksHandler.GetPackBySlug)
 		}
 
 		genericProtected := rest.Group("")
@@ -1052,6 +1055,10 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 				// Emoji packs (protected)
 				protected.GET("/my-emoji-packs", emojiPacksHandler.GetMyPacks)
 				protected.GET("/my-emoji-subscriptions", emojiPacksHandler.GetMySubscriptions)
+
+				// Sticker packs (protected)
+				protected.GET("/my-sticker-packs", stickerPacksHandler.GetMyPacks)
+				protected.GET("/my-sticker-subscriptions", stickerPacksHandler.GetMySubscriptions)
 
 				// Community translations — writes/votes require auth (same group as
 				// friends/messenger writes).

@@ -1535,6 +1535,55 @@ func TestInvalidateCustomEmojisDispatch(t *testing.T) {
 	}
 }
 
+// TestInvalidateStickerTablesDispatch verifies sticker writes clear every
+// cached list that embeds them (catalog, by-slug page, picker lists and the
+// generic editor reads).
+func TestInvalidateStickerTablesDispatch(t *testing.T) {
+	h, _ := setupEngine(t)
+	mr, err := miniredis.Run()
+	if err != nil {
+		t.Fatalf("failed to start miniredis: %v", err)
+	}
+	t.Cleanup(mr.Close)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { client.Close() })
+	h.redis = client
+
+	packKeys := []string{
+		"data:/api/v1/sticker_packs/catalog?limit=60|viewer=anon",
+		"data:/api/v1/sticker_packs/by-slug/cats|viewer=anon",
+		"data:/api/v1/sticker_packs?author_id=eq.u1|viewer=u1",
+		"data:/api/v1/my-sticker-packs?user_id=eq.u1",
+		"data:/api/v1/my-sticker-subscriptions?user_id=eq.u1",
+	}
+	stickerKey := "data:/api/v1/stickers?pack_id=eq.p1&order=sort_order.asc|viewer=u1"
+
+	cases := []struct {
+		table string
+		keys  []string
+	}{
+		{"sticker_packs", packKeys},
+		{"stickers", append(append([]string{}, packKeys...), stickerKey)},
+		{"user_sticker_subscriptions", packKeys},
+	}
+	for _, tc := range cases {
+		for _, key := range tc.keys {
+			if err := mr.Set(key, `{"data":[]}`); err != nil {
+				t.Fatalf("failed to seed cache key %q: %v", key, err)
+			}
+		}
+		c, _ := newRequestContext("POST", "/api/v1/"+tc.table, nil, nil)
+		h.invalidateCacheForTableResult(c, tc.table, map[string]interface{}{
+			"id": "x", "pack_id": "p1", "user_id": "u1",
+		})
+		for _, key := range tc.keys {
+			if mr.Exists(key) {
+				t.Errorf("cache key %q was not invalidated after %s write", key, tc.table)
+			}
+		}
+	}
+}
+
 // TestInvalidateProfileCustomizationCoversPublicAppearance guards the cache half
 // of the "other people never see my nickname colour" bug: badges and profile
 // headers read a foreign user through the public /users/:id/customization route,
