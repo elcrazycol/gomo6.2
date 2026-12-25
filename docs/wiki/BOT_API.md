@@ -1,65 +1,160 @@
 # Bot API v1 — Gomo6
 
-Боты — отдельные аккаунты с username, оканчивающимся на `bot` (`my_bot`, `witchhutbot`), и токеном `gomo6_bot_...`.
-Токен действителен **только** для `/api/v1/bot/:method`; общий REST его не
-принимает.
+Полное руководство по созданию и использованию ботов в Gomo6: токен и
+аутентификация, получение обновлений (long polling и webhook), методы,
+сообщения, стикеры, кастомные эмодзи, альбомы, отправка `entities`, rich-сообщения
+(аналог Telegram Rich Messages), команды, inline-кнопки, callback/inline-режим и
+SDK `@gomo6/bot`.
 
-## Аутентификация
+Документ написан так, чтобы им могли пользоваться и люди, и AI-агенты. В конце
+есть краткий **AI Quick Reference** со схемами и чек-листами.
+
+## 1. Создание бота и токен
+
+Бот — отдельный аккаунт с username, оканчивающимся на `bot` (`my_bot`,
+`witchhutbot`), и токеном вида `gomo6_bot_...`.
+
+### Через dev-дашборд
+
+1. Откройте `https://dev.gomo6.wtf/bots` и войдите своим аккаунтом.
+2. Нажмите «Создать бота».
+3. Введите username (латиница, цифры, `_`, обязательно суффикс `bot`;
+   regex: `^[a-zA-Z0-9][a-zA-Z0-9_]*bot$`), при желании — отображаемое имя и
+   описание.
+4. Скопируйте токен: он показывается **один раз**.
+
+Ограничения: не более **5 ботов** на аккаунт; username уникален среди
+пользователей.
+
+### Через REST (под аккаунтом владельца)
+
+```http
+POST /api/v1/bots
+Authorization: Bearer <user_jwt>
+Content-Type: application/json
+
+{ "username": "my_bot", "display_name": "My Bot", "description": "Помощник" }
+```
+
+Ответ `201`:
+
+```json
+{
+  "success": true,
+  "data": {
+    "id": "uuid-бота",
+    "owner_id": "uuid-владельца",
+    "user_id": "uuid-аккаунта-бота",
+    "username": "my_bot",
+    "display_name": "My Bot",
+    "is_active": true,
+    "token": "gomo6_bot_..."
+  }
+}
+```
+
+Управление: `GET /api/v1/bots`, `GET /api/v1/bots/:id`,
+`PUT /api/v1/bots/:id`, `POST /api/v1/bots/:id/toggle`,
+`POST /api/v1/bots/:id/regenerate-token` (старый токен сразу становится
+недействителен), `DELETE /api/v1/bots/:id`.
+
+### Безопасность токена
+
+- Токен действует **только** на `/api/v1/bot/:method` и `/api/v1/bot/file/:file_id`.
+  Обычный REST его не принимает.
+- Не вставляйте токен в клиентский код, репозиторий, логи и сообщения. Храните
+  в секретах (`GOMO6_BOT_TOKEN`).
+- Если токен утёк — сразу `regenerate-token`.
+- Webhook-секрет (`X-Gomo6-Bot-Secret`) проверяйте на каждом запросе.
+
+## 2. Базовый протокол Bot API
 
 ```
 Authorization: Bearer gomo6_bot_<token>
 ```
 
-Все методы принимают `GET` или `POST`. Параметры можно передавать в JSON-теле
-или query string. Ответы:
+Все методы доступны через `POST` или `GET` на `/api/v1/bot/<method>`.
+Параметры можно передавать:
+
+- JSON-телом (`Content-Type: application/json`) — основной способ;
+- query string (`?chat_id=...&text=...`);
+- `multipart/form-data` — для загрузки файлов (`photo`, `document`, `video`,
+  `audio`, `voice`, `media`, `photo` аватара и т. д.), поля-объекты передавайте
+  JSON-строкой.
+
+Успех:
 
 ```json
-{ "ok": true, "result": ... }
-{ "ok": false, "error_code": 400, "description": "..." }
+{ "ok": true, "result": { } }
 ```
 
-## Методы (фаза 1)
+Ошибка:
 
-| Метод | Описание |
-|---|---|
-| `getMe` | Информация о боте |
-| `getUpdates` | Long polling (`offset`, `limit` 1..100, `timeout` 0..50 сек) |
-| `setWebhook` | `url` (только https, публичный IP), `secret_token?`, `allowed_updates?`, `drop_pending_updates?` |
-| `deleteWebhook` | `drop_pending_updates?` |
-| `getWebhookInfo` | URL, очередь, последние ошибки/доставка |
-| `sendMessage` | `chat_id`, `text`, `parse_mode?: "HTML"` или `entities?`, `reply_to_message_id?`, `client_id?`, `reply_markup?` |
-| `sendSticker` | `chat_id`, `sticker` (UUID стикера из каталога или `message.sticker.id`), `reply_to_message_id?`, `reply_markup?`, `client_id?` |
-| `sendPhoto` | `chat_id`, `photo` (URL, `file_id` или multipart-файл), `caption?`, `parse_mode?` или `caption_entities?`, `reply_markup?` |
-| `sendDocument` | `chat_id`, `document` (URL, `file_id` или multipart-файл), `caption?`, `parse_mode?` или `caption_entities?`, `reply_markup?` |
-| `sendVideo` | `chat_id`, `video` (URL, `file_id` или multipart-файл), `caption?`, `parse_mode?` или `caption_entities?`, `reply_markup?` |
-| `sendMediaGroup` | `chat_id`, `media[]` (2..10 элементов `{type: "photo"\|"video"\|"document", media, caption?, parse_mode? или caption_entities?}`), `reply_to_message_id?`, `reply_markup?`, `client_id?` |
-| `forwardMessage` | `chat_id`, `from_chat_id`, `message_id` — переслать сообщение (с заголовком «Переслано от») |
-| `copyMessage` | `chat_id`, `from_chat_id`, `message_id`, `reply_markup?` — скопировать без заголовка пересылки |
-| `editMessageText` | `chat_id`, `message_id`, `text`, `parse_mode?` или `entities?`, `reply_markup?` |
-| `editMessageReplyMarkup` | `chat_id`, `message_id`, `reply_markup?` (пустой/без поля — убрать клавиатуру) |
-| `editMessageCaption` | `chat_id`, `message_id`, `caption?`, `parse_mode?` или `caption_entities?`, `reply_markup?` — подпись к медиа |
-| `editMessageMedia` | `chat_id`, `message_id`, `media` (`{type, media, caption?, parse_mode?}`; URL, `file_id` или multipart `attach://file`), `reply_markup?` |
-| `deleteMessage` | `chat_id`, `message_id` |
-| `deleteMessages` | `chat_id`, `message_ids[]` (1..100, сообщения бота) |
-| `sendChatAction` | `chat_id`, `action` (`typing`, `upload_photo`, `record_video`, `upload_video`, `record_voice`, `upload_voice`, `upload_document`, `choose_sticker`, `find_location`, `record_video_note`, `upload_video_note`) |
-| `getChat` | `chat_id` → приватный чат и собеседник |
-| `getFile` | `file_id` → метаданные файла и `file_path` (`GET /api/v1/bot/file/:file_id` с Bearer-токеном отдаёт байты) |
-| `setMyCommands` | `commands: [{command, description, takes_args?}]` (до 100) — меню команд |
-| `getMyCommands` | Текущее меню команд |
-| `deleteMyCommands` | Очистить меню команд |
-| `getMyName` / `setMyName` | Имя бота (`{name}` / `name?`) |
-| `getMyDescription` / `setMyDescription` | Описание (до 512 символов) |
-| `getMyShortDescription` / `setMyShortDescription` | Короткое описание (до 120 символов) |
-| `getChatMenuButton` / `setChatMenuButton` | Кнопка меню: `{type: "default" \| "commands", text?}` |
-| `setMyProfilePhoto` / `removeMyProfilePhoto` | Аватар бота: multipart-поле `photo`, URL или `file_id` |
-| `answerCallbackQuery` | `callback_query_id`, `text?`, `show_alert?`, `url?` — ответ на нажатие inline-кнопки |
-| `answerInlineQuery` | `inline_query_id`, `results[]`, `cache_time?`, `is_personal?`, `next_offset?` — ответ на `@bot запрос` |
+```json
+{ "ok": false, "error_code": 400, "description": "chat_id is required" }
+```
 
-`chat_id` — id личного диалога (`conversation_id`). Боты работают только в
-1:1-чатах; создать диалог с пользователем первым бот не может — пользователь
-должен начать переписку сам.
+Лимит запросов: по умолчанию **600 запросов в минуту на бота**
+(`BOT_API_RATE_LIMIT_PER_MINUTE`). При превышении — `429` с
+`parameters.retry_after`.
 
-## Обновления (updates)
+Боты работают **только в личных 1:1 чатах**. Бот не может начать диалог
+первым — пользователь должен сам открыть чат с ботом (например, через
+`/messages?user=<user_id_бота>` или deep link). `chat_id` — это
+`conversation_id` личного диалога.
+
+## 3. Получение обновлений (updates)
+
+Обновления хранятся **72 часа**. Типы:
+
+`message`, `edited_message`, `message_deleted`, `my_chat_member`,
+`callback_query`, `inline_query`, `chosen_inline_result`, `message_reaction`.
+
+### Long polling
+
+`getUpdates`: `offset?`, `limit?` (1..100, по умолчанию 100), `timeout?`
+(0..50 сек, long poll).
+
+```http
+POST /api/v1/bot/getUpdates
+Authorization: Bearer gomo6_bot_...
+
+{ "offset": 123, "limit": 100, "timeout": 25 }
+```
+
+`offset` подтверждает все обновления с `update_id < offset` и возвращает
+следующие. Если установлен webhook, `getUpdates` вернёт `409` — сначала
+`deleteWebhook`.
+
+### Webhook
+
+`setWebhook`: `url`, `secret_token?`, `allowed_updates?`,
+`drop_pending_updates?`.
+
+```json
+{
+  "url": "https://bot.example.com/gomo6/webhook",
+  "secret_token": "my-long-random-secret",
+  "allowed_updates": ["message", "callback_query"],
+  "drop_pending_updates": true
+}
+```
+
+Ответ: `{ "url": "...", "secret_token": "..." }` (если секрет не передан,
+сервер сгенерирует его).
+
+- URL обязан быть `https://` и резолвиться в публичный IP.
+- На каждый `POST` сервер шлёт JSON-объект update и заголовок
+  `X-Gomo6-Bot-Secret: <secret_token>`. Отвечайте `2xx` быстро; ошибка — до 3
+  попыток с backoff.
+- `getWebhookInfo` → URL, `pending_update_count`, последние ошибки и доставка,
+  `allowed_updates`.
+- `deleteWebhook`: `drop_pending_updates?`.
+
+SDK: `bot.handleWebhookRequest(request)` (Fetch API `Request` → `Response`) сам
+проверяет секрет и диспатчит update.
+
+### Пример update
 
 ```json
 {
@@ -68,7 +163,11 @@ Authorization: Bearer gomo6_bot_<token>
     "message_id": "uuid",
     "conversation_id": "uuid",
     "date": 1798115200,
-    "chat": { "id": "uuid", "type": "private", "user": { "id": "uuid", "is_bot": false, "username": "alice", "first_name": "alice" } },
+    "chat": {
+      "id": "uuid",
+      "type": "private",
+      "user": { "id": "uuid", "is_bot": false, "username": "alice", "first_name": "alice" }
+    },
     "from": { "id": "uuid", "is_bot": false, "username": "alice", "first_name": "alice" },
     "text": "Привет",
     "type": "text"
@@ -76,22 +175,157 @@ Authorization: Bearer gomo6_bot_<token>
 }
 ```
 
-Типы: `message`, `edited_message`, `message_deleted`, `my_chat_member`, `callback_query`, `inline_query`,
-`chosen_inline_result`, `message_reaction`.
-Хранятся 72 часа.
+### Объект Message
 
-Объект `Message` нормализован под Telegram-подобный вид, но короче:
-- `type`: `text`, `photo`, `video`, `document`, `audio`, `voice`, `sticker`;
-- у медиа есть `caption`, а также поля `photo[]`, `video`, `document`, `audio`/`voice` (плюс прежний массив `attachments`); пустые `text`/`caption` не добавляются;
-- `entities` для форматирования (`bold`, `italic`, `underline`, `strikethrough`, `spoiler`, `text_link`, `bot_command`) и кастомных эмодзи (`custom_emoji`) с UTF-16 offset/length;
-- `sticker` для стикер-сообщений;
-- `reply_to_message` — вложенный объект сообщения (для ответов; стикер и кастомные эмодзи внутри сохраняются так же);
-- `reply_to_message_id` и `edited_at` сохранены для совместимости.
+Нормализован под Telegram-подобный вид, но короче:
 
-### Стикеры
+| Поле | Описание |
+|---|---|
+| `message_id` | UUID сообщения |
+| `conversation_id` | UUID диалога (совпадает с `chat.id`) |
+| `date` | Unix-время отправки |
+| `chat` | `{ id, type: "private", user }` |
+| `from` | `{ id, is_bot, username, first_name }` |
+| `type` | `text`, `photo`, `video`, `document`, `audio`, `voice`, `sticker`, `rich` |
+| `text` | Текст (`text`/`rich` — читаемый plain-text fallback; для медиа — подпись-дубль) |
+| `caption` | Подпись медиа/стикера (пустые поля не добавляются) |
+| `entities` | Форматирование и кастомные эмодзи (UTF-16 `offset`/`length`) |
+| `sticker` | Компактный стикер `{ id, pack_id, name, url, animated }` |
+| `attachments` | Вложения медиа/альбома: `file_id`, `type`, `name`, `size`, `mime` |
+| `photo[]` / `video` / `document` / `audio` / `voice` | Telegram-подобные медиа-объекты (плюс прежний `attachments`) |
+| `reply_to_message_id` / `reply_to_message` | Ответ на сообщение; вложенное сообщение сохраняет стикеры/эмодзи |
+| `edited_at` | Время редактирования |
+| `reply_markup` | Кнопки (если есть) |
+
+Типы `entities`: `bold`, `italic`, `underline`, `strikethrough`, `spoiler`,
+`text_link`, `bot_command`, `custom_emoji` (с полем `id`).
+
+## 4. Методы
+
+### Информация и обновления
+
+| Метод | Параметры / описание |
+|---|---|
+| `getMe` | Информация о боте (`id`, `is_bot`, `username`, `first_name`, `description`) |
+| `getUpdates` | `offset?`, `limit?`, `timeout?` — long polling |
+| `setWebhook` | `url`, `secret_token?`, `allowed_updates?`, `drop_pending_updates?` |
+| `deleteWebhook` | `drop_pending_updates?` |
+| `getWebhookInfo` | Состояние webhook |
+
+### Сообщения
+
+| Метод | Параметры / описание |
+|---|---|
+| `sendMessage` | `chat_id`, `text`, `parse_mode?: "HTML"` **или** `entities?`, `reply_to_message_id?`, `client_id?`, `reply_markup?` |
+| `sendRichMessage` | `chat_id`, `rich_message` (`{markdown}` / `{html}` / `{blocks}` — ровно одно), `reply_to_message_id?`, `reply_markup?`, `client_id?` |
+| `sendSticker` | `chat_id`, `sticker` (UUID из каталога или `message.sticker.id`), `reply_to_message_id?`, `reply_markup?`, `client_id?` |
+| `sendPhoto` | `chat_id`, `photo` (URL, `file_id` или multipart-файл), `caption?`, `parse_mode?` или `caption_entities?`, `reply_to_message_id?`, `reply_markup?`, `client_id?` |
+| `sendDocument` | то же с `document` |
+| `sendVideo` | то же с `video` |
+| `sendMediaGroup` | `chat_id`, `media[]` (2..10: `{type: "photo"\|"video"\|"document", media, caption?, parse_mode? или caption_entities?}`), `reply_to_message_id?`, `reply_markup?`, `client_id?` |
+| `forwardMessage` | `chat_id`, `from_chat_id`, `message_id` — пересылка с заголовком «Переслано от» |
+| `copyMessage` | `chat_id`, `from_chat_id`, `message_id`, `reply_markup?` — копия без заголовка |
+| `editMessageText` | `chat_id`, `message_id`, `text`, `parse_mode?` или `entities?`, `reply_markup?` |
+| `editMessageReplyMarkup` | `chat_id`, `message_id`, `reply_markup?` (пустой/без клавиатуры — убрать) |
+| `editMessageCaption` | `chat_id`, `message_id`, `caption?`, `parse_mode?` или `caption_entities?`, `reply_markup?` |
+| `editMessageMedia` | `chat_id`, `message_id`, `media` (`{type, media, caption?, parse_mode?}`; URL, `file_id` или multipart `attach://file`), `reply_markup?` |
+| `deleteMessage` | `chat_id`, `message_id` |
+| `deleteMessages` | `chat_id`, `message_ids[]` (1..100 сообщений бота) |
+| `sendChatAction` | `chat_id`, `action` (`typing`, `upload_photo`, `record_video`, `upload_video`, `record_voice`, `upload_voice`, `upload_document`, `choose_sticker`, `find_location`, `record_video_note`, `upload_video_note`) |
+| `getChat` | `chat_id` → приватный чат и собеседник |
+| `getFile` | `file_id` → метаданные и `file_path`; байты: `GET /api/v1/bot/file/:file_id` с Bearer-токеном |
+
+### Настройки и меню
+
+| Метод | Параметры / описание |
+|---|---|
+| `setMyCommands` | `commands: [{command, description, takes_args?}]` (до 100) |
+| `getMyCommands` / `deleteMyCommands` | Меню команд |
+| `getMyName` / `setMyName` | Имя бота (`name?`) |
+| `getMyDescription` / `setMyDescription` | Описание (до 512 символов) |
+| `getMyShortDescription` / `setMyShortDescription` | Короткое описание (до 120 символов) |
+| `getChatMenuButton` / `setChatMenuButton` | `{type: "default" \| "commands", text?}` |
+| `setMyProfilePhoto` / `removeMyProfilePhoto` | Аватар: multipart `photo`, URL или `file_id` |
+
+### Callback и inline
+
+| Метод | Параметры / описание |
+|---|---|
+| `answerCallbackQuery` | `callback_query_id`, `text?`, `show_alert?`, `url?` |
+| `answerInlineQuery` | `inline_query_id`, `results[]`, `cache_time?`, `is_personal?`, `next_offset?` |
+
+## 5. Отправка сообщений и форматирование
+
+### `parse_mode: "HTML"`
+
+`sendMessage`, подписи медиа и `editMessageText`/`editMessageCaption`
+поддерживают HTML-теги:
+
+- `<b>`, `<strong>` — жирный;
+- `<i>`, `<em>` — курсив;
+- `<u>` — подчёркнутый;
+- `<s>`, `<strike>`, `<del>` — зачёркнутый;
+- `<tg-spoiler>` — спойлер;
+- `<a href="...">` — ссылка (`http`, `https`, `mailto`, `tel`);
+- `<br>` — перенос строки.
+
+### `entities` (вместо `parse_mode`)
+
+Можно передать компактные сущности. `entities` и `parse_mode` **взаимоисключающие**.
+Поддерживаются типы: `custom_emoji`, `bold`, `italic`, `underline`,
+`strikethrough`, `spoiler`, `text_link` (`bot_command` на входе игнорируется).
+`offset`/`length` — в UTF-16 code units.
+
+```json
+{
+  "chat_id": "uuid",
+  "text": "Привет 😺 мир",
+  "entities": [
+    { "type": "custom_emoji", "offset": 7, "length": 2, "id": "em-1" },
+    { "type": "bold", "offset": 10, "length": 3 }
+  ]
+}
+```
+
+Для `custom_emoji` сервер сам заменяет диапазон на токен `[e:<id>]`; можно
+также писать `[e:<id>]` прямо в тексте. Для `text_link` укажите `url`.
+
+### Кнопки `reply_markup`
+
+Inline-клавиатура (до 10 рядов, 1..8 кнопок в ряду, до 100 кнопок всего, текст
+1..64 символа, `callback_data` до 64 байт):
+
+```json
+{
+  "inline_keyboard": [[
+    { "text": "Нажми", "callback_data": "ping" },
+    { "text": "Сайт", "url": "https://example.com" }
+  ]]
+}
+```
+
+Типы кнопок: `callback_data`, `url` (http/https), `switch_inline_query`,
+`switch_inline_query_current_chat` (до 256 символов). Ровно одно действие на
+кнопку. Пустой `inline_keyboard: []` убирает клавиатуру.
+
+Reply-клавиатура:
+
+```json
+{ "reply_keyboard": [[{ "text": "Да" }, { "text": "Нет" }]], "resize_keyboard": true }
+```
+
+Она показывается над композером; нажатие отправляет текст кнопки обычным
+сообщением. Убрать — `{ "remove_keyboard": true }`.
+
+## 6. Стикеры и кастомные эмодзи
+
+Стикеры — отдельные объекты (паки/каталог), **не** кастомные эмодзи. Кастомный
+эмодзи — inline-токен в тексте.
+
+### Входящие стикеры
 
 Стикер приходит отдельным сообщением с `type: "sticker"` и компактным объектом
-`sticker` (без пустых `text`/`caption`):
+`sticker`:
 
 ```json
 {
@@ -106,16 +340,22 @@ Authorization: Bearer gomo6_bot_<token>
 }
 ```
 
-Короче, чем в Telegram: `id`/`pack_id`/`name`/`url`/`animated` вместо
-`file_id`/`file_unique_id`/`set_name`/`is_animated` и обёрток. `url` —
-относительный путь к картинке в публичном бакете `emojis` (как у клиента).
+`url` — относительный путь к картинке в публичном бакете `emojis`.
 `forwardMessage`/`copyMessage` сохраняют стикер и его payload.
 
-### Кастомные эмодзи
+### Отправка стикера
 
-В тексте кастомный эмодзи остаётся компактным токеном `[e:<id>]` (его можно
-просто вернуть в `sendMessage` — клиент отрисует эмодзи), а в `entities`
-добавляется сущность с `id` (короче Telegram-овского `custom_emoji_id`):
+```json
+{ "chat_id": "uuid", "sticker": "30000000-0000-0000-0000-000000000001" }
+```
+
+`sticker` — UUID из каталога или `message.sticker.id`. Сервер сам подставляет
+канонический payload с учётом видимости пака.
+
+### Входящие кастомные эмодзи
+
+В тексте остаётся токен `[e:<id>]` (его можно вернуть в `sendMessage` — клиент
+отрисует эмодзи), а в `entities` добавляется сущность:
 
 ```json
 {
@@ -131,60 +371,240 @@ Authorization: Bearer gomo6_bot_<token>
 }
 ```
 
-`offset`/`length` считаются в UTF-16 code units, как в Telegram.
-
 ### Отправка кастомных эмодзи
 
-В `sendMessage` / `editMessageText` (и `caption_entities` у медиа) можно передать
-`entities` вместо `parse_mode` — бот пишет обычный текст с плейсхолдером, а
-сервер сам заменяет диапазон на `[e:<id>]`:
+1. Через `entities` с `type: "custom_emoji"` (см. выше).
+2. Через `[e:<id>]` прямо в тексте (включая `parse_mode` и rich-сообщения).
+3. В rich-разметке: `![👍](tg://emoji?id=<uuid>)` или `<tg-emoji emoji-id="<uuid>">👍</tg-emoji>`.
+
+## 7. Медиа, альбомы и файлы
+
+- `sendPhoto` / `sendDocument` / `sendVideo`: `media` можно передать как URL,
+  `file_id` или загрузить multipart-файлом (SDK сам шлёт `Blob`/`File`).
+- `sendMediaGroup` принимает **2..10** элементов `photo`/`video`/`document`
+  (URL, `file_id` или multipart). Альбом возвращается **одним сообщением** с
+  `attachments[]`; подписи элементов склеиваются через `\n\n` и становятся общей
+  подписью. Входящие альбомы бот получает так же — одним сообщением.
+- Для multipart-альбома используйте `attach://file0`, `attach://file1`, … —
+  имена полей совпадают (`file0`, `file1`, …). SDK делает это автоматически:
+
+```ts
+await bot.sendMediaGroup({
+  chat_id: chatId,
+  media: [
+    { type: "photo", media: await fetch(url).then((r) => r.blob()), caption: "Первый" },
+    { type: "photo", media: "https://example.com/2.jpg" },
+  ],
+});
+```
+
+- `getFile({ file_id })` возвращает метаданные и `file_path`;
+  `bot.downloadFile(file_id)` скачивает байты с Bearer-токеном.
+
+## 8. Rich-сообщения (Gomo6 Rich Messages)
+
+Упрощённый аналог Telegram Rich Messages: структурированный пост с заголовками,
+абзацами, списками/чек-листами, цитатами, кодом, таблицами, картинками/галереей
+и **кнопками внутри тела сообщения**.
+
+### Метод
+
+`sendRichMessage`:
 
 ```json
 {
   "chat_id": "uuid",
-  "text": "Привет 😺",
-  "entities": [
-    { "type": "custom_emoji", "offset": 7, "length": 2, "id": "30000000-0000-0000-0000-000000000001" }
+  "rich_message": { "markdown": "# Заголовок\n\nТекст **жирный**" },
+  "reply_to_message_id": "uuid-необязательно",
+  "reply_markup": { "inline_keyboard": [[{ "text": "Ещё", "callback_data": "more" }]] },
+  "client_id": "uuid-необязательно"
+}
+```
+
+`rich_message` — объект ровно с одним из полей:
+
+| Поле | Тип | Описание |
+|---|---|---|
+| `markdown` | string | Упрощённый Markdown (см. ниже) |
+| `html` | string | Упрощённый HTML (см. ниже), парсится `x/net/html` |
+| `blocks` | array \| object | Канонические блоки: `[{type:"paragraph",...}]` или `{v:1,blocks:[...]}` |
+
+Возвращается обычное сообщение с `type: "rich"` и `text` = читаемый plain-text
+fallback. Внутренний канонический JSON хранится в зашифрованном `content`
+сообщения (как остальные сообщения серверного чата); в plaintext `payload` он
+не попадает. Превью чата, push и цитата используют plain-text fallback.
+
+### Блоки (`blocks` / результат компиляции `markdown`/`html`)
+
+Каждый блок — объект с `type`. Поддерживаются 10 типов:
+
+| `type` | Поля | Описание |
+|---|---|---|
+| `heading` | `level` (1..6, по умолчанию 2), `text` | Заголовок |
+| `paragraph` | `text` | Абзац |
+| `list` | `ordered` (bool), `items: [{text, checked?}]*` | Список; `checked` (bool) делает список чек-листом |
+| `quote` | `text`, `author?` | Цитата с необязательным автором |
+| `code` | `language?`, `text` | Блок кода (plain text, без разметки) |
+| `divider` | — | Горизонтальная линия |
+| `image` | `url` (http/https), `caption?`, `credit?` | Одно изображение |
+| `gallery` | `images: [{url, caption?, credit?}]*` | Галерея изображений (2+ обычно) |
+| `table` | `header?: string[]`, `rows?: string[][]` | Таблица; все строки одной ширины, 1..8 колонок |
+| `buttons` | `align?` (`left`\|`center`\|`right`), `buttons: [{text, ...}]*` | Ряд кнопок в теле сообщения |
+
+`text` во всех текстовых блоках, ячеек таблицы, подписей и кнопок использует
+проводной формат мессенджера (BBCode-подобные теги):
+`[b]…[/b]`, `[i]…[/i]`, `[u]…[/u]`, `[s]…[/s]`, `[mark]…[/mark]`,
+`[code]…[/code]`, `[sub]…[/sub]`, `[sup]…[/sup]`, `[blur]…[/blur]`
+(спойлер), `[br]`, `[url=https://…]текст[/url]`, `[e:<emoji-uuid>]`.
+
+#### Кнопки в теле (`buttons`)
+
+```json
+{
+  "type": "buttons",
+  "align": "center",
+  "buttons": [
+    { "text": "Открыть", "url": "https://example.com", "style": "success" },
+    { "text": "Ещё", "callback_data": "more" },
+    { "text": "Копировать", "copy_text": "промокод", "style": "link" },
+    { "text": "Поиск", "switch_inline_query": "query" },
+    { "text": "Недоступно", "disabled": true }
   ]
 }
 ```
 
-Поддерживаются `custom_emoji`, `bold`, `italic`, `underline`,
-`strikethrough`, `spoiler`, `text_link`; `parse_mode` и `entities` вместе
-использовать нельзя. Обычный `[e:<id>]` в тексте тоже работает.
+- Ровно одно действие: `url` (только http/https), `callback_data` (до 64
+  символов), `copy_text` (до 512 символов — копирует текст в буфер), либо
+  `switch_inline_query` (до 256 символов — открывает inline-режим бота).
+- `style`: `primary`, `success`, `danger`, `link` (или пусто).
+- `disabled: true` — кнопка показывается неактивной (действие не требуется).
+- `callback_data` из rich-кнопок валидируется сервером по сохранённому
+  содержимому сообщения: нажатие присылает боту `callback_query` с `message`
+  (у него `type: "rich"`, `text` — plain fallback) и `data`. Ответ — обычный
+  `answerCallbackQuery`.
 
-### Отправка стикеров и альбомов
+### Markdown
+
+Поддерживается упрощённый набор:
+
+- заголовки `#`..`######`;
+- абзацы; пустая строка разделяет блоки;
+- инлайн: `**жирный**`, `__жирный__`, `*курсив*`, `_курсив_`, `~~зачёркнуто~~`,
+  `==маркер==`, `||спойлер||`, `` `код` ``;
+- ссылки `[текст](https://…)`, картинки `![alt](https://… "подпись")`;
+- кастомные эмодзи `![👍](tg://emoji?id=<uuid>)` и `[e:<uuid>]`;
+- маркированный список `- `, `* `, `+ `; нумерованный `1. `;
+  чек-лист `- [x] сделано`, `- [ ] не сделано`;
+- цитаты строками `> `;
+- блок кода ```` ```язык ```` … ```` ``` ````; блок математики `$$…$$`
+  компилируется в `code` с `language: "math"`;
+- горизонтальная линия `---` / `***` / `___`;
+- таблицы `| A | B |` + разделитель `|---|---|`;
+- consecutive-картинки на отдельных строках → `gallery`;
+- сырой HTML-ряд кнопок — **с новой строки**:
+  `<tg-button-row align="center"><tg-button type="callback_data" data="more">Ещё</tg-button></tg-button-row>`;
+- инлайн-HTML-теги `<b>`, `<i>`, `<u>`, `<s>`, `<code>`, `<mark>`, `<sub>`,
+  `<sup>`, `<tg-spoiler>`, `<br>`, `<tg-emoji emoji-id="…">`, `<a href="…">`.
+
+### HTML
+
+Поддерживаются теги:
+
+- `<h1>`..`<h6>`, `<p>`, `<div>`, `<section>`, `<article>`, `<header>`, `<footer>`;
+- `<b>/<strong>`, `<i>/<em>`, `<u>/<ins>`, `<s>/<strike>/<del>`, `<code>`,
+  `<mark>`, `<sub>`, `<sup>`, `<tg-spoiler>`/`<spoiler>`, `<br>`;
+- `<tg-emoji emoji-id="<uuid>">👍</tg-emoji>`, `<a href="https://…">`,
+  `<tg-time>`;
+- `<ul>`/`<ol>`/`<li>` с чекбоксом `<input type="checkbox" checked>`;
+- `<blockquote>…<cite>Автор</cite></blockquote>`;
+- `<pre><code class="language-go">…</code></pre>`;
+- `<hr>`, `<img src="…" alt="…">`, `<figure><img><figcaption>…<cite>кредит</cite></figcaption></figure>`;
+- `<tg-collage>` / `<tg-slideshow>` с `<img>` внутри и общим `<figcaption>`;
+- `<table>` с `<tr><th>/<td>`;
+- `<tg-button-row align="…"><tg-button …>…</tg-button></tg-button-row>` внутри
+  `body`/`<p>`/любого блочного тега.
+
+`<tg-button>`: `type` = `url` (`url`), `callback_data` (`data`),
+`copy_text` (`text`), `switch_inline_query` / `switch_inline_query_current_chat`
+(`query`), `disabled`; `style` = `primary`/`success`/`danger`/`link`.
+`<script>`, `<style>`, `<iframe>`, `<object>`, `<embed>`, `<details>` и
+небезопасные `href` (`javascript:`, `data:` и т. п.) отклоняются.
+
+### Пример: Markdown
 
 ```json
-{ "chat_id": "uuid", "sticker": "30000000-0000-0000-0000-000000000001" }
+{
+  "chat_id": "uuid",
+  "rich_message": {
+    "markdown": "# Итоги недели\n\nПривет **мир** и [сайт](https://example.com)\n\n- [x] сделано\n- [ ] не сделано\n\n> цитата\n\n```go\nfmt.Println(\"hi\")\n```\n\n![Кот](https://example.com/cat.jpg \"Подпись\")\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n<tg-button-row align=\"center\"><tg-button type=\"url\" style=\"success\" url=\"https://example.com\">Открыть</tg-button><tg-button type=\"callback_data\" data=\"more\">Ещё</tg-button></tg-button-row>"
+  }
+}
 ```
 
-`sendMediaGroup` принимает 2..10 фото/видео/документов (URL, `file_id` или
-`attach://file0` + multipart; SDK сам отправляет `Blob` как multipart).
-Альбом возвращается одним сообщением с `attachments[]`; подписи элементов
-склеиваются через пустую строку и становятся общей подписью (входящие альбомы
-бот тоже получает одним сообщением с `attachments[]`). Для multipart можно
-использовать `attach://file0`, `attach://file1` — имена полей совпадают.
+### Пример: HTML
 
-`message_reaction` приходит, когда пользователь ставит/убирает реакцию на сообщение
-в чате с ботом: `chat`, `message_id`, `user`, `date`, `old_reaction`, `new_reaction`.
-`my_chat_member` приходит, когда пользователь начинает или покидает чат с ботом
-(`old_chat_member`/`new_chat_member` со статусом `left`/`member`).
-`getUpdates` с `offset` подтверждает все обновления с `update_id < offset`.
-Если установлен webhook, `getUpdates` возвращает `409` — сначала
-`deleteWebhook`.
+```html
+<h2>Заголовок</h2>
+<p>Текст <b>жирный</b>, <i>курсив</i>, <a href="https://example.com">ссылка</a>,
+<tg-emoji emoji-id="em-1">👍</tg-emoji></p>
+<ul><li>один</li><li><input type="checkbox" checked>готово</li></ul>
+<blockquote>Цитата<cite>Автор</cite></blockquote>
+<pre><code class="language-python">print(1)</code></pre>
+<hr/>
+<figure><img src="https://example.com/a.jpg"/><figcaption>Фото<cite>Кредит</cite></figcaption></figure>
+<tg-collage><img src="https://example.com/1.jpg"/><img src="https://example.com/2.jpg"/><figcaption>Коллаж</figcaption></tg-collage>
+<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td><b>2</b></td></tr></table>
+<tg-button-row align="right">
+  <tg-button type="url" style="danger" url="https://example.com">Сайт</tg-button>
+  <tg-button type="copy_text" text="copy me">Копировать</tg-button>
+</tg-button-row>
+```
 
-Webhook получает JSON-объект update на `POST`, заголовок
-`X-Gomo6-Bot-Secret: <secret_token>`, ждёт 2xx; при ошибке — до 3 попыток с
-backoff, ошибки видны в `getWebhookInfo`. URL обязан быть `https://` и
-резолвиться в публичный IP.
+### Лимиты rich-сообщений
 
-## Команды
+| Ограничение | Значение |
+|---|---|
+| Блоков | 100 |
+| Суммарный текст (без разметки) | 12 000 символов |
+| Медиа (image + gallery) | 24 |
+| Кнопок в одном ряду | 8 |
+| Кнопок всего | 40 |
+| Колонок в таблице | 8 |
+| Строк в таблице | 50 |
+| Уровень заголовка | 1..6 |
+| Текст кнопки | 1..64 символа |
+| `callback_data` | 64 символа |
+| `copy_text` | 512 символов |
+| `url` | 2048 символов |
+| URL изображений/кнопок | только `http://` или `https://` |
+| Канонический JSON сообщения | 30 000 символов |
 
-`setMyCommands` сохраняет меню; мессенджер показывает его пользователю при вводе
-`/` в чате с ботом. `takes_args: false` (по умолчанию) — клик сразу отправляет
-`/command`; `takes_args: true` — подставляет `/command ` и ждёт аргументы
-(стрелки/Enter/Tab работают так же).
+### Поведение rich-сообщений
+
+- Отображается в мессенджере нативными блоками; ссылки безопасны
+  (`rel="noopener noreferrer"`, только http/https), картинки — обычные `<img>`
+  с внешних http(s)-URL.
+- Кнопки в теле работают так же, как inline-кнопки: `callback_data` → update
+  `callback_query`, `copy_text` копирует текст, `switch_inline_query` открывает
+  inline-режим, `url` открывает ссылку.
+- `forwardMessage` и `copyMessage` переносят rich-сообщение целиком (включая
+  кнопки).
+- `editMessageText` / `editMessageCaption` для rich пока возвращают `400`
+  (`rich messages cannot be edited yet`); `deleteMessage` работает. Если нужно
+  обновить — отправьте новое rich-сообщение или используйте обычный
+  `editMessageText` для не-rich сообщений.
+- В `callback_query.message` бот получает `type: "rich"` и `text` = plain
+  fallback (исходный JSON боту не отдаётся).
+- `me`/обычные чаты: rich-сообщения отправляются только ботом
+  (`POST .../messages` с `type: "rich"` от пользователя отклоняется).
+
+## 9. Команды, callback, inline-режим
+
+### Команды
+
+`setMyCommands` сохраняет меню; мессенджер показывает его при вводе `/` в чате
+с ботом. `takes_args: false` (по умолчанию) — клик сразу отправляет
+`/command`; `takes_args: true` — подставляет `/command ` и ждёт аргументы.
 Входящие сообщения с командой содержат entity:
 
 ```json
@@ -201,41 +621,20 @@ await bot.setMyCommands({
 });
 ```
 
-## Кнопки и callback
+### Callback
 
-`sendMessage` принимает `reply_markup`:
+Нажатие `callback_data` (inline-клавиатура или кнопка в rich-теле) создаёт
+update `callback_query` (`id`, `from`, `message`, `chat_instance`, `data`). Бот
+отвечает `answerCallbackQuery` — пользователь видит toast/alert в реальном
+времени; можно передать `url` (http/https).
 
-```json
-{
-  "inline_keyboard": [[
-    { "text": "Нажми", "callback_data": "ping" },
-    { "text": "Сайт", "url": "https://example.com" }
-  ]]
-}
-```
+### Inline-режим
 
-Кнопки поддерживают `callback_data`, `url`, `switch_inline_query` и
-`switch_inline_query_current_chat` (вставка `@bot запрос` в композер текущего
-чата; в 1:1-режиме оба варианта работают как текущий чат).
-
-Нажатие `callback_data` создаёт боту update `callback_query` (`id`, `from`,
-`message`, `data`). Бот отвечает `answerCallbackQuery` — пользователь видит
-toast/alert в реальном времени. Reply-клавиатура:
-
-```json
-{ "reply_keyboard": [[{ "text": "Да" }, { "text": "Нет" }]], "resize_keyboard": true }
-```
-
-Она показывается над композером; нажатие отправляет текст кнопки обычным
-сообщением. Убрать — `{ "remove_keyboard": true }`.
-
-## Inline-режим
-
-Пользователь печатает `@username_bot запрос` в композере; бот получает update
+Пользователь печатает `@username_bot запрос` в композере; бот получает
 `inline_query` (`id`, `from`, `query`, `offset`) и отвечает `answerInlineQuery`
 с `article`-результатами. Клиент показывает подсказки над композером; выбор
 отправляет `input_message_content.message_text` в чат от имени бота и присылает
-боту update `chosen_inline_result` (`result_id`, `from`, `query`, `message_id`,
+`chosen_inline_result` (`result_id`, `from`, `query`, `message_id`,
 `conversation_id`). При непустом `next_offset` в меню есть «Показать ещё»;
 ответы кэшируются на `cache_time` секунд для того же пользователя/запроса.
 
@@ -249,18 +648,33 @@ toast/alert в реальном времени. Reply-клавиатура:
 }
 ```
 
-## Форматирование
+## 10. Deep links
 
-`parse_mode: "HTML"` поддерживает `b/strong`, `i/em`, `u`, `s/strike/del`,
-`tg-spoiler`, `a[href]` (http/https/mailto/tel), `br`. Входящие сообщения боту
-приходят читаемым текстом.
+Ссылка `/messages?user=<user_id_бота>&start=<payload>` открывает чат с ботом и
+один раз отправляет `/start <payload>` (payload до 64 символов). Например,
+`/messages?user=<id>&start=new` для WitchHutBot сразу запускает создание бота.
 
-## SDK
+## 11. SDK `@gomo6/bot`
+
+```bash
+npm install @gomo6/bot
+```
+
+Два класса:
+
+- **`Bot`** — современный Bot API (`/api/v1/bot/:method`): long polling или
+  webhook, команды, callback/inline, все методы отправки. Именно он нужен для
+  новых ботов.
+- **`GomoBot`** — прежний WebSocket-клиент событий платформы (лайки, посты,
+  треды, presence). Остаётся для совместимости.
 
 ```ts
 import { Bot } from "@gomo6/bot";
 
-const bot = new Bot({ token: process.env.GOMO6_BOT_TOKEN!, baseUrl: "http://localhost:8080" });
+const bot = new Bot({
+  token: process.env.GOMO6_BOT_TOKEN!,
+  baseUrl: "https://gomo6.wtf", // для локального dev: http://localhost:8080
+});
 
 bot.command("start", (ctx) => ctx.reply("Привет!"));
 bot.on("message", async (ctx) => {
@@ -271,27 +685,148 @@ bot.on("message", async (ctx) => {
 await bot.startPolling();
 ```
 
-Webhook-режим: `bot.handleWebhookRequest(request)` (Fetch API `Request` →
-`Response`), секрет проверяется по `X-Gomo6-Bot-Secret`.
+Webhook (например, в Fetch-совместимом рантайме / Express-адаптере):
 
-## Deep links
+```ts
+await bot.setWebhook({ url: "https://bot.example.com/gomo6/webhook" });
 
-Ссылка вида `/messages?user=<user_id_бота>&start=<payload>` открывает чат с ботом
-и один раз отправляет `/start <payload>` (payload до 64 символов). Например,
-`/messages?user=<id>&start=new` для WitchHutBot сразу запускает создание бота.
+// Request → Response
+export async function POST(request: Request) {
+  return bot.handleWebhookRequest(request);
+}
+```
 
-## Rate limit
+Основные возможности SDK:
 
-Bot API ограничен per-bot: по умолчанию 600 запросов в минуту
-(`BOT_API_RATE_LIMIT_PER_MINUTE`). При превышении — `429` с
-`parameters.retry_after`.
+```ts
+// Rich-сообщение (markdown / html / blocks)
+await ctx.replyWithRichMessage({
+  markdown: "# Привет\n\nТекст **жирный**\n\n<tg-button-row><tg-button type=\"callback_data\" data=\"more\">Ещё</tg-button></tg-button-row>",
+});
+await bot.sendRichMessage({ chat_id: chatId, rich_message: { blocks: [
+  { type: "heading", level: 2, text: "Заголовок" },
+  { type: "paragraph", text: "Привет [b]мир[/b]" },
+  { type: "buttons", buttons: [{ text: "Сайт", url: "https://example.com" }] },
+] } });
 
-## Ограничения
+// Стикер и альбом
+await ctx.replyWithSticker(stickerId);
+await bot.sendSticker({ chat_id: chatId, sticker: stickerId });
+await ctx.replyWithMediaGroup([
+  { type: "photo", media: "https://example.com/1.jpg", caption: "Первый" },
+  { type: "photo", media: "https://example.com/2.jpg" },
+]);
+
+// Кастомный эмодзи через entities
+await bot.sendMessage({
+  chat_id: chatId,
+  text: "Привет 😺",
+  entities: [{ type: "custom_emoji", offset: 7, length: 2, id: emojiId }],
+});
+
+// Callback от кнопки в rich-теле
+bot.on("callback_query", async (ctx) => {
+  await ctx.answer("Нажато!");
+  await ctx.reply(`Ты нажал: ${ctx.data}`);
+});
+```
+
+Подробные рецепты и legacy-события `GomoBot` — в
+[`packages/bot-sdk/README.md`](../../packages/bot-sdk/README.md), рабочий пример
+— [`packages/bot-sdk/examples/rich-bot.ts`](../../packages/bot-sdk/examples/rich-bot.ts).
+
+## 12. Ограничения
 
 - Только личные 1:1 чаты; группы и каналы не поддерживаются.
-- Голосовые/аудио, платежи, игры, мини-приложения и стикер-паки — вне scope.
-- HTML-форматирование: `b/strong`, `i/em`, `u`, `s/strike/del`, `tg-spoiler`, `a[href]`, `br`.
+- Бот не может инициировать диалог.
+- Голосовые/аудио, платежи, игры, мини-приложения и управление стикер-паками —
+  вне scope (входящие голосовые/аудио приходят, отправка медиа ограничена
+  фото/видео/документом/альбомом).
+- HTML-форматирование — только перечисленные теги; произвольный HTML
+  отклоняется.
+- Rich-сообщения нельзя редактировать (`editMessageText` → 400).
+- `parse_mode` и `entities` несовместимы; для медиа действует та же пара для
+  `caption_entities`.
 
-## WitchHutBot
+## 13. AI Quick Reference
+
+**Как создать бота:** `POST /api/v1/bots` с user-JWT (или dev-дашборд
+`/bots`) → `{username: "foo_bot"}` → сохранить `token` (`gomo6_bot_...`).
+Username: `^[a-zA-Z0-9][a-zA-Z0-9_]*bot$`, максимум 5 ботов на аккаунт.
+
+**Как отправить запрос:** `POST {baseUrl}/api/v1/bot/<method>`,
+`Authorization: Bearer gomo6_bot_...`, JSON-тело. Ответ `{ok:true,result}` или
+`{ok:false,error_code,description}`.
+
+**Как получать обновления:** либо `getUpdates` (long polling; `offset =
+update_id + 1`), либо `setWebhook` (https, публичный IP; проверять
+`X-Gomo6-Bot-Secret`). Одновременно нельзя: webhook → `getUpdates` = 409.
+
+**Ключевые значения:**
+
+- `chat_id` = `conversation_id` личного чата (UUID). Бот не может написать
+  первым.
+- `parse_mode: "HTML"` ⟂ `entities` / `caption_entities`.
+- `sendRichMessage`: `rich_message` содержит **ровно одно** из `markdown`,
+  `html`, `blocks`.
+- Rich-блоки: `heading`, `paragraph`, `list`, `quote`, `code`, `divider`,
+  `image`, `gallery`, `table`, `buttons`.
+- Rich-кнопки: одно из `url` (http/https) / `callback_data` (≤64) /
+  `copy_text` (≤512) / `switch_inline_query` (≤256); стили `primary`,
+  `success`, `danger`, `link`; `disabled`.
+- Кастомный эмодзи: `[e:<uuid>]` в тексте или entity `custom_emoji` с `id`;
+  в rich-разметке `![👍](tg://emoji?id=<uuid>)`.
+- Стикер — отдельное сообщение `type:"sticker"` с `sticker.id`; отправить:
+  `sendSticker({chat_id, sticker: sticker.id})`.
+- Альбом: `sendMediaGroup` 2..10 элементов → одно сообщение с `attachments[]`.
+- Rich-лимиты: 100 блоков, 12 000 символов текста, 24 медиа, 8 кнопок/ряд,
+  40 кнопок, таблица ≤8×50, JSON ≤30 000 символов.
+- Rich нельзя редактировать; `forwardMessage`/`copyMessage` его сохраняют.
+- Rate limit: 600 запросов/мин на бота; 429 → `parameters.retry_after`.
+
+**Типичные ошибки:**
+
+| Ошибка | Причина / решение |
+|---|---|
+| `400 chat_id is required` | Не передан `chat_id` |
+| `400 exactly one of markdown, html, blocks is allowed` | В `rich_message` несколько/ноль полей |
+| `400 one of markdown, html, blocks is required` | `rich_message` пустой |
+| `400 image url must be http(s)` | Относительный/небезопасный URL картинки |
+| `400 button must have exactly one action` | У кнопки несколько/нет действий |
+| `400 rich messages cannot be edited yet` | Попытка `editMessageText` для rich |
+| `402`/`403`/`404` при отправке | Бот не в этом чате / не приватный 1:1 / нет доступа |
+| `409 webhook is active` | Сначала `deleteWebhook` |
+| `429` | Ждать `parameters.retry_after` |
+
+**Минимальный rich-рецепт (SDK):**
+
+```ts
+await bot.sendRichMessage({
+  chat_id: chatId,
+  rich_message: {
+    markdown: [
+      "## Итоги",
+      "",
+      "Текст **жирный** и `код`",
+      "",
+      "- [x] готово",
+      "- [ ] в работе",
+      "",
+      "| A | B |",
+      "|---|---|",
+      "| 1 | 2 |",
+      "",
+      '<tg-button-row align="center"><tg-button type="callback_data" data="ok">Ок</tg-button></tg-button-row>',
+    ].join("\n"),
+  },
+});
+```
+
+**Чек-лист безопасности бота:** токен только в env/секретах; webhook-секрет
+обязателен; не доверяйте `from`/`chat_id` без проверки; проверяйте `callback_data`
+по белому списку; не логируйте токены и содержимое личных сообщений; при утечке
+— `regenerate-token`.
+
+## 14. WitchHutBot
 
 См. [WITCHHUT_BOT.md](WITCHHUT_BOT.md) — первый бот платформы (аналог BotFather).
