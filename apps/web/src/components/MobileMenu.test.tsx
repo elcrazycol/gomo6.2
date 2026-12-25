@@ -7,6 +7,7 @@ import { MobileMenu } from "@/components/MobileMenu";
 import { ProfileCacheProvider } from "@/contexts/ProfileCacheContext";
 import { resetProfileSummaryLoader } from "@/utils/profileSummaryLoader";
 import { useMessengerStore } from "@/stores/messengerStore";
+import { clearQueryCache } from "@/integrations/api/queryCache";
 
 const mockFetch = vi.fn();
 vi.stubGlobal("fetch", (...args: unknown[]) => mockFetch(...args));
@@ -48,6 +49,7 @@ const renderMenu = (user: MenuUser, path = "/") =>
 describe("MobileMenu", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    clearQueryCache();
     resetProfileSummaryLoader();
     useMessengerStore.setState({ selectedConversationId: null });
     document.body.classList.remove("messenger-mobile-chat-active", "app-surface-active");
@@ -69,6 +71,51 @@ describe("MobileMenu", () => {
     await waitFor(() => expect(screen.getByText("Лента")).toBeInTheDocument());
     expect(screen.getByText("Войдите, чтобы увидеть профиль")).toBeInTheDocument();
     expect(screen.queryByText("Войти")).not.toBeInTheDocument();
+  });
+
+  it("hides the hamburger dot when only pass rewards are waiting", async () => {
+    mockFetch.mockImplementation((url: string) => {
+      if (String(url).includes("/pass/attention")) {
+        const payload = { success: true, data: { daily_ready: 0, pass_ready: 3, total: 3 } };
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => payload,
+          text: async () => JSON.stringify(payload),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, data: [] }),
+      });
+    });
+    renderMenu({ id: "user-1" } as MenuUser);
+    await waitFor(() =>
+      expect(mockFetch.mock.calls.some(([u]) => String(u).includes("/pass/attention"))).toBe(true),
+    );
+    await waitFor(() => expect(screen.queryByTestId("pass-attention-dot")).toBeNull());
+  });
+
+  it("shows the hamburger dot when a daily quest is waiting to be claimed", async () => {
+    mockFetch.mockImplementation((url: string) => {
+      if (String(url).includes("/pass/attention")) {
+        const payload = { success: true, data: { daily_ready: 1, pass_ready: 0, total: 1 } };
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => payload,
+          text: async () => JSON.stringify(payload),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, data: [] }),
+      });
+    });
+    renderMenu({ id: "user-1" } as MenuUser);
+    await waitFor(() => expect(screen.getByTestId("pass-attention-dot")).toBeInTheDocument());
   });
 
   it("shows the account panel instead of the login CTA for a logged-in user", async () => {
