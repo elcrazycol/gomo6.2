@@ -787,6 +787,36 @@
   color: oklch(var(--foreground));
 }
 
+/* Bot reply-keyboard trigger — sits inside the pill just left of emoji. */
+.composer-bot-keyboard-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: oklch(var(--muted-foreground));
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.composer-bot-keyboard-btn.is-active {
+  color: oklch(var(--primary));
+  background: oklch(var(--primary) / 0.14);
+}
+
+.composer-bot-keyboard-btn:hover {
+  background: oklch(var(--thread-hover));
+  color: oklch(var(--foreground));
+}
+
+.composer-input-pill.has-bot-keyboard-trigger .composer-counter {
+  right: 96px;
+}
+
 /* ── Pending attachments preview ── */
 
 .composer-attachments-preview {

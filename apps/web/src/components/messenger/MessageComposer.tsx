@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { SendHorizontal, Pencil, Paperclip, Smile, Search } from "lucide-react";
+import { SendHorizontal, Pencil, Paperclip, Smile, Search, Keyboard } from "lucide-react";
 import { GomoRichEditor, type GomoRichEditorHandle } from "@/components/GomoRichEditor";
 import {
   EmojiPanel,
@@ -23,10 +23,11 @@ import {
   messengerTextToPlain,
   isMessengerTextEmpty,
 } from "./messengerRichTextUtils";
-import type { Attachment, BotCommand, InlineQueryResult, MessageView, UploadingFile } from "./types";
+import type { Attachment, BotCommand, BotReplyMarkup, InlineQueryResult, MessageView, UploadingFile } from "./types";
 import { VoiceRecorder } from "./VoiceRecorder";
 import { ComposerBanners } from "./ComposerBanners";
 import { ComposerAttachSheet } from "./ComposerAttachSheet";
+import { BotReplyKeyboard, BotReplyKeyboardSheet } from "./BotReplyKeyboard";
 
 const MAX_LENGTH = 4000;
 const TYPING_DEBOUNCE_MS = 1000;
@@ -76,6 +77,10 @@ interface Props {
   /** Inline mode: @bot query search + choosing a result. */
   onInlineQuery?: (username: string, query: string, offset?: string) => Promise<{ inline_query_id: string; results: InlineQueryResult[]; next_offset?: string; cache_time?: number; is_personal?: boolean }>;
   onInlineResult?: (inlineQueryId: string, result: InlineQueryResult) => Promise<void>;
+  /** Latest bot reply keyboard markup (a button in the composer toggles it). */
+  botReplyMarkup?: BotReplyMarkup | null;
+  /** Send a reply-keyboard button's text immediately. */
+  onBotReplyKeyboardPress?: (text: string) => void;
   placeholder?: string;
 }
 
@@ -140,6 +145,8 @@ export const MessageComposer = memo(function MessageComposer({
   onSendCommand,
   onInlineQuery,
   onInlineResult,
+  botReplyMarkup,
+  onBotReplyKeyboardPress,
   placeholder,
 }: Props) {
   const editorRef = useRef<GomoRichEditorHandle>(null);
@@ -171,7 +178,7 @@ export const MessageComposer = memo(function MessageComposer({
   // `activeSheet` is "attach" while that sheet occupies the slot.
   const swap = useEmojiKeyboardSwap(editorRef);
   const { isTouch } = useMobileKeyboard();
-  const [activeSheet, setActiveSheet] = useState<"attach" | null>(null);
+  const [activeSheet, setActiveSheet] = useState<"attach" | "bot" | null>(null);
   const emojiPanelRef = useRef<EmojiPanelHandle>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const emojiOpenRef = useRef(false);
@@ -183,11 +190,17 @@ export const MessageComposer = memo(function MessageComposer({
   // next owner takes over the frozen slot instead of bouncing it open.
   const switchingToAttachRef = useRef(false);
   const skipAttachCloseAnimationRef = useRef(false);
-  // While the attach sheet is closing it stays mounted (with the exit slide)
-  // and unmounts after a short delay — so closing reads as one smooth motion.
-  const [attachClosing, setAttachClosing] = useState(false);
+  // While a swap sheet (attach / bot keyboard) is closing it stays mounted
+  // (with the exit slide) and unmounts after a short delay — so closing reads
+  // as one smooth motion.
+  const [closingSheet, setClosingSheet] = useState<"attach" | "bot" | null>(null);
   const attachCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevActiveSheetRef = useRef(activeSheet);
+  // Desktop bot reply keyboard (inline panel above the composer row).
+  const [botKeyboardOpen, setBotKeyboardOpen] = useState(false);
+  const botKeyboardAvailable = Boolean(
+    onBotReplyKeyboardPress && botReplyMarkup?.reply_keyboard && botReplyMarkup.reply_keyboard.length > 0,
+  );
 
   useEffect(() => () => {
     if (attachCloseTimerRef.current) clearTimeout(attachCloseTimerRef.current);
@@ -586,13 +599,13 @@ export const MessageComposer = memo(function MessageComposer({
     input.click();
   }, [endAttachSession]);
 
-  // Closing the attach sheet when the emoji trigger is tapped — the new
-  // EmojiPanel owns opening itself, so we only hand the slot over and let the
-  // attach sheet unmount immediately (no exit slide over the emoji panel).
+  // Closing a swap sheet (attach / bot keyboard) when the emoji trigger is
+  // tapped — the new EmojiPanel owns opening itself, so we only hand the slot
+  // over and let the sheet unmount immediately (no exit slide over the emoji).
   const handleEmojiTriggerClick = useCallback(() => {
-    if (swap.open && activeSheet === "attach") {
+    if (swap.open && activeSheet) {
       skipAttachCloseAnimationRef.current = true;
-      setAttachClosing(false);
+      setClosingSheet(null);
       setActiveSheet(null);
       swap.closePanel(false);
     }
@@ -601,7 +614,7 @@ export const MessageComposer = memo(function MessageComposer({
   // Paperclip / attach sheet (touch): opens in the keyboard slot; switching
   // from the emoji panel transfers the frozen slot without a bounce.
   const handleAttachTrigger = useCallback(() => {
-    setAttachClosing(false);
+    setClosingSheet(null);
     if (swap.open && activeSheet === "attach") {
       setActiveSheet(null);
       swap.closePanel(true);
@@ -618,10 +631,83 @@ export const MessageComposer = memo(function MessageComposer({
       switchingToAttachRef.current = true;
       emojiPanelRef.current.close(false);
     }
+    if (swap.open) {
+      // The bot keyboard sheet already owns the keyboard slot: hand it over.
+      setActiveSheet("attach");
+      return;
+    }
     setActiveSheet("attach");
     hapticTick(6);
-    if (!swap.open) swap.toggle();
+    swap.toggle();
   }, [activeSheet, swap]);
+
+  // Bot reply keyboard trigger (inside the input pill, left of emoji).
+  // Touch: opens the buttons in the software keyboard's slot, like the emoji
+  // panel. Desktop: toggles a compact inline panel above the composer row.
+  const handleBotKeyboardTrigger = useCallback(() => {
+    if (!botKeyboardAvailable) return;
+    hapticTick(6);
+    if (!isTouch) {
+      const emojiWasOpen = Boolean(emojiPanelRef.current?.isOpen());
+      if (emojiWasOpen) emojiPanelRef.current?.close(false);
+      setBotKeyboardOpen(emojiWasOpen ? true : (open) => !open);
+      return;
+    }
+    setClosingSheet(null);
+    if (swap.open && activeSheet === "bot") {
+      setActiveSheet(null);
+      swap.closePanel(true);
+      return;
+    }
+    // The bot sheet is mid exit-slide: a press means "close", return keyboard.
+    if (!swap.open && activeSheet === "bot" && swap.isSheetVisible()) {
+      setActiveSheet(null);
+      swap.closePanel(true);
+      return;
+    }
+    if (emojiPanelRef.current?.isOpen()) {
+      switchingToAttachRef.current = true;
+      emojiPanelRef.current.close(false);
+    }
+    if (swap.open) {
+      // The attach sheet already owns the slot: hand it over.
+      setActiveSheet("bot");
+      return;
+    }
+    setActiveSheet("bot");
+    swap.toggle();
+  }, [activeSheet, botKeyboardAvailable, isTouch, swap]);
+
+  // A bot removing its reply keyboard must also close an open panel.
+  useEffect(() => {
+    if (botKeyboardAvailable) return;
+    setBotKeyboardOpen(false);
+    if (activeSheet === "bot") {
+      setActiveSheet(null);
+      if (swap.open) swap.closePanel(false);
+    }
+  }, [activeSheet, botKeyboardAvailable, swap]);
+
+  // Desktop: an outside press / Escape closes the inline bot keyboard.
+  useEffect(() => {
+    if (!botKeyboardOpen || isTouch) return;
+    const onMouseDown = (event: MouseEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target) return;
+      if (target.closest(".composer")) return;
+      if (target.closest("[data-testid='bot-keyboard-sheet']")) return;
+      setBotKeyboardOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setBotKeyboardOpen(false);
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [botKeyboardOpen, isTouch]);
 
   const handleEditorPaste = useCallback((e: React.ClipboardEvent<HTMLElement>) => {
     const files = getPastedFiles(e);
@@ -1053,16 +1139,21 @@ export const MessageComposer = memo(function MessageComposer({
 // an effect-driven version would unmount the sheet for a frame and re-mount
 // it to play the exit animation — the visible "panel flies up then slides
 // down" pop.
-if (!swap.open && prevActiveSheetRef.current === "attach" && !attachClosing) {
+if (!swap.open && prevActiveSheetRef.current && !closingSheet) {
   if (skipAttachCloseAnimationRef.current) {
     skipAttachCloseAnimationRef.current = false;
   } else {
-    setAttachClosing(true);
+    setClosingSheet(prevActiveSheetRef.current);
   }
 }
 useEffect(() => {
   prevActiveSheetRef.current = activeSheet;
 }, [activeSheet]);
+// The swap hook can close itself (e.g. the user taps the editor while a sheet
+// is docked); drop the sheet name so the render-phase exit logic settles.
+useEffect(() => {
+  if (!swap.open && activeSheet) setActiveSheet(null);
+}, [swap.open, activeSheet]);
 useEffect(() => {
   if (swap.open) {
     if (attachCloseTimerRef.current !== null) {
@@ -1071,24 +1162,24 @@ useEffect(() => {
     }
     return;
   }
-  if (!attachClosing) return;
+  if (!closingSheet) return;
   if (attachCloseTimerRef.current === null) {
     attachCloseTimerRef.current = setTimeout(() => {
       attachCloseTimerRef.current = null;
-      setAttachClosing(false);
+      setClosingSheet(null);
     }, EMOJI_EXIT_MS);
   }
-}, [swap.open, attachClosing]);
+}, [swap.open, closingSheet]);
 
   // Outside tap / Escape closes the attach sheet WITHOUT the keyboard (the
   // composer glides down in sync) — same semantics as the emoji panel. The
   // sheet is a body portal, so the composer's own mousedown guard cannot
   // cover it; listen at the document level instead.
   useEffect(() => {
-    if (!(swap.open && activeSheet === "attach")) return;
+    if (!(swap.open && activeSheet)) return;
     const onMouseDown = (e: MouseEvent) => {
       const target = e.target as Element | null;
-      if (target?.closest(".composer-attach-sheet")) return;
+      if (target?.closest(".composer-attach-sheet, .composer-bot-keyboard-sheet")) return;
       // A tap on the composer chrome (pill / toolbar — where BOTH panel
       // triggers live) while a sheet is up is a SWITCH or the trigger's own
       // re-tap business, not an outside tap: closing here would glide the
@@ -1158,7 +1249,10 @@ useEffect(() => {
       onOpenChange={(nextOpen) => {
         emojiOpenRef.current = nextOpen;
         setEmojiOpen(nextOpen);
-        if (nextOpen) hapticTick(6);
+        if (nextOpen) {
+          setBotKeyboardOpen(false);
+          hapticTick(6);
+        }
       }}
       onKeyboardTransitionStart={handleEmojiKeyboardTransitionStart}
       onKeyboardTransitionCancel={handleEmojiKeyboardTransitionCancel}
@@ -1176,6 +1270,23 @@ useEffect(() => {
       </button>
     </EmojiPanel>
   );
+
+  const botKeyboardActive = isTouch
+    ? swap.open && activeSheet === "bot"
+    : botKeyboardOpen;
+  const botKeyboardTrigger = botKeyboardAvailable ? (
+    <button
+      type="button"
+      className={`composer-bot-keyboard-btn${botKeyboardActive ? " is-active" : ""}`}
+      title={botKeyboardActive ? "Скрыть клавиатуру бота" : "Клавиатура бота"}
+      aria-label={botKeyboardActive ? "Скрыть клавиатуру бота" : "Показать клавиатуру бота"}
+      aria-pressed={botKeyboardActive}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={handleBotKeyboardTrigger}
+    >
+      <Keyboard size={15} />
+    </button>
+  ) : null;
 
   const attachFileInput = (
     <input
@@ -1290,6 +1401,15 @@ useEffect(() => {
         onFocusEditor={() => editorRef.current?.focus()}
       />
 
+      {!isTouch && botKeyboardAvailable && botKeyboardOpen && botReplyMarkup && onBotReplyKeyboardPress && (
+        <BotReplyKeyboard
+          markup={botReplyMarkup}
+          onPress={onBotReplyKeyboardPress}
+          onCollapse={() => setBotKeyboardOpen(false)}
+          className="is-inline"
+        />
+      )}
+
       <div className="composer-row">
         {/* Left of the input: the paperclip only. */}
         <div className="composer-attach-btn-wrap">
@@ -1297,8 +1417,9 @@ useEffect(() => {
           {attachButton}
         </div>
 
-        {/* The input pill — the emoji trigger lives inside it, on the right. */}
-        <div className="composer-input-pill">
+        {/* The input pill — bot keyboard (left) and emoji trigger live inside
+            it, on the right of the text field. */}
+        <div className={`composer-input-pill${botKeyboardAvailable ? " has-bot-keyboard-trigger" : ""}`}>
           <div className="composer-input-area" onPaste={handleEditorPaste}>
             <GomoRichEditor
               ref={handleEditorRef}
@@ -1314,6 +1435,8 @@ useEffect(() => {
               showSelectionToolbar
             />
           </div>
+
+          {botKeyboardTrigger}
 
           {emojiPicker}
 
@@ -1341,11 +1464,25 @@ useEffect(() => {
 
       <ComposerAttachSheet
         open={swap.open && activeSheet === "attach"}
-        closing={attachClosing}
+        closing={closingSheet === "attach"}
         height={swap.height || 300}
         onClose={handleSheetClose}
         onOption={handleAttachOption}
       />
+
+      {isTouch && (
+        <BotReplyKeyboardSheet
+          open={swap.open && activeSheet === "bot"}
+          closing={closingSheet === "bot"}
+          markup={botKeyboardAvailable ? botReplyMarkup : null}
+          height={swap.height || 300}
+          onPress={(text) => onBotReplyKeyboardPress?.(text)}
+          onClose={() => {
+            setActiveSheet(null);
+            if (swap.open) swap.closePanel(true);
+          }}
+        />
+      )}
     </div>
   );
 });

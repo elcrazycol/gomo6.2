@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo } from "react";
+import { createPortal } from "react-dom";
 import { ChevronDown, Keyboard } from "lucide-react";
 import type { BotReplyMarkup } from "./types";
 
@@ -6,35 +7,16 @@ interface Props {
   markup: BotReplyMarkup;
   onPress: (text: string) => void;
   onCollapse?: () => void;
+  /** Extra layout class (desktop inline panel vs. mobile keyboard-slot sheet). */
+  className?: string;
 }
 
-/** Persistent reply keyboard shown above the composer for bot chats. */
-export function BotReplyKeyboard({ markup, onPress, onCollapse }: Props) {
+/** Bot reply keyboard — labelled rows of send-on-tap buttons. */
+export function BotReplyKeyboard({ markup, onPress, onCollapse, className }: Props) {
   const rows = useMemo(() => markup.reply_keyboard ?? [], [markup.reply_keyboard]);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const rowsKey = useMemo(() => rows.map((row) => row.map((b) => b.text).join("|")).join("/"), [rows]);
-
-  // Reserve the keyboard's height in the message list so the last bubble and
-  // its inline buttons are never hidden behind the reply keyboard.
-  useEffect(() => {
-    const el = rootRef.current;
-    const host = el?.closest<HTMLElement>(".chat-view-dnd-root");
-    if (!el || !host) return;
-    const publish = () => {
-      host.style.setProperty("--chat-reply-keyboard-height", `${el.offsetHeight + 8}px`);
-    };
-    publish();
-    const observer = new ResizeObserver(publish);
-    observer.observe(el);
-    return () => {
-      observer.disconnect();
-      host.style.removeProperty("--chat-reply-keyboard-height");
-    };
-  }, [rowsKey]);
-
   if (rows.length === 0) return null;
   return (
-    <div ref={rootRef} className="bot-reply-keyboard" role="group" aria-label="Клавиатура бота">
+    <div className={`bot-reply-keyboard${className ? ` ${className}` : ""}`} role="group" aria-label="Клавиатура бота">
       <div className="bot-reply-keyboard-head">
         <span className="bot-reply-keyboard-title">
           <Keyboard size={12} aria-hidden="true" />
@@ -45,8 +27,8 @@ export function BotReplyKeyboard({ markup, onPress, onCollapse }: Props) {
             type="button"
             className="bot-reply-keyboard-hide"
             onClick={onCollapse}
-            aria-label="Скрыть клавиатуру бота"
-            title="Скрыть клавиатуру"
+            aria-label="Свернуть клавиатуру бота"
+            title="Свернуть клавиатуру"
           >
             <ChevronDown size={14} />
           </button>
@@ -70,18 +52,31 @@ export function BotReplyKeyboard({ markup, onPress, onCollapse }: Props) {
   );
 }
 
+interface SheetProps {
+  open: boolean;
+  closing: boolean;
+  markup: BotReplyMarkup | null | undefined;
+  height: number;
+  onPress: (text: string) => void;
+  onClose: () => void;
+}
 
-/** Small restore pill shown above the composer while the reply keyboard is hidden. */
-export function BotReplyKeyboardRestore({ onShow }: { onShow: () => void }) {
-  return (
-    <button
-      type="button"
-      className="bot-reply-keyboard-restore"
-      onClick={onShow}
-      aria-label="Показать клавиатуру бота"
-      title="Показать клавиатуру бота"
+/**
+ * Touch keyboard-slot sheet: occupies the software keyboard's place above the
+ * composer, with the same enter/exit motion as the emoji and attach sheets.
+ */
+export function BotReplyKeyboardSheet({ open, closing, markup, height, onPress, onClose }: SheetProps) {
+  if (!markup || (!open && !closing)) return null;
+  const rows = markup.reply_keyboard ?? [];
+  if (rows.length === 0) return null;
+  return createPortal(
+    <div
+      className={`composer-bot-keyboard-sheet${closing ? " is-closing" : ""}`}
+      data-testid="bot-keyboard-sheet"
+      style={{ height: height || 300 }}
     >
-      <Keyboard size={15} />
-    </button>
+      <BotReplyKeyboard markup={markup} onPress={onPress} onCollapse={onClose} className="is-sheet" />
+    </div>,
+    document.body,
   );
 }

@@ -822,6 +822,103 @@ describe("MessageComposer", () => {
     });
   });
 
+  describe("bot reply keyboard", () => {
+    const markup = {
+      reply_keyboard: [
+        [{ text: "/help" }, { text: "/time" }],
+        [{ text: "Привет боту" }],
+      ],
+      resize_keyboard: true,
+    };
+
+    function renderBotComposer(onPress = vi.fn(), withMarkup = true) {
+      const view = render(
+        <MessageComposer
+          draft=""
+          setDraft={vi.fn()}
+          isSending={false}
+          onSend={vi.fn()}
+          composerRef={{ current: null }}
+          botReplyMarkup={withMarkup ? markup : null}
+          onBotReplyKeyboardPress={onPress}
+        />,
+      );
+      return { ...view, onPress };
+    }
+
+    it("places the keyboard trigger inside the input pill left of emoji", () => {
+      const { container } = renderBotComposer();
+      const pill = container.querySelector(".composer-input-pill") as HTMLElement;
+      const keyboard = screen.getByRole("button", { name: "Показать клавиатуру бота" });
+      const emoji = screen.getByRole("button", { name: /эмодзи/i });
+      expect(pill).toContainElement(keyboard);
+      expect(pill).toContainElement(emoji);
+      expect(keyboard.compareDocumentPosition(emoji) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+
+    it("hides the trigger when the bot has no reply keyboard", () => {
+      renderBotComposer(vi.fn(), false);
+      expect(screen.queryByRole("button", { name: /клавиатуру бота/i })).not.toBeInTheDocument();
+    });
+
+    it("toggles an inline panel on desktop and sends button text on press", async () => {
+      const { onPress } = renderBotComposer();
+      const trigger = screen.getByRole("button", { name: "Показать клавиатуру бота" });
+      expect(screen.queryByRole("group", { name: "Клавиатура бота" })).not.toBeInTheDocument();
+
+      await userEvent.click(trigger);
+      expect(screen.getByRole("group", { name: "Клавиатура бота" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Скрыть клавиатуру бота" })).toHaveAttribute("aria-pressed", "true");
+
+      await userEvent.click(screen.getByRole("button", { name: "Привет боту" }));
+      expect(onPress).toHaveBeenCalledWith("Привет боту");
+
+      await userEvent.click(screen.getByRole("button", { name: "Свернуть клавиатуру бота" }));
+      expect(screen.queryByRole("group", { name: "Клавиатура бота" })).not.toBeInTheDocument();
+    });
+
+    it("opens the keyboard in the mobile keyboard slot and returns the keyboard on close", async () => {
+      mockMobileKeyboard.isTouch = true;
+      mockEmojiSwap.open = false;
+      mockEmojiSwap.isSheetVisible = () => false;
+      mockEmojiSwap.toggle = vi.fn(() => {
+        mockEmojiSwap.open = true;
+      });
+      const { onPress } = renderBotComposer();
+      const trigger = screen.getByRole("button", { name: "Показать клавиатуру бота" });
+      await userEvent.click(trigger);
+      expect(mockEmojiSwap.toggle).toHaveBeenCalledTimes(1);
+      const sheet = screen.getByTestId("bot-keyboard-sheet");
+      expect(sheet).toBeInTheDocument();
+      expect(trigger).toHaveAttribute("aria-pressed", "true");
+      expect(trigger).toHaveAccessibleName("Скрыть клавиатуру бота");
+
+      await userEvent.click(screen.getByRole("button", { name: "Привет боту" }));
+      expect(onPress).toHaveBeenCalledWith("Привет боту");
+      // Pressing a button keeps the bot keyboard open.
+      expect(screen.getByTestId("bot-keyboard-sheet")).toBeInTheDocument();
+
+      await userEvent.click(trigger);
+      expect(mockEmojiSwap.closePanel).toHaveBeenCalledWith(true);
+      expect(screen.getByRole("button", { name: "Показать клавиатуру бота" })).toHaveAttribute("aria-pressed", "false");
+    });
+
+    it("hands the keyboard slot over from the emoji panel", async () => {
+      mockMobileKeyboard.isTouch = true;
+      mockEmojiSwap.open = false;
+      mockEmojiSwap.isSheetVisible = () => false;
+      mockEmojiSwap.toggle = vi.fn(() => {
+        mockEmojiSwap.open = true;
+      });
+      renderBotComposer();
+      await userEvent.click(screen.getByRole("button", { name: /эмодзи/i }));
+      expect(screen.getByTestId("emoji-panel")).toHaveAttribute("data-open", "true");
+      await userEvent.click(screen.getByRole("button", { name: "Показать клавиатуру бота" }));
+      expect(screen.getByTestId("emoji-panel")).toHaveAttribute("data-open", "false");
+      expect(screen.getByTestId("bot-keyboard-sheet")).toBeInTheDocument();
+    });
+  });
+
   describe("emoji picker", () => {
     it("inserts a custom emoji through the editor handle without refocusing", async () => {
       const { setDraft } = setup();
