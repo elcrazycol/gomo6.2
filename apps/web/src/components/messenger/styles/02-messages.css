@@ -599,8 +599,7 @@
   color: oklch(var(--primary));
   font: inherit;
   line-height: inherit;
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  text-decoration: none;
   cursor: pointer;
   overflow-wrap: anywhere;
   -webkit-tap-highlight-color: transparent;
