@@ -1242,10 +1242,7 @@ export const ChatView = memo(function ChatView({
             connection={connection}
             typingUsername={typingUsername}
             onBack={handleBack}
-            onOpenInfo={() => {
-              if (conversation.is_notes) setShowNotesInfo(true);
-              else setShowUserInfo(true);
-            }}
+            onOpenInfo={() => setShowUserInfo(true)}
             onOpenProfile={openConversationProfile}
             onOpenSearch={openSearch}
           />
@@ -1433,27 +1430,27 @@ export const ChatView = memo(function ChatView({
         onKeyChanged={() => setNotesBackup(undefined)}
       />
 
-      {/* User info panel */}
-      {!conversation.is_notes && (
-        <UserInfoPanel
-          open={showUserInfo}
-          onClose={() => setShowUserInfo(false)}
-          conversationId={conversation.id}
-          userId={conversation.other_user_id || undefined}
-          username={conversation.other_username || undefined}
-          displayName={conversation.other_display_name}
-          avatarUrl={conversation.other_avatar_url}
-          isOnline={conversation.other_is_online}
-          lastSeenAt={conversation.other_last_seen_at}
-          presenceHidden={conversation.presence_hidden}
-          isMuted={conversation.is_muted}
-          onJumpToMessage={handleJumpToMessage}
-          isGroup={conversation.is_group}
-          groupName={conversation.group_name}
-          groupAvatarUrl={conversation.group_avatar_url}
-          memberCount={conversation.member_count}
-        />
-      )}
+      {/* Chat info panel (for notes: the notes card with one security menu item) */}
+      <UserInfoPanel
+        open={showUserInfo}
+        onClose={() => setShowUserInfo(false)}
+        conversationId={conversation.id}
+        userId={conversation.other_user_id || undefined}
+        username={conversation.other_username || undefined}
+        displayName={conversation.other_display_name}
+        avatarUrl={conversation.other_avatar_url}
+        isOnline={conversation.other_is_online}
+        lastSeenAt={conversation.other_last_seen_at}
+        presenceHidden={conversation.presence_hidden}
+        isMuted={conversation.is_muted}
+        onJumpToMessage={handleJumpToMessage}
+        isGroup={conversation.is_group}
+        groupName={conversation.group_name}
+        groupAvatarUrl={conversation.group_avatar_url}
+        memberCount={conversation.member_count}
+        isNotes={Boolean(conversation.is_notes)}
+        onOpenSecurity={() => setShowNotesInfo(true)}
+      />
 
       {/* Gift detail dialog */}
       {giftDetailId && (

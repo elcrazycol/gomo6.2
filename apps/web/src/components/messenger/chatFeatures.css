@@ -671,3 +671,17 @@
   font-variant-numeric: tabular-nums;
   opacity: 0.85;
 }
+
+/* Notes avatar inside the info panel (the generic `.user-info-avatar span`
+   rule would otherwise shrink/recolor the note glyph). */
+.user-info-avatar .notes-avatar {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+}
+
+.user-info-avatar .notes-avatar .notes-avatar-icon {
+  font-size: inherit;
+  font-weight: 500;
+  color: oklch(var(--primary-foreground));
+}

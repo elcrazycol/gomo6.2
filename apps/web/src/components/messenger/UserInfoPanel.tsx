@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Ban, Bell, BellOff, ChevronLeft, ExternalLink, FileText, Gift, Image as ImageIcon, MoreHorizontal, Play, Search, Unlock, UserPlus } from "lucide-react";
+import { Ban, Bell, BellOff, ChevronLeft, ExternalLink, FileText, Gift, Image as ImageIcon, KeyRound, MoreHorizontal, Play, Search, StickyNote, Unlock, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -45,6 +45,10 @@ interface Props {
   groupName?: string | null;
   groupAvatarUrl?: string | null;
   memberCount?: number;
+  /** Personal encrypted notes self-chat: show the notes card instead of a user profile. */
+  isNotes?: boolean;
+  /** Notes only: open the notes encryption panel from the three-dot menu. */
+  onOpenSecurity?: () => void;
 }
 
 const SHARED_MEDIA_LIMIT = 9;
@@ -99,6 +103,8 @@ export function UserInfoPanel({
   groupName,
   groupAvatarUrl,
   memberCount,
+  isNotes = false,
+  onOpenSecurity,
 }: Props) {
   const setConversationMuted = useMessengerStore((s) => s.setConversationMuted);
   const setConversationBlockedByMe = useMessengerStore((s) => s.setConversationBlockedByMe);
@@ -130,12 +136,12 @@ export function UserInfoPanel({
   }, [isMuted, conversationId]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || isNotes) return;
     apiClient
       .request<GiftCatalogItem[]>("/api/v1/gift_catalog")
       .then((res) => setGiftCatalog((res.data ?? []) as GiftCatalogItem[]))
       .catch(() => {});
-  }, [open]);
+  }, [open, isNotes]);
 
   useEffect(() => {
     if (!open || isGroup || !userId) return;
@@ -397,28 +403,43 @@ export function UserInfoPanel({
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-[13.5rem]">
-            <DropdownMenuItem
-              onClick={() => void handleToggleMute()}
-              disabled={muteBusy}
-              title={muted ? "Включить уведомления" : "Отключить уведомления"}
-            >
-              {muted ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
-              {muted ? "Включить уведомления" : "Отключить уведомления"}
-            </DropdownMenuItem>
-            {userId && (
+            {isNotes ? (
               <DropdownMenuItem
-                onClick={() => (blocked ? void handleToggleBlock() : setConfirmBlock(true))}
-                disabled={blockBusy}
-                className={
-                  blocked
-                    ? "text-green-600 focus:bg-green-500/15 focus:text-green-600"
-                    : "text-destructive focus:bg-destructive/15 focus:text-destructive"
-                }
-                title={blocked ? "Разблокировать" : "Заблокировать"}
+                onClick={() => {
+                  onClose();
+                  onOpenSecurity?.();
+                }}
+                title="Шифрование заметок"
               >
-                {blocked ? <Unlock className="h-4 w-4" /> : <Ban className="h-4 w-4" />}
-                {blocked ? "Разблокировать" : "Заблокировать"}
+                <KeyRound className="h-4 w-4" />
+                Шифрование заметок
               </DropdownMenuItem>
+            ) : (
+              <>
+                <DropdownMenuItem
+                  onClick={() => void handleToggleMute()}
+                  disabled={muteBusy}
+                  title={muted ? "Включить уведомления" : "Отключить уведомления"}
+                >
+                  {muted ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
+                  {muted ? "Включить уведомления" : "Отключить уведомления"}
+                </DropdownMenuItem>
+                {userId && (
+                  <DropdownMenuItem
+                    onClick={() => (blocked ? void handleToggleBlock() : setConfirmBlock(true))}
+                    disabled={blockBusy}
+                    className={
+                      blocked
+                        ? "text-green-600 focus:bg-green-500/15 focus:text-green-600"
+                        : "text-destructive focus:bg-destructive/15 focus:text-destructive"
+                    }
+                    title={blocked ? "Разблокировать" : "Заблокировать"}
+                  >
+                    {blocked ? <Unlock className="h-4 w-4" /> : <Ban className="h-4 w-4" />}
+                    {blocked ? "Разблокировать" : "Заблокировать"}
+                  </DropdownMenuItem>
+                )}
+              </>
             )}
           </DropdownMenuContent>
         </DropdownMenu>
@@ -511,27 +532,39 @@ export function UserInfoPanel({
             </>
           ) : (
             <>
-              <div className="user-info-hero">
-                <div className="user-info-avatar">
-                  {avatarSrc ? (
-                    <UserAvatar src={avatarUrl || ""} userId={userId || ""} alt={username || ""} className="h-full w-full" />
-                  ) : (
-                    <span>{getInitials(username || "")}</span>
-                  )}
+              {isNotes ? (
+                <div className="user-info-hero">
+                  <div className="user-info-avatar">
+                    <div className="notes-avatar">
+                      <span className="notes-avatar-icon"><StickyNote size={30} strokeWidth={2} /></span>
+                    </div>
+                  </div>
+                  <h3 className="user-info-name">Заметки</h3>
+                  <p className="user-info-presence">Шифрование на устройстве</p>
                 </div>
-                <h3 className="user-info-name">{displayName || username}</h3>
-                {userId && username && (
-                  <Link to={`/profile/${userId}`} className="user-info-username" onClick={onClose}>
-                    @{username}
-                    <ExternalLink size={11} />
-                  </Link>
-                )}
-                <p className="user-info-presence">{formatPresence(isOnline ?? null, lastSeenAt ?? null, presenceHidden)}</p>
-              </div>
+              ) : (
+                <div className="user-info-hero">
+                  <div className="user-info-avatar">
+                    {avatarSrc ? (
+                      <UserAvatar src={avatarUrl || ""} userId={userId || ""} alt={username || ""} className="h-full w-full" />
+                    ) : (
+                      <span>{getInitials(username || "")}</span>
+                    )}
+                  </div>
+                  <h3 className="user-info-name">{displayName || username}</h3>
+                  {userId && username && (
+                    <Link to={`/profile/${userId}`} className="user-info-username" onClick={onClose}>
+                      @{username}
+                      <ExternalLink size={11} />
+                    </Link>
+                  )}
+                  <p className="user-info-presence">{formatPresence(isOnline ?? null, lastSeenAt ?? null, presenceHidden)}</p>
+                </div>
+              )}
 
               {/* No "Профиль" button: the @username above is already the link
                   to the profile, so the wide button only repeated it. */}
-              {giftCatalog.length > 0 && (
+              {!isNotes && giftCatalog.length > 0 && (
                 <div className="user-info-actions">
                   <button type="button" className="user-info-action-btn primary" onClick={() => setShowCatalog(true)}>
                     <Gift size={14} />

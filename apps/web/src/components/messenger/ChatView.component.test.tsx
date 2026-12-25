@@ -111,14 +111,15 @@ vi.mock("./MessageContent", () => ({
 }));
 
 vi.mock("./NotesSettingsDialog", () => ({
-  NotesSettingsDialog: () => <div data-testid="notes-settings" />,
+  NotesSettingsDialog: ({ open }: { open: boolean }) => (open ? <div data-testid="notes-settings" /> : null),
 }));
 
 vi.mock("./UserInfoPanel", () => ({
-  UserInfoPanel: ({ open, onClose }: any) =>
+  UserInfoPanel: ({ open, onClose, onOpenSecurity }: any) =>
     open ? (
       <div data-testid="user-info-panel">
         <button onClick={onClose}>close-panel</button>
+        {onOpenSecurity && <button onClick={onOpenSecurity}>notes-security</button>}
       </div>
     ) : null,
 }));
@@ -789,9 +790,12 @@ describe("ChatView", () => {
       expect(screen.getByText("Личные Заметки")).toBeInTheDocument();
     });
 
-    it("opens notes settings dialog from the header", () => {
+    it("opens the chat info panel first and reaches security from its menu action", () => {
       render(<ChatView {...defaultProps} />);
       fireEvent.click(screen.getByText("Заметки"));
+      expect(screen.getByTestId("user-info-panel")).toBeInTheDocument();
+      expect(screen.queryByTestId("notes-settings")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "notes-security" }));
       expect(screen.getByTestId("notes-settings")).toBeInTheDocument();
     });
   });

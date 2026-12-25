@@ -95,10 +95,7 @@ export function ChatTopbar({
   return (
     <div
       className="chat-topbar"
-      onClick={() => {
-        if (conversation.is_notes) onOpenInfo();
-        else onOpenInfo();
-      }}
+      onClick={onOpenInfo}
     >
       <div className="chat-topbar-main">
         <button type="button" className="mobile-only messenger-back-button" onClick={(e) => { e.stopPropagation(); onBack(); }} aria-label="Назад">
