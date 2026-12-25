@@ -933,6 +933,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 				messengerRead.GET("/messenger/blocks", messengerHandler.ListBlockedUsers)
 				messengerRead.GET("/messenger/keys", messengerHandler.ListMyKeys)
 				messengerRead.GET("/messenger/users/:userId/keys", messengerHandler.GetUserKeys)
+				messengerRead.GET("/messenger/notes-key", messengerHandler.GetNotesKey)
 			}
 
 			// Write endpoints — lower rate limit (60 req/min for sends/edits/deletes)
@@ -965,6 +966,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 				messengerWrite.POST("/messenger/conversations/:id/encryption", messengerHandler.UpdateEncryptionMode)
 				messengerWrite.PUT("/messenger/keys", messengerHandler.PutDeviceKey)
 				messengerWrite.DELETE("/messenger/keys/:deviceId", messengerHandler.DeleteDeviceKey)
+				messengerWrite.PUT("/messenger/notes-key", messengerHandler.PutNotesKey)
 
 				// Group chats
 				messengerWrite.POST("/messenger/groups", messengerHandler.CreateGroupConversation)
