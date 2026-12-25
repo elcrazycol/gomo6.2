@@ -66,6 +66,7 @@ describe("NotesSettingsDialog", () => {
     mocks.importNotesKey.mockResolvedValue(true);
     mocks.notesKeyFingerprint.mockResolvedValue("aaaaaaaa");
     mocks.notesKeyBackupFingerprint.mockReturnValue(null);
+    mocks.unwrapNotesKeyBackup.mockResolvedValue(null);
     vi.mocked(messengerApi.getNotesKey).mockResolvedValue({ payload: null });
     vi.mocked(messengerApi.putNotesKey).mockResolvedValue({ saved: true });
   });
@@ -133,7 +134,7 @@ describe("NotesSettingsDialog", () => {
     expect(screen.getByLabelText("Парольная фраза с другого устройства")).toBeInTheDocument();
   });
 
-  it("forgets the key only after the second click", async () => {
+  it("requires the current passphrase before changing the passphrase", async () => {
     mocks.hasNotesKey.mockReturnValue(true);
     mocks.exportNotesKey.mockResolvedValue("ab".repeat(32));
     vi.mocked(messengerApi.getNotesKey).mockResolvedValue({ payload: BACKUP });
@@ -141,10 +142,85 @@ describe("NotesSettingsDialog", () => {
     render(<NotesSettingsDialog open onOpenChange={vi.fn()} conversationId="notes-1" />);
 
     await waitFor(() => expect(screen.getByText("Защищено парольной фразой")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Сменить парольную фразу" }));
+    expect(screen.getByLabelText("Текущая парольная фраза")).toBeInTheDocument();
+
+    mocks.unwrapNotesKeyBackup.mockResolvedValueOnce(null);
+    fireEvent.change(screen.getByLabelText("Текущая парольная фраза"), { target: { value: "wrong" } });
+    fireEvent.click(screen.getByRole("button", { name: "Подтвердить" }));
+    expect(await screen.findByText("Неверная текущая парольная фраза")).toBeInTheDocument();
+    // The change form must not open before a successful verification.
+    expect(screen.queryByLabelText("Повтори парольную фразу")).not.toBeInTheDocument();
+
+    mocks.unwrapNotesKeyBackup.mockResolvedValueOnce("ab".repeat(32));
+    fireEvent.change(screen.getByLabelText("Текущая парольная фраза"), { target: { value: "right-passphrase" } });
+    fireEvent.click(screen.getByRole("button", { name: "Подтвердить" }));
+    await waitFor(() => expect(screen.getByLabelText("Повтори парольную фразу")).toBeInTheDocument());
+    expect(mocks.unwrapNotesKeyBackup).toHaveBeenLastCalledWith(BACKUP, "right-passphrase", "passphrase");
+  });
+
+  it("requires verification before rotating the recovery code", async () => {
+    mocks.hasNotesKey.mockReturnValue(true);
+    mocks.exportNotesKey.mockResolvedValue("ab".repeat(32));
+    mocks.unwrapNotesKeyBackup.mockResolvedValue("ab".repeat(32));
+    mocks.rewrapNotesRecovery.mockResolvedValue({
+      payload: "e2ekey1:rotated",
+      recoveryCode: "new-recovery-code",
+    });
+    vi.mocked(messengerApi.getNotesKey).mockResolvedValue({ payload: BACKUP });
+    vi.mocked(messengerApi.putNotesKey).mockResolvedValue({ saved: true });
+
+    render(<NotesSettingsDialog open onOpenChange={vi.fn()} conversationId="notes-1" />);
+
+    await waitFor(() => expect(screen.getByText("Защищено парольной фразой")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Новый код восстановления" }));
+    expect(mocks.rewrapNotesRecovery).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Текущая парольная фраза"), { target: { value: "right-passphrase" } });
+    fireEvent.click(screen.getByRole("button", { name: "Подтвердить" }));
+
+    await waitFor(() => expect(mocks.rewrapNotesRecovery).toHaveBeenCalledWith(BACKUP));
+    expect(messengerApi.putNotesKey).toHaveBeenCalledWith("e2ekey1:rotated");
+    expect(await screen.findByText("new-recovery-code")).toBeInTheDocument();
+  });
+
+  it("requires verification before forgetting the key on this device", async () => {
+    mocks.hasNotesKey.mockReturnValue(true);
+    mocks.exportNotesKey.mockResolvedValue("ab".repeat(32));
+    mocks.unwrapNotesKeyBackup.mockResolvedValue("ab".repeat(32));
+    vi.mocked(messengerApi.getNotesKey).mockResolvedValue({ payload: BACKUP });
+
+    render(<NotesSettingsDialog open onOpenChange={vi.fn()} conversationId="notes-1" />);
+
+    await waitFor(() => expect(screen.getByText("Защищено парольной фразой")).toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: "Забыть ключ на этом устройстве" }));
     expect(mocks.clearNotesKey).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Нажми ещё раз, чтобы удалить ключ с устройства" }));
+    fireEvent.change(screen.getByLabelText("Текущая парольная фраза"), { target: { value: "right-passphrase" } });
+    fireEvent.click(screen.getByRole("button", { name: "Подтвердить" }));
     await waitFor(() => expect(mocks.clearNotesKey).toHaveBeenCalledOnce());
     expect(await screen.findByText("Ключ удалён с этого устройства")).toBeInTheDocument();
+  });
+
+  it("verifies with the recovery code as an alternative", async () => {
+    mocks.hasNotesKey.mockReturnValue(true);
+    mocks.exportNotesKey.mockResolvedValue("ab".repeat(32));
+    mocks.unwrapNotesKeyBackup.mockResolvedValue("ab".repeat(32));
+    vi.mocked(messengerApi.getNotesKey).mockResolvedValue({ payload: BACKUP });
+
+    render(<NotesSettingsDialog open onOpenChange={vi.fn()} conversationId="notes-1" />);
+    await waitFor(() => expect(screen.getByText("Защищено парольной фразой")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "Сменить парольную фразу" }));
+    fireEvent.click(screen.getByRole("button", { name: "Подтвердить кодом восстановления" }));
+    fireEvent.change(screen.getByLabelText("Текущий код восстановления"), {
+      target: { value: "aaaa-bbbb-cccc-dddd-eeee-ffff-0000-1111-2222-3333" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Подтвердить" }));
+    await waitFor(() =>
+      expect(mocks.unwrapNotesKeyBackup).toHaveBeenLastCalledWith(
+        BACKUP,
+        "aaaa-bbbb-cccc-dddd-eeee-ffff-0000-1111-2222-3333",
+        "recovery",
+      ),
+    );
+    await waitFor(() => expect(screen.getByLabelText("Повтори парольную фразу")).toBeInTheDocument());
   });
 });

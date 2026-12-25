@@ -42,7 +42,10 @@ type Panel =
   | "restore"
   | "change-pass"
   | "other"
+  | "verify"
   | "show-recovery";
+
+type SensitiveAction = "change-pass" | "rotate-recovery" | "copy-key" | "forget";
 
 const MIN_PASSPHRASE = 8;
 
@@ -71,8 +74,10 @@ export function NotesSettingsDialog({
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [copied, setCopied] = useState<"code" | "key" | null>(null);
-  const [confirmForget, setConfirmForget] = useState(false);
   const [keyMismatch, setKeyMismatch] = useState(false);
+  const [verifyAction, setVerifyAction] = useState<SensitiveAction | null>(null);
+  const [verifyMode, setVerifyMode] = useState<"passphrase" | "recovery">("passphrase");
+  const [verifyInput, setVerifyInput] = useState("");
 
   const [passphrase, setPassphrase] = useState("");
   const [confirmPassphrase, setConfirmPassphrase] = useState("");
@@ -87,7 +92,9 @@ export function NotesSettingsDialog({
     setError(null);
     setStatus(null);
     setCopied(null);
-    setConfirmForget(false);
+    setVerifyAction(null);
+    setVerifyMode("passphrase");
+    setVerifyInput("");
     setPassphrase("");
     setConfirmPassphrase("");
     setRecoveryInput("");
@@ -258,27 +265,6 @@ export function NotesSettingsDialog({
     }
   }, [backup, busy, confirmPassphrase, passphrase, saveBackup]);
 
-  const handleRotateRecovery = useCallback(async () => {
-    if (busy || !backup) return;
-    setBusy(true);
-    setError(null);
-    setStatus(null);
-    try {
-      const next = await rewrapNotesRecovery(backup);
-      if (!next) {
-        setError("Не удалось создать код восстановления");
-        return;
-      }
-      await saveBackup(next.payload);
-      setRecoveryCode(next.recoveryCode);
-      setPanel("show-recovery");
-    } catch {
-      setError("Не удалось сохранить ключ на сервере");
-    } finally {
-      setBusy(false);
-    }
-  }, [backup, busy, saveBackup]);
-
   const finishUnlock = useCallback(async (
     previousRawKey: string | null,
     nextRawKey: string,
@@ -395,43 +381,95 @@ export function NotesSettingsDialog({
     }
   }, [recoveryCode]);
 
-  const handleCopyLegacyKey = useCallback(async () => {
-    const key = await exportNotesKey();
-    if (!key) return;
-    try {
-      await navigator.clipboard.writeText(key);
-      setCopied("key");
-      window.setTimeout(() => setCopied(null), 2000);
-    } catch {
-      // Clipboard unavailable — silent.
-    }
+  const startVerify = useCallback((action: SensitiveAction) => {
+    setError(null);
+    setStatus(null);
+    setVerifyAction(action);
+    setVerifyMode("passphrase");
+    setVerifyInput("");
+    setPanel("verify");
   }, []);
 
-  const handleForgetDevice = useCallback(async () => {
-    if (!confirmForget) {
-      setConfirmForget(true);
+  const handleVerify = useCallback(async () => {
+    if (busy || !backup || !verifyAction) return;
+    const secret = verifyInput;
+    if (!secret.trim()) {
+      setError(verifyMode === "passphrase" ? "Введи текущую парольную фразу" : "Введи код восстановления");
       return;
     }
-    clearNotesKey();
-    setHasKey(false);
-    setConfirmForget(false);
-    setStatus("Ключ удалён с этого устройства");
-    onKeyChanged?.();
-    const store = useMessengerStore.getState();
-    if (conversationId) {
-      try {
-        await store.loadMessages(conversationId);
-      } catch {
-        // Chat banner covers it.
-      }
+    if (verifyMode === "recovery" && !isValidRecoveryCode(secret)) {
+      setError("Неверный код восстановления");
+      return;
     }
+    setBusy(true);
+    setError(null);
+    setStatus(null);
     try {
-      await store.loadConversations({ force: true });
+      const expectedRaw = await unwrapNotesKeyBackup(backup, secret, verifyMode);
+      const activeRaw = await exportNotesKey();
+      if (!expectedRaw || !activeRaw || expectedRaw !== activeRaw) {
+        setError(verifyMode === "passphrase"
+          ? "Неверная текущая парольная фраза"
+          : "Неверный код восстановления");
+        return;
+      }
+      const action = verifyAction;
+      setVerifyInput("");
+      if (action === "change-pass") {
+        setPassphrase("");
+        setConfirmPassphrase("");
+        setPanel("change-pass");
+        return;
+      }
+      if (action === "rotate-recovery") {
+        const next = await rewrapNotesRecovery(backup);
+        if (!next) {
+          setError("Не удалось создать код восстановления");
+          return;
+        }
+        await saveBackup(next.payload);
+        setRecoveryCode(next.recoveryCode);
+        setPanel("show-recovery");
+        return;
+      }
+      if (action === "copy-key") {
+        try {
+          await navigator.clipboard.writeText(activeRaw);
+          setCopied("key");
+          window.setTimeout(() => setCopied(null), 2000);
+          setStatus("Резервный ключ скопирован в буфер обмена");
+          setPanel("main");
+        } catch {
+          setError("Не удалось скопировать ключ");
+        }
+        return;
+      }
+      if (action === "forget") {
+        clearNotesKey();
+        setHasKey(false);
+        onKeyChanged?.();
+        const store = useMessengerStore.getState();
+        if (conversationId) {
+          try {
+            await store.loadMessages(conversationId);
+          } catch {
+            // Chat banner covers it.
+          }
+        }
+        try {
+          await store.loadConversations({ force: true });
+        } catch {
+          // Best-effort preview refresh.
+        }
+        setStatus("Ключ удалён с этого устройства");
+        setPanel(backup ? "unlock" : hasEncryptedRef.current ? "restore" : "setup");
+      }
     } catch {
-      // Best-effort preview refresh.
+      setError("Не удалось проверить данные");
+    } finally {
+      setBusy(false);
     }
-    setPanel(backup ? "unlock" : hasEncryptedRef.current ? "restore" : "setup");
-  }, [backup, confirmForget, conversationId, onKeyChanged]);
+  }, [backup, busy, conversationId, onKeyChanged, saveBackup, verifyAction, verifyInput, verifyMode]);
 
   const openRecoveryPanel = useCallback(() => {
     setError(null);
@@ -456,6 +494,9 @@ export function NotesSettingsDialog({
   const goBack = useCallback(() => {
     setError(null);
     setStatus(null);
+    setVerifyAction(null);
+    setVerifyInput("");
+    setVerifyMode("passphrase");
     setPassphrase("");
     setConfirmPassphrase("");
     setRecoveryInput("");
@@ -554,19 +595,17 @@ export function NotesSettingsDialog({
                 </div>
               )}
               {errorBox}
+              <p className="notes-key-hint">
+                Смена фразы, новый код восстановления, копирование и удаление ключа требуют
+                подтверждения текущей парольной фразой или кодом восстановления.
+              </p>
               <div className="notes-key-actions">
                 {!keyMismatch && (
                   <>
                     <button
                       type="button"
                       className="notes-key-action"
-                      onClick={() => {
-                        setError(null);
-                        setStatus(null);
-                        setPassphrase("");
-                        setConfirmPassphrase("");
-                        setPanel("change-pass");
-                      }}
+                      onClick={() => startVerify("change-pass")}
                       disabled={busy}
                     >
                       Сменить парольную фразу
@@ -574,7 +613,7 @@ export function NotesSettingsDialog({
                     <button
                       type="button"
                       className="notes-key-action"
-                      onClick={() => void handleRotateRecovery()}
+                      onClick={() => startVerify("rotate-recovery")}
                       disabled={busy}
                     >
                       <RotateCcw size={14} /> Новый код восстановления
@@ -589,19 +628,20 @@ export function NotesSettingsDialog({
                 <button
                   type="button"
                   className="notes-key-link"
-                  onClick={() => void handleCopyLegacyKey()}
+                  onClick={() => startVerify("copy-key")}
+                  disabled={busy}
                 >
-                  {copied === "key" ? "Старый ключ скопирован" : "Скопировать резервный ключ (64 символа)"}
+                  {copied === "key" ? "Резервный ключ скопирован" : "Скопировать резервный ключ (64 символа)"}
                 </button>
               </div>
               <div className="notes-key-danger-zone">
                 <button
                   type="button"
-                  className={`notes-key-link notes-key-forget${confirmForget ? " is-confirming" : ""}`}
-                  onClick={() => void handleForgetDevice()}
+                  className="notes-key-link notes-key-forget"
+                  onClick={() => startVerify("forget")}
                   disabled={busy}
                 >
-                  {confirmForget ? "Нажми ещё раз, чтобы удалить ключ с устройства" : "Забыть ключ на этом устройстве"}
+                  Забыть ключ на этом устройстве
                 </button>
               </div>
             </>
@@ -788,6 +828,57 @@ export function NotesSettingsDialog({
                   невозможно — можно создать новый ключ для новых записей.
                 </p>
               )}
+            </>
+          )}
+
+          {panel === "verify" && backup && hasKey && verifyAction && (
+            <>
+              <p className="notes-settings-text">
+                {verifyAction === "change-pass"
+                  ? "Смена парольной фразы"
+                  : verifyAction === "rotate-recovery"
+                    ? "Новый код восстановления"
+                    : verifyAction === "copy-key"
+                      ? "Копирование резервного ключа"
+                      : "Удаление ключа с устройства"}
+                {" — "}подтверди {verifyMode === "passphrase" ? "текущую парольную фразу" : "текущий код восстановления"}.
+              </p>
+              {errorBox}
+              <div className="notes-key-fields">
+                <input
+                  type={verifyMode === "passphrase" ? "password" : "text"}
+                  className={`notes-key-input${verifyMode === "recovery" ? " notes-key-mono" : ""}`}
+                  value={verifyInput}
+                  onChange={(event) => setVerifyInput(event.target.value)}
+                  placeholder={verifyMode === "passphrase" ? "Текущая парольная фраза" : "Текущий код восстановления"}
+                  aria-label={verifyMode === "passphrase" ? "Текущая парольная фраза" : "Текущий код восстановления"}
+                  autoComplete="current-password"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  disabled={busy}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") void handleVerify();
+                  }}
+                />
+              </div>
+              <div className="notes-key-footer">
+                <button
+                  type="button"
+                  className="notes-key-link"
+                  onClick={() => {
+                    setError(null);
+                    setVerifyMode(verifyMode === "passphrase" ? "recovery" : "passphrase");
+                    setVerifyInput("");
+                  }}
+                  disabled={busy}
+                >
+                  {verifyMode === "passphrase" ? "Подтвердить кодом восстановления" : "Подтвердить парольной фразой"}
+                </button>
+                <button type="button" className="notes-key-link" onClick={goBack} disabled={busy}>Отмена</button>
+                <button type="button" className="notes-key-primary" onClick={() => void handleVerify()} disabled={busy}>
+                  {busy ? "Проверяем…" : "Подтвердить"}
+                </button>
+              </div>
             </>
           )}
 
