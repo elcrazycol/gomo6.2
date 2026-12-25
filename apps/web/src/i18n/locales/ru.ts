@@ -423,6 +423,8 @@ const ru: LocaleResources = {
     removeMetadataHint: "Удаляет EXIF данные (геолокация, время съемки) для защиты приватности",
     themeDracula: "Dracula",
     themeDraculaDescription: "Фиолетовый неон на тёмном сланце",
+    themeG6: "G6 Palette",
+    themeG6Description: "Официальная палитра gomo6: лаванда, сахарная орхидея и тёплые сливки",
     themeTokyoNight: "Tokyo Night",
     themeTokyoNightDescription: "Глубокий индиго с синим свечением",
     themeSolarized: "Solarized",

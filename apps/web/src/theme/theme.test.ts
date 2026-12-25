@@ -40,7 +40,9 @@ const AA_PAIRS: Array<[string, string]> = [
 describe("theme registry", () => {
   it("ships the expected themes and default", () => {
     expect(THEME_IDS).toContain(DEFAULT_THEME);
-    expect(THEME_IDS.length).toBe(17);
+    expect(THEME_IDS.length).toBe(18);
+    expect(THEME_IDS[0]).toBe("g6");
+    expect(getTheme("g6").supports).toEqual(["light", "dark"]);
     expect(getTheme("does-not-exist").id).toBe(DEFAULT_THEME);
   });
 

@@ -422,6 +422,8 @@ const en: LocaleResources = {
     removeMetadataHint: "Removes EXIF data (location, capture time) to protect your privacy",
     themeDracula: "Dracula",
     themeDraculaDescription: "Purple neon on dark slate",
+    themeG6: "G6 Palette",
+    themeG6Description: "The official gomo6 palette: lavender, orchid candy and warm cream",
     themeTokyoNight: "Tokyo Night",
     themeTokyoNightDescription: "Deep indigo with a blue glow",
     themeSolarized: "Solarized",
