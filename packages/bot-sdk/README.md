@@ -406,7 +406,7 @@ bot.start();
 
 ## Примеры
 
-- [`examples/echo-bot.ts`](examples/echo-bot.ts) — минимальный echo-бот (long polling).
+- [`examples/echo-bot.ts`](examples/echo-bot.ts) — демо-бот с rich-постами, чек-листом, таблицами, галереей, альбомом, стикером, кастомными эмодзи и inline-режимом (long polling).
 - [`examples/rich-bot.ts`](examples/rich-bot.ts) — rich-сообщение с кнопками,
   стикером, кастомным эмодзи и альбомом.
 
