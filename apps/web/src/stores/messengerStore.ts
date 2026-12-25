@@ -4,10 +4,11 @@ import type {
   Attachment,
   ConversationView,
   MessageView,
+  ReactionSummary,
   ReactionUser,
   ReceiptRow,
 } from "@/components/messenger/types";
-import { applyReaction, noteReactionUsed, replaceChips } from "@/components/messenger/reactions";
+import { applyReaction, MAX_MY_REACTIONS, noteReactionUsed, replaceChips } from "@/components/messenger/reactions";
 import { messengerApi } from "@/services/messengerApi";
 export { __resetRecentMessagesForTests } from "./messenger/recentChats";
 import {
@@ -49,7 +50,16 @@ import type { MessengerStore } from "./messenger/storeTypes";
 export type { MessengerStore, ReactionEvent } from "./messenger/storeTypes";
 import { eventManager } from "@/services/eventManager";
 import { deleteCachedMessages, loadCachedMessages, saveCachedMessages } from "@/utils/messengerCache";
-import { decryptNote, decryptNotesMeta, encryptNote, encryptNotesMeta, NOTES_LOCKED } from "@/utils/notesCrypto";
+import {
+  decryptNote,
+  decryptNoteWithRawKey,
+  decryptNotesMeta,
+  decryptNotesMetaWithRawKey,
+  encryptNote,
+  encryptNotesMeta,
+  hasNotesKey,
+  NOTES_LOCKED,
+} from "@/utils/notesCrypto";
 import {
   decryptE2EMessage,
   E2E_LOCKED,
@@ -254,11 +264,28 @@ async function decryptE2EMessages(conversationId: string, messages: MessageView[
   );
 }
 
+function notesReactionsToChips(
+  reactions: string[] | undefined,
+  viewer: { id: string; username: string } | null,
+): ReactionSummary[] {
+  if (!reactions || reactions.length === 0) return [];
+  const viewerId = viewer?.id ?? "";
+  return reactions.map((emoji) => ({
+    emoji,
+    count: 1,
+    mine: Boolean(viewerId),
+    users: viewerId ? [{ id: viewerId, username: viewer?.username ?? "" }] : [],
+  }));
+}
+
 // Decrypts a batch of messages for the notes conversation. The store only ever
 // holds readable plaintext; the IndexedDB cache keeps what the server stores.
-// Notes metadata (pin/folder/tags) is decrypted alongside the body.
+// Notes metadata (pin / emoji reaction tags) is decrypted alongside the body;
+// reaction tags are also mirrored into `reactions` so the shared reaction
+// bar/chips UI renders them exactly like chat reactions.
 async function decryptNotesMessages(conversationId: string, messages: MessageView[]): Promise<MessageView[]> {
   if (!notesConversationExists(conversationId) || messages.length === 0) return messages;
+  const viewer = useMessengerStore.getState().me;
   return Promise.all(
     messages.map(async (message) => {
       let next: MessageView = message;
@@ -270,17 +297,21 @@ async function decryptNotesMessages(conversationId: string, messages: MessageVie
           next = { ...next, content: decrypted };
         }
       }
+      let reactions: string[] = [];
+      let pinned = false;
       if (message.notes_meta) {
         const meta = await decryptNotesMeta(message.notes_meta, conversationId);
         if (meta) {
-          next = {
-            ...next,
-            notesPinned: meta.pinned ?? false,
-            notesFolder: meta.folder ?? null,
-            notesTags: meta.tags ?? [],
-          };
+          reactions = meta.reactions ?? [];
+          pinned = Boolean(meta.pinned);
         }
       }
+      next = {
+        ...next,
+        notesPinned: pinned,
+        notesReactions: reactions,
+        reactions: notesReactionsToChips(reactions, viewer),
+      };
       return next;
     }),
   );
@@ -2066,16 +2097,23 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
     get().updateMessage(event.message_id, { voiceListenedBy: [...listeners, event.user_id] });
   },
 
-  // ── Notes metadata (pin/folder/tags, client-side E2E) ────────────────
+  // ── Notes metadata (pin / reaction tags, client-side E2E) ────────────
   setNotesMeta: async (messageId, meta) => {
-    const { selectedConversationId } = get();
+    const { selectedConversationId, me } = get();
     if (!selectedConversationId) return;
     const original = get().messages.find((m) => m.id === messageId);
     if (!original) return;
+    const seen = new Set<string>();
+    const reactions = (meta.reactions ?? [])
+      .map((emoji) => emoji.trim())
+      .filter((emoji) => {
+        if (!emoji || seen.has(emoji)) return false;
+        seen.add(emoji);
+        return true;
+      });
     const normalized: NotesMeta = {
       pinned: Boolean(meta.pinned),
-      folder: meta.folder?.trim() ? meta.folder.trim() : null,
-      tags: (meta.tags ?? []).map((tag) => tag.trim()).filter(Boolean),
+      ...(reactions.length > 0 ? { reactions } : {}),
     };
     const apply = (patch: Partial<MessageView>) =>
       set((s) => ({
@@ -2085,8 +2123,8 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
     // Optimistic update — the notes chat feels instant.
     apply({
       notesPinned: normalized.pinned,
-      notesFolder: normalized.folder,
-      notesTags: normalized.tags,
+      notesReactions: reactions,
+      reactions: notesReactionsToChips(reactions, me),
     });
     setNotePinnedLocally(conversationId, messageId, normalized.pinned);
     if (!normalized.pinned) {
@@ -2099,8 +2137,8 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       // Revert on failure so the UI never shows state the server lacks.
       apply({
         notesPinned: original.notesPinned ?? false,
-        notesFolder: original.notesFolder ?? null,
-        notesTags: original.notesTags ?? [],
+        notesReactions: original.notesReactions ?? [],
+        reactions: original.reactions ?? [],
       });
       setNotePinnedLocally(conversationId, messageId, Boolean(original.notesPinned));
       set({ error: "Не удалось сохранить настройки заметки" });
@@ -2110,11 +2148,102 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
   toggleNotesPin: async (messageId) => {
     const message = get().messages.find((m) => m.id === messageId);
     if (!message) return;
+    if (!hasNotesKey()) {
+      toast.error("Сначала открой заметки по парольной фразе");
+      return;
+    }
     await get().setNotesMeta(messageId, {
       pinned: !message.notesPinned,
-      folder: message.notesFolder ?? null,
-      tags: message.notesTags ?? [],
+      reactions: message.notesReactions ?? [],
     });
+  },
+
+  toggleNotesReaction: async (messageId, emoji) => {
+    const emojiTrimmed = emoji.trim();
+    if (!emojiTrimmed) return;
+    const message = get().messages.find((m) => m.id === messageId);
+    if (!message) return;
+    if (!hasNotesKey()) {
+      toast.error("Сначала открой заметки по парольной фразе");
+      return;
+    }
+    const current = message.notesReactions ?? [];
+    let reactions: string[];
+    if (current.includes(emojiTrimmed)) {
+      reactions = current.filter((entry) => entry !== emojiTrimmed);
+    } else {
+      reactions = [...current, emojiTrimmed];
+      if (reactions.length > MAX_MY_REACTIONS) {
+        reactions = reactions.slice(reactions.length - MAX_MY_REACTIONS);
+      }
+    }
+    await get().setNotesMeta(messageId, {
+      pinned: Boolean(message.notesPinned),
+      reactions,
+    });
+  },
+
+  reencryptNotesWithActiveKey: async (conversationId, previousRawKey) => {
+    const all: MessageView[] = [];
+    const seen = new Set<string>();
+    let before: string | undefined;
+    for (let page = 0; page < 200; page += 1) {
+      const batch = await messengerApi.getMessages(conversationId, before);
+      if (!batch || batch.length === 0) break;
+      for (const message of batch) {
+        if (seen.has(message.id)) continue;
+        seen.add(message.id);
+        all.push(message);
+      }
+      if (batch.length < 50) break;
+      const oldest = batch.reduce((a, b) =>
+        Date.parse(a.sent_at) <= Date.parse(b.sent_at) ? a : b,
+      );
+      if (!oldest?.id || oldest.id === before) break;
+      before = oldest.id;
+    }
+
+    let migrated = 0;
+    let stillLocked = 0;
+    for (const raw of all) {
+      if (raw.is_deleted) continue;
+      if (raw.content && raw.content.startsWith("e2enote1:")) {
+        const activePlain = await decryptNote(raw.content, conversationId);
+        if (activePlain === null) {
+          const oldPlain = await decryptNoteWithRawKey(raw.content, conversationId, previousRawKey);
+          if (oldPlain === null) {
+            stillLocked += 1;
+          } else {
+            const nextWire = await encryptNote(oldPlain, conversationId);
+            await messengerApi.editMessage(conversationId, raw.id, nextWire);
+            migrated += 1;
+          }
+        }
+      }
+      if (raw.notes_meta) {
+        const activeMeta = await decryptNotesMeta(raw.notes_meta, conversationId);
+        if (!activeMeta) {
+          const oldMeta = await decryptNotesMetaWithRawKey(
+            raw.notes_meta,
+            conversationId,
+            previousRawKey,
+          );
+          if (oldMeta) {
+            const nextMeta = await encryptNotesMeta(
+              { pinned: oldMeta.pinned, reactions: oldMeta.reactions },
+              conversationId,
+            );
+            await messengerApi.updateNotesMeta(conversationId, raw.id, nextMeta);
+          }
+        }
+      }
+    }
+
+    if (get().selectedConversationId === conversationId) {
+      await get().loadMessages(conversationId);
+    }
+    await get().loadConversations({ force: true });
+    return { migrated, stillLocked };
   },
 
   // ── Notes pinned strip ────────────────────────────────────────────────
@@ -2199,8 +2328,8 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
           ...msg,
           content,
           notesPinned: Boolean(meta.pinned),
-          notesFolder: meta.folder?.trim() ? meta.folder.trim() : null,
-          notesTags: meta.tags ?? [],
+          notesReactions: meta.reactions ?? [],
+          reactions: notesReactionsToChips(meta.reactions, get().me),
         };
         const messages = [...s.messages, optimistic].sort(
           (a, b) => new Date(a.sent_at).getTime() - new Date(b.sent_at).getTime(),
@@ -2529,17 +2658,18 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
               ...updates,
               notes_meta: undefined,
               notesPinned: false,
-              notesFolder: null,
-              notesTags: [],
+              notesReactions: [],
+              reactions: [],
             });
             return;
           }
+          const reactions = meta.reactions ?? [];
           apply({
             ...updates,
             notes_meta: undefined,
             notesPinned: meta.pinned ?? false,
-            notesFolder: meta.folder ?? null,
-            notesTags: meta.tags ?? [],
+            notesReactions: reactions,
+            reactions: notesReactionsToChips(reactions, get().me),
           });
         })();
         return;

@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Folder, Lock, MessageCircle, StickyNote, Gift, FileUp } from "lucide-react";
+import { Lock, MessageCircle, StickyNote, Gift, FileUp } from "lucide-react";
 import { toast } from "sonner";
 import { PentagramLoader } from "@/components/PentagramLoader";
 import { isAnimatedAvatarUrl } from "@/components/UserAvatar";
@@ -24,7 +24,6 @@ import { parseGiftContent, GiftDetailDialog } from "./MessageContent";
 import { isVoiceUnheard } from "./voice";
 import { MessageList, type MessageListHandle, type MessageRenderExtras } from "./MessageList";
 import { NotesSettingsDialog } from "./NotesSettingsDialog";
-import { NotesOrganizeDialog } from "./NotesOrganizeDialog";
 import { NotesPinnedBanner } from "./NotesPinnedBanner";
 import { ChatTopbar } from "./ChatTopbar";
 import { ChatSelectionBar } from "./ChatSelectionBar";
@@ -33,7 +32,7 @@ import { PinnedMessagesBar } from "./PinnedMessagesBar";
 import { ChatSearchHeader, ChatSearchResults, useChatSearch } from "./ChatSearch";
 import { messengerApi } from "@/services/messengerApi";
 import { useMessengerConnection } from "@/hooks/useMessengerConnection";
-import { hasNotesKey } from "@/utils/notesCrypto";
+import { hasNotesKey, NOTES_LOCKED } from "@/utils/notesCrypto";
 import { uploadStagedAttachment } from "./attachmentUpload";
 import { releaseStaged, stageFile, stageFiles, validatePickedFiles, type StagedAttachment } from "./mediaStaging";
 import { MAX_ALBUM_ATTACHMENTS } from "./attachmentAlbum";
@@ -99,6 +98,7 @@ export const ChatView = memo(function ChatView({
   const toggleReaction = useMessengerStore((s) => s.toggleReaction);
   const markVoiceListened = useMessengerStore((s) => s.markVoiceListened);
   const toggleNotesPin = useMessengerStore((s) => s.toggleNotesPin);
+  const toggleNotesReaction = useMessengerStore((s) => s.toggleNotesReaction);
   const setConversationBlockedByMe = useMessengerStore((s) => s.setConversationBlockedByMe);
   const loadConversations = useMessengerStore((s) => s.loadConversations);
 
@@ -206,10 +206,6 @@ export const ChatView = memo(function ChatView({
     setSearchOpen(false);
     search.reset();
   }, [search.reset]);
-  // Notes self-chat organization
-  const [notesFolderFilter, setNotesFolderFilter] = useState<string | null>(null);
-  const [organizeMessage, setOrganizeMessage] = useState<MessageView | null>(null);
-
   // ── Multi-select mode (long-press a message on touch, «Выбрать» on desktop) ──
   // Selection lives in ChatView, not in the store: it is a view state of the
   // open chat, like search. Any non-empty set turns the topbar into the
@@ -369,14 +365,6 @@ export const ChatView = memo(function ChatView({
     navigate(`/profile/${userId}`);
   }, [navigate]);
 
-  // Folder chips for the notes chat (decrypted client-side).
-  const noteFolders = useMemo(() => {
-    if (!isNotesChat) return [] as string[];
-    const set = new Set<string>();
-    for (const m of messages) if (m.notesFolder) set.add(m.notesFolder);
-    return [...set].sort((a, b) => a.localeCompare(b, "ru"));
-  }, [isNotesChat, messages]);
-
   // Pinned notes are shown in a dedicated section on top of the chat. Notes
   // load page by page like any chat, so an older pinned note is hydrated by id
   // into `pinnedNotesById` (one bounded request) instead of forcing the whole
@@ -396,9 +384,33 @@ export const ChatView = memo(function ChatView({
     );
   }, [isNotesChat, messages, pinnedNotesById]);
 
+  // Notes key / conflict state (client-side E2E). The backup blob itself is
+  // opaque; its presence tells us whether this key is protected cross-device.
+  const [notesBackup, setNotesBackup] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!conversation?.is_notes) return;
+    let cancelled = false;
+    if (typeof messengerApi.getNotesKey !== "function") return;
+    void messengerApi.getNotesKey()
+      .then((resp) => {
+        if (!cancelled) setNotesBackup(resp?.payload ?? null);
+      })
+      .catch(() => {
+        // Network error: leave unknown so no misleading setup banner appears.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [conversation?.id, conversation?.is_notes, showNotesInfo]);
+
+  const lockedNotesCount = useMemo(() => {
+    if (!isNotesChat) return 0;
+    return messages.filter((m) => !m.is_deleted && m.content === NOTES_LOCKED).length;
+  }, [isNotesChat, messages]);
+
   // Notes are a normal chronological list — pinned notes included, exactly like
   // Telegram keeps a pinned message in its place in the history. The compact
-  // banner above the list is only a shortcut. The folder chip filters the list.
+  // banner above the list is only a shortcut.
   const replyKeyboardMarkup = useMemo<BotReplyMarkup | null>(() => {
     if (!conversation || conversation.is_notes || conversation.is_group) return null;
     for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -421,19 +433,6 @@ export const ChatView = memo(function ChatView({
   const replyKeyboardVisible = Boolean(
     replyKeyboardMarkup && replyKeyboardKey && collapsedReplyKeyboardKey !== replyKeyboardKey,
   );
-
-  const visibleMessages = useMemo(() => {
-    if (!isNotesChat) return messages;
-    if (notesFolderFilter === null) return messages;
-    if (notesFolderFilter === "none") return messages.filter((m) => !m.notesFolder);
-    return messages.filter((m) => m.notesFolder === notesFolderFilter);
-  }, [isNotesChat, messages, notesFolderFilter]);
-
-  // Reset notes organization UI when switching chats.
-  useEffect(() => {
-    setNotesFolderFilter(null);
-    setOrganizeMessage(null);
-  }, [conversation?.id]);
 
   // 1:1 chat with a *_bot peer (backend enforces the username suffix).
   const isBotChat = Boolean(
@@ -546,11 +545,9 @@ export const ChatView = memo(function ChatView({
     messageListRef.current?.scrollToMessage(messageId);
   }, []);
 
-  // A pinned note may live outside the active folder filter (the bar is
-  // independent of it): clear the filter first, then scroll on the next frame
-  // so the list already contains the target.
+  // Scroll to the pinned note on the next frame so the list already contains
+  // the target (the pinned strip is a shortcut into the normal chronology).
   const handleJumpToPinnedNote = useCallback((messageId: string) => {
-    setNotesFolderFilter(null);
     requestAnimationFrame(() => messageListRef.current?.scrollToMessage(messageId));
   }, []);
 
@@ -1115,12 +1112,10 @@ export const ChatView = memo(function ChatView({
             isConsecutive={isGrouped}
             isPinned={pinnedIdSet.has(msg.id)}
             isGroup={conversation.is_group}
-            notesControls={Boolean(conversation.is_notes)}
-            onNotesOrganize={conversation.is_notes ? (m) => setOrganizeMessage(m) : undefined}
             onEdit={handleStartEdit}
             onDelete={deleteMessage}
             onTogglePin={conversation.is_notes ? toggleNotesPin : togglePin}
-            onToggleReaction={conversation.is_notes ? undefined : toggleReaction}
+            onToggleReaction={conversation.is_notes ? toggleNotesReaction : toggleReaction}
             onVoiceListen={msg.sender_user_id === me.id ? undefined : () => void markVoiceListened(msg.id)}
             voiceUnheard={isVoiceUnheard(msg, {
               viewerId: me.id,
@@ -1157,6 +1152,7 @@ export const ChatView = memo(function ChatView({
       deleteMessage,
       togglePin,
       toggleNotesPin,
+      toggleNotesReaction,
       handleRetryMessage,
       handleReply,
       handleCopy,
@@ -1210,7 +1206,10 @@ export const ChatView = memo(function ChatView({
   }
 
   return (
-    <div className={`chat-view-dnd-root${selectionMode ? " has-selection" : ""}`} {...dragHandlers}>
+    <div
+      className={`chat-view-dnd-root${selectionMode ? " has-selection" : ""}${searchOpen && search.tags.length > 0 ? " has-search-tags" : ""}`}
+      {...dragHandlers}
+    >
       {/* Header group: topbar + pinned banner — one grid row */}
       <div className="chat-header-group">
         {selectionMode ? (
@@ -1262,56 +1261,43 @@ export const ChatView = memo(function ChatView({
         {conversation.is_notes && !hasNotesKey() && (messages.length > 0 || Boolean(conversation.last_message_at)) && (
           <div className="notes-key-banner">
             <Lock size={13} />
-            <span>Ключ шифрования недоступен на этом устройстве</span>
+            <span>Заметки зашифрованы — введи парольную фразу</span>
             <button type="button" className="notes-key-banner-action" onClick={() => setShowNotesInfo(true)}>
-              Ключ
+              Открыть
             </button>
           </div>
         )}
-        {conversation.is_notes && noteFolders.length > 0 && (
-          <div className="notes-filter-bar" role="tablist" aria-label="Фильтр заметок по папкам">
-            <button
-              type="button"
-              className={notesFolderFilter === null ? "is-active" : ""}
-              onClick={() => setNotesFolderFilter(null)}
-            >
-              Все
+        {conversation.is_notes && hasNotesKey() && lockedNotesCount > 0 && (
+          <div className="notes-key-banner">
+            <Lock size={13} />
+            <span>{lockedNotesCount} заметок зашифрованы другим ключом</span>
+            <button type="button" className="notes-key-banner-action" onClick={() => setShowNotesInfo(true)}>
+              Восстановить
             </button>
-            <button
-              type="button"
-              className={notesFolderFilter === "none" ? "is-active" : ""}
-              onClick={() => setNotesFolderFilter("none")}
-            >
-              Без папки
+          </div>
+        )}
+        {conversation.is_notes
+          && hasNotesKey()
+          && lockedNotesCount === 0
+          && notesBackup === null
+          && (messages.length > 0 || Boolean(conversation.last_message_at)) && (
+          <div className="notes-key-banner">
+            <Lock size={13} />
+            <span>Заметки не откроются на другом устройстве — задай парольную фразу</span>
+            <button type="button" className="notes-key-banner-action" onClick={() => setShowNotesInfo(true)}>
+              Настроить
             </button>
-            {noteFolders.map((folder) => (
-              <button
-                key={folder}
-                type="button"
-                className={notesFolderFilter === folder ? "is-active" : ""}
-                onClick={() => setNotesFolderFilter(folder)}
-              >
-                {folder}
-              </button>
-            ))}
           </div>
         )}
         {isLoading && messages.length === 0 ? (
           <div className="inline-loader"><PentagramLoader size="md" /></div>
-        ) : visibleMessages.length === 0 ? (
+        ) : messages.length === 0 ? (
           conversation.is_notes ? (
-            messages.length === 0 ? (
-              <div className="empty-thread hero notes-empty">
-                <div className="notes-empty-icon"><StickyNote size={24} strokeWidth={2} /></div>
-                <h2>Личные Заметки</h2>
-                <p>Пиши сюда всё, что хочешь сохранить. Каждая заметка шифруется прямо на твоём устройстве — сервер хранит только шифротекст и не может его прочитать.</p>
-              </div>
-            ) : (
-              <div className="notes-filter-empty">
-                <Folder size={18} />
-                <span>В этой папке пока нет заметок</span>
-              </div>
-            )
+            <div className="empty-thread hero notes-empty">
+              <div className="notes-empty-icon"><StickyNote size={24} strokeWidth={2} /></div>
+              <h2>Личные Заметки</h2>
+              <p>Пиши сюда всё, что хочешь сохранить. Каждая заметка шифруется прямо на твоём устройстве — сервер хранит только шифротекст и не может его прочитать.</p>
+            </div>
           ) : (
             <div className="empty-thread hero">
               <MessageCircle size={18} />
@@ -1325,7 +1311,7 @@ export const ChatView = memo(function ChatView({
             ref={messageListRef}
             renderMessage={renderMessage}
             renderVersion={renderVersion}
-            messagesOverride={visibleMessages}
+            messagesOverride={messages}
             unreadBoundaryAt={unreadBoundaryRef.current?.at}
           />
         )}
@@ -1425,14 +1411,14 @@ export const ChatView = memo(function ChatView({
         }}
       />
 
-      {/* Notes security dialog (self-chat) */}
-      <NotesSettingsDialog open={showNotesInfo} onOpenChange={setShowNotesInfo} conversationId={conversation.id} />
-
-      {/* Notes organize dialog (pin/folder/tags) */}
-      <NotesOrganizeDialog
-        message={organizeMessage}
-        open={Boolean(organizeMessage)}
-        onOpenChange={(open) => { if (!open) setOrganizeMessage(null); }}
+      {/* Notes security dialog (self-chat): passphrase/recovery unlock + backup */}
+      <NotesSettingsDialog
+        open={showNotesInfo}
+        onOpenChange={setShowNotesInfo}
+        conversationId={conversation.id}
+        lockedCount={lockedNotesCount}
+        hasEncryptedNotes={messages.length > 0 || Boolean(conversation.last_message_at)}
+        onKeyChanged={() => setNotesBackup(undefined)}
       />
 
       {/* User info panel */}

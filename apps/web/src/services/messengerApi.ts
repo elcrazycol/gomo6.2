@@ -124,6 +124,19 @@ export const messengerApi = {
     return req("/notes", { method: "POST" });
   },
 
+  /** Fetches the caller's wrapped notes-key backup (null when none saved). */
+  async getNotesKey(): Promise<{ payload: string | null; updated_at?: string }> {
+    return req("/notes-key");
+  },
+
+  /** Saves the wrapped notes-key backup (passphrase/recovery wrapped DEK). */
+  async putNotesKey(payload: string): Promise<{ saved: boolean; updated_at?: string }> {
+    return req("/notes-key", {
+      method: "PUT",
+      body: JSON.stringify({ payload }),
+    });
+  },
+
   // ── E2E encryption ────────────────────────────────────────────────────
   // Key directory for 1:1 E2E handshakes (Phase 2 contract). Private keys
   // never leave the device; only the public JWK is published here.

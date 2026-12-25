@@ -5,7 +5,7 @@ import { loadCachedMessages, saveCachedMessages } from "@/utils/messengerCache";
 import { listOutbox, outboxKey, putOutbox, __resetOutboxForTests } from "@/components/messenger/core/outbox";
 import { rememberStagedBatch, takeStagedBatch, __resetStagedBatchesForTests } from "@/components/messenger/stagedSendRegistry";
 import type { StagedAttachment } from "@/components/messenger/mediaStaging";
-import { encryptNote, encryptNotesMeta } from "@/utils/notesCrypto";
+import { encryptNote, encryptNotesMeta, importNotesKey, decryptNote } from "@/utils/notesCrypto";
 import type { ConversationView, MessageView } from "@/components/messenger/types";
 
 // Mute the API module so we control responses
@@ -34,6 +34,8 @@ vi.mock("@/services/messengerApi", () => ({
     toggleReaction: vi.fn(),
     markVoiceListened: vi.fn(),
     updateNotesMeta: vi.fn(),
+    getNotesKey: vi.fn().mockResolvedValue({ payload: null }),
+    putNotesKey: vi.fn(),
     getReceipts: vi.fn(),
     getUnreadCount: vi.fn(),
     getUserKeys: vi.fn().mockResolvedValue([]),
@@ -1458,15 +1460,15 @@ describe("messengerStore", () => {
       expect(useMessengerStore.getState().messages[0].content).toBe("старая заметка");
     });
 
-    it("decrypts notes metadata (pin/folder/tags) on load", async () => {
+    it("decrypts notes metadata (pin / reaction tags) on load", async () => {
       useMessengerStore.setState({
         me: { id: "u1", username: "test" },
         selectedConversationId: "notes-1",
         conversations: [notesConv()],
       });
-      const payload = await encryptNote("заметка с папкой", "notes-1");
+      const payload = await encryptNote("заметка с тегами", "notes-1");
       const metaPayload = await encryptNotesMeta(
-        { pinned: true, folder: "Идеи", tags: ["важно", "работа"] },
+        { pinned: true, reactions: ["❤️", "🔥"] },
         "notes-1",
       );
       vi.mocked(messengerApi.getMessages).mockResolvedValue([
@@ -1476,10 +1478,11 @@ describe("messengerStore", () => {
       await useMessengerStore.getState().loadMessages("notes-1");
 
       const msg = useMessengerStore.getState().messages[0];
-      expect(msg.content).toBe("заметка с папкой");
+      expect(msg.content).toBe("заметка с тегами");
       expect(msg.notesPinned).toBe(true);
-      expect(msg.notesFolder).toBe("Идеи");
-      expect(msg.notesTags).toEqual(["важно", "работа"]);
+      expect(msg.notesReactions).toEqual(["❤️", "🔥"]);
+      expect(msg.reactions?.map((chip) => chip.emoji)).toEqual(["❤️", "🔥"]);
+      expect(msg.reactions?.[0].mine).toBe(true);
     });
 
     it("setNotesMeta encrypts metadata and syncs it, updating state optimistically", async () => {
@@ -1493,19 +1496,17 @@ describe("messengerStore", () => {
 
       await useMessengerStore.getState().setNotesMeta("msg-n", {
         pinned: true,
-        folder: "Идеи",
-        tags: ["важно"],
+        reactions: ["❤️"],
       });
 
       const msg = useMessengerStore.getState().messages[0];
       expect(msg.notesPinned).toBe(true);
-      expect(msg.notesFolder).toBe("Идеи");
-      expect(msg.notesTags).toEqual(["важно"]);
-      // Only ciphertext may leave the device — folder names never appear.
+      expect(msg.notesReactions).toEqual(["❤️"]);
+      expect(msg.reactions?.[0].emoji).toBe("❤️");
+      // Only ciphertext may leave the device — tags never appear.
       const wire = vi.mocked(messengerApi.updateNotesMeta).mock.calls[0]![2];
       expect(wire.startsWith("e2enote1:")).toBe(true);
-      expect(wire.includes("Идеи")).toBe(false);
-      expect(wire.includes("важно")).toBe(false);
+      expect(wire.includes("❤️")).toBe(false);
     });
 
     it("setNotesMeta reverts the optimistic update on failure", async () => {
@@ -1513,18 +1514,72 @@ describe("messengerStore", () => {
         me: { id: "u1", username: "test" },
         selectedConversationId: "notes-1",
         conversations: [notesConv()],
-        messages: [mockMsg({ id: "msg-n", content: "заметка", notesFolder: "Старое" })],
+        messages: [mockMsg({ id: "msg-n", content: "заметка", notesReactions: ["🔥"] })],
       });
       vi.mocked(messengerApi.updateNotesMeta).mockRejectedValue(new Error("fail"));
 
-      await useMessengerStore.getState().setNotesMeta("msg-n", { pinned: false, folder: "Новое" });
+      await useMessengerStore.getState().setNotesMeta("msg-n", { pinned: false, reactions: ["❤️"] });
 
       const msg = useMessengerStore.getState().messages[0];
-      expect(msg.notesFolder).toBe("Старое");
+      expect(msg.notesReactions).toEqual(["🔥"]);
       expect(useMessengerStore.getState().error).toBe("Не удалось сохранить настройки заметки");
     });
 
+    it("toggleNotesReaction toggles a tag and keeps at most three", async () => {
+      expect(await importNotesKey("33".repeat(32))).toBe(true);
+      useMessengerStore.setState({
+        me: { id: "u1", username: "test" },
+        selectedConversationId: "notes-1",
+        conversations: [notesConv()],
+        messages: [mockMsg({ id: "msg-n", content: "заметка", notesPinned: false, notesReactions: [] })],
+      });
+      vi.mocked(messengerApi.updateNotesMeta).mockResolvedValue({ updated: true });
+
+      await useMessengerStore.getState().toggleNotesReaction("msg-n", "❤️");
+      expect(useMessengerStore.getState().messages[0].notesReactions).toEqual(["❤️"]);
+
+      await useMessengerStore.getState().toggleNotesReaction("msg-n", "🔥");
+      await useMessengerStore.getState().toggleNotesReaction("msg-n", "😂");
+      await useMessengerStore.getState().toggleNotesReaction("msg-n", "👍");
+      expect(useMessengerStore.getState().messages[0].notesReactions).toEqual(["🔥", "😂", "👍"]);
+
+      await useMessengerStore.getState().toggleNotesReaction("msg-n", "😂");
+      expect(useMessengerStore.getState().messages[0].notesReactions).toEqual(["🔥", "👍"]);
+    });
+
+    it("reencrypts notes from an old key under the active key", async () => {
+      const OLD_KEY = "11".repeat(32);
+      const NEW_KEY = "22".repeat(32);
+      expect(await importNotesKey(OLD_KEY)).toBe(true);
+      const oldContent = await encryptNote("старая заметка", "notes-1");
+      const oldMeta = await encryptNotesMeta({ pinned: true, reactions: ["🔥"] }, "notes-1");
+      expect(await importNotesKey(NEW_KEY)).toBe(true);
+
+      const notes = notesConv();
+      useMessengerStore.setState({
+        me: { id: "u1", username: "test" },
+        selectedConversationId: "notes-1",
+        conversations: [notes],
+        messages: [],
+      });
+      vi.mocked(messengerApi.getMessages).mockResolvedValue([
+        mockMsg({ id: "old-1", conversation_id: "notes-1", content: oldContent, notes_meta: oldMeta }),
+      ]);
+      vi.mocked(messengerApi.editMessage).mockResolvedValue({ updated: true });
+      vi.mocked(messengerApi.updateNotesMeta).mockResolvedValue({ updated: true });
+      vi.mocked(messengerApi.listConversations).mockResolvedValue([notes]);
+
+      const result = await useMessengerStore.getState().reencryptNotesWithActiveKey("notes-1", OLD_KEY);
+
+      expect(result).toEqual({ migrated: 1, stillLocked: 0 });
+      const newWire = vi.mocked(messengerApi.editMessage).mock.calls[0]![2];
+      expect(newWire.startsWith("e2enote1:")).toBe(true);
+      expect(await decryptNote(newWire, "notes-1")).toBe("старая заметка");
+      expect(messengerApi.updateNotesMeta).toHaveBeenCalled();
+    });
+
     it("toggleNotesPin flips the pin flag", async () => {
+      expect(await importNotesKey("33".repeat(32))).toBe(true);
       useMessengerStore.setState({
         me: { id: "u1", username: "test" },
         selectedConversationId: "notes-1",
@@ -1544,7 +1599,7 @@ describe("messengerStore", () => {
     describe("favorite notes", () => {
       const CONTENT = "__SHARE__:thread:t-1";
 
-      it("creates an encrypted note in the notes chat with folder/tags meta", async () => {
+      it("creates an encrypted note in the notes chat with reaction-tag meta", async () => {
         vi.mocked(messengerApi.getOrCreateNotes).mockResolvedValue({ conversation_id: "notes-1" });
         vi.mocked(messengerApi.listConversations).mockResolvedValue([notesConv()]);
         vi.mocked(messengerApi.sendMessage).mockImplementation(
@@ -1553,8 +1608,7 @@ describe("messengerStore", () => {
         vi.mocked(messengerApi.updateNotesMeta).mockResolvedValue({ updated: true });
 
         const id = await useMessengerStore.getState().createFavoriteNote(CONTENT, {
-          folder: "Избранное",
-          tags: ["тема"],
+          reactions: ["🔖"],
         });
 
         expect(id).toBe("fav-1");
@@ -1580,7 +1634,7 @@ describe("messengerStore", () => {
         );
         vi.mocked(messengerApi.updateNotesMeta).mockResolvedValue({ updated: true });
 
-        await useMessengerStore.getState().createFavoriteNote(CONTENT, { folder: "Избранное", tags: ["тема"] });
+        await useMessengerStore.getState().createFavoriteNote(CONTENT, { reactions: ["🔖"] });
 
         // The open (non-notes) chat is untouched.
         const messages = useMessengerStore.getState().messages;
@@ -1601,16 +1655,15 @@ describe("messengerStore", () => {
         );
         vi.mocked(messengerApi.updateNotesMeta).mockResolvedValue({ updated: true });
 
-        await useMessengerStore.getState().createFavoriteNote(CONTENT, { folder: "Избранное", tags: ["тема"] });
+        await useMessengerStore.getState().createFavoriteNote(CONTENT, { reactions: ["🔖"] });
 
         const msg = useMessengerStore.getState().messages[0];
         expect(msg.id).toBe("fav-1");
         expect(msg.content).toBe(CONTENT);
-        expect(msg.notesFolder).toBe("Избранное");
-        expect(msg.notesTags).toEqual(["тема"]);
+        expect(msg.notesReactions).toEqual(["🔖"]);
 
         // Second call for the same item must not create another note.
-        await useMessengerStore.getState().createFavoriteNote(CONTENT, { folder: "Избранное", tags: ["тема"] });
+        await useMessengerStore.getState().createFavoriteNote(CONTENT, { reactions: ["🔖"] });
         expect(useMessengerStore.getState().messages).toHaveLength(1);
         expect(messengerApi.sendMessage).toHaveBeenCalledTimes(1);
       });
@@ -1627,7 +1680,7 @@ describe("messengerStore", () => {
         );
         vi.mocked(messengerApi.deleteMessage).mockResolvedValue({ deleted: true });
 
-        await useMessengerStore.getState().createFavoriteNote(CONTENT, { folder: "Избранное" });
+        await useMessengerStore.getState().createFavoriteNote(CONTENT, { reactions: ["🔖"] });
         // The user closed the chat: no messages are loaded anywhere.
         useMessengerStore.setState({ selectedConversationId: null, messages: [] });
 
@@ -1694,7 +1747,7 @@ describe("messengerStore", () => {
 
     it("records pins from a loaded page in the device index", async () => {
       signedIntoNotes();
-      const wireMeta = await encryptNotesMeta({ pinned: true, folder: null, tags: [] }, "notes-1");
+      const wireMeta = await encryptNotesMeta({ pinned: true, reactions: [] }, "notes-1");
       vi.mocked(messengerApi.getMessages).mockResolvedValue([
         mockMsg({ id: "m-pinned", content: await encryptNote("важное", "notes-1"), notes_meta: wireMeta }),
       ]);
@@ -1708,7 +1761,7 @@ describe("messengerStore", () => {
     it("hydrates a pinned note that is beyond the loaded page by id", async () => {
       signedIntoNotes();
       localStorage.setItem("gomo6:notes-pins:v1", JSON.stringify({ "notes-1": ["m-old"] }));
-      const wireMeta = await encryptNotesMeta({ pinned: true, folder: "Идеи", tags: ["x"] }, "notes-1");
+      const wireMeta = await encryptNotesMeta({ pinned: true, reactions: ["🔥"] }, "notes-1");
       const wireContent = await encryptNote("старая заметка", "notes-1");
       vi.mocked(messengerApi.getMessagesByIds).mockResolvedValue([
         mockMsg({ id: "m-old", content: wireContent, notes_meta: wireMeta }),
@@ -1741,7 +1794,7 @@ describe("messengerStore", () => {
     it("prunes ids the server no longer reports as pinned", async () => {
       signedIntoNotes();
       localStorage.setItem("gomo6:notes-pins:v1", JSON.stringify({ "notes-1": ["m-gone", "m-live"] }));
-      const wireMeta = await encryptNotesMeta({ pinned: true, folder: null, tags: [] }, "notes-1");
+      const wireMeta = await encryptNotesMeta({ pinned: true, reactions: [] }, "notes-1");
       // Only one of the two ids comes back — the other was deleted.
       vi.mocked(messengerApi.getMessagesByIds).mockResolvedValue([
         mockMsg({ id: "m-live", content: await encryptNote("живая", "notes-1"), notes_meta: wireMeta }),
@@ -1755,6 +1808,7 @@ describe("messengerStore", () => {
     });
 
     it("unpinning removes the note from the device index", async () => {
+      expect(await importNotesKey("33".repeat(32))).toBe(true);
       signedIntoNotes();
       localStorage.setItem("gomo6:notes-pins:v1", JSON.stringify({ "notes-1": ["m-pinned"] }));
       useMessengerStore.setState({ messages: [mockMsg({ id: "m-pinned", notesPinned: true })] });

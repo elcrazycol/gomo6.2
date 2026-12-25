@@ -15,9 +15,11 @@ export async function searchConversationMessages(
   loadedMessages: MessageView[],
   rawQuery: string,
   limit = 50,
+  tag?: string | null,
 ): Promise<MessageView[]> {
   const tokens = rawQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (tokens.length === 0) return [];
+  if (tokens.length === 0 && !tag) return [];
+  if (tokens.length === 0 && !conversation.is_notes) return [];
 
   const opaque = Boolean(conversation.is_notes) || conversation.encryption_mode === "e2e";
   if (!opaque) {
@@ -26,6 +28,12 @@ export async function searchConversationMessages(
 
   const matches = loadedMessages.filter((message) => {
     if (message.is_deleted || message.deleting || message.localStatus === "failed") return false;
+    if (tag) {
+      const tags = message.notesReactions
+        ?? (message.reactions ?? []).map((chip) => chip.emoji);
+      if (!tags.includes(tag)) return false;
+    }
+    if (tokens.length === 0) return true;
     const haystack = `${message.content}\n${message.sender_username ?? ""}`.toLowerCase();
     return tokens.every((token) => haystack.includes(token));
   });

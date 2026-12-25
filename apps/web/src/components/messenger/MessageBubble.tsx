@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "motion/react";
 import { useDrag } from "@use-gesture/react";
-import { Pencil, Trash2, Pin, PinOff, RefreshCw, CornerDownRight, Reply, Copy, Forward, Folder, Tag, Tags, CheckCheck, Check, SquareCheck, Clock, ExternalLink } from "lucide-react";
+import { Pencil, Trash2, Pin, PinOff, RefreshCw, CornerDownRight, Reply, Copy, Forward, CheckCheck, Check, SquareCheck, Clock, ExternalLink } from "lucide-react";
 import { SPRING, springFor } from "@/lib/motion";
 import { runDeleteExit } from "./core/deleteAnimation";
 
@@ -110,10 +110,6 @@ interface Props {
   isConsecutive: boolean;
   isPinned: boolean;
   isGroup?: boolean;
-  /** Notes self-chat: show quick pin button + folder/tag chips. */
-  notesControls?: boolean;
-  /** Notes self-chat: open the organize dialog for this note. */
-  onNotesOrganize?: (message: MessageView) => void;
   senderName?: string;
   onEdit: (id: string, content: string) => void;
   onDelete: (id: string) => void;
@@ -163,8 +159,6 @@ export const MessageBubble = memo(function MessageBubble({
   isConsecutive,
   isPinned,
   isGroup,
-  notesControls,
-  onNotesOrganize,
   senderName,
   onEdit,
   onDelete,
@@ -1037,33 +1031,6 @@ export const MessageBubble = memo(function MessageBubble({
             </span>
           )}
 
-          {notesControls && (message.notesFolder || (message.notesTags?.length ?? 0) > 0) && (
-            <div className="notes-bubble-chips">
-              {message.notesFolder && (
-                <button
-                  type="button"
-                  className="notes-chip notes-folder-chip"
-                  onClick={() => onNotesOrganize?.(message)}
-                  title="Папка — нажми, чтобы изменить"
-                >
-                  <Folder size={10} />
-                  <span>{message.notesFolder}</span>
-                </button>
-              )}
-              {message.notesTags?.map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  className="notes-chip notes-tag-chip"
-                  onClick={() => onNotesOrganize?.(message)}
-                  title="Тег — нажми, чтобы изменить"
-                >
-                  <Tag size={10} />
-                  <span>{tag}</span>
-                </button>
-              ))}
-            </div>
-          )}
         </div>
 
         {message.reactions && message.reactions.length > 0 && onToggleReaction && (
@@ -1072,24 +1039,6 @@ export const MessageBubble = memo(function MessageBubble({
             viewerId={viewerId}
             onToggle={(emoji) => onToggleReaction(message.id, emoji)}
           />
-        )}
-
-        {/* Notes quick pin — sibling of the bubble so media bubbles' overflow
-            cannot clip it; notes are a self-chat, so the bubble always sits at
-            the row's right edge and the button lands on its corner. */}
-        {notesControls && (
-          <button
-            type="button"
-            className={`notes-quick-pin${message.notesPinned ? " is-pinned" : ""}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onTogglePin(message.id);
-            }}
-            aria-label={message.notesPinned ? "Открепить заметку" : "Закрепить заметку"}
-            title={message.notesPinned ? "Открепить заметку" : "Закрепить заметку"}
-          >
-            {message.notesPinned ? <PinOff size={13} /> : <Pin size={13} />}
-          </button>
         )}
       </div>
 
@@ -1168,14 +1117,6 @@ export const MessageBubble = memo(function MessageBubble({
               {isPinned ? <PinOff size={15} /> : <Pin size={15} />}
               <span>{isPinned ? "Открепить" : "Закрепить"}</span>
             </button>
-            {notesControls && (
-              <>
-                <div className="msg-action-sep" role="separator" />
-                <button type="button" role="menuitem" className="msg-action-item" onClick={() => { dismissMenu({ animate: true }); onNotesOrganize?.(message); }}>
-                  <Tags size={15} /><span>Папка и теги…</span>
-                </button>
-              </>
-            )}
             {/* When the interlocutor read this message — an informational row,
                 separate from the actions, with the exact time. */}
             {isMine && peerReadAt && (

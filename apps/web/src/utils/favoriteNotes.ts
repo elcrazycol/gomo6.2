@@ -1,8 +1,8 @@
 // ─── Favorite → Notes bridge ────────────────────────────────────────────────
 //
 // Issue #509: a post or thread added to «Избранное» is mirrored as a note in the
-// personal «Заметки» self-chat, filed under the «Избранное» folder with a
-// «пост» / «тема» tag. Removing the favorite removes the note again.
+// personal «Заметки» self-chat, tagged with the 🔖 reaction (= tag). Removing
+// the favorite removes the note again.
 //
 // The note body is the existing share token (`__SHARE__:<type>:<id>`), so the
 // notes chat renders it through the same X-style ShareCard used by the share
@@ -15,20 +15,14 @@ import { useMessengerStore } from "@/stores/messengerStore";
 import type { FavoriteItemType } from "@/stores/favoritesStore";
 import type { NotesMeta } from "@/utils/notesCrypto";
 
-/** Folder every auto-created favorite note is filed under. */
-export const FAVORITES_NOTE_FOLDER = "Избранное";
-
-/** Tag applied to an auto-created note, by item type. */
-const FAVORITES_NOTE_TAG: Record<FavoriteItemType, string> = {
-  thread: "тема",
-  wall_post: "пост",
-};
+/** Reaction tag applied to every auto-created favorite note. */
+export const FAVORITES_NOTE_TAG = "🔖";
 
 /** The notes wire content + encrypted meta for a favorited item. */
 export interface FavoriteNoteSpec {
   /** Share token the notes chat renders as a rich card. */
   content: string;
-  /** Organization meta: the «Избранное» folder + the «тема»/«пост» tag. */
+  /** Encrypted meta: the 🔖 reaction tag. */
   meta: NotesMeta;
 }
 
@@ -40,7 +34,7 @@ export interface FavoriteNoteSpec {
 export function buildFavoriteNoteSpec(itemType: FavoriteItemType, itemId: string): FavoriteNoteSpec {
   return {
     content: buildShareToken({ type: itemType === "thread" ? "thread" : "wall", id: itemId }),
-    meta: { folder: FAVORITES_NOTE_FOLDER, tags: [FAVORITES_NOTE_TAG[itemType]] },
+    meta: { reactions: [FAVORITES_NOTE_TAG] },
   };
 }
 

@@ -113,10 +113,19 @@ export type MessengerStore = {
   markVoiceListened: (messageId: string) => Promise<void>;
   /** A peer played a note (realtime): the sender's dot disappears too. */
   applyVoiceListenedEvent: (event: { message_id: string; user_id: string }) => void;
-  /** Updates a note's encrypted metadata (pin/folder/tags) and syncs it. */
+  /** Updates a note's encrypted metadata (pin / reaction tags) and syncs it. */
   setNotesMeta: (messageId: string, meta: NotesMeta) => Promise<void>;
   /** Flips the pin flag of a note. */
   toggleNotesPin: (messageId: string) => Promise<void>;
+  /** Toggles an emoji reaction (= tag) on a note, stored in encrypted meta. */
+  toggleNotesReaction: (messageId: string, emoji: string) => Promise<void>;
+  /** Re-encrypts notes previously encrypted with `previousRawKey` under the
+   *  active device key. Returns how many notes were migrated and how many
+   *  still cannot be decrypted with either key. */
+  reencryptNotesWithActiveKey: (
+    conversationId: string,
+    previousRawKey: string,
+  ) => Promise<{ migrated: number; stillLocked: number }>;
   /** Rehydrates the notes pinned strip (ids beyond the loaded page). */
   loadPinnedNotes: (conversationId: string) => Promise<void>;
   /** Mirrors a favorited post/thread into the notes chat as a note. Best-effort

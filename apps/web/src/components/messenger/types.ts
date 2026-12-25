@@ -161,13 +161,13 @@ export type MessageView = {
    * the peer does.
    */
   voiceListenedBy?: string[];
-  // Notes self-chat: client-side E2E-encrypted metadata (pin/folder/tags).
-  // notes_meta is the wire ciphertext; notesPinned/notesFolder/notesTags are
-  // the decrypted values the store exposes to the UI.
+  // Notes self-chat: client-side E2E-encrypted metadata (pin / reaction tags).
+  // notes_meta is the wire ciphertext; notesPinned/notesReactions are the
+  // decrypted values the store exposes to the UI. Reactions are mirror images
+  // of notesReactions so the shared reaction bar/chips UI works unchanged.
   notes_meta?: string | null;
   notesPinned?: boolean;
-  notesFolder?: string | null;
-  notesTags?: string[];
+  notesReactions?: string[];
   // Client-side state
   localStatus?: "sending" | "sent" | "failed";
   /**
