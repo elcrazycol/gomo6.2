@@ -43,7 +43,7 @@ const Tile = memo(function Tile({
           }}
           title="Удалить эмодзи"
           aria-label={`Удалить ${emoji.name}`}
-          className="absolute right-1 top-1 grid h-6 w-6 place-items-center rounded-full bg-background/85 text-muted-foreground opacity-100 shadow-sm transition-opacity hover:text-destructive focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 sm:opacity-0 sm:group-hover:opacity-100"
+          className="absolute right-1 top-1 grid h-6 w-6 place-items-center rounded-md border border-border/60 bg-background/90 text-muted-foreground opacity-100 transition-colors hover:border-destructive/40 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 sm:opacity-0 sm:group-hover:opacity-100"
         >
           <Trash2 className="h-3 w-3" />
         </button>
@@ -52,7 +52,7 @@ const Tile = memo(function Tile({
   );
 
   const className =
-    'group relative grid aspect-square w-full place-items-center rounded-xl p-1.5 transition-colors duration-100 hover:bg-muted/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50';
+    'group relative grid aspect-square w-full place-items-center rounded-md border border-transparent p-1.5 transition-colors duration-100 hover:border-border/60 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50';
 
   if (onClick) {
     return (
@@ -74,7 +74,7 @@ export function EmojiGrid({
   onEdit,
   selectable,
   onSelect,
-  columnsClassName = 'grid-cols-5 sm:grid-cols-7 md:grid-cols-8',
+  columnsClassName = 'grid-cols-5 sm:grid-cols-7 md:grid-cols-9',
   empty,
 }: EmojiGridProps) {
   if (emojis.length === 0) {
@@ -86,7 +86,7 @@ export function EmojiGrid({
   }
 
   return (
-    <div className={`grid gap-1 ${columnsClassName}`}>
+    <div className={`grid gap-1.5 ${columnsClassName}`}>
       {emojis.map((emoji) => {
         const clickable = Boolean(selectable || onEdit || onSelect);
         return (

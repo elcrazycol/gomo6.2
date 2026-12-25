@@ -7,16 +7,26 @@ interface EmojiUploaderProps {
   disabled?: boolean;
   busy?: boolean;
   busyLabel?: string;
+  /** In create mode files are staged until the pack exists. */
+  hint?: string;
+  actionLabel?: string;
 }
 
 const ACCEPT = 'image/png,image/jpeg,image/webp,image/gif';
 
 /**
- * Minimal multi-file dropzone for custom emojis. Processing/compression and
+ * Compact multi-file dropzone for custom emojis. Processing/compression and
  * uploading are owned by the parent so the queue can show optimistic tiles;
  * this component only turns a drop or picker selection into a File[].
  */
-export function EmojiUploader({ onFiles, disabled = false, busy = false, busyLabel = 'Обрабатываем…' }: EmojiUploaderProps) {
+export function EmojiUploader({
+  onFiles,
+  disabled = false,
+  busy = false,
+  busyLabel = 'Обрабатываем…',
+  hint = 'PNG, JPG, WebP или GIF — сожмём автоматически, можно несколько.',
+  actionLabel = 'Выбрать файлы',
+}: EmojiUploaderProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const [dragOver, setDragOver] = useState(false);
@@ -57,10 +67,10 @@ export function EmojiUploader({ onFiles, disabled = false, busy = false, busyLab
       }}
       onDrop={handleDrop}
       className={cn(
-        'group flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed px-4 py-8 text-center transition-colors duration-150',
+        'group flex cursor-pointer items-center gap-3 rounded-lg border border-dashed px-3.5 py-3 transition-colors duration-150',
         dragOver
           ? 'border-primary/60 bg-primary/[0.06]'
-          : 'border-border/70 bg-muted/10 hover:border-primary/40 hover:bg-muted/20',
+          : 'border-border/70 bg-muted/10 hover:border-primary/45 hover:bg-muted/20',
         (disabled || busy) && 'pointer-events-none opacity-60',
       )}
     >
@@ -73,18 +83,16 @@ export function EmojiUploader({ onFiles, disabled = false, busy = false, busyLab
         onChange={handleChange}
         disabled={disabled || busy}
       />
-      {busy ? (
-        <Loader2 className="h-5 w-5 animate-spin text-primary" />
-      ) : (
-        <ImagePlus className="h-5 w-5 text-muted-foreground transition-colors group-hover:text-primary" strokeWidth={1.8} />
-      )}
-      <div>
-        <p className="text-sm font-medium">
-          {busy ? busyLabel : 'Перетащите картинки сюда'}
-        </p>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          PNG, JPG, WebP или GIF — сожмём автоматически. Можно сразу несколько.
-        </p>
+      <div className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-border/60 bg-background/50 text-muted-foreground transition-colors group-hover:text-primary">
+        {busy ? (
+          <Loader2 className="h-4 w-4 animate-spin text-primary" />
+        ) : (
+          <ImagePlus className="h-4 w-4" strokeWidth={1.8} />
+        )}
+      </div>
+      <div className="min-w-0 flex-1 text-left">
+        <p className="truncate text-sm font-medium">{busy ? busyLabel : 'Добавить эмодзи'}</p>
+        <p className="mt-0.5 truncate text-xs text-muted-foreground">{hint}</p>
       </div>
       {!busy && (
         <button
@@ -93,9 +101,9 @@ export function EmojiUploader({ onFiles, disabled = false, busy = false, busyLab
             event.stopPropagation();
             openPicker();
           }}
-          className="mt-1 inline-flex h-9 items-center rounded-full border border-border/70 bg-background px-4 text-xs font-semibold text-foreground transition-colors hover:border-primary/50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+          className="hidden h-8 shrink-0 items-center rounded-md border border-border/70 bg-background px-3 text-xs font-semibold text-foreground transition-colors hover:border-primary/50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 sm:inline-flex"
         >
-          Выбрать файлы
+          {actionLabel}
         </button>
       )}
     </div>

@@ -1,0 +1,461 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, ChevronDown, ExternalLink, Loader2, Package, X } from 'lucide-react';
+import { toast } from 'sonner';
+import { api } from '@/integrations/api/compat';
+import { uploadFile, removeFile, storageUrl } from '@/utils/storage';
+import { processEmojiImage, validateEmojiFile } from '@/utils/emojiCompression';
+import { EmojiPackForm } from '@/components/emoji/EmojiPackForm';
+import { EmojiUploader } from '@/components/emoji/EmojiUploader';
+import { EmojiGrid } from '@/components/emoji/EmojiGrid';
+import { EmojiDetailsDialog, type EmojiDetailsUpdate } from '@/components/emoji/EmojiDetailsDialog';
+import { useEmojiData } from '@/contexts/EmojiDataContext';
+import type { EmojiData } from '@/contexts/EmojiDataContext';
+
+interface PackData {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  icon_url: string | null;
+  author_id: string;
+  emoji_count: number;
+  is_public: boolean;
+}
+
+interface PendingEmoji {
+  id: string;
+  name: string;
+  previewUrl: string;
+  source: File;
+  status: 'staged' | 'processing' | 'uploading';
+  sortOrder: number;
+}
+
+const EMOJI_COLUMNS = 'grid-cols-5 sm:grid-cols-8 md:grid-cols-10';
+
+export function EmojiPackEditor() {
+  const { id } = useParams<{ id: string }>();
+  const createMode = !id;
+  const navigate = useNavigate();
+  const { refreshData } = useEmojiData();
+  const [pack, setPack] = useState<PackData | null>(null);
+  const [emojis, setEmojis] = useState<EmojiData[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [pending, setPending] = useState<PendingEmoji[]>([]);
+  const [editingEmoji, setEditingEmoji] = useState<EmojiData | null>(null);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [createdPackId, setCreatedPackId] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(createMode);
+  const sortOrderRef = useRef(0);
+  const pendingRef = useRef<PendingEmoji[]>([]);
+  pendingRef.current = pending;
+
+  useEffect(() => () => {
+    for (const item of pendingRef.current) URL.revokeObjectURL(item.previewUrl);
+  }, []);
+
+  const loadPack = useCallback(async (silent = false) => {
+    if (!id) return;
+    try {
+      const { data: { user } } = await api.auth.getUser();
+      if (!user) {
+        navigate('/auth');
+        return;
+      }
+      setUserId(user.id);
+      // ttlMs: 0 — the editor must always read the server state, never a 30s
+      // stale cache entry from a previous visit or a pre-save snapshot.
+      const { data: packData } = await api.from('emoji_packs', { ttlMs: 0 }).select('*').eq('id', id).single();
+      if (!packData || packData.author_id !== user.id) {
+        toast.error('Пак не найден');
+        navigate('/emojis?tab=mine');
+        return;
+      }
+      setPack(packData as PackData);
+      const { data: emojiData } = await api
+        .from('custom_emojis', { ttlMs: 0 })
+        .select('*')
+        .eq('pack_id', id)
+        .order('sort_order', { ascending: true });
+      const rows = ((emojiData || []) as EmojiData[]).map((emoji) => ({
+        ...emoji,
+        unicode_triggers: emoji.unicode_triggers || [],
+      }));
+      setEmojis(rows);
+      const maxSort = rows.reduce((max, emoji) => {
+        const raw = (emoji as EmojiData & { sort_order?: number }).sort_order;
+        return typeof raw === 'number' && raw > max ? raw : max;
+      }, -1);
+      sortOrderRef.current = Math.max(maxSort + 1, rows.length);
+    } catch (err) {
+      console.error('Error loading pack:', err);
+      toast.error('Ошибка загрузки');
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  }, [id, navigate]);
+
+  useEffect(() => {
+    if (id) {
+      void loadPack();
+      return;
+    }
+    // Create mode: resolve the uploader id up front; keep the editor on one
+    // page and create the pack together with the staged emojis.
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { data: { user } } = await api.auth.getUser();
+        if (cancelled) return;
+        if (!user) {
+          navigate('/auth');
+          return;
+        }
+        setUserId(user.id);
+      } catch (err) {
+        console.error('Error loading user:', err);
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [id, loadPack, navigate]);
+
+  const updatePending = useCallback((itemId: string, patch: Partial<PendingEmoji>) => {
+    setPending((prev) => prev.map((item) => (item.id === itemId ? { ...item, ...patch } : item)));
+  }, []);
+
+  const removePending = useCallback((itemId: string) => {
+    setPending((prev) => {
+      const item = prev.find((entry) => entry.id === itemId);
+      if (item) URL.revokeObjectURL(item.previewUrl);
+      return prev.filter((entry) => entry.id !== itemId);
+    });
+  }, []);
+
+  const runUploadQueue = useCallback(async (packId: string, ownerId: string, items: PendingEmoji[]) => {
+    let cursor = 0;
+    let addedCount = 0;
+    const worker = async () => {
+      while (true) {
+        const index = cursor++;
+        if (index >= items.length) return;
+        const item = items[index];
+        try {
+          updatePending(item.id, { status: 'processing' });
+          const processed = await processEmojiImage(item.source);
+          updatePending(item.id, { status: 'uploading' });
+          const ext = processed.file.name.split('.').pop()?.toLowerCase() || 'webp';
+          const key = `${ownerId}/${packId}/${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`;
+          const uploaded = await uploadFile('emojis', key, processed.file, undefined, false);
+          const baseName = item.name
+            .replace(/\.[^.]+$/, '')
+            .replace(/[_-]+/g, ' ')
+            .trim()
+            .slice(0, 200) || 'custom emoji';
+          const isAnimated = uploaded.emoji?.animated ?? processed.isAnimated;
+          const { data, error } = await api.from('custom_emojis').insert({
+            pack_id: packId,
+            name: baseName,
+            image_url: uploaded.path,
+            is_animated: isAnimated,
+            unicode_triggers: [],
+            sort_order: item.sortOrder,
+          });
+          if (error) {
+            await removeFile('emojis', uploaded.path).catch(() => undefined);
+            throw error;
+          }
+          const raw = Array.isArray(data) ? data[0] : data;
+          const inserted = (raw && typeof raw === 'object' ? raw : {}) as { id?: string };
+          if (!inserted.id) throw new Error('insert returned no id');
+          const created: EmojiData & { sort_order?: number } = {
+            id: inserted.id,
+            pack_id: packId,
+            name: baseName,
+            image_url: uploaded.path,
+            is_animated: isAnimated,
+            unicode_triggers: [],
+            sort_order: item.sortOrder,
+          };
+          addedCount += 1;
+          setEmojis((prev) => (
+            prev.some((emoji) => emoji.id === created.id)
+              ? prev
+              : [...prev, created].sort((a, b) => (
+                ((a as EmojiData & { sort_order?: number }).sort_order ?? 0) -
+                ((b as EmojiData & { sort_order?: number }).sort_order ?? 0)
+              ))
+          ));
+          removePending(item.id);
+        } catch (err) {
+          console.error('Error adding emoji:', err);
+          toast.error(`Не удалось добавить «${item.name}»`);
+          removePending(item.id);
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(2, items.length) }, () => worker()));
+    if (addedCount > 0) {
+      toast.success(addedCount === 1 ? 'Эмодзи добавлен' : `Добавлено эмодзи: ${addedCount}`);
+      void refreshData();
+    }
+    return addedCount;
+  }, [refreshData, removePending, updatePending]);
+
+  const handleFiles = useCallback((files: File[]) => {
+    if (files.length === 0) return;
+    const valid: File[] = [];
+    for (const file of files) {
+      const validation = validateEmojiFile(file);
+      if (!validation.valid) {
+        toast.error(`${file.name}: ${validation.error || 'неподдерживаемый файл'}`);
+        continue;
+      }
+      valid.push(file);
+    }
+    if (valid.length === 0) return;
+
+    const start = sortOrderRef.current;
+    sortOrderRef.current += valid.length;
+    const batch: PendingEmoji[] = valid.map((file, index) => ({
+      id: `${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`,
+      name: file.name,
+      previewUrl: URL.createObjectURL(file),
+      source: file,
+      status: !id ? 'staged' : 'processing',
+      sortOrder: start + index,
+    }));
+
+    if (!id) {
+      setPending((prev) => [...prev, ...batch]);
+      return;
+    }
+    if (!pack || !userId) return;
+    setPending((prev) => [...prev, ...batch]);
+    void runUploadQueue(pack.id, userId, batch);
+  }, [id, pack, runUploadQueue, userId]);
+
+  const handleSaveEmoji = useCallback(async (emoji: EmojiData, update: EmojiDetailsUpdate) => {
+    const { error } = await api
+      .from('custom_emojis')
+      .update({ name: update.name, unicode_triggers: update.triggers })
+      .eq('id', emoji.id);
+    if (error) {
+      toast.error('Не удалось сохранить');
+      throw error;
+    }
+    setEmojis((prev) => prev.map((item) => (
+      item.id === emoji.id
+        ? { ...item, name: update.name, unicode_triggers: update.triggers }
+        : item
+    )));
+    toast.success('Сохранено');
+    void refreshData();
+  }, [refreshData]);
+
+  const handleDeleteEmoji = useCallback(async (emoji: EmojiData) => {
+    const { error } = await api
+      .from('custom_emojis')
+      .delete()
+      .eq('id', emoji.id);
+    if (error) {
+      toast.error('Не удалось удалить эмодзи');
+      throw error;
+    }
+    setEmojis((prev) => prev.filter((item) => item.id !== emoji.id));
+    await removeFile('emojis', emoji.image_url).catch(() => undefined);
+    toast.success('Эмодзи удалён');
+    void refreshData();
+  }, [refreshData]);
+
+  const handleCreateSuccess = useCallback((packId?: string) => {
+    if (!packId) {
+      navigate('/emojis?tab=mine');
+      return;
+    }
+    setCreatedPackId(packId);
+    const staged = pendingRef.current.filter((item) => item.status === 'staged');
+    if (staged.length > 0 && userId) {
+      void (async () => {
+        await runUploadQueue(packId, userId, staged);
+        void refreshData();
+        navigate(`/emojis/edit/${packId}`, { replace: true });
+      })();
+      return;
+    }
+    navigate(`/emojis/edit/${packId}`, { replace: true });
+  }, [navigate, refreshData, runUploadQueue, userId]);
+
+  if (loading) {
+    return (
+      <div className="flex min-h-[50vh] items-center justify-center bg-background">
+        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  if (!createMode && !pack) return null;
+
+  const uploading = pending.some((item) => item.status !== 'staged');
+  const busyLabel = pending.length > 0
+    ? `${pending.some((item) => item.status === 'processing' || item.status === 'staged') ? 'Обрабатываем' : 'Загружаем'} ${pending.length}…`
+    : 'Обрабатываем…';
+
+  return (
+    <main className="mx-auto w-full max-w-3xl px-4 pb-24 pt-2">
+      <header className="flex items-center gap-2 py-2">
+        <button
+          type="button"
+          onClick={() => navigate('/emojis?tab=mine')}
+          aria-label="Назад"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+        >
+          <ArrowLeft className="h-[18px] w-[18px]" />
+        </button>
+        {pack?.icon_url ? (
+          <img
+            src={storageUrl('emojis', pack.icon_url) || ''}
+            alt={pack.name}
+            className="h-9 w-9 shrink-0 rounded-md border border-border/50 bg-muted/20 object-contain p-0.5"
+            draggable={false}
+          />
+        ) : (
+          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-border/50 bg-muted/15 text-muted-foreground">
+            <Package className="h-4 w-4" strokeWidth={1.7} />
+          </div>
+        )}
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-base font-semibold tracking-tight">
+            {pack?.name || 'Новый пак'}
+          </h1>
+          <p className="truncate text-[11px] text-muted-foreground">
+            {pack
+              ? `${emojis.length} эмодзи · ${pack.is_public ? `/${pack.slug}` : 'приватный'}`
+              : 'Настройки и эмодзи на одной странице'}
+          </p>
+        </div>
+        {pack?.is_public && (
+          <Link
+            to={`/emojis/pack/${pack.slug}`}
+            title="Открыть страницу пака"
+            aria-label="Открыть страницу пака"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+          >
+            <ExternalLink className="h-[17px] w-[17px]" />
+          </Link>
+        )}
+      </header>
+
+      <section className="mt-1 rounded-lg border border-border/60 bg-card/30">
+        {createdPackId ? (
+          <div className="flex items-center gap-2 p-4 py-3 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin text-primary" />
+            Пак создан — загружаем эмодзи…
+          </div>
+        ) : (
+          <>
+            {!createMode && (
+              <button
+                type="button"
+                onClick={() => setSettingsOpen((value) => !value)}
+                aria-expanded={settingsOpen}
+                className="flex w-full items-center gap-2 px-4 py-3 text-left transition-colors hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/50"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium">Настройки пака</p>
+                  <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                    {pack?.is_public ? 'Публичный' : 'Приватный'} · /{pack?.slug}
+                  </p>
+                </div>
+                <ChevronDown
+                  className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${settingsOpen ? 'rotate-180' : ''}`}
+                />
+              </button>
+            )}
+            {(createMode || settingsOpen) && (
+              <div className={createMode ? 'p-4' : 'border-t border-border/50 p-4'}>
+                <EmojiPackForm
+                  initialData={pack ?? undefined}
+                  onSuccess={(packId) => {
+                    if (createMode) {
+                      handleCreateSuccess(packId);
+                      return;
+                    }
+                    void loadPack(true);
+                    void refreshData();
+                  }}
+                />
+              </div>
+            )}
+          </>
+        )}
+      </section>
+
+      <section className="pt-4">
+        <div className="mb-2 flex items-baseline justify-between gap-2">
+          <h2 className="text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground">
+            Эмодзи
+          </h2>
+          <span className="text-[11px] tabular-nums text-muted-foreground">{emojis.length}</span>
+        </div>
+
+        <EmojiUploader
+          onFiles={handleFiles}
+          busy={uploading}
+          busyLabel={busyLabel}
+          hint={createMode && !pack
+            ? 'PNG, JPG, WebP или GIF — можно несколько. Загрузятся после создания пака.'
+            : 'PNG, JPG, WebP или GIF — можно несколько.'}
+        />
+
+        {pending.length > 0 && (
+          <div className={`mt-3 grid gap-1.5 ${EMOJI_COLUMNS}`}>
+            {pending.map((item) => (
+              <div
+                key={item.id}
+                className="relative grid aspect-square w-full place-items-center rounded-md border border-border/50 bg-muted/15 p-1.5"
+                title={item.name}
+              >
+                <img src={item.previewUrl} alt="" className="h-full w-full object-contain opacity-60" draggable={false} />
+                <div className="absolute inset-0 grid place-items-center rounded-md bg-background/40">
+                  {item.status === 'staged' ? (
+                    <button
+                      type="button"
+                      onClick={() => removePending(item.id)}
+                      aria-label={`Убрать ${item.name}`}
+                      title="Убрать"
+                      className="grid h-6 w-6 place-items-center rounded-md border border-border/60 bg-background/90 text-muted-foreground transition-colors hover:text-destructive"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  ) : (
+                    <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {emojis.length > 0 ? (
+          <div className="mt-3 rounded-lg border border-border/60 bg-card/25 p-2">
+            <EmojiGrid emojis={emojis} onEdit={setEditingEmoji} columnsClassName={EMOJI_COLUMNS} />
+          </div>
+        ) : pending.length === 0 ? (
+          <div className="mt-3 rounded-lg border border-dashed border-border/60 py-8 text-center text-sm text-muted-foreground">
+            {createMode ? 'Добавьте эмодзи — они появятся здесь.' : 'Пока пусто — добавьте первый эмодзи выше.'}
+          </div>
+        ) : null}
+      </section>
+
+      <EmojiDetailsDialog
+        emoji={editingEmoji}
+        onClose={() => setEditingEmoji(null)}
+        onSave={handleSaveEmoji}
+        onDelete={handleDeleteEmoji}
+      />
+    </main>
+  );
+}
