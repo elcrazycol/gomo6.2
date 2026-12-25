@@ -194,6 +194,7 @@ export interface SendPhotoParams {
   photo: MediaInput;
   caption?: string;
   parse_mode?: "HTML";
+  caption_entities?: MessageEntity[];
   reply_to_message_id?: string;
   reply_markup?: ReplyMarkup;
   client_id?: string;
@@ -204,6 +205,7 @@ export interface SendDocumentParams {
   document: MediaInput;
   caption?: string;
   parse_mode?: "HTML";
+  caption_entities?: MessageEntity[];
   reply_to_message_id?: string;
   reply_markup?: ReplyMarkup;
   client_id?: string;
@@ -214,6 +216,7 @@ export interface SendVideoParams {
   video: MediaInput;
   caption?: string;
   parse_mode?: "HTML";
+  caption_entities?: MessageEntity[];
   reply_to_message_id?: string;
   reply_markup?: ReplyMarkup;
   client_id?: string;
@@ -223,9 +226,20 @@ export interface SendMessageParams {
   chat_id: string;
   text: string;
   parse_mode?: "HTML";
+  /** Compact entities (custom_emoji, bold, italic, underline, strikethrough, spoiler, text_link); mutually exclusive with parse_mode. */
+  entities?: MessageEntity[];
   reply_to_message_id?: string;
   client_id?: string;
   reply_markup?: ReplyMarkup;
+}
+
+export interface SendStickerParams {
+  chat_id: string;
+  /** Sticker UUID from the catalog or a received message.sticker.id. */
+  sticker: string;
+  reply_to_message_id?: string;
+  reply_markup?: ReplyMarkup;
+  client_id?: string;
 }
 
 export interface EditMessageTextParams {
@@ -233,6 +247,7 @@ export interface EditMessageTextParams {
   message_id: string;
   text: string;
   parse_mode?: "HTML";
+  entities?: MessageEntity[];
   reply_markup?: InlineKeyboardMarkup;
 }
 
@@ -247,6 +262,7 @@ export interface EditMessageCaptionParams {
   message_id: string;
   caption?: string;
   parse_mode?: "HTML";
+  caption_entities?: MessageEntity[];
   reply_markup?: InlineKeyboardMarkup;
 }
 
@@ -255,6 +271,16 @@ export interface InputMedia {
   media: MediaInput;
   caption?: string;
   parse_mode?: "HTML";
+  caption_entities?: MessageEntity[];
+}
+
+export interface SendMediaGroupParams {
+  chat_id: string;
+  /** 2..10 album items; returned as one album message with attachments[]. */
+  media: InputMedia[];
+  reply_to_message_id?: string;
+  reply_markup?: ReplyMarkup;
+  client_id?: string;
 }
 
 export interface EditMessageMediaParams {

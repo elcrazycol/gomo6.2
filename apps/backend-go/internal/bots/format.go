@@ -1,6 +1,7 @@
 package bots
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
@@ -256,4 +257,168 @@ func WireToPlainAndEntities(wire string) (string, []map[string]any) {
 		return entities[i]["length"].(int) > entities[j]["length"].(int)
 	})
 	return b.String(), entities
+}
+
+var customEmojiIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// FormatOutgoingWithEntities is FormatOutgoing with compact Bot API entities
+// support (custom_emoji, bold, italic, underline, strikethrough, spoiler and
+// text_link). Offsets/lengths are UTF-16 code units, like Telegram. A
+// custom_emoji entity replaces its text range with the messenger token
+// [e:<id>], so bots can send fallback emoji + entity without knowing wire
+// syntax. parse_mode and entities are mutually exclusive.
+func FormatOutgoingWithEntities(text string, entitiesRaw json.RawMessage, parseMode string) (string, error) {
+	if len(entitiesRaw) == 0 || string(entitiesRaw) == "null" {
+		return FormatOutgoing(text, parseMode)
+	}
+	var rawEntities []struct {
+		Type   string `json:"type"`
+		Offset int    `json:"offset"`
+		Length int    `json:"length"`
+		ID     string `json:"id"`
+		URL    string `json:"url"`
+	}
+	if err := json.Unmarshal(entitiesRaw, &rawEntities); err != nil {
+		return "", errors.New("invalid entities")
+	}
+	if len(rawEntities) == 0 {
+		return FormatOutgoing(text, parseMode)
+	}
+	if strings.TrimSpace(parseMode) != "" {
+		return "", errors.New("parse_mode and entities cannot be combined")
+	}
+	if strings.TrimSpace(text) == "" {
+		return "", errors.New("text is required")
+	}
+
+	boundaries := utf16Boundaries(text)
+	toByte := func(units int) (int, bool) {
+		b, ok := boundaries[units]
+		return b, ok
+	}
+	type entityNode struct {
+		typ      string
+		id       string
+		url      string
+		start    int
+		end      int
+		children []*entityNode
+	}
+	nodes := make([]*entityNode, 0, len(rawEntities))
+	for _, ent := range rawEntities {
+		typ := strings.ToLower(strings.TrimSpace(ent.Type))
+		if typ == "bot_command" {
+			continue
+		}
+		if typ == "" {
+			return "", errors.New("entity type is required")
+		}
+		if ent.Offset < 0 || ent.Length <= 0 {
+			return "", errors.New("invalid entity offset or length")
+		}
+		start, okStart := toByte(ent.Offset)
+		end, okEnd := toByte(ent.Offset + ent.Length)
+		if !okStart || !okEnd || start >= end {
+			return "", errors.New("entity offset or length is out of range")
+		}
+		switch typ {
+		case "bold", "italic", "underline", "strikethrough", "spoiler":
+		case "text_link":
+			if !safeHref(ent.URL) || strings.ContainsAny(ent.URL, "[]\r\n") {
+				return "", errors.New("unsupported text_link url")
+			}
+		case "custom_emoji":
+			if !customEmojiIDRe.MatchString(ent.ID) {
+				return "", errors.New("custom_emoji entity requires a valid id")
+			}
+		default:
+			return "", fmt.Errorf("unsupported entity type %q", ent.Type)
+		}
+		nodes = append(nodes, &entityNode{typ: typ, id: ent.ID, url: ent.URL, start: start, end: end})
+	}
+	if len(nodes) == 0 {
+		return FormatOutgoing(text, parseMode)
+	}
+	sort.SliceStable(nodes, func(i, j int) bool {
+		if nodes[i].start != nodes[j].start {
+			return nodes[i].start < nodes[j].start
+		}
+		return nodes[i].end > nodes[j].end
+	})
+	roots := make([]*entityNode, 0, len(nodes))
+	stack := make([]*entityNode, 0, len(nodes))
+	for _, node := range nodes {
+		for len(stack) > 0 && node.start >= stack[len(stack)-1].end {
+			stack = stack[:len(stack)-1]
+		}
+		if len(stack) > 0 {
+			parent := stack[len(stack)-1]
+			if parent.typ == "custom_emoji" {
+				return "", errors.New("entities cannot be nested inside custom_emoji")
+			}
+			if node.end > parent.end {
+				return "", errors.New("entities overlap")
+			}
+			parent.children = append(parent.children, node)
+		} else {
+			roots = append(roots, node)
+		}
+		stack = append(stack, node)
+	}
+	var render func(start, end int, children []*entityNode) string
+	render = func(start, end int, children []*entityNode) string {
+		var b strings.Builder
+		cursor := start
+		for _, child := range children {
+			if child.start > cursor {
+				b.WriteString(text[cursor:child.start])
+			}
+			if child.typ == "custom_emoji" {
+				b.WriteString("[e:" + child.id + "]")
+			} else {
+				inner := render(child.start, child.end, child.children)
+				switch child.typ {
+				case "bold":
+					b.WriteString("[b]" + inner + "[/b]")
+				case "italic":
+					b.WriteString("[i]" + inner + "[/i]")
+				case "underline":
+					b.WriteString("[u]" + inner + "[/u]")
+				case "strikethrough":
+					b.WriteString("[s]" + inner + "[/s]")
+				case "spoiler":
+					b.WriteString("[blur]" + inner + "[/blur]")
+				case "text_link":
+					b.WriteString("[url=" + child.url + "]" + inner + "[/url]")
+				}
+			}
+			cursor = child.end
+		}
+		if cursor < end {
+			b.WriteString(text[cursor:end])
+		}
+		return b.String()
+	}
+	wire := strings.TrimSpace(render(0, len(text), roots))
+	if len([]rune(WireToPlain(wire))) > 4000 {
+		return "", errors.New("text exceeds 4000 characters")
+	}
+	return wire, nil
+}
+
+// utf16Boundaries maps UTF-16 code-unit offsets to byte offsets in s. Only
+// valid rune boundaries are present (an offset inside a surrogate pair is
+// rejected by the caller).
+func utf16Boundaries(s string) map[int]int {
+	out := map[int]int{0: 0}
+	units := 0
+	for i, r := range s {
+		if r > 0xFFFF {
+			units += 2
+		} else {
+			units++
+		}
+		out[units] = i + len(string(r))
+	}
+	return out
 }

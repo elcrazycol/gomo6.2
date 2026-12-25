@@ -269,6 +269,59 @@ func (h *MessengerHandler) BotSendMessage(ctx context.Context, botUserID, botUse
 	return msg, nil
 }
 
+// BotSendSticker sends a catalog sticker by id from a bot into a private 1:1
+// chat. The server resolves the canonical sticker snapshot (pack visibility is
+// enforced for the bot user) before persisting the message.
+func (h *MessengerHandler) BotSendSticker(ctx context.Context, botUserID, botUsername, conversationID, stickerID string, replyTo *string, clientID string, replyMarkup json.RawMessage) (*MessageResponse, error) {
+	if !isUUID(conversationID) {
+		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "invalid chat_id"}
+	}
+	if err := h.checkBotPrivateChat(ctx, botUserID, conversationID); err != nil {
+		return nil, err
+	}
+	stickerID = strings.TrimSpace(stickerID)
+	if stickerID == "" {
+		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "sticker is required"}
+	}
+	if !isUUID(stickerID) {
+		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "invalid sticker_id"}
+	}
+	if strings.TrimSpace(clientID) == "" {
+		clientID = uuid.NewString()
+	}
+	payloadObj := map[string]json.RawMessage{}
+	stickerRaw, err := json.Marshal(stickerID)
+	if err != nil {
+		return nil, err
+	}
+	payloadObj["sticker_id"] = stickerRaw
+	if len(replyMarkup) > 0 && string(replyMarkup) != "null" {
+		payloadObj["reply_markup"] = replyMarkup
+	}
+	payload, err := json.Marshal(payloadObj)
+	if err != nil {
+		return nil, err
+	}
+	body := SendMessageRequest{
+		Type:            "sticker",
+		Payload:         payload,
+		ClientID:        clientID,
+		ParentMessageID: replyTo,
+	}
+	resp, _, err := h.invokeBotHandler(ctx, h.SendMessage, http.MethodPost,
+		"/api/v1/messenger/conversations/"+conversationID+"/messages",
+		gin.Params{{Key: "id", Value: conversationID}}, body, botUserID, botUsername)
+	if err != nil {
+		return nil, err
+	}
+	msg, err := decodeMessageResponse(resp)
+	if err != nil {
+		return nil, err
+	}
+	msg.SenderUsername = botUsername
+	return msg, nil
+}
+
 // BotSendInlineMessage posts an inline-mode result on behalf of the bot into
 // a 1:1 conversation the bot is not necessarily a member of (the user chose
 // the result in their composer).

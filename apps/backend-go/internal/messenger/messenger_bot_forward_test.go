@@ -83,3 +83,67 @@ func TestBotCopyMessage_StickerForwardPreservesStickerInfo(t *testing.T) {
 		t.Fatalf("forward metadata missing: %#v", payload)
 	}
 }
+
+func TestBotSendSticker_SendsCanonicalSticker(t *testing.T) {
+	handler, mock := setupMessengerHandler(t)
+	const botUserID = testUser3
+	const stickerID = "30000000-0000-0000-0000-000000000001"
+	const packID = "40000000-0000-0000-0000-000000000001"
+
+	expectBotPrivateChat(mock, testConv2, botUserID)
+	mock.ExpectQuery(`FROM stickers s\s+JOIN sticker_packs p ON p.id = s.pack_id`).
+		WithArgs(stickerID, botUserID).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "pack_id", "name", "image_url", "is_animated"}).
+			AddRow(stickerID, packID, "cat", "u1/p/cat.webp", true))
+	mock.ExpectQuery(`FROM chat_conversations c`).
+		WithArgs(testConv2, botUserID).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "is_member", "is_group", "is_notes", "is_service", "encryption_mode", "other_user", "peer_blocked_me",
+		}).AddRow(testConv2, true, false, false, false, "server", "", false))
+	mock.ExpectBegin()
+	mock.ExpectQuery(`INSERT INTO chat_messages`).
+		WithArgs(testConv2, botUserID, sqlmock.AnyArg(), "c-sticker", nil, "sticker", sqlmock.AnyArg(), 0, nil).
+		WillReturnRows(sqlmock.NewRows(insertMessageRowColumns).AddRow(
+			int64(50), "20000000-0000-0000-0000-000000000050", testConv2, botUserID, nil,
+			"", "sticker", nil, 0, nil, false, false, nil, time.Now(), "c-sticker",
+		))
+	mock.ExpectExec(`UPDATE chat_conversations\s+SET last_message_preview = \$1, last_message_sender_id = \$2, updated_at = NOW\(\)\s+WHERE id = \$3`).
+		WithArgs(sqlmock.AnyArg(), botUserID, testConv2).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectCommit()
+
+	markup := json.RawMessage(`{"inline_keyboard":[[{"text":"Go","callback_data":"go"}]]}`)
+	msg, err := handler.BotSendSticker(context.Background(), botUserID, "bot", testConv2, stickerID, nil, "c-sticker", markup)
+	if err != nil {
+		t.Fatalf("BotSendSticker: %v", err)
+	}
+	if msg.Type != "sticker" || msg.Content != "" {
+		t.Fatalf("unexpected message: %#v", msg)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(msg.Payload, &payload); err != nil {
+		t.Fatalf("payload: %v", err)
+	}
+	if payload["sticker_id"] != stickerID || payload["image_url"] != "u1/p/cat.webp" || payload["is_animated"] != true {
+		t.Fatalf("unexpected canonical sticker payload: %#v", payload)
+	}
+	if _, has := payload["reply_markup"]; !has {
+		t.Fatalf("reply_markup was lost: %#v", payload)
+	}
+}
+
+func TestBotSendSticker_Validation(t *testing.T) {
+	handler, mock := setupMessengerHandler(t)
+	const botUserID = testUser3
+	expectBotPrivateChat(mock, testConv2, botUserID)
+	if _, err := handler.BotSendSticker(context.Background(), botUserID, "bot", testConv2, "not-a-uuid", nil, "", nil); err == nil {
+		t.Fatal("expected invalid sticker id error")
+	}
+}
+
+func TestBotSendMediaGroup_Validation(t *testing.T) {
+	handler, _ := setupMessengerHandler(t)
+	if _, err := handler.BotSendMediaGroup(context.Background(), testUser3, "bot", "not-a-uuid", nil, nil, "", nil); err == nil {
+		t.Fatal("expected invalid chat id error")
+	}
+}

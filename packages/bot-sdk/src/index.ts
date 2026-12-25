@@ -39,6 +39,8 @@ export type {
   SendPhotoParams,
   SendDocumentParams,
   SendVideoParams,
+  SendStickerParams,
+  SendMediaGroupParams,
   MediaInput,
   EditMessageTextParams,
   GetFileParams,

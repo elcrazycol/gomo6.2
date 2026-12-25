@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -31,6 +32,8 @@ type fakeBridge struct {
 	editedMarkup    json.RawMessage
 	editedMarkupSet bool
 	mediaExisting   string
+	stickerID       string
+	mediaGroupItems []messenger.BotMediaGroupItem
 	file            *messenger.BotExistingAttachment
 	copyTarget      string
 	copySource      string
@@ -52,6 +55,48 @@ func (f *fakeBridge) BotSendMessage(_ context.Context, _, _, conversationID, con
 	}
 	return &messenger.MessageResponse{ID: "m1", ConversationID: conversationID, Content: content, SentAt: "2026-01-01T00:00:00Z"}, nil
 }
+func (f *fakeBridge) BotSendSticker(_ context.Context, _, _, conversationID, stickerID string, _ *string, _ string, _ json.RawMessage) (*messenger.MessageResponse, error) {
+	f.stickerID = stickerID
+	if f.sendErr != nil {
+		return nil, f.sendErr
+	}
+	if f.message != nil {
+		return f.message, nil
+	}
+	return &messenger.MessageResponse{
+		ID: "m-sticker", ConversationID: conversationID, Type: "sticker", Content: "",
+		Payload: json.RawMessage(`{"sticker_id":"` + stickerID + `","pack_id":"p-1","image_url":"u1/p/cat.webp","name":"cat","is_animated":false}`),
+		SentAt:  "2026-01-01T00:00:00Z",
+	}, nil
+}
+
+func (f *fakeBridge) BotSendMediaGroup(_ context.Context, _, _, conversationID string, items []messenger.BotMediaGroupItem, _ *string, _ string, _ json.RawMessage) (*messenger.MessageResponse, error) {
+	f.mediaGroupItems = items
+	if f.sendErr != nil {
+		return nil, f.sendErr
+	}
+	if f.message != nil {
+		return f.message, nil
+	}
+	atts := make([]messenger.Attachment, 0, len(items))
+	for i, item := range items {
+		atts = append(atts, messenger.Attachment{
+			ID: fmt.Sprintf("a%d", i+1), Type: "image", Name: item.Media.Filename,
+			Size: int64(len(item.Media.Data)), Mime: item.Media.Mime,
+		})
+	}
+	caption := ""
+	for _, item := range items {
+		if item.Caption != "" {
+			if caption != "" {
+				caption += "\n\n"
+			}
+			caption += item.Caption
+		}
+	}
+	return &messenger.MessageResponse{ID: "m-group", ConversationID: conversationID, Type: "media", Content: caption, Attachments: atts, SentAt: "2026-01-01T00:00:00Z"}, nil
+}
+
 func (f *fakeBridge) BotSendMedia(_ context.Context, _, _, conversationID string, mediaInput messenger.BotMediaInput, caption string, _ *string, _ string, _ json.RawMessage) (*messenger.MessageResponse, error) {
 	f.mediaKind = mediaInput.Kind
 	f.mediaName = mediaInput.Filename
@@ -543,5 +588,195 @@ func TestMessageResultStickerExposesCompactStickerAndOmitsEmptyText(t *testing.T
 	}
 	if sticker["url"] != "/storage/v1/object/emojis/u1/p/cat.webp" {
 		t.Fatalf("unexpected sticker url: %v", sticker["url"])
+	}
+}
+
+func TestSendMessageWithCustomEmojiEntities(t *testing.T) {
+	bridge := &fakeBridge{}
+	h := NewHandler(nil, bridge)
+	c, w := newTestContext("sendMessage", map[string]any{
+		"chat_id": "conv-1",
+		"text":    "hi 😺",
+		"entities": []any{
+			map[string]any{"type": "custom_emoji", "offset": 3, "length": 2, "id": "30000000-0000-0000-0000-000000000001"},
+		},
+	})
+	h.Handle(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if bridge.sentContent != "hi [e:30000000-0000-0000-0000-000000000001]" {
+		t.Fatalf("sent content=%q", bridge.sentContent)
+	}
+	res := decode(t, w)["result"].(map[string]any)
+	entities, ok := res["entities"].([]any)
+	if !ok || len(entities) != 1 {
+		t.Fatalf("expected custom emoji entity in result, got %#v", res)
+	}
+	ent := entities[0].(map[string]any)
+	if ent["type"] != "custom_emoji" || ent["id"] != "30000000-0000-0000-0000-000000000001" {
+		t.Fatalf("unexpected entity: %#v", ent)
+	}
+}
+
+func TestSendMessageEntitiesRejectParseModeCombo(t *testing.T) {
+	bridge := &fakeBridge{}
+	h := NewHandler(nil, bridge)
+	c, w := newTestContext("sendMessage", map[string]any{
+		"chat_id":    "conv-1",
+		"text":       "hi",
+		"parse_mode": "HTML",
+		"entities":   []any{map[string]any{"type": "bold", "offset": 0, "length": 2}},
+	})
+	h.Handle(c)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if bridge.sentContent != "" {
+		t.Fatalf("bridge should not be called, got %q", bridge.sentContent)
+	}
+}
+
+func TestEditMessageTextWithEntities(t *testing.T) {
+	bridge := &fakeBridge{}
+	h := NewHandler(nil, bridge)
+	c, w := newTestContext("editMessageText", map[string]any{
+		"chat_id":    "conv-1",
+		"message_id": "m-1",
+		"text":       "x 😺",
+		"entities": []any{
+			map[string]any{"type": "custom_emoji", "offset": 2, "length": 2, "id": "em-1"},
+		},
+	})
+	h.Handle(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if bridge.editedContent != "x [e:em-1]" {
+		t.Fatalf("edited=%q", bridge.editedContent)
+	}
+}
+
+func TestSendPhotoCaptionEntities(t *testing.T) {
+	bridge := &fakeBridge{file: &messenger.BotExistingAttachment{ID: "f1", URL: "u1/messenger/a.jpg", Type: "image", Name: "a.jpg", Size: 10, Mime: "image/jpeg"}}
+	h := NewHandler(nil, bridge)
+	c, w := newTestContext("sendPhoto", map[string]any{
+		"chat_id": "conv-1",
+		"photo":   "f1",
+		"caption": "pic 😺",
+		"caption_entities": []any{
+			map[string]any{"type": "custom_emoji", "offset": 4, "length": 2, "id": "em-1"},
+		},
+	})
+	h.Handle(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if bridge.mediaExisting != "f1" || bridge.mediaKind != "photo" {
+		t.Fatalf("unexpected media: %#v", bridge)
+	}
+}
+
+func TestSendStickerByID(t *testing.T) {
+	bridge := &fakeBridge{}
+	h := NewHandler(nil, bridge)
+	c, w := newTestContext("sendSticker", map[string]any{
+		"chat_id":   "conv-1",
+		"sticker":   "30000000-0000-0000-0000-000000000001",
+		"client_id": "c-st",
+		"reply_markup": map[string]any{
+			"inline_keyboard": [][]map[string]any{{{"text": "Go", "callback_data": "go"}}},
+		},
+	})
+	h.Handle(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if bridge.stickerID != "30000000-0000-0000-0000-000000000001" {
+		t.Fatalf("sticker=%q", bridge.stickerID)
+	}
+	res := decode(t, w)["result"].(map[string]any)
+	sticker, ok := res["sticker"].(map[string]any)
+	if !ok || sticker["id"] != "30000000-0000-0000-0000-000000000001" || sticker["name"] != "cat" {
+		t.Fatalf("unexpected sticker result: %#v", res)
+	}
+	if _, has := res["text"]; has {
+		t.Fatalf("sticker result must omit empty text: %#v", res)
+	}
+}
+
+func TestSendStickerRequiresSticker(t *testing.T) {
+	h := NewHandler(nil, &fakeBridge{})
+	c, w := newTestContext("sendSticker", map[string]any{"chat_id": "conv-1"})
+	h.Handle(c)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestSendMediaGroupParsesItemsAndCaptions(t *testing.T) {
+	bridge := &fakeBridge{file: &messenger.BotExistingAttachment{ID: "f1", URL: "u1/messenger/a.jpg", Type: "image", Name: "a.jpg", Size: 10, Mime: "image/jpeg"}}
+	h := NewHandler(nil, bridge)
+	c, w := newTestContext("sendMediaGroup", map[string]any{
+		"chat_id": "conv-1",
+		"media": []any{
+			map[string]any{"type": "photo", "media": "f1", "caption": "<b>one</b>", "parse_mode": "HTML"},
+			map[string]any{"type": "video", "media": "f1", "caption": "two"},
+		},
+	})
+	h.Handle(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if len(bridge.mediaGroupItems) != 2 {
+		t.Fatalf("expected 2 media items, got %#v", bridge.mediaGroupItems)
+	}
+	if bridge.mediaGroupItems[0].Media.Kind != "photo" || bridge.mediaGroupItems[0].Caption != "[b]one[/b]" {
+		t.Fatalf("unexpected first item: %#v", bridge.mediaGroupItems[0])
+	}
+	if bridge.mediaGroupItems[1].Media.Kind != "video" || bridge.mediaGroupItems[1].Caption != "two" {
+		t.Fatalf("unexpected second item: %#v", bridge.mediaGroupItems[1])
+	}
+	res := decode(t, w)["result"].(map[string]any)
+	atts, ok := res["attachments"].([]any)
+	if !ok || len(atts) != 2 {
+		t.Fatalf("expected album attachments in result: %#v", res)
+	}
+}
+
+func TestSendMediaGroupValidation(t *testing.T) {
+	h := NewHandler(nil, &fakeBridge{})
+	for _, tc := range []struct {
+		name  string
+		media any
+	}{
+		{"one item", []any{map[string]any{"type": "photo", "media": "f1"}}},
+		{"too many", func() []any {
+			out := make([]any, 11)
+			for i := range out {
+				out[i] = map[string]any{"type": "photo", "media": "f1"}
+			}
+			return out
+		}()},
+		{"bad type", []any{
+			map[string]any{"type": "audio", "media": "f1"},
+			map[string]any{"type": "photo", "media": "f1"},
+		}},
+		{"missing media", []any{
+			map[string]any{"type": "photo"},
+			map[string]any{"type": "photo", "media": "f1"},
+		}},
+		{"caption entities without caption", []any{
+			map[string]any{"type": "photo", "media": "f1", "caption_entities": []any{map[string]any{"type": "bold", "offset": 0, "length": 1}}},
+			map[string]any{"type": "photo", "media": "f1"},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, w := newTestContext("sendMediaGroup", map[string]any{"chat_id": "conv-1", "media": tc.media})
+			h.Handle(c)
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+			}
+		})
 	}
 }

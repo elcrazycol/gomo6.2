@@ -36,6 +36,8 @@ import type {
   SendDocumentParams,
   SendPhotoParams,
   SendVideoParams,
+  SendStickerParams,
+  SendMediaGroupParams,
   Message,
   MessageDeleted,
   Sticker,
@@ -178,6 +180,26 @@ export class MessageContext {
       video,
       caption: options.caption,
       parse_mode: options.parse_mode,
+      reply_to_message_id: options.reply_to_message_id ?? this.message.message_id,
+      reply_markup: options.reply_markup,
+      client_id: options.client_id,
+    });
+  }
+
+  async replyWithSticker(sticker: string, options: MessageContextOptions = {}): Promise<Message> {
+    return this.bot.sendSticker({
+      chat_id: this.chatId,
+      sticker,
+      reply_to_message_id: options.reply_to_message_id ?? this.message.message_id,
+      reply_markup: options.reply_markup,
+      client_id: options.client_id,
+    });
+  }
+
+  async replyWithMediaGroup(media: InputMedia[], options: MessageContextOptions = {}): Promise<Message> {
+    return this.bot.sendMediaGroup({
+      chat_id: this.chatId,
+      media,
       reply_to_message_id: options.reply_to_message_id ?? this.message.message_id,
       reply_markup: options.reply_markup,
       client_id: options.client_id,
@@ -517,6 +539,35 @@ export class Bot {
 
   sendVideo(params: SendVideoParams): Promise<Message> {
     return this.call<Message>("sendVideo", { ...params });
+  }
+
+  sendSticker(params: SendStickerParams): Promise<Message> {
+    return this.call<Message>("sendSticker", { ...params });
+  }
+
+  sendMediaGroup(params: SendMediaGroupParams): Promise<Message> {
+    const blobs: Array<{ field: string; blob: Blob; filename: string }> = [];
+    const media = params.media.map((item, index) => {
+      if (typeof Blob !== "undefined" && item.media instanceof Blob) {
+        const field = `file${index}`;
+        const filename = typeof File !== "undefined" && item.media instanceof File ? item.media.name : field;
+        blobs.push({ field, blob: item.media, filename });
+        return { ...item, media: `attach://${field}` };
+      }
+      return item;
+    });
+    if (blobs.length === 0) {
+      return this.call<Message>("sendMediaGroup", { ...params, media });
+    }
+    const form = new FormData();
+    for (const [key, value] of Object.entries({ ...params, media } as Record<string, unknown>)) {
+      if (value === undefined || value === null) continue;
+      form.append(key, typeof value === "object" ? JSON.stringify(value) : String(value));
+    }
+    for (const entry of blobs) {
+      form.append(entry.field, entry.blob, entry.filename);
+    }
+    return this.call<Message>("sendMediaGroup", {}, form);
   }
 
   forwardMessage(params: ForwardMessageParams): Promise<Message> {

@@ -27,15 +27,17 @@ Authorization: Bearer gomo6_bot_<token>
 | `setWebhook` | `url` (только https, публичный IP), `secret_token?`, `allowed_updates?`, `drop_pending_updates?` |
 | `deleteWebhook` | `drop_pending_updates?` |
 | `getWebhookInfo` | URL, очередь, последние ошибки/доставка |
-| `sendMessage` | `chat_id`, `text`, `parse_mode?: "HTML"`, `reply_to_message_id?`, `client_id?`, `reply_markup?` |
-| `sendPhoto` | `chat_id`, `photo` (URL, `file_id` или multipart-файл), `caption?`, `parse_mode?`, `reply_markup?` |
-| `sendDocument` | `chat_id`, `document` (URL, `file_id` или multipart-файл), `caption?`, `parse_mode?`, `reply_markup?` |
-| `sendVideo` | `chat_id`, `video` (URL, `file_id` или multipart-файл), `caption?`, `parse_mode?`, `reply_markup?` |
+| `sendMessage` | `chat_id`, `text`, `parse_mode?: "HTML"` или `entities?`, `reply_to_message_id?`, `client_id?`, `reply_markup?` |
+| `sendSticker` | `chat_id`, `sticker` (UUID стикера из каталога или `message.sticker.id`), `reply_to_message_id?`, `reply_markup?`, `client_id?` |
+| `sendPhoto` | `chat_id`, `photo` (URL, `file_id` или multipart-файл), `caption?`, `parse_mode?` или `caption_entities?`, `reply_markup?` |
+| `sendDocument` | `chat_id`, `document` (URL, `file_id` или multipart-файл), `caption?`, `parse_mode?` или `caption_entities?`, `reply_markup?` |
+| `sendVideo` | `chat_id`, `video` (URL, `file_id` или multipart-файл), `caption?`, `parse_mode?` или `caption_entities?`, `reply_markup?` |
+| `sendMediaGroup` | `chat_id`, `media[]` (2..10 элементов `{type: "photo"\|"video"\|"document", media, caption?, parse_mode? или caption_entities?}`), `reply_to_message_id?`, `reply_markup?`, `client_id?` |
 | `forwardMessage` | `chat_id`, `from_chat_id`, `message_id` — переслать сообщение (с заголовком «Переслано от») |
 | `copyMessage` | `chat_id`, `from_chat_id`, `message_id`, `reply_markup?` — скопировать без заголовка пересылки |
-| `editMessageText` | `chat_id`, `message_id`, `text`, `parse_mode?`, `reply_markup?` |
+| `editMessageText` | `chat_id`, `message_id`, `text`, `parse_mode?` или `entities?`, `reply_markup?` |
 | `editMessageReplyMarkup` | `chat_id`, `message_id`, `reply_markup?` (пустой/без поля — убрать клавиатуру) |
-| `editMessageCaption` | `chat_id`, `message_id`, `caption?`, `parse_mode?`, `reply_markup?` — подпись к медиа |
+| `editMessageCaption` | `chat_id`, `message_id`, `caption?`, `parse_mode?` или `caption_entities?`, `reply_markup?` — подпись к медиа |
 | `editMessageMedia` | `chat_id`, `message_id`, `media` (`{type, media, caption?, parse_mode?}`; URL, `file_id` или multipart `attach://file`), `reply_markup?` |
 | `deleteMessage` | `chat_id`, `message_id` |
 | `deleteMessages` | `chat_id`, `message_ids[]` (1..100, сообщения бота) |
@@ -130,6 +132,39 @@ Authorization: Bearer gomo6_bot_<token>
 ```
 
 `offset`/`length` считаются в UTF-16 code units, как в Telegram.
+
+### Отправка кастомных эмодзи
+
+В `sendMessage` / `editMessageText` (и `caption_entities` у медиа) можно передать
+`entities` вместо `parse_mode` — бот пишет обычный текст с плейсхолдером, а
+сервер сам заменяет диапазон на `[e:<id>]`:
+
+```json
+{
+  "chat_id": "uuid",
+  "text": "Привет 😺",
+  "entities": [
+    { "type": "custom_emoji", "offset": 7, "length": 2, "id": "30000000-0000-0000-0000-000000000001" }
+  ]
+}
+```
+
+Поддерживаются `custom_emoji`, `bold`, `italic`, `underline`,
+`strikethrough`, `spoiler`, `text_link`; `parse_mode` и `entities` вместе
+использовать нельзя. Обычный `[e:<id>]` в тексте тоже работает.
+
+### Отправка стикеров и альбомов
+
+```json
+{ "chat_id": "uuid", "sticker": "30000000-0000-0000-0000-000000000001" }
+```
+
+`sendMediaGroup` принимает 2..10 фото/видео/документов (URL, `file_id` или
+`attach://file0` + multipart; SDK сам отправляет `Blob` как multipart).
+Альбом возвращается одним сообщением с `attachments[]`; подписи элементов
+склеиваются через пустую строку и становятся общей подписью (входящие альбомы
+бот тоже получает одним сообщением с `attachments[]`). Для multipart можно
+использовать `attach://file0`, `attach://file1` — имена полей совпадают.
 
 `message_reaction` приходит, когда пользователь ставит/убирает реакцию на сообщение
 в чате с ботом: `chat`, `message_id`, `user`, `date`, `old_reaction`, `new_reaction`.

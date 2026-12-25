@@ -87,7 +87,26 @@ bot.on('message', async (ctx) => {
   await ctx.edit('Новый текст');   // Редактировать сообщение
   await ctx.delete();              // Удалить сообщение
 });
+
+// Стикер, кастомные эмодзи (entities) и альбом
+await bot.sendSticker({ chat_id: chatId, sticker: stickerId });
+await bot.sendMessage({
+  chat_id: chatId,
+  text: 'Привет 😺',
+  entities: [{ type: 'custom_emoji', offset: 7, length: 2, id: emojiId }],
+});
+await bot.sendMediaGroup({
+  chat_id: chatId,
+  media: [
+    { type: 'photo', media: fileOrUrl, caption: '<b>Первый</b>', parse_mode: 'HTML' },
+    { type: 'video', media: secondFileOrUrl },
+  ],
+});
 ```
+
+`ctx.sticker` — `{ id, pack_id, name, url, animated }` для стикер-сообщений;
+кастомные эмодзи в `ctx.message.entities` имеют `type: "custom_emoji"` и `id`
+(токен `[e:<id>]` остаётся в тексте).
 
 ### Посты и треды
 
