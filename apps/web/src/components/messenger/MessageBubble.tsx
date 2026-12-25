@@ -57,6 +57,7 @@ import { messengerPlainPreview } from "./messengerRichTextUtils";
 import { MessageActionOverlay } from "./MessageActionOverlay";
 import type { MessageView } from "./types";
 import { replyMarkupOf } from "./core/botMarkup";
+import { parseStickerPayload } from "./core/stickers";
 import { useLanguageStore } from "@/stores/languageStore";
 import { hapticTick, hapticSuccess } from "@/lib/haptics";
 import { ReactionChips } from "./ReactionChips";
@@ -712,6 +713,7 @@ export const MessageBubble = memo(function MessageBubble({
   // measurement does not apply, and the card reserves its own meta space, so
   // skip the whole inline-meta path for it.
   const isShareMessage = message.type === "share" || (message.content?.startsWith("__SHARE__") ?? false);
+  const isStickerMessage = message.type === "sticker" || Boolean(parseStickerPayload(message.payload));
   const forwardRaw = message.payload?.forward_from;
   const forwardFrom = forwardRaw && typeof forwardRaw === "object"
     ? forwardRaw as { id?: string; username?: string; first_name?: string; is_bot?: boolean }
@@ -723,6 +725,7 @@ export const MessageBubble = memo(function MessageBubble({
   const canUseInlineMeta = !isVoiceBubble
     && !isMediaBubble
     && !isShareMessage
+    && !isStickerMessage
     && !hasInlineKeyboard
     && !message.attachments?.length
     && message.localStatus !== "failed";
@@ -837,7 +840,7 @@ export const MessageBubble = memo(function MessageBubble({
             never moves or disappears. */}
         <div
           ref={messageBubbleRef}
-          className={`message-bubble${isMine ? " is-mine" : ""}${isVoiceBubble ? " is-voice-bubble" : ""}${isPinned ? " is-pinned" : ""}${message.localStatus === "failed" ? " is-stuck" : ""}${isMediaBubble ? " is-media-bubble" : ""}${isMediaBubble && (message.attachments?.length ?? 0) > 1 ? " is-media-album" : ""}${isMediaBubble && message.content.trim() ? " has-caption" : ""}${isShareMessage ? " is-share-bubble" : ""}${hasInlineKeyboard ? " has-inline-keyboard" : ""}${isSelected ? " is-selected" : ""}${selectionGestureLocked ? " is-select-locked" : ""}`}
+          className={`message-bubble${isMine ? " is-mine" : ""}${isVoiceBubble ? " is-voice-bubble" : ""}${isPinned ? " is-pinned" : ""}${message.localStatus === "failed" ? " is-stuck" : ""}${isMediaBubble ? " is-media-bubble" : ""}${isMediaBubble && (message.attachments?.length ?? 0) > 1 ? " is-media-album" : ""}${isMediaBubble && message.content.trim() ? " has-caption" : ""}${isShareMessage ? " is-share-bubble" : ""}${isStickerMessage ? " is-sticker-bubble" : ""}${hasInlineKeyboard ? " has-inline-keyboard" : ""}${isSelected ? " is-selected" : ""}${selectionGestureLocked ? " is-select-locked" : ""}`}
           data-message-id={message.id}
         >
           {quotedMessage && (() => {
@@ -848,9 +851,11 @@ export const MessageBubble = memo(function MessageBubble({
                   {quotedMessage.sender_user_id === message.sender_user_id ? "Вы" : "Собеседник"}
                 </span>
                 <span className="quoted-text">
-                  {quotedMessage.attachments?.some((attachment) => isVoiceAttachment(attachment))
-                    ? "Голосовое сообщение"
-                    : messengerPlainPreview(quotedMessage.content)}
+                  {parseStickerPayload(quotedMessage.payload)
+                    ? "Стикер"
+                    : quotedMessage.attachments?.some((attachment) => isVoiceAttachment(attachment))
+                      ? "Голосовое сообщение"
+                      : messengerPlainPreview(quotedMessage.content)}
                 </span>
               </>
             );
@@ -1083,9 +1088,11 @@ export const MessageBubble = memo(function MessageBubble({
                 <Forward size={15} /><span>Переслать</span>
               </button>
             )}
-            <button type="button" role="menuitem" className="msg-action-item" onClick={() => { dismissMenu({ animate: true }); onCopy(message.content); }}>
-              <Copy size={15} /><span>Копировать</span>
-            </button>
+            {!isStickerMessage && (
+              <button type="button" role="menuitem" className="msg-action-item" onClick={() => { dismissMenu({ animate: true }); onCopy(message.content); }}>
+                <Copy size={15} /><span>Копировать</span>
+              </button>
+            )}
             {!isTouchDevice && onStartSelection && (
               <button type="button" role="menuitem" className="msg-action-item" onClick={() => { dismissMenu({ animate: true }); onStartSelection(message.id); }}>
                 <SquareCheck size={15} /><span>Выбрать</span>
@@ -1094,9 +1101,11 @@ export const MessageBubble = memo(function MessageBubble({
             <div className="msg-action-sep" role="separator" />
             {isMine && !message.is_deleted && (
               <>
-                <button type="button" role="menuitem" className="msg-action-item" onClick={() => { dismissMenu({ animate: true }); onEdit(message.id, message.content); }}>
-                  <Pencil size={15} /><span>Редактировать</span>
-                </button>
+                {!isStickerMessage && (
+                  <button type="button" role="menuitem" className="msg-action-item" onClick={() => { dismissMenu({ animate: true }); onEdit(message.id, message.content); }}>
+                    <Pencil size={15} /><span>Редактировать</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   role="menuitem"

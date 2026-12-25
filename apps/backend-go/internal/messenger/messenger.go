@@ -186,7 +186,7 @@ type Attachment struct {
 // regular chats, up to maxNotesContentLen of client-encrypted ciphertext for
 // the notes self-chat (which is larger because of base64 + GCM overhead).
 type SendMessageRequest struct {
-	Type            string            `json:"type" binding:"omitempty,oneof=text media voice gift share system"`
+	Type            string            `json:"type" binding:"omitempty,oneof=text media voice gift share system sticker"`
 	Content         string            `json:"content" binding:"max=40000"`
 	Payload         json.RawMessage   `json:"payload"`
 	ClientID        string            `json:"client_id" binding:"required"`

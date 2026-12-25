@@ -114,6 +114,46 @@
   opacity: 1;
 }
 
+/* Sticker message: a large standalone image with no bubble frame; the
+   timestamp pill floats at its bottom-right. */
+.message-bubble.is-sticker-bubble,
+.message-bubble.is-sticker-bubble.is-mine,
+.message-bubble.is-sticker-bubble.is-mine:hover {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+  width: fit-content;
+  max-width: min(70%, 220px);
+}
+
+.message-bubble.is-sticker-bubble .message-content-sticker {
+  display: block;
+  padding: 0;
+}
+
+.msg-sticker-image {
+  display: block;
+  width: 160px;
+  height: 160px;
+  max-width: 100%;
+  object-fit: contain;
+  user-select: none;
+  -webkit-user-drag: none;
+  filter: drop-shadow(0 2px 6px oklch(0 0 0 / 0.18));
+}
+
+.message-bubble.is-sticker-bubble .message-meta {
+  right: 2px;
+  bottom: 2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: oklch(var(--card) / 0.78);
+  color: oklch(var(--foreground));
+  backdrop-filter: blur(4px);
+}
+
 /* Responsive media bubbles: preserve the source proportions and let the
    available viewport decide the final size. The caption is a real second
    section, never painted over the image. */

@@ -28,6 +28,7 @@ import { VoicePlayer } from "./VoicePlayer";
 import { isVoiceAttachment } from "./voice";
 import { hasBotCommand } from "./core/botCommands";
 import type { Attachment } from "./types";
+import { parseStickerPayload } from "./core/stickers";
 
 // ─── Gift message (exported for ChatView) ────────────────────────────────────
 
@@ -323,6 +324,7 @@ export const MessageContent = memo(function MessageContent({
   // Shared posts arrive as a content token or typed payload; they render as a
   // rich card instead of raw token text.
   const share = parseShareToken(content, payload);
+  const sticker = parseStickerPayload(payload);
   const visualAttachments = useMemo(
     () => attachments?.filter((attachment) => attachment.type === "image" || attachment.type === "video") ?? [],
     [attachments],
@@ -343,6 +345,21 @@ export const MessageContent = memo(function MessageContent({
       </div>
     );
   }
+
+  if (sticker) {
+    return (
+      <div className="message-content message-content-sticker">
+        <img
+          className="msg-sticker-image"
+          src={storageUrl("emojis", sticker.imageUrl) || ""}
+          alt={sticker.name}
+          draggable={false}
+          decoding="async"
+        />
+      </div>
+    );
+  }
+
 
   if (!hasRichText && !hasAttachments) {
     return (

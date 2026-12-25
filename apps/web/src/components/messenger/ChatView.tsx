@@ -19,6 +19,7 @@ import { useLanguageStore } from "@/stores/languageStore";
 import { formatTime, getUserColorClass } from "./utils";
 import { MessageBubble } from "./MessageBubble";
 import { MessageComposer } from "./MessageComposer";
+import type { PickedSticker } from "@/components/emoji/EmojiPanel";
 import { UserInfoPanel } from "./UserInfoPanel";
 import { parseGiftContent, GiftDetailDialog } from "./MessageContent";
 import { isVoiceUnheard } from "./voice";
@@ -903,6 +904,26 @@ export const ChatView = memo(function ChatView({
     if (sentId) setReplyToMessage(null);
   }, [sendMessage, replyToMessage]);
 
+  const handleSendSticker = useCallback((sticker: PickedSticker) => {
+    if (!conversation) return;
+    const replyTo = replyToMessage?.id ?? undefined;
+    setReplyToMessage(null);
+    requestAnimationFrame(() => messageListRef.current?.scrollToBottom());
+    const clientId = `c${Date.now().toString(36)}_s${Math.random().toString(36).slice(2, 8)}`;
+    void Promise.resolve(
+      sendMessage("", clientId, replyTo, undefined, undefined, {
+        type: "sticker",
+        payload: {
+          sticker_id: sticker.stickerId,
+          pack_id: sticker.packId,
+          image_url: sticker.imageUrl,
+          name: sticker.name,
+          is_animated: sticker.isAnimated,
+        },
+      }),
+    ).catch(() => "");
+  }, [conversation, replyToMessage, sendMessage]);
+
   const sendTextImmediate = useCallback((text: string) => {
     if (!conversation || !text) return;
     if (sendLockRef.current) return;
@@ -1030,6 +1051,10 @@ export const ChatView = memo(function ChatView({
         message.client_id,
         message.parent_message_id ?? undefined,
         message.attachments,
+        undefined,
+        message.type === "sticker" || message.payload
+          ? { type: message.type, payload: message.payload ?? undefined }
+          : undefined,
       ),
     ).catch(() => "");
   }, [runStagedSend, sendMessage]);
@@ -1357,6 +1382,7 @@ export const ChatView = memo(function ChatView({
         isSending={isSending}
         onSend={handleSend}
         onSendVoice={handleSendVoice}
+        onSendSticker={conversation.is_notes ? undefined : handleSendSticker}
         composerRef={composerRef}
         onTyping={onTyping}
         editingMessageId={editingMessageId}

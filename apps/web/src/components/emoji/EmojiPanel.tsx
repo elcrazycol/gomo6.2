@@ -29,7 +29,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { Clock, PackagePlus, Plus, Smile, X } from "lucide-react";
+import { Clock, PackagePlus, Plus, Smile, Sticker as StickerIcon, X } from "lucide-react";
 
 import { useEmojiData, type EmojiData, type EmojiPackData } from "@/contexts/EmojiDataContext";
 import {
@@ -47,6 +47,7 @@ import {
 import { UNICODE_EMOJIS } from "@/data/unicodeEmojis";
 import { storageUrl } from "@/utils/storage";
 import { cn } from "@/lib/utils";
+import StickerPickerPane, { type PickedSticker } from "@/components/emoji/StickerPickerPane";
 
 export interface PickedCustomEmoji {
   emojiId: string;
@@ -81,6 +82,8 @@ type PanelTab =
   | { id: "unicode"; kind: "unicode"; title: string; count: number }
   | { id: string; kind: "pack"; title: string; count: number; pack: EmojiPackData };
 
+export type { PickedSticker };
+
 export interface EmojiPanelHandle {
   /** Close the panel programmatically. */
   close: (restoreFocus?: boolean, keyboardExpected?: boolean) => void;
@@ -100,6 +103,9 @@ interface EmojiPanelProps {
   onEmojiSelect: (data: PickedCustomEmoji) => void;
   /** Enables the standard Unicode tab (and a text insertion callback). */
   onUnicodeEmojiSelect?: (emoji: string) => void;
+  /** Enables the sticker mode switch and selection. Selecting a sticker sends
+   *  it and closes the panel (stickers are standalone, unlike inline emojis). */
+  onStickerSelect?: (sticker: PickedSticker) => void;
   /** Close the panel right after a pick (one-shot pickers). */
   closeOnSelect?: boolean;
   /**
@@ -337,6 +343,7 @@ function resolveKeyboardSlotHeight(keyboardHeight: number, keyboardOpen: boolean
 export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function EmojiPanel({
   onEmojiSelect,
   onUnicodeEmojiSelect,
+  onStickerSelect,
   closeOnSelect = false,
   dockSheet = false,
   children,
@@ -364,6 +371,8 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
     () => UNICODE_EMOJIS[0]?.id ?? "smileys",
   );
   const [previewEmoji, setPreviewEmoji] = useState<CustomEmojiItem | null>(null);
+  const [pickerMode, setPickerMode] = useState<"emoji" | "stickers">("emoji");
+  const hasStickers = Boolean(onStickerSelect);
 
   const panelRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -382,6 +391,7 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
   const callbacksRef = useRef({
     onEmojiSelect,
     onUnicodeEmojiSelect,
+    onStickerSelect,
     onRestoreFocus,
     onKeyboardTransitionStart,
     onKeyboardTransitionCancel,
@@ -392,6 +402,7 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
   callbacksRef.current = {
     onEmojiSelect,
     onUnicodeEmojiSelect,
+    onStickerSelect,
     onRestoreFocus,
     onKeyboardTransitionStart,
     onKeyboardTransitionCancel,
@@ -861,6 +872,12 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
     setPreviewEmoji(item);
   }, []);
 
+  const handleStickerPick = useCallback((sticker: PickedSticker) => {
+    callbacksRef.current.onStickerSelect?.(sticker);
+    // Stickers are sent as standalone messages: the panel has done its job.
+    closePanel(false);
+  }, [closePanel]);
+
   // Never leave the enlarged preview behind when the panel closes.
   useEffect(() => {
     if (!open) setPreviewEmoji(null);
@@ -937,9 +954,49 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
   const keyboardModeActive = keyboardMode && slotHeight > 0;
   const renderPanelContent = () => (
     <>
-      {!keyboardModeActive && (
+      {(!keyboardModeActive || hasStickers) && (
         <div className="flex shrink-0 items-center gap-2 border-b border-border/50 px-2.5 py-1">
-          <h2 className="truncate text-xs font-semibold">{title}</h2>
+          {!keyboardModeActive && <h2 className="truncate text-xs font-semibold">{title}</h2>}
+          {hasStickers && (
+            <div
+              role="tablist"
+              aria-label="Эмодзи или стикеры"
+              className="inline-flex items-center rounded-full bg-foreground/[0.06] p-0.5"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={pickerMode === "emoji"}
+                title="Эмодзи"
+                aria-label="Эмодзи"
+                onClick={() => setPickerMode("emoji")}
+                className={cn(
+                  "grid h-7 w-8 place-items-center rounded-full transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                  pickerMode === "emoji"
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <Smile className="h-4 w-4" strokeWidth={1.8} />
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={pickerMode === "stickers"}
+                title="Стикеры"
+                aria-label="Стикеры"
+                onClick={() => setPickerMode("stickers")}
+                className={cn(
+                  "grid h-7 w-8 place-items-center rounded-full transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                  pickerMode === "stickers"
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <StickerIcon className="h-4 w-4" strokeWidth={1.8} />
+              </button>
+            </div>
+          )}
           <div className="flex-1" />
           <button
             type="button"
@@ -953,6 +1010,10 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
         </div>
       )}
 
+      {hasStickers && pickerMode === "stickers" ? (
+        <StickerPickerPane onSelect={handleStickerPick} onNavigate={closeWithoutRestore} />
+      ) : (
+      <>
       <div className="flex shrink-0 items-center gap-0.5 border-b border-border/50 pr-1">
         <div
           role="tablist"
@@ -1063,6 +1124,8 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
       >
         {emptyState ?? <EmojiGrid items={activeItems} onPick={handlePick} onPreview={handlePreview} />}
       </div>
+      </>
+      )}
     </>
   );
 

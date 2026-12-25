@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -92,6 +93,20 @@ func (h *MessengerHandler) SendMessage(c *gin.Context) {
 			}
 		}
 	}
+	hasSticker := req.Type == "sticker"
+	if hasSticker {
+		canonicalPayload, stickerErr := h.resolveStickerPayload(c, claims.UserID, req.Payload)
+		if stickerErr != nil {
+			status := http.StatusBadRequest
+			if errors.Is(stickerErr, sql.ErrNoRows) {
+				status = http.StatusNotFound
+			}
+			c.JSON(status, models.ErrorResponse(stickerErr.Error()))
+			return
+		}
+		req.Payload = canonicalPayload
+		req.Content = ""
+	}
 	cleanContent := strings.TrimSpace(req.Content)
 	if cleanContent == "" && len(req.Attachments) == 0 && len(req.Payload) == 0 {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse("Content or attachments required"))
@@ -110,7 +125,7 @@ func (h *MessengerHandler) SendMessage(c *gin.Context) {
 			cleanContent = fmt.Sprintf("__SHARE__:%s:%s", sharePayload.TargetType, sharePayload.TargetID)
 		}
 	}
-	if cleanContent == "" && len(req.Attachments) == 0 {
+	if cleanContent == "" && len(req.Attachments) == 0 && !hasSticker {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse("Content or attachments required"))
 		return
 	}
@@ -158,7 +173,7 @@ func (h *MessengerHandler) SendMessage(c *gin.Context) {
 	isNotes, isE2E := access.IsNotes, access.IsE2E()
 	opaque := access.IsOpaque()
 
-	encryptedContent, encV, encAlg, prepared := prepareOutgoingContent(c, conversationID, isNotes, isE2E, cleanContent, len(req.Attachments) > 0)
+	encryptedContent, encV, encAlg, prepared := prepareOutgoingContent(c, conversationID, isNotes, isE2E, cleanContent, len(req.Attachments) > 0 || hasSticker)
 	if !prepared {
 		return
 	}
@@ -238,7 +253,9 @@ func (h *MessengerHandler) SendMessage(c *gin.Context) {
 	// media kind («📷 Фото», «🎬 Видео», «Голосовое сообщение»…) instead of
 	// leaving the chat list looking empty, as if the send never happened.
 	previewBody := cleanContent
-	if strings.TrimSpace(previewBody) == "" {
+	if hasSticker {
+		previewBody = "Стикер"
+	} else if strings.TrimSpace(previewBody) == "" {
 		if label := attachmentPreviewLabel(req.Attachments); label != "" {
 			previewBody = label
 		}
@@ -265,6 +282,53 @@ func (h *MessengerHandler) SendMessage(c *gin.Context) {
 	})
 
 	c.JSON(http.StatusOK, models.SuccessResponse(msg))
+}
+
+// resolveStickerPayload validates a sticker message payload and returns the
+// canonical snapshot stored on the message. The client only names the sticker
+// id; the server resolves the image from the sticker table (enforcing pack
+// visibility), so a crafted payload can never inject an arbitrary URL.
+func (h *MessengerHandler) resolveStickerPayload(c *gin.Context, userID string, raw json.RawMessage) (json.RawMessage, error) {
+	var probe struct {
+		StickerID string `json:"sticker_id"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &probe) != nil || strings.TrimSpace(probe.StickerID) == "" {
+		return nil, fmt.Errorf("sticker_id is required")
+	}
+	stickerID := strings.TrimSpace(probe.StickerID)
+	if !isUUID(stickerID) {
+		return nil, fmt.Errorf("invalid sticker_id")
+	}
+	var stickerIDOut, packID, name, imageURL string
+	var isAnimated bool
+	err := h.dbFor(c).QueryRow(`
+		SELECT s.id, s.pack_id, s.name, s.image_url, s.is_animated
+		FROM stickers s
+		JOIN sticker_packs p ON p.id = s.pack_id
+		WHERE s.id = $1 AND (
+			p.is_public = TRUE OR p.author_id = $2 OR EXISTS (
+				SELECT 1 FROM user_sticker_subscriptions us
+				WHERE us.user_id = $2 AND us.pack_id = p.id
+			)
+		)
+	`, stickerID, userID).Scan(&stickerIDOut, &packID, &name, &imageURL, &isAnimated)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, fmt.Errorf("sticker not found: %w", sql.ErrNoRows)
+		}
+		return nil, err
+	}
+	payload, mErr := json.Marshal(map[string]interface{}{
+		"sticker_id":  stickerIDOut,
+		"pack_id":     packID,
+		"image_url":   imageURL,
+		"name":        name,
+		"is_animated": isAnimated,
+	})
+	if mErr != nil {
+		return nil, mErr
+	}
+	return payload, nil
 }
 
 // prepareOutgoingContent validates and encrypts the outgoing message content.
@@ -494,8 +558,12 @@ func scheduleMessageSideEffects(h *MessengerHandler, conversationID string, clai
 	if opaque && !isE2E {
 		return
 	}
-	body := messagePushBody(cleanContent, hasAttachments)
-	if isE2E {
+	pushContent := cleanContent
+	if msg.Type == "sticker" {
+		pushContent = "Стикер"
+	}
+	body := messagePushBody(pushContent, hasAttachments)
+	if isE2E && msg.Type != "sticker" {
 		// Never leak opaque ciphertext into a push notification.
 		body = messagePushBody("", hasAttachments)
 	}

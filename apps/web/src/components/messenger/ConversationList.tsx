@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BellOff, Gift, Link2, MessageCircle, Pin, StickyNote, UserPlus } from "lucide-react";
+import { BellOff, Gift, Link2, MessageCircle, Pin, StickyNote, UserPlus, Sticker } from "lucide-react";
 import { PentagramLoader } from "@/components/PentagramLoader";
 import { UserBadge } from "@/components/UserBadge";
 import { UserAvatar } from "@/components/UserAvatar";
@@ -151,6 +151,7 @@ const ConversationCard = memo(function ConversationCard({
   const rawPreview = conversation.last_message_preview;
   const previewIsGift = Boolean(rawPreview?.startsWith("__GIFT__"));
   const previewIsShare = Boolean(rawPreview?.startsWith("__SHARE__"));
+  const previewIsSticker = rawPreview === "Стикер";
 
   return (
     <button
@@ -231,6 +232,7 @@ const ConversationCard = memo(function ConversationCard({
             <span className="conversation-preview">
               {previewIsGift && <Gift size={13} className="conversation-preview-icon" aria-hidden="true" />}
               {previewIsShare && <Link2 size={13} className="conversation-preview-icon" aria-hidden="true" />}
+              {previewIsSticker && <Sticker size={13} className="conversation-preview-icon" aria-hidden="true" />}
               {messengerConversationPreview(rawPreview)}
             </span>
           ) : !conversation.is_group && (conversation.other_is_online || conversation.other_last_seen_at) ? (

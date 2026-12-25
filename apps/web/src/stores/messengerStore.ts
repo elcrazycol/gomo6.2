@@ -4,6 +4,7 @@ import type {
   Attachment,
   ConversationView,
   MessageView,
+  MessageType,
   ReactionSummary,
   ReactionUser,
   ReceiptRow,
@@ -515,6 +516,18 @@ function dropGoneConversation(conversationId: string): void {
   });
 }
 
+/** Chat-list preview line for a sent/received message of any type. */
+function messagePreviewText(
+  content: string,
+  attachments: Attachment[] | undefined,
+  type?: MessageType,
+): string {
+  if (type === "sticker") return "Стикер";
+  if (content.trim()) return messengerPlainPreview(content, 80);
+  if (attachments && attachments.length > 0) return attachmentPreviewText(attachments);
+  return "";
+}
+
 function previewAfterRemoval(messages: MessageView[]): Pick<
   ConversationView,
   "last_message_at" | "last_message_preview" | "last_message_sender_id"
@@ -523,11 +536,7 @@ function previewAfterRemoval(messages: MessageView[]): Pick<
   if (!last) {
     return { last_message_at: null, last_message_preview: null, last_message_sender_id: null };
   }
-  const preview = last.content.trim()
-    ? messengerPlainPreview(last.content, 80)
-    : last.attachments && last.attachments.length > 0
-      ? attachmentPreviewText(last.attachments)
-      : "";
+  const preview = messagePreviewText(last.content, last.attachments, last.type);
   return {
     last_message_at: last.sent_at,
     last_message_preview: preview,
@@ -1288,7 +1297,14 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
   },
 
   // ── Send message ──────────────────────────────────────────────────────
-  sendMessage: async (content: string, clientId: string, parentMessageId?: string, attachments?: Attachment[], conversationId?: string) => {
+  sendMessage: async (
+    content: string,
+    clientId: string,
+    parentMessageId?: string,
+    attachments?: Attachment[],
+    conversationId?: string,
+    options?: { type?: MessageType; payload?: Record<string, unknown> },
+  ) => {
     const { selectedConversationId } = get();
     const convId = conversationId ?? selectedConversationId;
     if (!convId) return "";
@@ -1328,6 +1344,8 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
     // not stack a second one with the same identity (and the same row key).
     const tempId = `temp_${clientId}`;
     const previous = get().messages.find((m) => m.client_id === clientId);
+    const messageType = options?.type ?? previous?.type;
+    const messagePayload = options?.payload ?? previous?.payload;
     const optimistic: MessageView = {
       id: previous?.id ?? tempId,
       conversation_id: convId,
@@ -1342,6 +1360,8 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       sent_at: previous?.sent_at ?? new Date().toISOString(),
       client_id: clientId,
       localStatus: "sending",
+      ...(messageType ? { type: messageType } : {}),
+      ...(messagePayload ? { payload: messagePayload } : {}),
       ...(((attachments && attachments.length > 0 ? attachments : previous?.attachments) ?? []) as Attachment[]).length > 0
         ? { attachments: (attachments && attachments.length > 0 ? attachments : previous?.attachments)! }
         : {},
@@ -1350,11 +1370,7 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       // The chat list reflects the message immediately: Telegram shows the
       // pending text there, not the previous one until the server answers.
       const target = s.conversations.find((c) => c.id === convId);
-      const previewText = content.trim()
-        ? messengerPlainPreview(content, 80)
-        : attachments && attachments.length > 0
-          ? attachmentPreviewText(attachments)
-          : "";
+      const previewText = messagePreviewText(content, attachments, messageType);
       const conversations = target
         ? [
             {
@@ -1389,6 +1405,8 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       clientId,
       parentMessageId,
       attachments: attachments ?? [],
+      ...(messageType ? { type: messageType } : {}),
+      ...(messagePayload ? { payload: messagePayload } : {}),
       createdAt: Date.now(),
       attempts: 0,
       // Lease: the inline attempt below owns this entry, so a concurrent flush
@@ -1406,6 +1424,7 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
           clientId,
           parentMessageId,
           attachments,
+          options?.type || options?.payload ? { type: options.type, payload: options.payload } : undefined,
         );
         if (consumeCancelledSend(clientId)) {
           // The reader deleted the bubble while this request was in flight: the
@@ -1441,11 +1460,7 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
           const target = s.conversations.find((c) => c.id === convId);
           let conversations = s.conversations;
           if (target) {
-            const previewText = content.trim()
-              ? messengerPlainPreview(content, 80)
-              : attachments && attachments.length > 0
-                ? attachmentPreviewText(attachments)
-                : "";
+            const previewText = messagePreviewText(content, attachments, messageType);
             const updated = {
               ...target,
               last_message_at: sentAt,
@@ -1553,6 +1568,7 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
             entry.clientId,
             entry.parentMessageId,
             entry.attachments.length > 0 ? entry.attachments : undefined,
+            entry.type || entry.payload ? { type: entry.type, payload: entry.payload } : undefined,
           );
           if (consumeCancelledSend(entry.clientId)) {
             // Deleted while this retry was in flight: drop the row the server
@@ -1587,11 +1603,11 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
             const target = s.conversations.find((c) => c.id === entry.conversationId);
             let conversations = s.conversations;
             if (target) {
-              const previewText = entry.content.trim()
-                ? messengerPlainPreview(entry.content, 80)
-                : entry.attachments.length > 0
-                  ? attachmentPreviewText(entry.attachments)
-                  : "";
+              const previewText = messagePreviewText(
+                entry.content,
+                entry.attachments.length > 0 ? entry.attachments : undefined,
+                entry.type,
+              );
               conversations = [
                 {
                   ...target,
@@ -1681,9 +1697,7 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
     // background one (the WS event normally does this; this covers WS-down).
     const last = forwarded[forwarded.length - 1];
     if (last && get().selectedConversationId !== targetConversationId) {
-      const preview = last.content.trim()
-        ? messengerPlainPreview(last.content, 80)
-        : attachmentPreviewText(last.attachments ?? []);
+      const preview = messagePreviewText(last.content, last.attachments, last.type);
       get().updateConversationFromWs(
         targetConversationId,
         {

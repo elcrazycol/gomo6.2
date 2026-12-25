@@ -64,7 +64,14 @@ export type MessengerStore = {
   /** Sends a message. When `conversationId` is omitted the currently open
    *  conversation is used; the explicit override lets the share sheet send
    *  into a chat without opening the messenger. */
-  sendMessage: (content: string, clientId: string, parentMessageId?: string, attachments?: Attachment[], conversationId?: string) => Promise<string>;
+  sendMessage: (
+    content: string,
+    clientId: string,
+    parentMessageId?: string,
+    attachments?: Attachment[],
+    conversationId?: string,
+    options?: { type?: import("@/components/messenger/types").MessageType; payload?: Record<string, unknown> },
+  ) => Promise<string>;
   /**
    * Inserts a local-only bubble before its files are uploaded (the staged-send
    * flow). No network and no outbox yet: the bubble carries local preview URLs

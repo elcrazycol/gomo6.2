@@ -6,6 +6,7 @@ import type {
   InlineQueryResponse,
   GroupMember,
   MessageView,
+  MessageType,
   ReactionSummary,
   ReceiptRow,
 } from "@/components/messenger/types";
@@ -214,6 +215,7 @@ export const messengerApi = {
     clientId: string,
     parentMessageId?: string,
     attachments?: Attachment[],
+    options?: { type?: MessageType; payload?: Record<string, unknown> },
   ): Promise<MessageView> {
     return req<MessageView>(`/conversations/${conversationId}/messages`, {
       method: "POST",
@@ -221,6 +223,8 @@ export const messengerApi = {
         content,
         client_id: clientId,
         ...(parentMessageId ? { parent_message_id: parentMessageId } : {}),
+        ...(options?.type ? { type: options.type } : {}),
+        ...(options?.payload ? { payload: options.payload } : {}),
         ...(attachments && attachments.length > 0 ? { attachments } : {}),
       }),
     });

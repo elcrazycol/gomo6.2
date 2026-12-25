@@ -1,4 +1,4 @@
-import type { Attachment } from "@/components/messenger/types";
+import type { Attachment, MessageType } from "@/components/messenger/types";
 
 // ─── Messenger outbox ─────────────────────────────────────────────────────
 // A message the reader sent is theirs the moment they press send. Telegram keeps
@@ -30,6 +30,9 @@ export type OutboxEntry = {
   clientId: string;
   parentMessageId?: string;
   attachments: Attachment[];
+  /** Message envelope for non-text messages (stickers): type + payload. */
+  type?: MessageType;
+  payload?: Record<string, unknown>;
   createdAt: number;
   attempts: number;
   nextAttemptAt: number;

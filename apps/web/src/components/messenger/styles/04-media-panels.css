@@ -587,6 +587,15 @@
     padding: 0;
   }
 
+  .message-bubble.is-sticker-bubble {
+    max-width: 78%;
+  }
+
+  .msg-sticker-image {
+    width: 132px;
+    height: 132px;
+  }
+
   /* An album is a fixed-ratio block, not a hugging photo: keep its width
      definite so the mosaic grid has a real box to fill. */
   .message-bubble.is-media-bubble.is-media-album {
