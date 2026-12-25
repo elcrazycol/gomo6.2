@@ -1080,17 +1080,29 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
           <div
             role="tablist"
             aria-label="Эмодзи или стикеры"
-            className="pointer-events-auto inline-flex items-center gap-0.5 rounded-full border border-border/50 bg-background/85 p-0.5 shadow-lg backdrop-blur-md"
+            className="pointer-events-auto relative inline-flex items-center rounded-full border border-border/50 bg-background/85 p-0.5 shadow-lg backdrop-blur-md"
           >
+            <span
+              aria-hidden="true"
+              className={cn(
+                "pointer-events-none absolute inset-y-0.5 left-0.5 w-[86px] rounded-full bg-foreground/[0.09] transition-transform duration-300 ease-[cubic-bezier(0.34,1.35,0.64,1)] motion-reduce:transition-none",
+                pickerMode === "stickers" ? "translate-x-full" : "translate-x-0",
+              )}
+            >
+              <span
+                key={pickerMode}
+                className="emoji-switch-ink absolute inset-0 rounded-full bg-foreground/20"
+              />
+            </span>
             <button
               type="button"
               role="tab"
               aria-selected={pickerMode === "emoji"}
               onClick={() => setPickerMode("emoji")}
               className={cn(
-                "inline-flex h-7 items-center rounded-full px-3 text-xs font-medium transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                "relative z-[1] inline-flex h-7 w-[86px] items-center justify-center text-xs font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
                 pickerMode === "emoji"
-                  ? "bg-foreground/[0.09] text-foreground"
+                  ? "text-foreground"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -1102,9 +1114,9 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
               aria-selected={pickerMode === "stickers"}
               onClick={() => setPickerMode("stickers")}
               className={cn(
-                "inline-flex h-7 items-center rounded-full px-3 text-xs font-medium transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                "relative z-[1] inline-flex h-7 w-[86px] items-center justify-center text-xs font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
                 pickerMode === "stickers"
-                  ? "bg-foreground/[0.09] text-foreground"
+                  ? "text-foreground"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
