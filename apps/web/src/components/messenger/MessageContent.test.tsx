@@ -299,3 +299,32 @@ describe('sticker messages', () => {
     expect(img.getAttribute('src')).toContain('/storage/v1/object/emojis/u1/pack-1/cat.webp');
   });
 });
+
+
+describe('MessageContent rich messages', () => {
+  const richContent = JSON.stringify({
+    v: 1,
+    blocks: [
+      { type: 'heading', level: 2, text: 'Заголовок' },
+      { type: 'buttons', buttons: [{ text: 'Ещё', callback_data: 'more' }] },
+    ],
+  });
+
+  it('renders a rich message only when typed rich', () => {
+    const onBotCallback = vi.fn();
+    const { container } = render(
+      <MessageContent content={richContent} messageType="rich" messageId="m1" onBotCallback={onBotCallback} />,
+    );
+    expect(screen.getByText('Заголовок').tagName).toBe('H2');
+    fireEvent.click(screen.getByRole('button', { name: 'Ещё' }));
+    expect(onBotCallback).toHaveBeenCalledWith('m1', 'more');
+    expect(container.querySelector('.rich-message')).toBeInTheDocument();
+  });
+
+  it('does not render spoofed JSON text from a regular text message as rich', () => {
+    const { container } = render(<MessageContent content={richContent} messageType="text" />);
+    expect(container.querySelector('.rich-message')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ещё' })).not.toBeInTheDocument();
+    expect(container.textContent).toContain('"blocks"');
+  });
+});
