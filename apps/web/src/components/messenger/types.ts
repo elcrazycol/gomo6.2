@@ -131,7 +131,7 @@ export type ReactionSummary = {
   mineAt?: string;
 };
 
-export type MessageType = "text" | "media" | "voice" | "gift" | "share" | "system" | "sticker";
+export type MessageType = "text" | "media" | "voice" | "gift" | "share" | "system" | "sticker" | "rich";
 
 /** Canonical sticker snapshot stored on a sticker message payload. */
 export type StickerMessagePayload = {

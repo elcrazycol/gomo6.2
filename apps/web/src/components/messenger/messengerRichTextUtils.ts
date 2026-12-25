@@ -1,4 +1,5 @@
 import { legacyContentToProsemirrorJson } from "@/utils/contentConverter";
+import { parseRichMessageContent, richMessagePlainText } from "./core/richMessage";
 
 /**
  * Messenger rich-text bridging.
@@ -296,6 +297,14 @@ export function messengerPlainPreview(text: string, maxLength = 100): string {
   // into previews (conversation list, quoted bubbles, pinned banner).
   if (text.startsWith("__SHARE__")) return "Поделился записью";
   if (text.startsWith("__GIFT__")) return "Подарок";
+  const richDoc = parseRichMessageContent(text);
+  if (richDoc) {
+    const plain = richMessagePlainText(richDoc);
+    if (plain.length <= maxLength) return plain;
+    const cut = plain.slice(0, maxLength);
+    const lastSpace = cut.lastIndexOf(" ");
+    return `${cut.slice(0, lastSpace > maxLength * 0.6 ? lastSpace : maxLength).trimEnd()}…`;
+  }
   const withoutEmojis = stripDanglingTagFragment(text).replace(EMOJI_RE, " ");
   const plain = messengerTextToPlain(withoutEmojis);
   if (plain.length <= maxLength) return plain;
@@ -310,6 +319,8 @@ export function messengerPlainPreview(text: string, maxLength = 100): string {
  */
 export function messengerTextToCopy(text: string): string {
   if (!text) return "";
+  const richDoc = parseRichMessageContent(text);
+  if (richDoc) return richMessagePlainText(richDoc);
   return text
     .replace(/\[[\]/]?(?:b|i|u|s|spoiler|blur|col|size|url)(?:=[^\]]*)?\]/gi, "")
     .replace(/\u200b/g, "");

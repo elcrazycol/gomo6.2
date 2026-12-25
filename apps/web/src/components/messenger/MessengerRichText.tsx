@@ -25,10 +25,10 @@ type BBCodeNode =
   | { kind: "tag"; name: string; attr: string; children: BBCodeNode[] };
 
 // Open/close tags the renderer understands. Anything else stays literal.
-const KNOWN_TAGS = new Set(["b", "i", "u", "s", "spoiler", "blur", "col", "size", "url", "br"]);
+const KNOWN_TAGS = new Set(["b", "i", "u", "s", "spoiler", "blur", "col", "size", "url", "br", "mark", "code", "sub", "sup"]);
 
 // Separator is "=" for attributes and ":" for emoji ids ([e:abc]).
-const TOKEN_RE = /\[\/?(?:b|i|u|s|spoiler|blur|col|size|url|br|e)(?:[=:][^\]]*)?\]/g;
+const TOKEN_RE = /\[\/?(?:b|i|u|s|spoiler|blur|col|size|url|br|e|mark|code|sub|sup)(?:[=:][^\]]*)?\]/g;
 
 function parseBBCode(input: string): BBCodeNode[] {
   const root: BBCodeNode[] = [];
@@ -193,6 +193,10 @@ function renderNode(node: BBCodeNode, key: number, onBotCommand?: (command: stri
         case "i": return <em key={key}>{children}</em>;
         case "u": return <u key={key}>{children}</u>;
         case "s": return <s key={key}>{children}</s>;
+        case "mark": return <mark key={key}>{children}</mark>;
+        case "code": return <code key={key} className="msg-inline-code">{children}</code>;
+        case "sub": return <sub key={key}>{children}</sub>;
+        case "sup": return <sup key={key}>{children}</sup>;
         case "spoiler": return <BbCodeSpoiler key={key} title={node.attr || null}>{children}</BbCodeSpoiler>;
         case "blur": return <CensorBlur key={key}>{children}</CensorBlur>;
         case "col": {
