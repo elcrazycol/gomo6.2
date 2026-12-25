@@ -119,7 +119,9 @@ export function EmojiPackCard({ pack, variant = 'catalog' }: EmojiPackCardProps)
             type="button"
             onClick={() => void handleToggle()}
             disabled={busy}
-            className={`inline-flex h-8 items-center gap-1 rounded-md px-2.5 text-xs font-semibold transition-all disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 ${
+            title={isSubscribed ? 'Установлен — убрать' : 'Установить'}
+            aria-label={isSubscribed ? 'Установлен' : 'Установить'}
+            className={`grid h-8 w-8 place-items-center rounded-md transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 ${
               isSubscribed
                 ? 'bg-background/60 text-foreground hover:bg-background'
                 : 'bg-primary text-primary-foreground hover:opacity-90'
@@ -128,11 +130,10 @@ export function EmojiPackCard({ pack, variant = 'catalog' }: EmojiPackCardProps)
             {busy ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
             ) : isSubscribed ? (
-              <Check className="h-3 w-3" />
+              <Check className="h-3.5 w-3.5" />
             ) : (
-              <Plus className="h-3 w-3" />
+              <Plus className="h-3.5 w-3.5" />
             )}
-            {isSubscribed ? 'Установлен' : 'Установить'}
           </button>
         )}
       </div>
