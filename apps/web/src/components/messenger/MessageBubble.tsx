@@ -201,6 +201,11 @@ export const MessageBubble = memo(function MessageBubble({
   const lastDismissAtRef = useRef(0);
   const scrollCancelRef = useRef<(() => void) | null>(null);
   const longPressTriggeredRef = useRef(false);
+  // Set while the finger that triggered selection is still down. The selected
+  // bubble turns selectable for native text copy, but switching that on under
+  // a still-pressed finger made the browser select the text at once. Keep it
+  // locked until release; a second long press on the text selects normally.
+  const [selectionGestureLocked, setSelectionGestureLocked] = useState(false);
   const selectionModeRef = useRef(selectionMode);
   selectionModeRef.current = selectionMode;
   // A failed send is a property of ONE message. Its retry/delete menu must not
@@ -473,8 +478,10 @@ export const MessageBubble = memo(function MessageBubble({
       clearLongPress();
       longPressTriggeredRef.current = true;
       // A long press selects the message. Suppress the click that follows the
-      // release so it does not immediately toggle the freshly selected row.
+      // release so it does not immediately toggle the freshly selected row,
+      // and keep native text selection locked until the finger lifts.
       ignoreClickUntilRef.current = performance.now() + 600;
+      setSelectionGestureLocked(true);
       hapticTick(10);
       if (onStartSelection) onStartSelection(message.id);
       else openMenu();
@@ -493,6 +500,7 @@ export const MessageBubble = memo(function MessageBubble({
       // suppressed relative to the release, not relative to the timer firing.
       ignoreClickUntilRef.current = performance.now() + 400;
     }
+    setSelectionGestureLocked(false);
     clearLongPress();
   }, [clearLongPress]);
 
@@ -615,6 +623,13 @@ export const MessageBubble = memo(function MessageBubble({
   const handleRowContextMenu = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     const target = event.target as Element | null;
     if (target?.closest("input, textarea, [contenteditable='true']")) return;
+    // The long press that enters selection must not also raise the native
+    // text-selection callout/noise; a later, deliberate long press on the
+    // already-selected text still gets it.
+    if (selectionGestureLocked) {
+      event.preventDefault();
+      return;
+    }
     if (selectionMode) {
       // On an already-selected bubble the native text-selection menu is the
       // point (copy the highlighted part); elsewhere don't open the browser
@@ -630,7 +645,7 @@ export const MessageBubble = memo(function MessageBubble({
     // itself, never on the empty horizontal part of the row.
     if (!isTouchDevice && !target?.closest(".message-bubble")) return;
     openMenu();
-  }, [isSelected, isTouchDevice, message.id, onToggleSelect, openMenu, selectionMode]);
+  }, [isSelected, isTouchDevice, message.id, onToggleSelect, openMenu, selectionGestureLocked, selectionMode]);
 
   // Desktop reply: double-click the message row's free space (left of an
   // incoming bubble, right of an own one) — the mouse counterpart of the
@@ -828,7 +843,7 @@ export const MessageBubble = memo(function MessageBubble({
             never moves or disappears. */}
         <div
           ref={messageBubbleRef}
-          className={`message-bubble${isMine ? " is-mine" : ""}${isVoiceBubble ? " is-voice-bubble" : ""}${isPinned ? " is-pinned" : ""}${message.localStatus === "failed" ? " is-stuck" : ""}${isMediaBubble ? " is-media-bubble" : ""}${isMediaBubble && (message.attachments?.length ?? 0) > 1 ? " is-media-album" : ""}${isMediaBubble && message.content.trim() ? " has-caption" : ""}${isShareMessage ? " is-share-bubble" : ""}${hasInlineKeyboard ? " has-inline-keyboard" : ""}${isSelected ? " is-selected" : ""}`}
+          className={`message-bubble${isMine ? " is-mine" : ""}${isVoiceBubble ? " is-voice-bubble" : ""}${isPinned ? " is-pinned" : ""}${message.localStatus === "failed" ? " is-stuck" : ""}${isMediaBubble ? " is-media-bubble" : ""}${isMediaBubble && (message.attachments?.length ?? 0) > 1 ? " is-media-album" : ""}${isMediaBubble && message.content.trim() ? " has-caption" : ""}${isShareMessage ? " is-share-bubble" : ""}${hasInlineKeyboard ? " has-inline-keyboard" : ""}${isSelected ? " is-selected" : ""}${selectionGestureLocked ? " is-select-locked" : ""}`}
           data-message-id={message.id}
         >
           {quotedMessage && (() => {

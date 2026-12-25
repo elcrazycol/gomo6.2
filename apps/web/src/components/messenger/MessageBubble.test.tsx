@@ -256,6 +256,41 @@ describe("MessageBubble — tap menu and selection", () => {
     }
   });
 
+  it("keeps native text selection locked during the long-press until release", () => {
+    vi.useFakeTimers();
+    try {
+      const onStartSelection = vi.fn();
+      renderInChat(
+        <MessageBubble
+          message={createMessage()}
+          {...defaultProps}
+          onStartSelection={onStartSelection}
+        />,
+      );
+      const bubble = document.querySelector(".message-bubble")!;
+      const inner = innerOf();
+
+      fireEvent.pointerDown(inner, {
+        pointerType: "touch",
+        pointerId: 1,
+        button: 0,
+        clientX: 100,
+        clientY: 100,
+      });
+      act(() => { vi.advanceTimersByTime(400); });
+      expect(onStartSelection).toHaveBeenCalledWith("msg-1");
+      // Finger is still down: the bubble must not become text-selectable yet.
+      expect(bubble.className).toContain("is-select-locked");
+
+      fireEvent.pointerUp(inner, { pointerType: "touch", pointerId: 1, clientX: 100, clientY: 100 });
+      // Releasing ends the gesture; a fresh long press on the selected text
+      // can now use the browser's native selection.
+      expect(bubble.className).not.toContain("is-select-locked");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("toggles selection on tap in selection mode and shows the check circle", () => {
     const onToggleSelect = vi.fn();
     const { rerender } = renderInChat(

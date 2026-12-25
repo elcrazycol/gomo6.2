@@ -237,6 +237,7 @@ export const ChatView = memo(function ChatView({
       const active = document.activeElement;
       if (active instanceof HTMLElement) active.blur();
     }
+    if (typeof window !== "undefined") window.getSelection?.()?.removeAllRanges?.();
     setSelectedMessageIds((prev) => {
       if (prev.has(messageId)) return prev;
       const next = new Set(prev);
