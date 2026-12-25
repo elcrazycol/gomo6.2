@@ -520,3 +520,28 @@ func TestDeleteMessages(t *testing.T) {
 		t.Fatalf("unexpected deleteMessages: %#v", bridge.deletedMessages)
 	}
 }
+
+func TestMessageResultStickerExposesCompactStickerAndOmitsEmptyText(t *testing.T) {
+	msg := &messenger.MessageResponse{
+		ID: "m-sticker", ConversationID: "conv-1", Type: "sticker", Content: "",
+		Payload: json.RawMessage(`{"sticker_id":"s-1","pack_id":"p-1","image_url":"u1/p/cat.webp","name":"cat","is_animated":true}`),
+		SentAt:  "2026-01-01T00:00:00Z",
+	}
+	res := messageResult(msg, botCtx{UserID: "bot-user-1", Username: "echo_bot"})
+	if res["type"] != "sticker" {
+		t.Fatalf("type=%v", res["type"])
+	}
+	if _, has := res["text"]; has {
+		t.Fatalf("sticker response must omit empty text: %#v", res)
+	}
+	sticker, ok := res["sticker"].(map[string]any)
+	if !ok {
+		t.Fatalf("missing sticker: %#v", res)
+	}
+	if sticker["id"] != "s-1" || sticker["pack_id"] != "p-1" || sticker["name"] != "cat" || sticker["animated"] != true {
+		t.Fatalf("unexpected sticker: %#v", sticker)
+	}
+	if sticker["url"] != "/storage/v1/object/emojis/u1/p/cat.webp" {
+		t.Fatalf("unexpected sticker url: %v", sticker["url"])
+	}
+}

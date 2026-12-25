@@ -70,6 +70,7 @@ export type {
   MyChatMemberUpdate,
   MessageAttachment,
   MessageEntity,
+  Sticker,
   ChatAction,
   SetMyNameParams,
   SetMyDescriptionParams,

@@ -32,6 +32,17 @@ export interface MessageEntity {
   offset: number;
   length: number;
   url?: string;
+  /** Custom emoji id; set on `custom_emoji` entities (the token stays in text). */
+  id?: string;
+}
+
+/** Compact sticker snapshot attached to a `type: "sticker"` message. */
+export interface Sticker {
+  id: string;
+  pack_id: string;
+  name: string;
+  url?: string;
+  animated: boolean;
 }
 
 export interface Message {
@@ -44,6 +55,7 @@ export interface Message {
   caption?: string;
   type?: string;
   entities?: MessageEntity[];
+  sticker?: Sticker;
   attachments?: MessageAttachment[];
   reply_to_message_id?: string;
   reply_to_message?: Message;

@@ -16,10 +16,18 @@ var (
 )
 
 // WireToPlain strips the messenger's BBCode-ish wire format for Bot API text.
-// Bots receive readable plain text; rich formatting/entities are a later phase.
+// Custom emoji tokens ([e:<id>]) are kept verbatim: they are the canonical
+// compact text representation bots can inspect and echo back (the client
+// renders them again on send). Rich formatting is exposed as entities by
+// WireToPlainAndEntities.
 func WireToPlain(wire string) string {
-	text := wireTagRe.ReplaceAllString(wire, "")
-	// [url=...]text[/url] leaves text; [e:id] is removed above.
+	text := wireTagRe.ReplaceAllStringFunc(wire, func(tag string) string {
+		if strings.HasPrefix(tag, "[e:") {
+			return tag
+		}
+		return ""
+	})
+	// [url=...]text[/url] leaves text; custom emoji tokens stay.
 	return html.UnescapeString(text)
 }
 
@@ -146,8 +154,10 @@ func utf16Len(s string) int {
 }
 
 // WireToPlainAndEntities strips the messenger wire format and returns the
-// plain text plus Bot API entities (bold, italic, underline, strikethrough,
-// spoiler, text_link) with UTF-16 offsets.
+// plain text plus compact Bot API entities with UTF-16 offsets: bold, italic,
+// underline, strikethrough, spoiler, text_link and custom_emoji
+// ({type, offset, length, id}). Custom emoji tokens stay in the text so bots
+// that simply echo text keep them intact.
 func WireToPlainAndEntities(wire string) (string, []map[string]any) {
 	type frame struct {
 		name  string
@@ -184,6 +194,18 @@ func WireToPlainAndEntities(wire string) (string, []map[string]any) {
 		}
 		name = strings.ToLower(name)
 		if name == "e" {
+			// Custom emoji: keep the compact wire token in plain text and expose
+			// its id as an entity (shorter than Telegram's custom_emoji_id).
+			if !closing && val != "" {
+				start := offset
+				appendText(wire[m[0]:m[1]])
+				entities = append(entities, map[string]any{
+					"type":   "custom_emoji",
+					"offset": start,
+					"length": offset - start,
+					"id":     val,
+				})
+			}
 			continue
 		}
 		typ := ""

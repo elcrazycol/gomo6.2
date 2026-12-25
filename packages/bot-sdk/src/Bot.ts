@@ -38,6 +38,7 @@ import type {
   SendVideoParams,
   Message,
   MessageDeleted,
+  Sticker,
   SendChatActionParams,
   SendMessageParams,
   SetMyCommandsParams,
@@ -93,6 +94,11 @@ export class MessageContext {
 
   get attachments(): NonNullable<Message["attachments"]> {
     return this.message.attachments ?? [];
+  }
+
+  /** Sticker snapshot for `type: "sticker"` messages. */
+  get sticker(): Sticker | undefined {
+    return this.message.sticker;
   }
 
   get chatId(): string {

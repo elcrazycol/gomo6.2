@@ -231,3 +231,69 @@ func TestForwardMessages_MissingMessage(t *testing.T) {
 		t.Fatalf("expected 404 for missing message, got %d: %s", w.Code, w.Body.String())
 	}
 }
+
+func TestForwardMessages_PreservesStickerPayloadAndType(t *testing.T) {
+	handler, mock := setupMessengerHandler(t)
+
+	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
+	body := ForwardMessagesRequest{
+		SourceConversationID: testConv1,
+		MessageIDs:           []string{testMsg1},
+		ClientIDs:            []string{"fwd-sticker"},
+	}
+	c, w := testutil.NewPOSTContext("/api/v1/messenger/conversations/"+testConv2+"/messages/forward", body, claims, map[string]string{"id": testConv2})
+
+	const stickerID = "30000000-0000-0000-0000-000000000001"
+	const packID = "40000000-0000-0000-0000-000000000001"
+	stickerPayload := []byte(`{"sticker_id":"` + stickerID + `","pack_id":"` + packID + `","image_url":"u1/p/cat.webp","name":"cat","is_animated":false}`)
+
+	expectConversationAccess(mock, testConv1, testUser1, "", true, false, false, "server")
+	expectConversationAccess(mock, testConv2, testUser1, "", true, false, false, "server")
+
+	sentAt := time.Now().Add(-time.Minute)
+	mock.ExpectQuery(`SELECT m\.id, m\.content, m\.type, m\.payload, m\.sent_at,`).
+		WithArgs(testConv1, sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "content", "type", "payload", "sent_at",
+			"sender_user_id", "username", "display_name", "is_bot", "show_forward_username",
+		}).AddRow(testMsg1, "", "sticker", stickerPayload, sentAt, testUser2, "bob", "Bob", false, true))
+
+	mock.ExpectQuery(`SELECT message_id, url, type, name, size, mime, meta\s+FROM message_attachments`).
+		WithArgs(sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"message_id"}))
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(`INSERT INTO chat_messages`).
+		WithArgs(testConv2, testUser1, sqlmock.AnyArg(), "fwd-sticker", nil, "sticker", sqlmock.AnyArg(), 0, nil).
+		WillReturnRows(sqlmock.NewRows(insertMessageRowColumns).AddRow(
+			int64(31), "20000000-0000-0000-0000-000000000031", testConv2, testUser1, nil,
+			"", "sticker", nil, 0, nil, false, false, nil, time.Now(), "fwd-sticker",
+		))
+	mock.ExpectExec(`UPDATE chat_conversations\s+SET last_message_preview = \$1, last_message_sender_id = \$2, updated_at = NOW\(\)\s+WHERE id = \$3`).
+		WithArgs(sqlmock.AnyArg(), testUser1, testConv2).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectCommit()
+
+	handler.ForwardMessages(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	data, err := stripJSONArray(w.Body.Bytes())
+	if err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	msg := data[0].(map[string]interface{})
+	if msg["type"] != "sticker" || msg["content"] != "" {
+		t.Fatalf("expected sticker envelope, got %#v", msg)
+	}
+	payload, ok := msg["payload"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("missing payload: %#v", msg["payload"])
+	}
+	if payload["sticker_id"] != stickerID || payload["image_url"] != "u1/p/cat.webp" {
+		t.Fatalf("sticker payload lost in forward: %#v", payload)
+	}
+	if _, ok := payload["forward_from"]; !ok {
+		t.Fatalf("forward metadata missing: %#v", payload)
+	}
+}

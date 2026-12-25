@@ -46,6 +46,7 @@ func (s *Service) loadReplyMessageObject(ctx context.Context, conversationID, me
 		IsBotSender:    isBot,
 		ReplyMarkup:    ReplyMarkupFromPayload(payloadRaw),
 		Attachments:    atts,
+		Payload:        payloadRaw,
 	})
 }
 

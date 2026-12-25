@@ -318,13 +318,30 @@ func (h *MessengerHandler) resolveStickerPayload(c *gin.Context, userID string, 
 		}
 		return nil, err
 	}
-	payload, mErr := json.Marshal(map[string]interface{}{
+	canonical := map[string]interface{}{
 		"sticker_id":  stickerIDOut,
 		"pack_id":     packID,
 		"image_url":   imageURL,
 		"name":        name,
 		"is_animated": isAnimated,
-	})
+	}
+	// Forwarded/copied stickers carry server-owned forward metadata (and bots
+	// may attach reply_markup). Keep only those known keys around the canonical
+	// sticker snapshot; any other client-supplied payload fields are discarded.
+	if len(raw) > 0 {
+		var existing map[string]json.RawMessage
+		if json.Unmarshal(raw, &existing) == nil {
+			for _, key := range []string{
+				"forward_from", "forward_from_message_id", "forward_from_chat_id",
+				"forward_date", "forward_sender_hidden", "reply_markup",
+			} {
+				if value, ok := existing[key]; ok && len(value) > 0 {
+					canonical[key] = value
+				}
+			}
+		}
+	}
+	payload, mErr := json.Marshal(canonical)
 	if mErr != nil {
 		return nil, mErr
 	}

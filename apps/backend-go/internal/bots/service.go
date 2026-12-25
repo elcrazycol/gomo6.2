@@ -135,6 +135,7 @@ type MessageObjectInput struct {
 	IsBotSender    bool
 	ReplyMarkup    json.RawMessage
 	Attachments    []map[string]any
+	Payload        json.RawMessage
 }
 
 // BuildMessageObject returns the clean Bot API message shape used in updates
@@ -190,12 +191,15 @@ func BuildMessageObject(in MessageObjectInput) map[string]any {
 	}
 	if msgType == "text" {
 		msg["text"] = plain
-	} else {
-		if plain != "" {
-			msg["caption"] = plain
-		}
+	} else if plain != "" {
+		msg["caption"] = plain
 		// Backward-compatible text field (older bots/SDK read message.text).
 		msg["text"] = plain
+	}
+	if msgType == "sticker" {
+		if sticker := stickerFromPayload(in.Payload); sticker != nil {
+			msg["sticker"] = sticker
+		}
 	}
 	if length := botCommandEntityLength(plain); length > 0 {
 		cmdLen := utf16Len(plain[:length])
@@ -279,6 +283,52 @@ func BuildMessageObject(in MessageObjectInput) map[string]any {
 		}
 	}
 	return msg
+}
+
+// stickerFromPayload maps the canonical sticker snapshot stored on a message
+// into the compact Bot API sticker object: {id, pack_id, name, url, animated}.
+// The URL is the same storage URL the client loads.
+func stickerFromPayload(raw json.RawMessage) map[string]any {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var payload struct {
+		StickerID  string `json:"sticker_id"`
+		PackID     string `json:"pack_id"`
+		ImageURL   string `json:"image_url"`
+		Name       string `json:"name"`
+		IsAnimated bool   `json:"is_animated"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil || strings.TrimSpace(payload.StickerID) == "" {
+		return nil
+	}
+	sticker := map[string]any{
+		"id":       payload.StickerID,
+		"pack_id":  payload.PackID,
+		"name":     payload.Name,
+		"animated": payload.IsAnimated,
+	}
+	if image := strings.TrimSpace(payload.ImageURL); image != "" {
+		sticker["url"] = stickerStorageURL(image)
+	}
+	return sticker
+}
+
+// stickerStorageURL turns a sticker object key into the public emojis bucket
+// URL, preserving absolute/relative URLs as-is.
+func stickerStorageURL(imageURL string) string {
+	if strings.HasPrefix(imageURL, "/") ||
+		strings.HasPrefix(imageURL, "http://") ||
+		strings.HasPrefix(imageURL, "https://") {
+		return imageURL
+	}
+	parts := strings.Split(imageURL, "/")
+	for i, part := range parts {
+		if part != "" {
+			parts[i] = neturl.PathEscape(part)
+		}
+	}
+	return "/storage/v1/object/emojis/" + strings.Join(parts, "/")
 }
 
 func toInt64(v any) int64 {
@@ -390,6 +440,7 @@ func (s *Service) EnqueueMessageEvent(ctx context.Context, ev MessageEvent) erro
 					ReplyTo:        ev.ReplyTo,
 					ReplyMarkup:    ReplyMarkupFromPayload(ev.Payload),
 					Attachments:    ev.Attachments,
+					Payload:        ev.Payload,
 				})
 				if ev.ReplyTo != nil && *ev.ReplyTo != "" {
 					if reply := s.loadReplyMessageObject(ctx, ev.ConversationID, *ev.ReplyTo); reply != nil {
@@ -413,6 +464,7 @@ func (s *Service) EnqueueMessageEvent(ctx context.Context, ev MessageEvent) erro
 					ReplyTo:        ev.ReplyTo,
 					EditedAt:       ev.EditedAt,
 					ReplyMarkup:    ReplyMarkupFromPayload(ev.Payload),
+					Payload:        ev.Payload,
 				})
 				if ev.ReplyTo != nil && *ev.ReplyTo != "" {
 					if reply := s.loadReplyMessageObject(ctx, ev.ConversationID, *ev.ReplyTo); reply != nil {

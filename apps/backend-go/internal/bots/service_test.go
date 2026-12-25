@@ -3,6 +3,8 @@ package bots
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -265,5 +267,214 @@ func TestNormalizeMenuButton(t *testing.T) {
 	}
 	if _, err := normalizeMenuButton([]byte(`{"type":"web_app"}`)); err == nil {
 		t.Fatal("expected unsupported menu button type to fail")
+	}
+}
+
+type captureSQLArg struct {
+	value driver.Value
+	ok    bool
+}
+
+func (c *captureSQLArg) Match(v driver.Value) bool {
+	c.value = v
+	c.ok = true
+	return true
+}
+
+func TestBuildMessageObjectStickerCompact(t *testing.T) {
+	payload := json.RawMessage(`{"sticker_id":"s-1","pack_id":"p-1","image_url":"u1/pack/cat emoji.webp","name":"cat","is_animated":true}`)
+	msg := BuildMessageObject(MessageObjectInput{
+		ID: "m1", ConversationID: "c1", SenderID: "u1", SenderUsername: "alice",
+		Type: "sticker", Payload: payload,
+	})
+	if msg["type"] != "sticker" {
+		t.Fatalf("type=%v", msg["type"])
+	}
+	if _, has := msg["text"]; has {
+		t.Fatalf("sticker message must not carry an empty text field: %#v", msg)
+	}
+	if _, has := msg["caption"]; has {
+		t.Fatalf("sticker message must not carry an empty caption: %#v", msg)
+	}
+	sticker, ok := msg["sticker"].(map[string]any)
+	if !ok {
+		t.Fatalf("missing sticker object: %#v", msg)
+	}
+	if sticker["id"] != "s-1" || sticker["pack_id"] != "p-1" || sticker["name"] != "cat" || sticker["animated"] != true {
+		t.Fatalf("unexpected sticker: %#v", sticker)
+	}
+	if sticker["url"] != "/storage/v1/object/emojis/u1/pack/cat%20emoji.webp" {
+		t.Fatalf("unexpected sticker url: %v", sticker["url"])
+	}
+}
+
+func TestBuildMessageObjectStickerMissingPayload(t *testing.T) {
+	msg := BuildMessageObject(MessageObjectInput{
+		ID: "m1", ConversationID: "c1", SenderID: "u1", SenderUsername: "alice", Type: "sticker",
+	})
+	if msg["type"] != "sticker" {
+		t.Fatalf("type=%v", msg["type"])
+	}
+	if _, has := msg["sticker"]; has {
+		t.Fatalf("sticker payload missing but sticker object present: %#v", msg)
+	}
+	if _, has := msg["text"]; has {
+		t.Fatalf("empty text should be omitted: %#v", msg)
+	}
+}
+
+func TestBuildMessageObjectStickerPreservesRelativeAndAbsoluteURL(t *testing.T) {
+	for _, rawURL := range []string{"/storage/v1/object/emojis/x.webp", "https://cdn.example/x.webp"} {
+		msg := BuildMessageObject(MessageObjectInput{
+			ID: "m1", ConversationID: "c1", SenderID: "u1", SenderUsername: "alice", Type: "sticker",
+			Payload: json.RawMessage(`{"sticker_id":"s-1","pack_id":"p-1","image_url":"` + rawURL + `","name":"cat","is_animated":false}`),
+		})
+		sticker := msg["sticker"].(map[string]any)
+		if sticker["url"] != rawURL {
+			t.Fatalf("url %q became %v", rawURL, sticker["url"])
+		}
+	}
+}
+
+func TestBuildMessageObjectCustomEmojiEntity(t *testing.T) {
+	msg := BuildMessageObject(MessageObjectInput{
+		ID: "m1", ConversationID: "c1", SenderID: "u1", SenderUsername: "alice",
+		Text: "hi [e:em-1] [b]bold[/b]",
+	})
+	if msg["text"] != "hi [e:em-1] bold" {
+		t.Fatalf("text=%q", msg["text"])
+	}
+	entities, ok := msg["entities"].([]map[string]any)
+	if !ok || len(entities) != 2 {
+		t.Fatalf("unexpected entities: %#v", msg["entities"])
+	}
+	if entities[0]["type"] != "custom_emoji" || entities[0]["offset"] != 3 || entities[0]["length"] != 8 || entities[0]["id"] != "em-1" {
+		t.Fatalf("unexpected custom emoji entity: %#v", entities[0])
+	}
+	if entities[1]["type"] != "bold" || entities[1]["offset"] != 12 || entities[1]["length"] != 4 {
+		t.Fatalf("unexpected bold entity: %#v", entities[1])
+	}
+}
+
+func TestBuildMessageObjectMediaWithoutCaptionOmitsText(t *testing.T) {
+	msg := BuildMessageObject(MessageObjectInput{
+		ID: "m1", ConversationID: "c1", SenderID: "u1", SenderUsername: "alice",
+		Type:        "media",
+		Attachments: []map[string]any{{"file_id": "f1", "type": "image", "name": "a.png", "size": 10, "mime": "image/png"}},
+	})
+	if _, has := msg["text"]; has {
+		t.Fatalf("caption-less media should not carry empty text: %#v", msg)
+	}
+	if _, has := msg["caption"]; has {
+		t.Fatalf("caption-less media should not carry empty caption: %#v", msg)
+	}
+}
+
+func TestEnqueueMessageEventStickerPayloadReachesUpdate(t *testing.T) {
+	svc, mock := newTestService(t)
+	payload := json.RawMessage(`{"sticker_id":"s-1","pack_id":"p-1","image_url":"u1/p/cat.webp","name":"cat","is_animated":false}`)
+
+	mock.ExpectQuery(`SELECT b\.id, b\.user_id, b\.username, COALESCE\(b\.webhook_url`).
+		WithArgs(testConvID, testUserID).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "user_id", "username", "webhook_url", "webhook_secret", "allowed_updates"}).
+			AddRow(testBotID, "bot-user-1", "bot", "", "", []byte("[]")))
+	captured := &captureSQLArg{}
+	mock.ExpectQuery(`INSERT INTO bot_updates`).
+		WithArgs(testBotID, "message", captured, int64(UpdateRetention.Seconds())).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(43)))
+
+	err := svc.EnqueueMessageEvent(context.Background(), MessageEvent{
+		ConversationID: testConvID, SenderUserID: testUserID, SenderUsername: "alice",
+		UpdateType: "message", MessageID: "m-sticker", MessageType: "sticker",
+		Payload: payload, SentAt: time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	if !captured.ok {
+		t.Fatal("insert payload was not matched")
+	}
+	raw, ok := captured.value.(string)
+	if !ok {
+		t.Fatalf("insert payload is not a string: %T", captured.value)
+	}
+	var body struct {
+		Message map[string]any `json:"message"`
+	}
+	if err := json.Unmarshal([]byte(raw), &body); err != nil {
+		t.Fatalf("unmarshal update: %v", err)
+	}
+	sticker, ok := body.Message["sticker"].(map[string]any)
+	if !ok || sticker["id"] != "s-1" || sticker["pack_id"] != "p-1" || sticker["name"] != "cat" || sticker["animated"] != false {
+		t.Fatalf("sticker object missing in update: %#v", body.Message)
+	}
+	if _, has := body.Message["text"]; has {
+		t.Fatalf("sticker update leaked empty text: %#v", body.Message)
+	}
+}
+
+func TestEnqueueMessageEventCustomEmojiEntityReachesUpdate(t *testing.T) {
+	svc, mock := newTestService(t)
+	mock.ExpectQuery(`SELECT b\.id, b\.user_id, b\.username, COALESCE\(b\.webhook_url`).
+		WithArgs(testConvID, testUserID).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "user_id", "username", "webhook_url", "webhook_secret", "allowed_updates"}).
+			AddRow(testBotID, "bot-user-1", "bot", "", "", []byte("[]")))
+	captured := &captureSQLArg{}
+	mock.ExpectQuery(`INSERT INTO bot_updates`).
+		WithArgs(testBotID, "message", captured, int64(UpdateRetention.Seconds())).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(44)))
+
+	err := svc.EnqueueMessageEvent(context.Background(), MessageEvent{
+		ConversationID: testConvID, SenderUserID: testUserID, SenderUsername: "alice",
+		UpdateType: "message", MessageID: "m-emoji", Content: "hi [e:em-1]", SentAt: time.Now().UTC(),
+	})
+	if err != nil {
+		t.Fatalf("enqueue: %v", err)
+	}
+	var body struct {
+		Message map[string]any `json:"message"`
+	}
+	if err := json.Unmarshal([]byte(captured.value.(string)), &body); err != nil {
+		t.Fatalf("unmarshal update: %v", err)
+	}
+	if body.Message["text"] != "hi [e:em-1]" {
+		t.Fatalf("text=%v", body.Message["text"])
+	}
+	entities, _ := body.Message["entities"].([]any)
+	if len(entities) != 1 {
+		t.Fatalf("expected custom emoji entity, got %#v", body.Message["entities"])
+	}
+	ent := entities[0].(map[string]any)
+	if ent["type"] != "custom_emoji" || ent["id"] != "em-1" {
+		t.Fatalf("unexpected entity: %#v", ent)
+	}
+}
+
+func TestLoadReplyMessageObjectStickerPreservesPayload(t *testing.T) {
+	svc, mock := newTestService(t)
+	payload := []byte(`{"sticker_id":"s-1","pack_id":"p-1","image_url":"u1/p/cat.webp","name":"cat","is_animated":true}`)
+	now := time.Now().UTC()
+	mock.ExpectQuery(`SELECT m\.content, m\.type, m\.payload, m\.sent_at`).
+		WithArgs("m-reply", testConvID).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"content", "type", "payload", "sent_at", "sender_user_id", "username", "display_name", "is_bot",
+		}).AddRow("", "sticker", payload, now, "u-sender", "bob", "Bob", false))
+	mock.ExpectQuery(`SELECT id::text, url, type, name, size, mime, meta\s+FROM message_attachments`).
+		WithArgs("m-reply").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "url", "type", "name", "size", "mime", "meta"}))
+
+	reply := svc.loadReplyMessageObject(context.Background(), testConvID, "m-reply")
+	if reply == nil {
+		t.Fatal("expected reply message object")
+	}
+	if reply["type"] != "sticker" {
+		t.Fatalf("type=%v", reply["type"])
+	}
+	sticker, ok := reply["sticker"].(map[string]any)
+	if !ok || sticker["id"] != "s-1" || sticker["animated"] != true {
+		t.Fatalf("sticker payload lost in reply: %#v", reply)
+	}
+	if _, has := reply["text"]; has {
+		t.Fatalf("sticker reply should not carry empty text: %#v", reply)
 	}
 }

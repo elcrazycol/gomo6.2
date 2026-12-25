@@ -59,9 +59,9 @@ func TestFormatOutgoingHTMLAllTags(t *testing.T) {
 	}
 }
 
-func TestWireToPlainStripsTags(t *testing.T) {
+func TestWireToPlainStripsTagsButKeepsCustomEmojiTokens(t *testing.T) {
 	got := WireToPlain(`[b]bold[/b] [blur]sp[/blur] [e:abc] [url=https://x.y]link[/url] &amp;`)
-	if got != "bold sp  link &" {
+	if got != "bold sp [e:abc] link &" {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -127,5 +127,41 @@ func TestWireToPlainAndEntities(t *testing.T) {
 	}
 	if entities[2]["type"] != "text_link" || entities[2]["url"] != "https://x.y" {
 		t.Fatalf("unexpected link entity: %#v", entities[2])
+	}
+}
+
+func TestWireToPlainAndEntitiesCustomEmoji(t *testing.T) {
+	plain, entities := WireToPlainAndEntities(`hi [e:em-1] [b]ok[/b] [e:em-2]`)
+	if plain != `hi [e:em-1] ok [e:em-2]` {
+		t.Fatalf("plain=%q", plain)
+	}
+	if len(entities) != 3 {
+		t.Fatalf("expected 3 entities, got %#v", entities)
+	}
+	first := entities[0]
+	if first["type"] != "custom_emoji" || first["offset"] != 3 || first["length"] != 8 || first["id"] != "em-1" {
+		t.Fatalf("unexpected first emoji entity: %#v", first)
+	}
+	bold := entities[1]
+	if bold["type"] != "bold" || bold["offset"] != 12 || bold["length"] != 2 {
+		t.Fatalf("unexpected bold entity: %#v", bold)
+	}
+	second := entities[2]
+	if second["type"] != "custom_emoji" || second["offset"] != 15 || second["length"] != 8 || second["id"] != "em-2" {
+		t.Fatalf("unexpected second emoji entity: %#v", second)
+	}
+}
+
+func TestWireToPlainAndEntitiesCustomEmojiUTF16Offsets(t *testing.T) {
+	// А non-BMP emoji before the token counts as 2 UTF-16 units.
+	plain, entities := WireToPlainAndEntities(`😺[e:x]`)
+	if plain != `😺[e:x]` {
+		t.Fatalf("plain=%q", plain)
+	}
+	if len(entities) != 1 {
+		t.Fatalf("expected one entity, got %#v", entities)
+	}
+	if entities[0]["offset"] != 2 || entities[0]["length"] != 5 || entities[0]["id"] != "x" {
+		t.Fatalf("unexpected UTF-16 entity: %#v", entities[0])
 	}
 }

@@ -76,7 +76,8 @@ bot.on('reconnecting', (attempt) => {
 
 ```typescript
 bot.on('message', async (ctx) => {
-  console.log(ctx.text);           // Текст сообщения
+  console.log(ctx.text);           // Текст сообщения (кастомные эмодзи — [e:<id>])
+  console.log(ctx.sticker);        // { id, pack_id, name, url, animated } для стикеров
   console.log(ctx.conversationId); // ID чата
   console.log(ctx.senderId);       // ID отправителя
   console.log(ctx.messageId);      // ID сообщения

@@ -1015,5 +1015,6 @@ func messageResult(msg *messenger.MessageResponse, bc botCtx) map[string]any {
 		IsBotSender:    true,
 		ReplyMarkup:    bots.ReplyMarkupFromPayload(msg.Payload),
 		Attachments:    attachments,
+		Payload:        msg.Payload,
 	})
 }

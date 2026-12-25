@@ -78,12 +78,58 @@ Authorization: Bearer gomo6_bot_<token>
 `chosen_inline_result`, `message_reaction`.
 Хранятся 72 часа.
 
-Объект `Message` нормализован под Telegram-подобный вид:
-- `type`: `text`, `photo`, `video`, `document`, `audio`, `voice`;
-- у медиа есть `caption`, а также поля `photo[]`, `video`, `document`, `audio`/`voice` (плюс прежний массив `attachments`);
-- `entities` для форматирования (`bold`, `italic`, `underline`, `strikethrough`, `spoiler`, `text_link`, `bot_command`) с UTF-16 offset/length;
-- `reply_to_message` — вложенный объект сообщения (для ответов);
+Объект `Message` нормализован под Telegram-подобный вид, но короче:
+- `type`: `text`, `photo`, `video`, `document`, `audio`, `voice`, `sticker`;
+- у медиа есть `caption`, а также поля `photo[]`, `video`, `document`, `audio`/`voice` (плюс прежний массив `attachments`); пустые `text`/`caption` не добавляются;
+- `entities` для форматирования (`bold`, `italic`, `underline`, `strikethrough`, `spoiler`, `text_link`, `bot_command`) и кастомных эмодзи (`custom_emoji`) с UTF-16 offset/length;
+- `sticker` для стикер-сообщений;
+- `reply_to_message` — вложенный объект сообщения (для ответов; стикер и кастомные эмодзи внутри сохраняются так же);
 - `reply_to_message_id` и `edited_at` сохранены для совместимости.
+
+### Стикеры
+
+Стикер приходит отдельным сообщением с `type: "sticker"` и компактным объектом
+`sticker` (без пустых `text`/`caption`):
+
+```json
+{
+  "type": "sticker",
+  "sticker": {
+    "id": "30000000-0000-0000-0000-000000000001",
+    "pack_id": "40000000-0000-0000-0000-000000000001",
+    "name": "Кот",
+    "url": "/storage/v1/object/emojis/u1/pack/cat.webp",
+    "animated": false
+  }
+}
+```
+
+Короче, чем в Telegram: `id`/`pack_id`/`name`/`url`/`animated` вместо
+`file_id`/`file_unique_id`/`set_name`/`is_animated` и обёрток. `url` —
+относительный путь к картинке в публичном бакете `emojis` (как у клиента).
+`forwardMessage`/`copyMessage` сохраняют стикер и его payload.
+
+### Кастомные эмодзи
+
+В тексте кастомный эмодзи остаётся компактным токеном `[e:<id>]` (его можно
+просто вернуть в `sendMessage` — клиент отрисует эмодзи), а в `entities`
+добавляется сущность с `id` (короче Telegram-овского `custom_emoji_id`):
+
+```json
+{
+  "text": "Привет [e:30000000-0000-0000-0000-000000000001]",
+  "entities": [
+    {
+      "type": "custom_emoji",
+      "offset": 7,
+      "length": 40,
+      "id": "30000000-0000-0000-0000-000000000001"
+    }
+  ]
+}
+```
+
+`offset`/`length` считаются в UTF-16 code units, как в Telegram.
 
 `message_reaction` приходит, когда пользователь ставит/убирает реакцию на сообщение
 в чате с ботом: `chat`, `message_id`, `user`, `date`, `old_reaction`, `new_reaction`.
