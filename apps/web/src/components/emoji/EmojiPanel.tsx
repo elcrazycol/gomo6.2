@@ -1085,7 +1085,7 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
             <span
               aria-hidden="true"
               className={cn(
-                "pointer-events-none absolute inset-y-0.5 left-0.5 w-[86px] rounded-full bg-foreground/[0.09] transition-transform duration-300 ease-[cubic-bezier(0.34,1.35,0.64,1)] motion-reduce:transition-none",
+                "pointer-events-none absolute inset-y-0.5 left-0.5 w-[86px] rounded-full bg-foreground/[0.09] transition-transform duration-150 ease-[cubic-bezier(0.34,1.35,0.64,1)] motion-reduce:transition-none",
                 pickerMode === "stickers" ? "translate-x-full" : "translate-x-0",
               )}
             >
@@ -1100,7 +1100,7 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
               aria-selected={pickerMode === "emoji"}
               onClick={() => setPickerMode("emoji")}
               className={cn(
-                "relative z-[1] inline-flex h-7 w-[86px] items-center justify-center text-xs font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                "relative z-[1] inline-flex h-7 w-[86px] items-center justify-center text-xs font-medium transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
                 pickerMode === "emoji"
                   ? "text-foreground"
                   : "text-muted-foreground hover:text-foreground",
@@ -1114,7 +1114,7 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
               aria-selected={pickerMode === "stickers"}
               onClick={() => setPickerMode("stickers")}
               className={cn(
-                "relative z-[1] inline-flex h-7 w-[86px] items-center justify-center text-xs font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                "relative z-[1] inline-flex h-7 w-[86px] items-center justify-center text-xs font-medium transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
                 pickerMode === "stickers"
                   ? "text-foreground"
                   : "text-muted-foreground hover:text-foreground",
