@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gomo6/backend/internal/richmsg"
 	"github.com/gomo6/backend/internal/storage"
 	"github.com/gomo6/backend/internal/websocket"
 	"github.com/google/uuid"
@@ -158,6 +159,12 @@ func BuildMessageObject(in MessageObjectInput) map[string]any {
 	if msgType == "" {
 		msgType = "text"
 	}
+	if msgType == "rich" {
+		if richText := richmsg.PlainTextFromContent(in.Text); richText != "" {
+			plain = richText
+			entities = nil
+		}
+	}
 	if len(in.Attachments) > 0 {
 		attType, _ := in.Attachments[0]["type"].(string)
 		switch attType {
@@ -189,7 +196,7 @@ func BuildMessageObject(in MessageObjectInput) map[string]any {
 		"from": from,
 		"type": msgType,
 	}
-	if msgType == "text" {
+	if msgType == "text" || msgType == "rich" {
 		msg["text"] = plain
 	} else if plain != "" {
 		msg["caption"] = plain
@@ -753,6 +760,7 @@ type CallbackEvent struct {
 	SenderUserID   string
 	SenderUsername string
 	MessageID      string
+	MessageType    string
 	MessageContent string
 	MessageSentAt  time.Time
 	Data           string
@@ -799,7 +807,7 @@ func (s *Service) EnqueueCallbackQuery(ctx context.Context, ev CallbackEvent) (s
 			"from": map[string]any{"id": ev.SenderUserID, "is_bot": false, "username": ev.SenderUsername, "first_name": ev.SenderUsername},
 			"message": BuildMessageObject(MessageObjectInput{
 				ID: ev.MessageID, ConversationID: ev.ConversationID, SenderID: botUserID,
-				SenderUsername: botUsername, Text: ev.MessageContent, SentAt: ev.MessageSentAt, IsBotSender: true,
+				SenderUsername: botUsername, Type: ev.MessageType, Text: ev.MessageContent, SentAt: ev.MessageSentAt, IsBotSender: true,
 			}),
 			"chat_instance": ev.ConversationID,
 			"data":          ev.Data,

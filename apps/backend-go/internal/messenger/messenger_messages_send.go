@@ -17,6 +17,7 @@ import (
 	"github.com/gomo6/backend/internal/logsafe"
 	"github.com/gomo6/backend/internal/models"
 	"github.com/gomo6/backend/internal/push"
+	"github.com/gomo6/backend/internal/richmsg"
 	"github.com/google/uuid"
 )
 
@@ -94,6 +95,17 @@ func (h *MessengerHandler) SendMessage(c *gin.Context) {
 		}
 	}
 	hasSticker := req.Type == "sticker"
+	isRich := req.Type == "rich"
+	if isRich {
+		if !c.GetBool("is_bot") {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("Rich messages are only allowed for bots"))
+			return
+		}
+		if _, richErr := richmsg.Decode(strings.TrimSpace(req.Content)); richErr != nil {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid rich message content"))
+			return
+		}
+	}
 	if hasSticker {
 		canonicalPayload, stickerErr := h.resolveStickerPayload(c, claims.UserID, req.Payload)
 		if stickerErr != nil {
@@ -173,7 +185,7 @@ func (h *MessengerHandler) SendMessage(c *gin.Context) {
 	isNotes, isE2E := access.IsNotes, access.IsE2E()
 	opaque := access.IsOpaque()
 
-	encryptedContent, encV, encAlg, prepared := prepareOutgoingContent(c, conversationID, isNotes, isE2E, cleanContent, len(req.Attachments) > 0 || hasSticker)
+	encryptedContent, encV, encAlg, prepared := prepareOutgoingContent(c, conversationID, isNotes, isE2E, cleanContent, len(req.Attachments) > 0 || hasSticker, isRich)
 	if !prepared {
 		return
 	}
@@ -255,6 +267,11 @@ func (h *MessengerHandler) SendMessage(c *gin.Context) {
 	previewBody := cleanContent
 	if hasSticker {
 		previewBody = "Стикер"
+	} else if isRich {
+		previewBody = richmsg.PlainTextFromContent(cleanContent)
+		if previewBody == "" {
+			previewBody = "Сообщение"
+		}
 	} else if strings.TrimSpace(previewBody) == "" {
 		if label := attachmentPreviewLabel(req.Attachments); label != "" {
 			previewBody = label
@@ -356,7 +373,9 @@ func (h *MessengerHandler) resolveStickerPayload(c *gin.Context, userID string, 
 // message has no envelope, exactly like a regular attachment-only message).
 // Regular conversations validate the plaintext before server-side encryption.
 // On any rejection it writes the error response and returns ok=false.
-func prepareOutgoingContent(c *gin.Context, conversationID string, isNotes, isE2E bool, cleanContent string, hasAttachments bool) (encrypted string, encV int, encAlg string, ok bool) {
+const maxRichContentRunes = 30000
+
+func prepareOutgoingContent(c *gin.Context, conversationID string, isNotes, isE2E bool, cleanContent string, hasAttachments bool, isRich bool) (encrypted string, encV int, encAlg string, ok bool) {
 	if isNotes {
 		// Client E2E payload: require the marker and enforce a generous cap
 		// (base64 of up to ~4k runes of plaintext). Stored verbatim — the
@@ -394,13 +413,20 @@ func prepareOutgoingContent(c *gin.Context, conversationID string, isNotes, isE2
 	}
 
 	// Regular server-encrypted message: validate plaintext before encryption.
-	if len([]rune(cleanContent)) > 4000 {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse("content exceeds 4000 characters"))
-		return "", 0, "", false
-	}
-	if hasHTML(cleanContent) {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse("HTML content is not allowed"))
-		return "", 0, "", false
+	if isRich {
+		if len([]rune(cleanContent)) > maxRichContentRunes {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("rich content is too large"))
+			return "", 0, "", false
+		}
+	} else {
+		if len([]rune(cleanContent)) > 4000 {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("content exceeds 4000 characters"))
+			return "", 0, "", false
+		}
+		if hasHTML(cleanContent) {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("HTML content is not allowed"))
+			return "", 0, "", false
+		}
 	}
 	encryptedContent, err := EncryptContentForConversation(conversationID, cleanContent)
 	if err != nil {
@@ -578,6 +604,12 @@ func scheduleMessageSideEffects(h *MessengerHandler, conversationID string, clai
 	pushContent := cleanContent
 	if msg.Type == "sticker" {
 		pushContent = "Стикер"
+	} else if msg.Type == "rich" {
+		if richText := richmsg.PlainTextFromContent(cleanContent); richText != "" {
+			pushContent = richText
+		} else {
+			pushContent = "Сообщение"
+		}
 	}
 	body := messagePushBody(pushContent, hasAttachments)
 	if isE2E && msg.Type != "sticker" {

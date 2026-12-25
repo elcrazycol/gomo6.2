@@ -33,6 +33,7 @@ type fakeBridge struct {
 	editedMarkupSet bool
 	mediaExisting   string
 	stickerID       string
+	richContent     string
 	mediaGroupItems []messenger.BotMediaGroupItem
 	file            *messenger.BotExistingAttachment
 	copyTarget      string
@@ -68,6 +69,17 @@ func (f *fakeBridge) BotSendSticker(_ context.Context, _, _, conversationID, sti
 		Payload: json.RawMessage(`{"sticker_id":"` + stickerID + `","pack_id":"p-1","image_url":"u1/p/cat.webp","name":"cat","is_animated":false}`),
 		SentAt:  "2026-01-01T00:00:00Z",
 	}, nil
+}
+
+func (f *fakeBridge) BotSendRichMessage(_ context.Context, _, _, conversationID, content string, _ *string, _ string, _ json.RawMessage) (*messenger.MessageResponse, error) {
+	f.richContent = content
+	if f.sendErr != nil {
+		return nil, f.sendErr
+	}
+	if f.message != nil {
+		return f.message, nil
+	}
+	return &messenger.MessageResponse{ID: "m-rich", ConversationID: conversationID, Type: "rich", Content: content, SentAt: "2026-01-01T00:00:00Z"}, nil
 }
 
 func (f *fakeBridge) BotSendMediaGroup(_ context.Context, _, _, conversationID string, items []messenger.BotMediaGroupItem, _ *string, _ string, _ json.RawMessage) (*messenger.MessageResponse, error) {
@@ -778,5 +790,81 @@ func TestSendMediaGroupValidation(t *testing.T) {
 				t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 			}
 		})
+	}
+}
+
+func TestSendRichMessageMarkdownCompiles(t *testing.T) {
+	bridge := &fakeBridge{}
+	h := NewHandler(nil, bridge)
+	c, w := newTestContext("sendRichMessage", map[string]any{
+		"chat_id": "conv-1",
+		"rich_message": map[string]any{
+			"markdown": "# Заголовок\n\nТекст **жирный**\n\n- один\n- два\n\n<tg-button-row align=\"center\"><tg-button type=\"url\" url=\"https://example.com\">Сайт</tg-button></tg-button-row>",
+		},
+	})
+	h.Handle(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if bridge.richContent == "" {
+		t.Fatal("rich content was not passed to the bridge")
+	}
+	var msg struct {
+		Version int `json:"v"`
+		Blocks  []struct {
+			Type    string `json:"type"`
+			Text    string `json:"text"`
+			Buttons []struct {
+				Text string `json:"text"`
+				URL  string `json:"url"`
+			} `json:"buttons"`
+		} `json:"blocks"`
+	}
+	if err := json.Unmarshal([]byte(bridge.richContent), &msg); err != nil {
+		t.Fatalf("canonical rich JSON: %v (%s)", err, bridge.richContent)
+	}
+	if msg.Version != 1 || len(msg.Blocks) != 4 {
+		t.Fatalf("unexpected blocks: %#v", msg)
+	}
+	res := decode(t, w)["result"].(map[string]any)
+	if res["type"] != "rich" || res["text"] != "Заголовок Текст жирный один два Сайт" {
+		t.Fatalf("unexpected rich message result: %#v", res)
+	}
+}
+
+func TestSendRichMessageRejectsInvalid(t *testing.T) {
+	bridge := &fakeBridge{}
+	h := NewHandler(nil, bridge)
+	cases := []map[string]any{
+		{"chat_id": "conv-1"},
+		{"chat_id": "conv-1", "rich_message": map[string]any{}},
+		{"chat_id": "conv-1", "rich_message": map[string]any{"markdown": "hi", "html": "hi"}},
+		{"chat_id": "conv-1", "rich_message": map[string]any{"blocks": []any{map[string]any{"type": "image", "url": "javascript:1"}}}},
+	}
+	for i, body := range cases {
+		c, w := newTestContext("sendRichMessage", body)
+		h.Handle(c)
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("case %d: status=%d body=%s", i, w.Code, w.Body.String())
+		}
+	}
+	if bridge.richContent != "" {
+		t.Fatal("invalid rich message should not reach bridge")
+	}
+}
+
+func TestSendRichMessageBlocksAndStringPayload(t *testing.T) {
+	bridge := &fakeBridge{}
+	h := NewHandler(nil, bridge)
+	c, w := newTestContext("sendRichMessage", map[string]any{
+		"chat_id":      "conv-1",
+		"rich_message": `{"blocks":[{"type":"paragraph","text":"Привет"},{"type":"image","url":"https://example.com/a.jpg","caption":"Фото"}]}`,
+	})
+	h.Handle(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if bridge.richContent == "" || !json.Valid([]byte(bridge.richContent)) {
+		t.Fatalf("invalid canonical content: %q", bridge.richContent)
 	}
 }

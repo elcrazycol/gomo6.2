@@ -10,6 +10,7 @@ import (
 	"github.com/gomo6/backend/internal/bots"
 	"github.com/gomo6/backend/internal/httpx"
 	"github.com/gomo6/backend/internal/models"
+	"github.com/gomo6/backend/internal/richmsg"
 )
 
 // SendBotCallback records a tap on a bot inline-keyboard button and enqueues a
@@ -50,62 +51,60 @@ func (h *MessengerHandler) SendBotCallback(c *gin.Context) {
 		return
 	}
 
-	var content string
+	var content, msgType string
 	var sentAt time.Time
 	var payloadRaw []byte
 	var botID, botUsername string
 	err := h.dbFor(c).QueryRow(`
-		SELECT m.content, m.sent_at, m.payload, b.id::text, b.username
+		SELECT m.content, m.type, m.sent_at, m.payload, b.id::text, b.username
 		FROM chat_messages m
 		JOIN bots b ON b.user_id = m.sender_user_id AND b.is_active = true
 		WHERE m.id = $1 AND m.conversation_id = $2 AND m.is_deleted = false
-	`, req.MessageID, conversationID).Scan(&content, &sentAt, &payloadRaw, &botID, &botUsername)
+	`, req.MessageID, conversationID).Scan(&content, &msgType, &sentAt, &payloadRaw, &botID, &botUsername)
 	if err != nil {
 		c.JSON(http.StatusNotFound, models.ErrorResponse("Message not found or not sent by a bot"))
 		return
 	}
-	markupRaw := bots.ReplyMarkupFromPayload(payloadRaw)
-	if len(markupRaw) == 0 {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse("Message has no inline keyboard"))
-		return
-	}
-	var markup struct {
-		InlineKeyboard [][]struct {
-			CallbackData string `json:"callback_data"`
-		} `json:"inline_keyboard"`
-	}
-	if err := json.Unmarshal(markupRaw, &markup); err != nil {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid inline keyboard"))
-		return
-	}
-	found := false
-	for _, row := range markup.InlineKeyboard {
-		for _, btn := range row {
-			if btn.CallbackData != "" && btn.CallbackData == req.CallbackData {
-				found = true
-				break
-			}
-		}
-		if found {
-			break
-		}
-	}
-	if !found {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse("Callback button not found on this message"))
-		return
-	}
-
 	plain := content
 	if decrypted, decErr := decryptContentForConversation(conversationID, content); decErr == nil {
 		plain = decrypted
 	} else if decrypted, decErr = decryptContent(content); decErr == nil {
 		plain = decrypted
 	}
+	found := richmsg.CollectCallbackData(plain)[req.CallbackData]
+	markupRaw := bots.ReplyMarkupFromPayload(payloadRaw)
+	if len(markupRaw) > 0 {
+		var markup struct {
+			InlineKeyboard [][]struct {
+				CallbackData string `json:"callback_data"`
+			} `json:"inline_keyboard"`
+		}
+		if err := json.Unmarshal(markupRaw, &markup); err != nil {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid inline keyboard"))
+			return
+		}
+		for _, row := range markup.InlineKeyboard {
+			for _, btn := range row {
+				if btn.CallbackData != "" && btn.CallbackData == req.CallbackData {
+					found = true
+				}
+			}
+		}
+	}
+	if !found {
+		if len(markupRaw) == 0 && len(richmsg.CollectCallbackData(plain)) == 0 {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("Message has no inline keyboard"))
+			return
+		}
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("Callback button not found on this message"))
+		return
+	}
 	callbackID, err := h.botUpdates.EnqueueCallbackQuery(c.Request.Context(), bots.CallbackEvent{
 		ConversationID: conversationID,
 		SenderUserID:   claims.UserID,
 		SenderUsername: claims.Username,
 		MessageID:      req.MessageID,
+		MessageType:    msgType,
 		MessageContent: plain,
 		MessageSentAt:  sentAt,
 		Data:           req.CallbackData,

@@ -18,6 +18,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gomo6/backend/internal/bots"
 	"github.com/gomo6/backend/internal/messenger"
+	"github.com/gomo6/backend/internal/richmsg"
 )
 
 // MessengerBridge is the subset of messenger domain actions the Bot API uses.
@@ -25,6 +26,7 @@ import (
 type MessengerBridge interface {
 	BotSendMessage(ctx context.Context, botUserID, botUsername, conversationID, content string, replyTo *string, clientID string, replyMarkup json.RawMessage) (*messenger.MessageResponse, error)
 	BotSendSticker(ctx context.Context, botUserID, botUsername, conversationID, stickerID string, replyTo *string, clientID string, replyMarkup json.RawMessage) (*messenger.MessageResponse, error)
+	BotSendRichMessage(ctx context.Context, botUserID, botUsername, conversationID, content string, replyTo *string, clientID string, replyMarkup json.RawMessage) (*messenger.MessageResponse, error)
 	BotSendMedia(ctx context.Context, botUserID, botUsername, conversationID string, media messenger.BotMediaInput, caption string, replyTo *string, clientID string, replyMarkup json.RawMessage) (*messenger.MessageResponse, error)
 	BotSendMediaGroup(ctx context.Context, botUserID, botUsername, conversationID string, items []messenger.BotMediaGroupItem, replyTo *string, clientID string, replyMarkup json.RawMessage) (*messenger.MessageResponse, error)
 	BotEditMessage(ctx context.Context, botUserID, botUsername, conversationID, messageID, content string, replyMarkup json.RawMessage, markupSet bool) (*messenger.MessageResponse, error)
@@ -669,6 +671,44 @@ func (h *Handler) Handle(c *gin.Context) {
 			return
 		}
 		msg, err := h.messenger.BotSendMediaGroup(ctx, bc.UserID, bc.Username, chatID, items, replyTo, strParam(params, "client_id"), replyMarkup)
+		if err != nil {
+			writeBridgeError(c, err)
+			return
+		}
+		writeOK(c, messageResult(msg, bc))
+
+	case "sendRichMessage":
+		chatID := strParam(params, "chat_id")
+		if chatID == "" {
+			writeError(c, http.StatusBadRequest, "chat_id is required")
+			return
+		}
+		rawRich := params["rich_message"]
+		var richRaw json.RawMessage
+		switch v := rawRich.(type) {
+		case string:
+			richRaw = json.RawMessage(strings.TrimSpace(v))
+		case map[string]any:
+			richRaw = rawJSONParam(params, "rich_message")
+		default:
+			writeError(c, http.StatusBadRequest, "rich_message is required")
+			return
+		}
+		canonical, err := richmsg.CompileInput(richRaw)
+		if err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		var replyTo *string
+		if reply := strParam(params, "reply_to_message_id"); reply != "" {
+			replyTo = &reply
+		}
+		replyMarkup, err := bots.ValidateReplyMarkup(rawJSONParam(params, "reply_markup"))
+		if err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		msg, err := h.messenger.BotSendRichMessage(ctx, bc.UserID, bc.Username, chatID, canonical, replyTo, strParam(params, "client_id"), replyMarkup)
 		if err != nil {
 			writeBridgeError(c, err)
 			return

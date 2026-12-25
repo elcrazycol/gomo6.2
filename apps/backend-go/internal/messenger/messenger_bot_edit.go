@@ -96,6 +96,9 @@ func (h *MessengerHandler) botEditMessage(ctx context.Context, botUserID, botUse
 	if isDeleted {
 		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "message to edit not found"}
 	}
+	if msgType == "rich" {
+		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "rich messages cannot be edited yet"}
+	}
 	if patch.RequireMedia && msgType != "media" {
 		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "there is no caption in the message to edit"}
 	}

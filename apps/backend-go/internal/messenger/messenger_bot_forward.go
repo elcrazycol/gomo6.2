@@ -84,7 +84,7 @@ func (h *MessengerHandler) BotCopyMessage(ctx context.Context, botUserID, botUse
 
 	// Unknown/internal message types degrade to text (or media when files are
 	// present) because the send handler validates the type allow-list.
-	allowedType := map[string]bool{"text": true, "media": true, "voice": true, "gift": true, "share": true, "sticker": true}
+	allowedType := map[string]bool{"text": true, "media": true, "voice": true, "gift": true, "share": true, "sticker": true, "rich": true}
 	outType := msgType
 	if !allowedType[outType] {
 		outType = "text"

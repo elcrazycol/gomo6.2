@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -476,5 +477,23 @@ func TestLoadReplyMessageObjectStickerPreservesPayload(t *testing.T) {
 	}
 	if _, has := reply["text"]; has {
 		t.Fatalf("sticker reply should not carry empty text: %#v", reply)
+	}
+}
+
+func TestBuildMessageObjectRichPlainFallback(t *testing.T) {
+	canonical := `{"v":1,"blocks":[{"type":"heading","level":2,"text":"Заголовок"},{"type":"paragraph","text":"Текст [b]жирный[/b] [e:em-1]"},{"type":"buttons","buttons":[{"text":"Ещё","callback_data":"more"}]}]}`
+	msg := BuildMessageObject(MessageObjectInput{
+		ID: "m-rich", ConversationID: "c1", SenderID: "u1", SenderUsername: "bot",
+		Type: "rich", Text: canonical, IsBotSender: true,
+	})
+	if msg["type"] != "rich" {
+		t.Fatalf("type=%v", msg["type"])
+	}
+	text, _ := msg["text"].(string)
+	if !strings.Contains(text, "Заголовок") || !strings.Contains(text, "Текст жирный") || strings.Contains(text, "[b]") {
+		t.Fatalf("unexpected rich fallback text: %q", text)
+	}
+	if _, has := msg["caption"]; has {
+		t.Fatalf("rich fallback must not add caption: %#v", msg)
 	}
 }
