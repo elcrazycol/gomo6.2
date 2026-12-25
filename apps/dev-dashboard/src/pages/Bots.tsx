@@ -14,6 +14,8 @@ import {
   Calendar,
   ChevronRight,
   Search,
+  BookOpen,
+  ExternalLink,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -106,13 +108,25 @@ const Bots = () => {
             Создавайте API-аккаунты для автоматизации
           </p>
         </div>
-        <Button
-          onClick={() => navigate("/bots/create")}
-          className="gap-2 h-10 px-5 shadow-sm"
-        >
-          <Plus className="w-4 h-4" />
-          Создать бота
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={`//docs.${window.location.hostname.replace(/^(docs|dev|www)\./, "")}/bots`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex h-10 items-center gap-2 rounded-md border border-border bg-background px-4 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <BookOpen className="w-4 h-4" />
+            Документация Bot API
+            <ExternalLink className="w-3 h-3 opacity-60" />
+          </a>
+          <Button
+            onClick={() => navigate("/bots/create")}
+            className="gap-2 h-10 px-5 shadow-sm"
+          >
+            <Plus className="w-4 h-4" />
+            Создать бота
+          </Button>
+        </div>
       </div>
 
       {/* Stats */}
@@ -146,10 +160,22 @@ const Bots = () => {
               Создайте API-бота для автоматизации действий на платформе.
               Бот получит токен для доступа к API.
             </p>
-            <Button onClick={() => navigate("/bots/create")} className="gap-2">
-              <Plus className="w-4 h-4" />
-              Создать бота
-            </Button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button onClick={() => navigate("/bots/create")} className="gap-2">
+                <Plus className="w-4 h-4" />
+                Создать бота
+              </Button>
+              <a
+                href={`//docs.${window.location.hostname.replace(/^(docs|dev|www)\./, "")}/bots`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-10 items-center gap-2 rounded-md border border-border bg-background px-4 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <BookOpen className="w-4 h-4" />
+                Как создать и запустить бота
+                <ExternalLink className="w-3 h-3 opacity-60" />
+              </a>
+            </div>
           </CardContent>
         </Card>
       )}

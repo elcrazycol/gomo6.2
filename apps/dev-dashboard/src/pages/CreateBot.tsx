@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { ArrowLeft, Copy, Check, Bot, Sparkles, ExternalLink, AlertTriangle } from "lucide-react";
+import { ArrowLeft, Copy, Check, Bot, Sparkles, ExternalLink, AlertTriangle, BookOpen } from "lucide-react";
 
 const CreateBot = () => {
   const navigate = useNavigate();
@@ -121,18 +121,28 @@ const CreateBot = () => {
               </div>
             </div>
           </CardContent>
-          <CardFooter className="flex flex-col sm:flex-row gap-3 pt-2">
-            <Button onClick={() => navigate("/bots")} variant="outline" className="w-full gap-2">
+          <CardFooter className="flex flex-col sm:flex-row flex-wrap gap-3 pt-2">
+            <Button onClick={() => navigate("/bots")} variant="outline" className="w-full sm:w-auto gap-2">
               <Bot className="w-4 h-4" />
               Список ботов
             </Button>
             <Button
               onClick={() => navigate(`/bots/${result.username}`)}
-              className="w-full gap-2"
+              className="w-full sm:w-auto gap-2"
             >
               Настройки бота
               <ExternalLink className="w-4 h-4" />
             </Button>
+            <a
+              href={`//docs.${window.location.hostname.replace(/^(docs|dev|www)\./, "")}/bots`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex h-10 w-full sm:w-auto items-center justify-center gap-2 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-4 text-sm font-medium text-emerald-300 transition-colors hover:bg-emerald-500/20"
+            >
+              <BookOpen className="w-4 h-4" />
+              Как запустить бота
+              <ExternalLink className="w-3.5 h-3.5 opacity-70" />
+            </a>
           </CardFooter>
         </Card>
       </div>
@@ -155,6 +165,16 @@ const CreateBot = () => {
             Новый API-аккаунт для автоматизации
           </p>
         </div>
+        <a
+          href={`//docs.${window.location.hostname.replace(/^(docs|dev|www)\./, "")}/bots`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="ml-auto inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-emerald-400 transition-colors"
+        >
+          <BookOpen className="w-3.5 h-3.5" />
+          Документация Bot API
+          <ExternalLink className="w-3 h-3 opacity-60" />
+        </a>
       </div>
 
       <Card>
