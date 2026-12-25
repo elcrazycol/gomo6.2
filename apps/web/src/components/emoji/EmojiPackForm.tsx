@@ -185,7 +185,7 @@ export function EmojiPackForm({ initialData, onSuccess, onCancel, autoIconUrl, k
           })
           .eq('id', initialData.id);
         if (error) throw error;
-        if (initialData.icon_url && iconUrl && iconUrl !== initialData.icon_url) {
+        if (initialData.icon_url && iconUrl !== initialData.icon_url) {
           void removeFile('emojis', initialData.icon_url).catch(() => undefined);
         }
         if (iconFile) {

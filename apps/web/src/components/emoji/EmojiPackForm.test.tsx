@@ -429,6 +429,9 @@ describe("EmojiPackForm edit mode", () => {
     fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
     await waitFor(() => expect(mocks.updateCalls).toHaveLength(1));
     expect(mocks.updateCalls[0].payload.icon_url).toBeNull();
+    await waitFor(() =>
+      expect(mocks.removeFile).toHaveBeenCalledWith("emojis", "u1/pack-1/old.webp"),
+    );
   });
 
   it("replaces the icon, uploads a unique key and deletes the old file", async () => {
@@ -479,6 +482,8 @@ describe("EmojiPackForm edit mode", () => {
     fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
     await waitFor(() => expect(mocks.toast.error).toHaveBeenCalledWith("update failed"));
     expect(screen.getByRole("button", { name: "Сохранить" })).not.toBeDisabled();
+    // The old icon stays intact when the DB update fails.
+    expect(mocks.removeFile).not.toHaveBeenCalled();
     errorSpy.mockRestore();
   });
 
