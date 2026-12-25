@@ -6,6 +6,7 @@ import type {
   InlineQueryResponse,
   GroupMember,
   MessageView,
+  MessageType,
   ReactionSummary,
   ReceiptRow,
 } from "@/components/messenger/types";
@@ -124,6 +125,19 @@ export const messengerApi = {
     return req("/notes", { method: "POST" });
   },
 
+  /** Fetches the caller's wrapped notes-key backup (null when none saved). */
+  async getNotesKey(): Promise<{ payload: string | null; updated_at?: string }> {
+    return req("/notes-key");
+  },
+
+  /** Saves the wrapped notes-key backup (passphrase/recovery wrapped DEK). */
+  async putNotesKey(payload: string): Promise<{ saved: boolean; updated_at?: string }> {
+    return req("/notes-key", {
+      method: "PUT",
+      body: JSON.stringify({ payload }),
+    });
+  },
+
   // ── E2E encryption ────────────────────────────────────────────────────
   // Key directory for 1:1 E2E handshakes (Phase 2 contract). Private keys
   // never leave the device; only the public JWK is published here.
@@ -201,6 +215,7 @@ export const messengerApi = {
     clientId: string,
     parentMessageId?: string,
     attachments?: Attachment[],
+    options?: { type?: MessageType; payload?: Record<string, unknown> },
   ): Promise<MessageView> {
     return req<MessageView>(`/conversations/${conversationId}/messages`, {
       method: "POST",
@@ -208,6 +223,8 @@ export const messengerApi = {
         content,
         client_id: clientId,
         ...(parentMessageId ? { parent_message_id: parentMessageId } : {}),
+        ...(options?.type ? { type: options.type } : {}),
+        ...(options?.payload ? { payload: options.payload } : {}),
         ...(attachments && attachments.length > 0 ? { attachments } : {}),
       }),
     });
@@ -411,6 +428,14 @@ export const messengerApi = {
   },
 
   /** Toggles my notification mute for one conversation. */
+  /** Pins or unpins a chat in the caller's chat list (max 3 pinned chats). */
+  async setConversationPinned(conversationId: string, pinned: boolean): Promise<{ pinned: boolean; pinned_at?: string | null }> {
+    return req(`/conversations/${conversationId}/pin-chat`, {
+      method: "PUT",
+      body: JSON.stringify({ pinned }),
+    });
+  },
+
   async setMuted(conversationId: string, muted: boolean): Promise<{ muted: boolean }> {
     return req<{ muted: boolean }>(`/conversations/${conversationId}/mute`, {
       method: "PUT",

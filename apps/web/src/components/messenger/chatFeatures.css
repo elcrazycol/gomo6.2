@@ -599,3 +599,89 @@
   opacity: 0.6;
   cursor: default;
 }
+
+/* ── Notes key notice in the header group ────────────────────────────────── */
+/* The floating header grows by the banner (6px margin + 34px banner ≈ 40px);
+   the message scroll reserves the extra height below the topbar and the
+   sticky date clears it too. */
+.chat-view-dnd-root.has-notes-key-banner .message-scroll {
+  padding-top: calc(var(--chat-topbar-height, 62px) + 44px);
+  scroll-padding: calc(var(--chat-topbar-height, 62px) + 44px) 0 var(--chat-composer-height, 0px);
+}
+
+.chat-view-dnd-root.has-notes-key-banner .chat-sticky-date {
+  top: calc(var(--chat-topbar-height, 62px) + 44px + 6px);
+}
+
+/* ── Notes search: reaction tag chips under the search field ─────────────── */
+.chat-view-dnd-root.has-search-tags .chat-search-panel {
+  padding-top: calc(var(--chat-topbar-height, 62px) + 48px);
+}
+
+.chat-search-tags {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 14px 8px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.chat-search-tags::-webkit-scrollbar {
+  display: none;
+}
+
+.chat-search-tag {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px 0 10px;
+  border: 1px solid oklch(var(--border));
+  border-radius: 12px;
+  background: oklch(var(--muted) / 0.45);
+  color: oklch(var(--foreground));
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.chat-search-tag:hover {
+  background: oklch(var(--card));
+  border-color: oklch(var(--primary) / 0.35);
+}
+
+.chat-search-tag.is-active {
+  border-color: oklch(var(--primary));
+  background: oklch(var(--primary) / 0.16);
+  color: oklch(var(--primary));
+}
+
+.chat-search-tag-emoji {
+  font-size: 17px;
+  line-height: 1;
+}
+
+.chat-search-tag-count {
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
+}
+
+/* Notes avatar inside the info panel (the generic `.user-info-avatar span`
+   rule would otherwise shrink/recolor the note glyph). */
+.user-info-avatar .notes-avatar {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+}
+
+.user-info-avatar .notes-avatar .notes-avatar-icon {
+  font-size: inherit;
+  font-weight: 500;
+  color: oklch(var(--primary-foreground));
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"time"
 
 	"github.com/gomo6/backend/internal/httpx"
 
@@ -124,13 +125,14 @@ func (h *MessengerHandler) ListConversations(c *gin.Context) {
 			-- MY read line: where the unread messages begin. The client needs it
 			-- to place the "Unread messages" marker and to open a chat there
 			-- instead of at the newest message (Telegram does the same).
-			cm.last_read_at
+			cm.last_read_at,
+			cm.pinned_at
 		FROM chat_members cm
 		INNER JOIN chat_conversations c ON c.id = cm.conversation_id
 		LEFT JOIN chat_members cm2 ON cm2.conversation_id = cm.conversation_id AND cm2.user_id != $1 AND c.is_group = false
 		LEFT JOIN users ou ON ou.id = cm2.user_id AND c.is_group = false
 		WHERE cm.user_id = $1
-		ORDER BY c.last_message_at DESC NULLS LAST
+		ORDER BY (cm.pinned_at IS NULL), cm.pinned_at DESC, c.last_message_at DESC NULLS LAST
 	`, claims.UserID)
 	if err != nil {
 		httpx.ServerError(c, "list conversations", err)
@@ -144,7 +146,7 @@ func (h *MessengerHandler) ListConversations(c *gin.Context) {
 		var otherID, otherUsername, otherDisplayName, otherNicknameEmojiID, otherAvatar, otherLastSeen sql.NullString
 		var otherAccount sql.NullInt64
 		var otherOnline sql.NullBool
-		var otherLastReadAt, myLastReadAt sql.NullString
+		var otherLastReadAt, myLastReadAt, myPinnedAt sql.NullString
 		var preview, lastMsgAt, lastMsgSender, pinnedMsg sql.NullString
 		var groupName, groupAvatar sql.NullString
 		var encryptionMode sql.NullString
@@ -160,7 +162,7 @@ func (h *MessengerHandler) ListConversations(c *gin.Context) {
 			&conv.MemberCount,
 			&otherID, &otherUsername, &otherDisplayName, &otherNicknameEmojiID,
 			&otherAvatar, &otherAccount, &otherOnline, &otherLastSeen,
-			&otherLastReadAt, &myLastReadAt,
+			&otherLastReadAt, &myLastReadAt, &myPinnedAt,
 		); err != nil {
 			httpx.ServerError(c, "scan conversation row", err)
 			return
@@ -198,6 +200,10 @@ func (h *MessengerHandler) ListConversations(c *gin.Context) {
 		}
 		if myLastReadAt.Valid {
 			conv.LastReadAt = &myLastReadAt.String
+		}
+		if myPinnedAt.Valid {
+			conv.IsPinned = true
+			conv.PinnedAt = &myPinnedAt.String
 		}
 		if lastMsgSender.Valid {
 			conv.LastMessageSenderID = &lastMsgSender.String
@@ -247,6 +253,46 @@ func (h *MessengerHandler) ListConversations(c *gin.Context) {
 
 	if conversations == nil {
 		conversations = []ConversationResponse{}
+	}
+
+	// Overlay the live Redis presence for 1:1 peers: ou.is_online /
+	// last_seen_at in Postgres is only a debounced cache and can be minutes
+	// stale, which made the conversation list show the wrong status until a
+	// WebSocket delta happened to arrive. Blocked conversations keep the masked
+	// state produced by the query above and are skipped.
+	if h.hub != nil {
+		ids := make([]string, 0, len(conversations))
+		seenIDs := make(map[string]struct{}, len(conversations))
+		for i := range conversations {
+			conv := &conversations[i]
+			if conv.IsGroup || conv.PresenceHidden || conv.OtherUserID == nil {
+				continue
+			}
+			id := *conv.OtherUserID
+			if _, seen := seenIDs[id]; seen {
+				continue
+			}
+			seenIDs[id] = struct{}{}
+			ids = append(ids, id)
+		}
+		if statuses := h.hub.GetPresenceStatuses(ids); len(statuses) > 0 {
+			for i := range conversations {
+				conv := &conversations[i]
+				if conv.IsGroup || conv.PresenceHidden || conv.OtherUserID == nil {
+					continue
+				}
+				st, ok := statuses[*conv.OtherUserID]
+				if !ok {
+					continue
+				}
+				online := st.Online
+				conv.OtherIsOnline = &online
+				if !st.LastSeen.IsZero() {
+					seen := st.LastSeen.UTC().Format(time.RFC3339)
+					conv.OtherLastSeenAt = &seen
+				}
+			}
+		}
 	}
 
 	c.JSON(http.StatusOK, models.SuccessResponse(conversations))

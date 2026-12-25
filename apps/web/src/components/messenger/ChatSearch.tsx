@@ -5,6 +5,11 @@ import { searchConversationMessages } from "@/services/messengerSearch";
 import { messengerPlainPreview } from "./messengerRichTextUtils";
 import { formatTime } from "./utils";
 
+export interface ChatTagCount {
+  emoji: string;
+  count: number;
+}
+
 export interface ChatSearchController {
   query: string;
   setQuery: (value: string) => void;
@@ -12,6 +17,10 @@ export interface ChatSearchController {
   loading: boolean;
   submitted: boolean;
   error: string | null;
+  /** Reaction-tag chips for the notes chat (empty for every other chat). */
+  tags: ChatTagCount[];
+  activeTag: string | null;
+  selectTag: (emoji: string) => void;
   submit: () => Promise<void>;
   jumpTo: (messageId: string) => void;
   reset: () => void;
@@ -35,6 +44,7 @@ export function useChatSearch({ conversation, messages, onJump }: SearchControll
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [activeTag, setActiveTag] = useState<string | null>(null);
   const generationRef = useRef(0);
   const conversationId = conversation?.id ?? null;
 
@@ -45,21 +55,41 @@ export function useChatSearch({ conversation, messages, onJump }: SearchControll
     setLoading(false);
     setSubmitted(false);
     setError(null);
+    setActiveTag(null);
   }, []);
 
   useEffect(() => {
     reset();
   }, [conversationId, reset]);
 
-  const submit = useCallback(async () => {
-    const term = query.trim();
-    if (!term || !conversation) return;
+  // Emoji reaction tags of the notes chat (= tags), with counts.
+  const tags = useMemo<ChatTagCount[]>(() => {
+    if (!conversation?.is_notes) return [];
+    const counts = new Map<string, number>();
+    for (const message of messages) {
+      if (message.is_deleted || message.deleting) continue;
+      const ownTags = message.notesReactions
+        ?? (message.reactions ?? []).map((chip) => chip.emoji);
+      const seen = new Set<string>();
+      for (const emoji of ownTags) {
+        if (!emoji || seen.has(emoji)) continue;
+        seen.add(emoji);
+        counts.set(emoji, (counts.get(emoji) ?? 0) + 1);
+      }
+    }
+    return [...counts.entries()]
+      .map(([emoji, count]) => ({ emoji, count }))
+      .sort((a, b) => b.count - a.count || a.emoji.localeCompare(b.emoji));
+  }, [conversation?.is_notes, messages]);
+
+  const runSearch = useCallback(async (term: string, tag: string | null) => {
+    if ((!term && !tag) || !conversation) return;
     const generation = ++generationRef.current;
     setLoading(true);
     setSubmitted(true);
     setError(null);
     try {
-      const found = await searchConversationMessages(conversation, messages, term, 50);
+      const found = await searchConversationMessages(conversation, messages, term, 50, tag);
       if (generation !== generationRef.current) return;
       setResults(found);
     } catch {
@@ -69,64 +99,131 @@ export function useChatSearch({ conversation, messages, onJump }: SearchControll
     } finally {
       if (generation === generationRef.current) setLoading(false);
     }
-  }, [conversation, messages, query]);
+  }, [conversation, messages]);
+
+  const submit = useCallback(async () => {
+    const term = query.trim();
+    if (!term && !activeTag) return;
+    await runSearch(term, activeTag);
+  }, [activeTag, query, runSearch]);
+
+  const selectTag = useCallback((emoji: string) => {
+    const next = activeTag === emoji ? null : emoji;
+    setActiveTag(next);
+    const term = query.trim();
+    if (!term && !next) {
+      generationRef.current += 1;
+      setResults([]);
+      setLoading(false);
+      setSubmitted(false);
+      setError(null);
+      return;
+    }
+    void runSearch(term, next);
+  }, [activeTag, query, runSearch]);
 
   const jumpTo = useCallback((messageId: string) => {
     onJump(messageId);
   }, [onJump]);
 
   return useMemo(
-    () => ({ query, setQuery, results, loading, submitted, error, submit, jumpTo, reset }),
-    [query, results, loading, submitted, error, submit, jumpTo, reset],
+    () => ({
+      query,
+      setQuery,
+      results,
+      loading,
+      submitted,
+      error,
+      tags,
+      activeTag,
+      selectTag,
+      submit,
+      jumpTo,
+      reset,
+    }),
+    [query, results, loading, submitted, error, tags, activeTag, selectTag, submit, jumpTo, reset],
   );
 }
 
 export function ChatSearchHeader({
   search,
   onClose,
+  tags,
+  activeTag,
+  onSelectTag,
 }: {
   search: ChatSearchController;
   onClose: () => void;
+  /** Optional override (the controller already exposes notes tags). */
+  tags?: ChatTagCount[];
+  activeTag?: string | null;
+  onSelectTag?: (emoji: string) => void;
 }) {
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
     void search.submit();
   };
+  const visibleTags = tags ?? search.tags;
+  const selectedTag = activeTag !== undefined ? activeTag : search.activeTag;
+  const selectTag = onSelectTag ?? search.selectTag;
 
   return (
-    <div className="chat-topbar chat-topbar--search">
-      <div className="chat-topbar-main">
-        <button
-          type="button"
-          className="chat-search-close"
-          onClick={onClose}
-          aria-label="Закрыть поиск"
-        >
-          <X size={16} />
-        </button>
-        <form className="chat-search-form" onSubmit={handleSubmit} role="search">
-          <Search className="chat-search-icon" size={17} aria-hidden="true" />
-          <input
-            type="search"
-            className="chat-search-input"
-            value={search.query}
-            onChange={(event) => search.setQuery(event.target.value)}
-            placeholder="Поиск по чату"
-            aria-label="Поиск по сообщениям"
-            autoFocus
-            maxLength={100}
-            enterKeyHint="search"
-          />
+    <>
+      <div className="chat-topbar chat-topbar--search">
+        <div className="chat-topbar-main">
           <button
-            type="submit"
-            className="chat-search-submit"
-            disabled={!search.query.trim() || search.loading}
+            type="button"
+            className="chat-search-close"
+            onClick={onClose}
+            aria-label="Закрыть поиск"
           >
-            {search.loading ? "Ищем…" : "Найти"}
+            <X size={16} />
           </button>
-        </form>
+          <form className="chat-search-form" onSubmit={handleSubmit} role="search">
+            <Search className="chat-search-icon" size={17} aria-hidden="true" />
+            <input
+              type="search"
+              className="chat-search-input"
+              value={search.query}
+              onChange={(event) => search.setQuery(event.target.value)}
+              placeholder="Поиск по чату"
+              aria-label="Поиск по сообщениям"
+              autoFocus
+              maxLength={100}
+              enterKeyHint="search"
+            />
+            <button
+              type="submit"
+              className="chat-search-submit"
+              disabled={(!search.query.trim() && !selectedTag) || search.loading}
+            >
+              {search.loading ? "Ищем…" : "Найти"}
+            </button>
+          </form>
+        </div>
       </div>
-    </div>
+      {visibleTags.length > 0 && (
+        <div className="chat-search-tags" role="tablist" aria-label="Теги заметок">
+          {visibleTags.map(({ emoji, count }) => {
+            const active = selectedTag === emoji;
+            return (
+              <button
+                key={emoji}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                aria-label={`${emoji} — ${count}`}
+                className={`chat-search-tag${active ? " is-active" : ""}`}
+                onClick={() => selectTag(emoji)}
+              >
+                <span className="chat-search-tag-emoji" aria-hidden="true">{emoji}</span>
+                <span className="chat-search-tag-count">{count}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -186,7 +283,9 @@ export function ChatSearchResults({
       ) : search.error ? (
         <div className="chat-search-state is-error">{search.error}</div>
       ) : search.results.length === 0 ? (
-        <div className="chat-search-state">Ничего не найдено</div>
+        <div className="chat-search-state">
+          {search.activeTag ? "Нет заметок с этим тегом" : "Ничего не найдено"}
+        </div>
       ) : (
         <ul className="chat-search-results">
           {search.results.map((message) => {

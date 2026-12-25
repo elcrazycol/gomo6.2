@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/gomo6/backend/internal/auth"
 )
 
 // ─── Token Introspection (RFC 7662) ─────────────────────────────────────────
@@ -20,16 +21,15 @@ func (s *OAuthService) IntrospectToken(tokenStr, tokenTypeHint string) *Introspe
 		// Try to parse as JWT
 		claims := &OAuthClaims{}
 		token, err := jwt.ParseWithClaims(tokenStr, claims, func(token *jwt.Token) (interface{}, error) {
-			if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+			if token.Method.Alg() != jwt.SigningMethodHS256.Alg() {
 				return nil, fmt.Errorf("unexpected signing method")
 			}
 			return s.jwtSecret, nil
 		})
-		if err == nil && token.Valid {
+		if err == nil && token.Valid && claims.TokenType == auth.TokenTypeOAuthAccess && claims.UserID != "" && claims.ClientID != "" {
 			// Check revocation
 			var revoked bool
-			s.db.QueryRow(`SELECT revoked FROM oauth_access_tokens WHERE token_id = $1`, claims.ID).Scan(&revoked)
-			if revoked {
+			if dbErr := s.db.QueryRow(`SELECT revoked FROM oauth_access_tokens WHERE token_id = $1`, claims.ID).Scan(&revoked); dbErr != nil || revoked {
 				return &IntrospectResponse{Active: false}
 			}
 
@@ -100,12 +100,12 @@ func (s *OAuthService) RevokeToken(tokenStr, tokenTypeHint, clientID string) err
 		// Try to parse as JWT
 		claims := &OAuthClaims{}
 		token, err := jwt.ParseWithClaims(tokenStr, claims, func(token *jwt.Token) (interface{}, error) {
-			if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+			if token.Method.Alg() != jwt.SigningMethodHS256.Alg() {
 				return nil, fmt.Errorf("unexpected signing method")
 			}
 			return s.jwtSecret, nil
 		})
-		if err == nil && token.Valid {
+		if err == nil && token.Valid && claims.TokenType == auth.TokenTypeOAuthAccess && claims.UserID != "" && claims.ClientID != "" {
 			_, err = s.db.Exec(`UPDATE oauth_access_tokens SET revoked = true WHERE token_id = $1`, claims.ID)
 			return err
 		}

@@ -81,17 +81,21 @@ export function ChatTopbar({
   }, []);
 
   const handleContextMenu = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
-    // A long press must open search, not the native text/callout menu.
+    // A long press must open search, not the native text/callout menu. On
+    // desktop there is no long-press gesture, so right-click on the capsule
+    // does the same thing as the touch long press.
     event.preventDefault();
-  }, []);
+    const coarse = typeof window !== "undefined"
+      && typeof window.matchMedia === "function"
+      && window.matchMedia("(pointer: coarse)").matches;
+    if (coarse) return;
+    onOpenSearch();
+  }, [onOpenSearch]);
 
   return (
     <div
       className="chat-topbar"
-      onClick={() => {
-        if (conversation.is_notes) onOpenInfo();
-        else onOpenInfo();
-      }}
+      onClick={onOpenInfo}
     >
       <div className="chat-topbar-main">
         <button type="button" className="mobile-only messenger-back-button" onClick={(e) => { e.stopPropagation(); onBack(); }} aria-label="Назад">

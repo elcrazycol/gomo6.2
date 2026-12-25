@@ -91,6 +91,10 @@ type ConversationResponse struct {
 	UnreadCount         int     `json:"unread_count"`
 	LastReadAt          *string `json:"last_read_at"`
 	IsMuted             bool    `json:"is_muted"`
+	// Per-user chat-list pin state: pinned chats sort above unpinned ones, and
+	// within the pinned group the newest pin (higher PinnedAt) comes first.
+	IsPinned bool    `json:"is_pinned"`
+	PinnedAt *string `json:"pinned_at,omitempty"`
 	// 1:1 fields (null for groups)
 	OtherUserID          *string `json:"other_user_id"`
 	OtherUsername        *string `json:"other_username"`
@@ -182,7 +186,7 @@ type Attachment struct {
 // regular chats, up to maxNotesContentLen of client-encrypted ciphertext for
 // the notes self-chat (which is larger because of base64 + GCM overhead).
 type SendMessageRequest struct {
-	Type            string            `json:"type" binding:"omitempty,oneof=text media voice gift share system"`
+	Type            string            `json:"type" binding:"omitempty,oneof=text media voice gift share system sticker"`
 	Content         string            `json:"content" binding:"max=40000"`
 	Payload         json.RawMessage   `json:"payload"`
 	ClientID        string            `json:"client_id" binding:"required"`

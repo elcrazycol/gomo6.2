@@ -101,6 +101,14 @@ describe("ChatTopbar long-press search", () => {
     act(() => { vi.advanceTimersByTime(600); });
     expect(props.onOpenSearch).not.toHaveBeenCalled();
   });
+
+  it("opens search on right-click over the capsule on desktop", () => {
+    const props = renderTopbar();
+    const pill = document.querySelector(".chat-topbar-pill") as HTMLElement;
+    fireEvent.contextMenu(pill);
+    expect(props.onOpenSearch).toHaveBeenCalledOnce();
+    expect(props.onOpenInfo).not.toHaveBeenCalled();
+  });
 });
 
 describe("PinnedMessagesBar", () => {
@@ -141,7 +149,7 @@ describe("in-chat search", () => {
     fireEvent.click(screen.getByRole("button", { name: "Найти" }));
 
     await waitFor(() => expect(screen.getByText("Найдено: 1")).toBeInTheDocument());
-    expect(mockedSearch).toHaveBeenCalledWith(conversation, [], "собак", 50);
+    expect(mockedSearch).toHaveBeenCalledWith(conversation, [], "собак", 50, null);
     expect(document.querySelector(".chat-search-mark")?.textContent).toBe("собак");
 
     fireEvent.click(screen.getByRole("button", { name: /Найденное сообщение/ }));
@@ -155,5 +163,45 @@ describe("in-chat search", () => {
     fireEvent.keyDown(screen.getByRole("search"), { key: "Enter" });
     fireEvent.submit(screen.getByRole("search"));
     await waitFor(() => expect(screen.getByText("Ничего не найдено")).toBeInTheDocument());
+  });
+
+  it("shows notes reaction-tag chips under search and filters by tag", async () => {
+    const notesConversation = { ...conversation, is_notes: true } as ConversationView;
+    const notesMessages = [
+      { ...message("n1", "первая заметка"), notesReactions: ["❤️"] },
+      { ...message("n2", "вторая заметка"), notesReactions: ["🔥", "❤️"] },
+    ];
+    mockedSearch.mockResolvedValue([notesMessages[1], notesMessages[0]]);
+
+    function NotesHarness() {
+      const search = useChatSearch({
+        conversation: notesConversation,
+        messages: notesMessages,
+        onJump: vi.fn(),
+      });
+      return (
+        <>
+          <ChatSearchHeader search={search} onClose={vi.fn()} />
+          <ChatSearchResults search={search} conversation={notesConversation} meId="me" />
+        </>
+      );
+    }
+
+    render(<NotesHarness />);
+    expect(screen.getByRole("tablist", { name: "Теги заметок" })).toBeInTheDocument();
+    const heart = screen.getByRole("tab", { name: "❤️ — 2" });
+    expect(screen.getByRole("tab", { name: "🔥 — 1" })).toBeInTheDocument();
+
+    fireEvent.click(heart);
+    await waitFor(() => {
+      expect(mockedSearch).toHaveBeenCalledWith(notesConversation, notesMessages, "", 50, "❤️");
+    });
+    expect(heart).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(screen.getByText("Найдено: 2")).toBeInTheDocument());
+
+    // Clicking the active tag clears the filter and hides stale results.
+    fireEvent.click(heart);
+    await waitFor(() => expect(heart).toHaveAttribute("aria-selected", "false"));
+    expect(screen.queryByText("Найдено: 2")).not.toBeInTheDocument();
   });
 });

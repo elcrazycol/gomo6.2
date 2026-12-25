@@ -4,10 +4,12 @@ import type {
   Attachment,
   ConversationView,
   MessageView,
+  MessageType,
+  ReactionSummary,
   ReactionUser,
   ReceiptRow,
 } from "@/components/messenger/types";
-import { applyReaction, noteReactionUsed, replaceChips } from "@/components/messenger/reactions";
+import { applyReaction, MAX_MY_REACTIONS, noteReactionUsed, replaceChips } from "@/components/messenger/reactions";
 import { messengerApi } from "@/services/messengerApi";
 export { __resetRecentMessagesForTests } from "./messenger/recentChats";
 import {
@@ -49,7 +51,16 @@ import type { MessengerStore } from "./messenger/storeTypes";
 export type { MessengerStore, ReactionEvent } from "./messenger/storeTypes";
 import { eventManager } from "@/services/eventManager";
 import { deleteCachedMessages, loadCachedMessages, saveCachedMessages } from "@/utils/messengerCache";
-import { decryptNote, decryptNotesMeta, encryptNote, encryptNotesMeta, NOTES_LOCKED } from "@/utils/notesCrypto";
+import {
+  decryptNote,
+  decryptNoteWithRawKey,
+  decryptNotesMeta,
+  decryptNotesMetaWithRawKey,
+  encryptNote,
+  encryptNotesMeta,
+  hasNotesKey,
+  NOTES_LOCKED,
+} from "@/utils/notesCrypto";
 import {
   decryptE2EMessage,
   E2E_LOCKED,
@@ -254,11 +265,28 @@ async function decryptE2EMessages(conversationId: string, messages: MessageView[
   );
 }
 
+function notesReactionsToChips(
+  reactions: string[] | undefined,
+  viewer: { id: string; username: string } | null,
+): ReactionSummary[] {
+  if (!reactions || reactions.length === 0) return [];
+  const viewerId = viewer?.id ?? "";
+  return reactions.map((emoji) => ({
+    emoji,
+    count: 1,
+    mine: Boolean(viewerId),
+    users: viewerId ? [{ id: viewerId, username: viewer?.username ?? "" }] : [],
+  }));
+}
+
 // Decrypts a batch of messages for the notes conversation. The store only ever
 // holds readable plaintext; the IndexedDB cache keeps what the server stores.
-// Notes metadata (pin/folder/tags) is decrypted alongside the body.
+// Notes metadata (pin / emoji reaction tags) is decrypted alongside the body;
+// reaction tags are also mirrored into `reactions` so the shared reaction
+// bar/chips UI renders them exactly like chat reactions.
 async function decryptNotesMessages(conversationId: string, messages: MessageView[]): Promise<MessageView[]> {
   if (!notesConversationExists(conversationId) || messages.length === 0) return messages;
+  const viewer = useMessengerStore.getState().me;
   return Promise.all(
     messages.map(async (message) => {
       let next: MessageView = message;
@@ -270,17 +298,21 @@ async function decryptNotesMessages(conversationId: string, messages: MessageVie
           next = { ...next, content: decrypted };
         }
       }
+      let reactions: string[] = [];
+      let pinned = false;
       if (message.notes_meta) {
         const meta = await decryptNotesMeta(message.notes_meta, conversationId);
         if (meta) {
-          next = {
-            ...next,
-            notesPinned: meta.pinned ?? false,
-            notesFolder: meta.folder ?? null,
-            notesTags: meta.tags ?? [],
-          };
+          reactions = meta.reactions ?? [];
+          pinned = Boolean(meta.pinned);
         }
       }
+      next = {
+        ...next,
+        notesPinned: pinned,
+        notesReactions: reactions,
+        reactions: notesReactionsToChips(reactions, viewer),
+      };
       return next;
     }),
   );
@@ -337,6 +369,26 @@ async function decryptNotesPreviews(conversations: ConversationView[]): Promise<
       return { ...c, last_message_preview: sanitizeServerPreview(c.last_message_preview) };
     }),
   );
+}
+
+/** Chat-list ordering: pinned chats above all unpinned, newest pin first,
+ *  then unpinned chats by latest message. */
+function compareConversations(a: ConversationView, b: ConversationView): number {
+  const aPinned = Boolean(a.is_pinned);
+  const bPinned = Boolean(b.is_pinned);
+  if (aPinned !== bPinned) return aPinned ? -1 : 1;
+  if (aPinned) {
+    const at = a.pinned_at ? Date.parse(a.pinned_at) : 0;
+    const bt = b.pinned_at ? Date.parse(b.pinned_at) : 0;
+    const av = Number.isFinite(at) ? at : 0;
+    const bv = Number.isFinite(bt) ? bt : 0;
+    if (av !== bv) return bv - av;
+  }
+  const ta = a.last_message_at ? Date.parse(a.last_message_at) : 0;
+  const tb = b.last_message_at ? Date.parse(b.last_message_at) : 0;
+  const av = Number.isFinite(ta) ? ta : 0;
+  const bv = Number.isFinite(tb) ? tb : 0;
+  return bv - av;
 }
 
 function canApplyMessageLoad(ownerId: string | null, conversationId: string, generation: number): boolean {
@@ -464,6 +516,18 @@ function dropGoneConversation(conversationId: string): void {
   });
 }
 
+/** Chat-list preview line for a sent/received message of any type. */
+function messagePreviewText(
+  content: string,
+  attachments: Attachment[] | undefined,
+  type?: MessageType,
+): string {
+  if (type === "sticker") return "Стикер";
+  if (content.trim()) return messengerPlainPreview(content, 80);
+  if (attachments && attachments.length > 0) return attachmentPreviewText(attachments);
+  return "";
+}
+
 function previewAfterRemoval(messages: MessageView[]): Pick<
   ConversationView,
   "last_message_at" | "last_message_preview" | "last_message_sender_id"
@@ -472,11 +536,7 @@ function previewAfterRemoval(messages: MessageView[]): Pick<
   if (!last) {
     return { last_message_at: null, last_message_preview: null, last_message_sender_id: null };
   }
-  const preview = last.content.trim()
-    ? messengerPlainPreview(last.content, 80)
-    : last.attachments && last.attachments.length > 0
-      ? attachmentPreviewText(last.attachments)
-      : "";
+  const preview = messagePreviewText(last.content, last.attachments, last.type);
   return {
     last_message_at: last.sent_at,
     last_message_preview: preview,
@@ -896,7 +956,9 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       // The open conversation is considered read locally immediately. This
       // prevents a reconnect/poll response that crossed the mark-read request
       // from flashing the old server counter back into the UI.
-      const updated = convs.map((conversation) => normalizeConversationUnread(conversation, selectedId));
+      const updated = convs
+        .map((conversation) => normalizeConversationUnread(conversation, selectedId))
+        .sort(compareConversations);
       set({ conversations: updated });
       conversationsLoadedAt = Date.now();
       return updated;
@@ -1235,7 +1297,14 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
   },
 
   // ── Send message ──────────────────────────────────────────────────────
-  sendMessage: async (content: string, clientId: string, parentMessageId?: string, attachments?: Attachment[], conversationId?: string) => {
+  sendMessage: async (
+    content: string,
+    clientId: string,
+    parentMessageId?: string,
+    attachments?: Attachment[],
+    conversationId?: string,
+    options?: { type?: MessageType; payload?: Record<string, unknown> },
+  ) => {
     const { selectedConversationId } = get();
     const convId = conversationId ?? selectedConversationId;
     if (!convId) return "";
@@ -1275,6 +1344,8 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
     // not stack a second one with the same identity (and the same row key).
     const tempId = `temp_${clientId}`;
     const previous = get().messages.find((m) => m.client_id === clientId);
+    const messageType = options?.type ?? previous?.type;
+    const messagePayload = options?.payload ?? previous?.payload;
     const optimistic: MessageView = {
       id: previous?.id ?? tempId,
       conversation_id: convId,
@@ -1289,6 +1360,8 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       sent_at: previous?.sent_at ?? new Date().toISOString(),
       client_id: clientId,
       localStatus: "sending",
+      ...(messageType ? { type: messageType } : {}),
+      ...(messagePayload ? { payload: messagePayload } : {}),
       ...(((attachments && attachments.length > 0 ? attachments : previous?.attachments) ?? []) as Attachment[]).length > 0
         ? { attachments: (attachments && attachments.length > 0 ? attachments : previous?.attachments)! }
         : {},
@@ -1297,11 +1370,7 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       // The chat list reflects the message immediately: Telegram shows the
       // pending text there, not the previous one until the server answers.
       const target = s.conversations.find((c) => c.id === convId);
-      const previewText = content.trim()
-        ? messengerPlainPreview(content, 80)
-        : attachments && attachments.length > 0
-          ? attachmentPreviewText(attachments)
-          : "";
+      const previewText = messagePreviewText(content, attachments, messageType);
       const conversations = target
         ? [
             {
@@ -1336,6 +1405,8 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       clientId,
       parentMessageId,
       attachments: attachments ?? [],
+      ...(messageType ? { type: messageType } : {}),
+      ...(messagePayload ? { payload: messagePayload } : {}),
       createdAt: Date.now(),
       attempts: 0,
       // Lease: the inline attempt below owns this entry, so a concurrent flush
@@ -1353,6 +1424,7 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
           clientId,
           parentMessageId,
           attachments,
+          options?.type || options?.payload ? { type: options.type, payload: options.payload } : undefined,
         );
         if (consumeCancelledSend(clientId)) {
           // The reader deleted the bubble while this request was in flight: the
@@ -1388,11 +1460,7 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
           const target = s.conversations.find((c) => c.id === convId);
           let conversations = s.conversations;
           if (target) {
-            const previewText = content.trim()
-              ? messengerPlainPreview(content, 80)
-              : attachments && attachments.length > 0
-                ? attachmentPreviewText(attachments)
-                : "";
+            const previewText = messagePreviewText(content, attachments, messageType);
             const updated = {
               ...target,
               last_message_at: sentAt,
@@ -1500,6 +1568,7 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
             entry.clientId,
             entry.parentMessageId,
             entry.attachments.length > 0 ? entry.attachments : undefined,
+            entry.type || entry.payload ? { type: entry.type, payload: entry.payload } : undefined,
           );
           if (consumeCancelledSend(entry.clientId)) {
             // Deleted while this retry was in flight: drop the row the server
@@ -1534,11 +1603,11 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
             const target = s.conversations.find((c) => c.id === entry.conversationId);
             let conversations = s.conversations;
             if (target) {
-              const previewText = entry.content.trim()
-                ? messengerPlainPreview(entry.content, 80)
-                : entry.attachments.length > 0
-                  ? attachmentPreviewText(entry.attachments)
-                  : "";
+              const previewText = messagePreviewText(
+                entry.content,
+                entry.attachments.length > 0 ? entry.attachments : undefined,
+                entry.type,
+              );
               conversations = [
                 {
                   ...target,
@@ -1628,9 +1697,7 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
     // background one (the WS event normally does this; this covers WS-down).
     const last = forwarded[forwarded.length - 1];
     if (last && get().selectedConversationId !== targetConversationId) {
-      const preview = last.content.trim()
-        ? messengerPlainPreview(last.content, 80)
-        : attachmentPreviewText(last.attachments ?? []);
+      const preview = messagePreviewText(last.content, last.attachments, last.type);
       get().updateConversationFromWs(
         targetConversationId,
         {
@@ -2066,16 +2133,23 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
     get().updateMessage(event.message_id, { voiceListenedBy: [...listeners, event.user_id] });
   },
 
-  // ── Notes metadata (pin/folder/tags, client-side E2E) ────────────────
+  // ── Notes metadata (pin / reaction tags, client-side E2E) ────────────
   setNotesMeta: async (messageId, meta) => {
-    const { selectedConversationId } = get();
+    const { selectedConversationId, me } = get();
     if (!selectedConversationId) return;
     const original = get().messages.find((m) => m.id === messageId);
     if (!original) return;
+    const seen = new Set<string>();
+    const reactions = (meta.reactions ?? [])
+      .map((emoji) => emoji.trim())
+      .filter((emoji) => {
+        if (!emoji || seen.has(emoji)) return false;
+        seen.add(emoji);
+        return true;
+      });
     const normalized: NotesMeta = {
       pinned: Boolean(meta.pinned),
-      folder: meta.folder?.trim() ? meta.folder.trim() : null,
-      tags: (meta.tags ?? []).map((tag) => tag.trim()).filter(Boolean),
+      ...(reactions.length > 0 ? { reactions } : {}),
     };
     const apply = (patch: Partial<MessageView>) =>
       set((s) => ({
@@ -2085,8 +2159,8 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
     // Optimistic update — the notes chat feels instant.
     apply({
       notesPinned: normalized.pinned,
-      notesFolder: normalized.folder,
-      notesTags: normalized.tags,
+      notesReactions: reactions,
+      reactions: notesReactionsToChips(reactions, me),
     });
     setNotePinnedLocally(conversationId, messageId, normalized.pinned);
     if (!normalized.pinned) {
@@ -2099,8 +2173,8 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       // Revert on failure so the UI never shows state the server lacks.
       apply({
         notesPinned: original.notesPinned ?? false,
-        notesFolder: original.notesFolder ?? null,
-        notesTags: original.notesTags ?? [],
+        notesReactions: original.notesReactions ?? [],
+        reactions: original.reactions ?? [],
       });
       setNotePinnedLocally(conversationId, messageId, Boolean(original.notesPinned));
       set({ error: "Не удалось сохранить настройки заметки" });
@@ -2110,11 +2184,102 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
   toggleNotesPin: async (messageId) => {
     const message = get().messages.find((m) => m.id === messageId);
     if (!message) return;
+    if (!hasNotesKey()) {
+      toast.error("Сначала открой заметки по парольной фразе");
+      return;
+    }
     await get().setNotesMeta(messageId, {
       pinned: !message.notesPinned,
-      folder: message.notesFolder ?? null,
-      tags: message.notesTags ?? [],
+      reactions: message.notesReactions ?? [],
     });
+  },
+
+  toggleNotesReaction: async (messageId, emoji) => {
+    const emojiTrimmed = emoji.trim();
+    if (!emojiTrimmed) return;
+    const message = get().messages.find((m) => m.id === messageId);
+    if (!message) return;
+    if (!hasNotesKey()) {
+      toast.error("Сначала открой заметки по парольной фразе");
+      return;
+    }
+    const current = message.notesReactions ?? [];
+    let reactions: string[];
+    if (current.includes(emojiTrimmed)) {
+      reactions = current.filter((entry) => entry !== emojiTrimmed);
+    } else {
+      reactions = [...current, emojiTrimmed];
+      if (reactions.length > MAX_MY_REACTIONS) {
+        reactions = reactions.slice(reactions.length - MAX_MY_REACTIONS);
+      }
+    }
+    await get().setNotesMeta(messageId, {
+      pinned: Boolean(message.notesPinned),
+      reactions,
+    });
+  },
+
+  reencryptNotesWithActiveKey: async (conversationId, previousRawKey) => {
+    const all: MessageView[] = [];
+    const seen = new Set<string>();
+    let before: string | undefined;
+    for (let page = 0; page < 200; page += 1) {
+      const batch = await messengerApi.getMessages(conversationId, before);
+      if (!batch || batch.length === 0) break;
+      for (const message of batch) {
+        if (seen.has(message.id)) continue;
+        seen.add(message.id);
+        all.push(message);
+      }
+      if (batch.length < 50) break;
+      const oldest = batch.reduce((a, b) =>
+        Date.parse(a.sent_at) <= Date.parse(b.sent_at) ? a : b,
+      );
+      if (!oldest?.id || oldest.id === before) break;
+      before = oldest.id;
+    }
+
+    let migrated = 0;
+    let stillLocked = 0;
+    for (const raw of all) {
+      if (raw.is_deleted) continue;
+      if (raw.content && raw.content.startsWith("e2enote1:")) {
+        const activePlain = await decryptNote(raw.content, conversationId);
+        if (activePlain === null) {
+          const oldPlain = await decryptNoteWithRawKey(raw.content, conversationId, previousRawKey);
+          if (oldPlain === null) {
+            stillLocked += 1;
+          } else {
+            const nextWire = await encryptNote(oldPlain, conversationId);
+            await messengerApi.editMessage(conversationId, raw.id, nextWire);
+            migrated += 1;
+          }
+        }
+      }
+      if (raw.notes_meta) {
+        const activeMeta = await decryptNotesMeta(raw.notes_meta, conversationId);
+        if (!activeMeta) {
+          const oldMeta = await decryptNotesMetaWithRawKey(
+            raw.notes_meta,
+            conversationId,
+            previousRawKey,
+          );
+          if (oldMeta) {
+            const nextMeta = await encryptNotesMeta(
+              { pinned: oldMeta.pinned, reactions: oldMeta.reactions },
+              conversationId,
+            );
+            await messengerApi.updateNotesMeta(conversationId, raw.id, nextMeta);
+          }
+        }
+      }
+    }
+
+    if (get().selectedConversationId === conversationId) {
+      await get().loadMessages(conversationId);
+    }
+    await get().loadConversations({ force: true });
+    return { migrated, stillLocked };
   },
 
   // ── Notes pinned strip ────────────────────────────────────────────────
@@ -2199,8 +2364,8 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
           ...msg,
           content,
           notesPinned: Boolean(meta.pinned),
-          notesFolder: meta.folder?.trim() ? meta.folder.trim() : null,
-          notesTags: meta.tags ?? [],
+          notesReactions: meta.reactions ?? [],
+          reactions: notesReactionsToChips(meta.reactions, get().me),
         };
         const messages = [...s.messages, optimistic].sort(
           (a, b) => new Date(a.sent_at).getTime() - new Date(b.sent_at).getTime(),
@@ -2529,17 +2694,18 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
               ...updates,
               notes_meta: undefined,
               notesPinned: false,
-              notesFolder: null,
-              notesTags: [],
+              notesReactions: [],
+              reactions: [],
             });
             return;
           }
+          const reactions = meta.reactions ?? [];
           apply({
             ...updates,
             notes_meta: undefined,
             notesPinned: meta.pinned ?? false,
-            notesFolder: meta.folder ?? null,
-            notesTags: meta.tags ?? [],
+            notesReactions: reactions,
+            reactions: notesReactionsToChips(reactions, get().me),
           });
         })();
         return;
@@ -2661,6 +2827,43 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
     }));
   },
 
+  setConversationPinned: async (conversationId, pinned) => {
+    const current = get().conversations.find((c) => c.id === conversationId);
+    if (!current) return false;
+    if (Boolean(current.is_pinned) === pinned) return true;
+    if (pinned && get().conversations.filter((c) => c.is_pinned).length >= 3) {
+      toast.error("Можно закрепить не больше 3 чатов");
+      return false;
+    }
+    const optimisticPinnedAt = pinned ? new Date().toISOString() : null;
+    const apply = (isPinned: boolean, pinnedAt: string | null) => {
+      set((s) => ({
+        conversations: s.conversations
+          .map((conversation) =>
+            conversation.id === conversationId
+              ? { ...conversation, is_pinned: isPinned, pinned_at: pinnedAt }
+              : conversation,
+          )
+          .sort(compareConversations),
+      }));
+    };
+    apply(pinned, optimisticPinnedAt);
+    try {
+      const resp = await messengerApi.setConversationPinned(conversationId, pinned);
+      apply(
+        Boolean(resp.pinned),
+        resp.pinned_at ?? (resp.pinned ? optimisticPinnedAt : null),
+      );
+      return true;
+    } catch (e) {
+      apply(Boolean(current.is_pinned), current.pinned_at ?? null);
+      const msg = e instanceof Error ? e.message : "";
+      if (/pin limit|limit reached/i.test(msg)) toast.error("Можно закрепить не больше 3 чатов");
+      else toast.error(pinned ? "Не удалось закрепить чат" : "Не удалось открепить чат");
+      return false;
+    }
+  },
+
   setConversationBlockedByMe: (conversationId, blocked) => {
     // As in Telegram, blocking changes nothing about what the blocker sees of
     // the peer: their avatar, history and real presence stay exactly as they
@@ -2721,12 +2924,8 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
         }
         return updated;
       });
-      // Re-sort by last_message_at descending so conversations with new messages move to top
-      updatedConversations.sort((a, b) => {
-        const ta = a.last_message_at ? new Date(a.last_message_at).getTime() : 0;
-        const tb = b.last_message_at ? new Date(b.last_message_at).getTime() : 0;
-        return tb - ta;
-      });
+      // Pinned chats stay above the rest; unpinned sort by last message.
+      updatedConversations.sort(compareConversations);
       return { conversations: updatedConversations };
     });
   },

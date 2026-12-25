@@ -121,7 +121,7 @@ describe("EmojiPanel", () => {
     expect(screen.getByTestId("emoji-panel")).toBeInTheDocument();
     expect(editor).not.toHaveFocus();
 
-    await user.click(screen.getByRole("button", { name: "Закрыть" }));
+    fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByTestId("emoji-panel")).not.toBeInTheDocument();
     expect(editor).toHaveFocus();
   });
@@ -146,7 +146,7 @@ describe("EmojiPanel", () => {
     await user.click(trigger);
     expect(screen.getByTestId("emoji-panel")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Закрыть" }));
+    fireEvent.keyDown(window, { key: "Escape" });
     expect(editor).toHaveFocus();
   });
 
@@ -343,6 +343,78 @@ describe("EmojiPanel", () => {
     });
     expect(screen.getByTestId("emoji-panel")).toBeInTheDocument();
     expect(getRecentEmojis()[0].emojiId).toBe("e-1");
+  });
+
+  it("long-pressing a custom emoji shows a centred preview instead of inserting it", async () => {
+    const user = userEvent.setup();
+    const { onEmojiSelect } = renderPanel();
+    await user.click(screen.getByRole("button", { name: "Открыть эмодзи" }));
+    await user.click(screen.getByRole("tab", { name: "Коты" }));
+    const tile = screen.getByRole("button", { name: "fire" });
+
+    vi.useFakeTimers();
+    try {
+      fireEvent.pointerDown(tile, {
+        pointerId: 1,
+        pointerType: "touch",
+        button: 0,
+        clientX: 20,
+        clientY: 30,
+      });
+      act(() => {
+        vi.advanceTimersByTime(450);
+      });
+
+      const overlay = screen.getByTestId("emoji-preview-overlay");
+      expect(overlay).toBeInTheDocument();
+      const preview = overlay.querySelector("img");
+      expect(preview).toHaveAttribute("src", "https://cdn/fire.webp");
+      expect(overlay.querySelector(".emoji-preview-backdrop-in")).toBeInTheDocument();
+
+      fireEvent.pointerUp(tile, { pointerId: 1, pointerType: "touch", button: 0 });
+      expect(screen.queryByTestId("emoji-preview-overlay")).not.toBeInTheDocument();
+      // The click that follows a long-press release must not pick the emoji.
+      fireEvent.click(tile);
+      expect(onEmojiSelect).not.toHaveBeenCalled();
+      expect(getRecentEmojis()).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancels the long-press preview when the finger moves (scrolling)", async () => {
+    const user = userEvent.setup();
+    const { onEmojiSelect } = renderPanel();
+    await user.click(screen.getByRole("button", { name: "Открыть эмодзи" }));
+    await user.click(screen.getByRole("tab", { name: "Коты" }));
+    const tile = screen.getByRole("button", { name: "fire" });
+
+    vi.useFakeTimers();
+    try {
+      fireEvent.pointerDown(tile, {
+        pointerId: 2,
+        pointerType: "touch",
+        button: 0,
+        clientX: 20,
+        clientY: 30,
+      });
+      fireEvent.pointerMove(window, {
+        pointerId: 2,
+        pointerType: "touch",
+        clientX: 20,
+        clientY: 60,
+      });
+      act(() => {
+        vi.advanceTimersByTime(450);
+      });
+      expect(screen.queryByTestId("emoji-preview-overlay")).not.toBeInTheDocument();
+
+      fireEvent.pointerUp(window, { pointerId: 2, pointerType: "touch", button: 0 });
+      fireEvent.click(tile);
+      expect(onEmojiSelect).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows standard Unicode categories and emits unicode picks", async () => {

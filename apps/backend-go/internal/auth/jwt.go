@@ -15,11 +15,23 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+// Token types are part of the signed JWT claim set. Every validator must check
+// the type it expects: tokens are signed with the same secret, so without this
+// boundary a 2FA partial token, a passkey reauth token or an OAuth access
+// token would be accepted as a full first-party session token (and vice versa).
+const (
+	TokenTypeAccess      = "access"
+	TokenTypePartial     = "2fa_partial"
+	TokenTypeReauth      = "reauth"
+	TokenTypeOAuthAccess = "oauth_access"
+)
+
 type Claims struct {
 	UserID    string `json:"user_id"`
 	Username  string `json:"username"`
 	Domain    string `json:"domain"`
-	SessionID string `json:"sid,omitempty"` // stable user_sessions.id; empty for OAuth/bot tokens
+	TokenType string `json:"typ"`
+	SessionID string `json:"sid,omitempty"` // stable user_sessions.id; empty for API/bot tokens
 	jwt.RegisteredClaims
 }
 
@@ -87,6 +99,7 @@ func (a *AuthService) generateAccessToken(userID, username, domain, sessionID st
 		UserID:    userID,
 		Username:  username,
 		Domain:    domain,
+		TokenType: TokenTypeAccess,
 		SessionID: sessionID,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(now.Add(1 * time.Hour)),
@@ -162,8 +175,9 @@ var ErrRefreshTokenNotFound = fmt.Errorf("refresh token not found")
 // It is deliberately separate from Claims: purpose confusion between a session
 // token and a reauth token must be impossible by construction.
 type ReauthClaims struct {
-	UserID  string `json:"user_id"`
-	Purpose string `json:"purpose"`
+	UserID    string `json:"user_id"`
+	Purpose   string `json:"purpose"`
+	TokenType string `json:"typ"`
 	jwt.RegisteredClaims
 }
 
@@ -181,8 +195,9 @@ func ReauthTTLSeconds() int {
 func (a *AuthService) GenerateReauthToken(userID string) (string, error) {
 	now := time.Now()
 	claims := ReauthClaims{
-		UserID:  userID,
-		Purpose: reauthPurpose,
+		UserID:    userID,
+		Purpose:   reauthPurpose,
+		TokenType: TokenTypeReauth,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(now.Add(reauthTTL)),
 			IssuedAt:  jwt.NewNumericDate(now),
@@ -201,7 +216,7 @@ func (a *AuthService) ConsumeReauthToken(userID, tokenString string) error {
 		return fmt.Errorf("re-auth unavailable")
 	}
 	token, err := jwt.ParseWithClaims(tokenString, &ReauthClaims{}, func(token *jwt.Token) (interface{}, error) {
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+		if token.Method.Alg() != jwt.SigningMethodHS256.Alg() {
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
 		}
 		return a.jwtSecret, nil
@@ -211,6 +226,9 @@ func (a *AuthService) ConsumeReauthToken(userID, tokenString string) error {
 	}
 	claims, ok := token.Claims.(*ReauthClaims)
 	if !ok || !token.Valid {
+		return fmt.Errorf("invalid re-auth token")
+	}
+	if claims.TokenType != TokenTypeReauth {
 		return fmt.Errorf("invalid re-auth token")
 	}
 	if claims.Purpose != reauthPurpose {
@@ -490,9 +508,10 @@ func (a *AuthService) RevokeAllRefreshTokens(userID string) {
 func (a *AuthService) GeneratePartialToken(userID, username, domain string) (string, error) {
 	now := time.Now()
 	claims := Claims{
-		UserID:   userID,
-		Username: username,
-		Domain:   domain,
+		UserID:    userID,
+		Username:  username,
+		Domain:    domain,
+		TokenType: TokenTypePartial,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(now.Add(5 * time.Minute)),
 			IssuedAt:  jwt.NewNumericDate(now),
@@ -504,9 +523,22 @@ func (a *AuthService) GeneratePartialToken(userID, username, domain string) (str
 	return token.SignedString(a.jwtSecret)
 }
 
+// ValidateToken validates a full first-party session access token. Tokens of
+// any other type (2FA partial, passkey reauth, OAuth access) are rejected.
 func (a *AuthService) ValidateToken(tokenString string) (*Claims, error) {
+	return a.validateClaimsToken(tokenString, TokenTypeAccess)
+}
+
+// ValidatePartialToken validates the short-lived token issued after a correct
+// password on a 2FA-enabled account. It is deliberately valid ONLY for the
+// 2FA verification step, never as a session token.
+func (a *AuthService) ValidatePartialToken(tokenString string) (*Claims, error) {
+	return a.validateClaimsToken(tokenString, TokenTypePartial)
+}
+
+func (a *AuthService) validateClaimsToken(tokenString, expectedType string) (*Claims, error) {
 	token, err := jwt.ParseWithClaims(tokenString, &Claims{}, func(token *jwt.Token) (interface{}, error) {
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+		if token.Method.Alg() != jwt.SigningMethodHS256.Alg() {
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
 		}
 		return a.jwtSecret, nil
@@ -517,6 +549,9 @@ func (a *AuthService) ValidateToken(tokenString string) (*Claims, error) {
 	}
 
 	if claims, ok := token.Claims.(*Claims); ok && token.Valid {
+		if claims.TokenType != expectedType {
+			return nil, fmt.Errorf("invalid token type")
+		}
 		// Check blacklist (if Redis is available). A Redis failure must not turn
 		// token validation into an implicit allow: revocation is security-critical.
 		blacklisted, blacklistErr := a.tokenBlacklistStatus(claims.ID)

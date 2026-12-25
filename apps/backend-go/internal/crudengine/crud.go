@@ -441,6 +441,14 @@ func (h *Engine) handlePost(c *gin.Context, tableName string) {
 	// identifier gate and before ownership forcing re-adds user_id/author_id.
 	filterWritableColumns(tableName, data)
 
+	// GomoSub management creates: verify board-scoped foreign keys (channel
+	// category / channel permission targets) belong to the same board.
+	if isGomosubManagementTable(tableName) {
+		if !h.validateGomosubCreateRefs(c, tableName, data) {
+			return
+		}
+	}
+
 	// Per-table body guards (registry PrepareBody): emoji/trigger validation,
 	// pack ownership, self-join role rejection, board_id stripping, …
 	meta := GenericTableByName(tableName)
@@ -562,6 +570,15 @@ func (h *Engine) handlePut(c *gin.Context, tableName string) {
 	// foreign keys) that must never be client-controlled. Runs after the C1
 	// identifier gate and before the ownership scope is applied.
 	filterWritableColumns(tableName, data)
+
+	// H1 (board immutability): GomoSub management updates are bound to the
+	// query board_id; the body must not be able to move the row into another
+	// board or reference another board's category/channel/role.
+	if isGomosubManagementTable(tableName) {
+		if !h.prepareGomosubUpdateScope(c, tableName, data) {
+			return
+		}
+	}
 
 	// Per-table body guards (registry PrepareBody): emoji/trigger validation,
 	// wall authorship locking (author_id = caller), comment tree locking

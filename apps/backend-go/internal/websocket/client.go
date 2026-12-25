@@ -305,7 +305,10 @@ func (c *Client) handleAuth(data json.RawMessage) error {
 			c.Hub.presence[c.UserID] = c
 			c.Hub.mu.Unlock()
 
-			go c.Hub.TouchPresence(c.UserID)
+			// Touch synchronously so the connected confirmation (and any presence
+			// snapshot the client subscribes to right after it) sees the user as
+			// online; the DB write and broadcast can stay asynchronous.
+			c.Hub.TouchPresence(c.UserID)
 			go c.Hub.updateUserOnlineStatus(c.UserID, true)
 			go c.Hub.broadcastUserStatus(c.UserID, c.Username, true)
 
@@ -339,8 +342,12 @@ func (c *Client) handleAuth(data json.RawMessage) error {
 	c.Hub.presence[c.UserID] = c
 	c.Hub.mu.Unlock()
 
-	// Broadcast online status, refresh the Redis presence marker and update DB
-	go c.Hub.TouchPresence(c.UserID)
+	// Refresh the Redis presence marker synchronously BEFORE the connected
+	// confirmation is sent: a presence_<own-id> subscription that lands right
+	// after 'connected' must not race an async touch and receive an offline
+	// snapshot for a user who just came online. The DB write and broadcast can
+	// stay asynchronous.
+	c.Hub.TouchPresence(c.UserID)
 	go c.Hub.updateUserOnlineStatus(c.UserID, true)
 	go c.Hub.broadcastUserStatus(c.UserID, c.Username, true)
 

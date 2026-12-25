@@ -273,7 +273,11 @@ func TestSearch_PrivateProfileFallbackMergesForViewer(t *testing.T) {
 
 func TestSearch_EngineWallPostsNormalised(t *testing.T) {
 	_, srv := newFakeMultiSearch(t, replyFor)
-	handler, _ := engineHandler(t, srv)
+	handler, mock := engineHandler(t, srv)
+	expectPrivacyBatch(mock,
+		privacyBatchRow{id: "u1"},
+		privacyBatchRow{id: "u2"},
+	)
 
 	c, w := newGETContext("/api/v1/search", map[string]string{"q": "note", "type": "wall_posts"})
 	handler.Search(c)

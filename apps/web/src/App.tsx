@@ -31,6 +31,7 @@ import { ProfileCacheProvider } from "@/contexts/ProfileCacheContext";
 import { VotesCacheProvider } from "@/contexts/VotesCacheContext";
 import { useStoriesRailHidden } from "@/hooks/useStoriesRailHidden";
 import { EmojiDataProvider } from "@/contexts/EmojiDataContext";
+import { StickerDataProvider } from "@/contexts/StickerDataContext";
 import { AppErrorBoundary } from "@/components/AppErrorBoundary";
 import { logClientError } from "@/lib/logging";
 import { useLanguageStore } from "@/stores/languageStore";
@@ -114,6 +115,11 @@ const EmojiPackDetail = lazyWithRetry(() => import("./pages/EmojiPackDetail"));
 const EmojiPackCreate = lazyWithRetry(() => import("./pages/EmojiPackCreate"));
 const EmojiPackEdit = lazyWithRetry(() => import("./pages/EmojiPackEdit"));
 const EmojiMyPacks = lazyWithRetry(() => import("./pages/EmojiMyPacks"));
+const StickerPacks = lazyWithRetry(() => import("./pages/StickerPacks"));
+const StickerPackDetail = lazyWithRetry(() => import("./pages/StickerPackDetail"));
+const StickerPackCreate = lazyWithRetry(() => import("./pages/StickerPackCreate"));
+const StickerPackEdit = lazyWithRetry(() => import("./pages/StickerPackEdit"));
+const StickerMyPacks = lazyWithRetry(() => import("./pages/StickerMyPacks"));
 const Messages = lazyWithRetry(() => import("./pages/Messages"));
 const Settings = lazyWithRetry(() => import("./pages/Settings"));
 const PrivacySettings = lazyWithRetry(() => import("./pages/PrivacySettings"));
@@ -238,7 +244,7 @@ const App = () => {
       <QueryClientProvider client={queryClient}>
         <ProfileCacheProvider>
           <VotesCacheProvider>
-            <EmojiDataProvider>
+            <EmojiDataProvider><StickerDataProvider>
               <TooltipProvider>
                 <Sonner />
                 <GlobalScrollbar />
@@ -253,7 +259,7 @@ const App = () => {
                 </BrowserRouter>
                 <VideoEditorHost />
               </TooltipProvider>
-            </EmojiDataProvider>
+            </StickerDataProvider></EmojiDataProvider>
           </VotesCacheProvider>
         </ProfileCacheProvider>
       </QueryClientProvider>
@@ -426,6 +432,11 @@ function AppRoutes() {
           <Route path="emojis/create" element={<AuthGuard><LazyPage component={EmojiPackCreate} /></AuthGuard>} />
           <Route path="emojis/my" element={<AuthGuard><LazyPage component={EmojiMyPacks} /></AuthGuard>} />
           <Route path="emojis/edit/:id" element={<AuthGuard><LazyPage component={EmojiPackEdit} /></AuthGuard>} />
+          <Route path="stickers" element={<LazyPage component={StickerPacks} />} />
+          <Route path="stickers/pack/:slug" element={<LazyPage component={StickerPackDetail} />} />
+          <Route path="stickers/create" element={<AuthGuard><LazyPage component={StickerPackCreate} /></AuthGuard>} />
+          <Route path="stickers/my" element={<AuthGuard><LazyPage component={StickerMyPacks} /></AuthGuard>} />
+          <Route path="stickers/edit/:id" element={<AuthGuard><LazyPage component={StickerPackEdit} /></AuthGuard>} />
           <Route path="settings/prof-studio" element={<AuthGuard><LazyPage component={ProfileStudio} /></AuthGuard>} />
           <Route path="settings/prof-studio/flair" element={<AuthGuard><LazyPage component={ProfileStudio} /></AuthGuard>} />
           <Route path="settings/prof-studio/theme" element={<AuthGuard><LazyPage component={ProfileStudio} /></AuthGuard>} />

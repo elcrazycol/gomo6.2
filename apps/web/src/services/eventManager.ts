@@ -45,6 +45,14 @@ class EventManager {
         if (handlers) handlers.forEach(h => h(msg));
       }),
     );
+    // Pass/daily progress hints: private, content-free — the user's open
+    // pages refetch /pass/me, /quests/daily and /pass/attention.
+    this.wsUnsubs.push(
+      wsService.on("progress_updated", (msg) => {
+        const handlers = this.handlers.get("progress_updated");
+        if (handlers) handlers.forEach(h => h(msg));
+      }),
+    );
 
     // Subscribe to user-level notification room
     wsService.subscribeToNotifications(userId);

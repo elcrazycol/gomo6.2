@@ -186,13 +186,35 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	activityRecorder.SetSink(func(userID, eventType, sourceID string, at time.Time) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if _, err := passService.RecordEvent(ctx, userID, eventType, sourceID, at); err != nil {
+		res, err := passService.RecordEvent(ctx, userID, eventType, sourceID, at)
+		if err != nil {
 			logsafe.Printf("[pass] record %s for %s failed: %v", eventType, userID, err)
+		}
+		if wsHub == nil {
+			return
+		}
+		// Daily quests read live from the source tables, so content creation
+		// changes them even when the pass award was capped or duplicated.
+		dailyRelevant := eventType == string(achievements.EventEntryCreated) ||
+			eventType == string(achievements.EventCommentCreated)
+		if !res.Applied && !dailyRelevant {
+			return
+		}
+		if err := wsHub.PublishProgressUpdated(userID); err != nil {
+			logsafe.Printf("[pass] publish update %s for %s failed: %v", eventType, userID, err)
 		}
 	})
 	achEngine.SetPassSink(func(ctx context.Context, userID, sourceType, sourceID string, points int, at time.Time) error {
 		_, err := passService.RecordEventPoints(ctx, userID, sourceType, sourceID, points, at)
 		return err
+	})
+	achEngine.SetProgressNotifier(func(userID string) {
+		if wsHub == nil || userID == "" {
+			return
+		}
+		if err := wsHub.PublishProgressUpdated(userID); err != nil {
+			logsafe.Printf("[pass] publish daily update for %s failed: %v", userID, err)
+		}
 	})
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
@@ -341,6 +363,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	// Activity Pass surface (season, own progress, claims, leaderboard).
 	passHandler := handlers.NewPassHandler(db, passService, achEngine)
 	emojiPacksHandler := handlers.NewEmojiPacksHandler(db)
+	stickerPacksHandler := handlers.NewStickerPacksHandler(db)
 	var storageHandler *storageHandlers.StorageHandler
 	storageClient, err := stor.NewStorageClient()
 	if err != nil {
@@ -660,6 +683,8 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			genericRead.GET("/emoji_packs/catalog", emojiPacksHandler.GetCatalog)
 			genericRead.GET("/emoji_packs/by-slug/:slug", emojiPacksHandler.GetPackBySlug)
 			genericRead.POST("/custom_emojis/resolve", emojiPacksHandler.ResolveEmojis)
+			genericRead.GET("/sticker_packs/catalog", stickerPacksHandler.GetCatalog)
+			genericRead.GET("/sticker_packs/by-slug/:slug", stickerPacksHandler.GetPackBySlug)
 		}
 
 		genericProtected := rest.Group("")
@@ -933,6 +958,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 				messengerRead.GET("/messenger/blocks", messengerHandler.ListBlockedUsers)
 				messengerRead.GET("/messenger/keys", messengerHandler.ListMyKeys)
 				messengerRead.GET("/messenger/users/:userId/keys", messengerHandler.GetUserKeys)
+				messengerRead.GET("/messenger/notes-key", messengerHandler.GetNotesKey)
 			}
 
 			// Write endpoints — lower rate limit (60 req/min for sends/edits/deletes)
@@ -959,12 +985,14 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 				messengerWrite.POST("/messenger/conversations/:id/bot-callback", messengerHandler.SendBotCallback)
 				messengerWrite.POST("/messenger/conversations/:id/inline-result", messengerHandler.SendInlineResult)
 				messengerWrite.PUT("/messenger/conversations/:id/mute", messengerHandler.SetMuted)
+				messengerWrite.PUT("/messenger/conversations/:id/pin-chat", messengerHandler.SetChatPinned)
 				messengerWrite.DELETE("/messenger/conversations/:id", messengerHandler.DeleteConversation)
 				messengerWrite.DELETE("/messenger/conversations/:id/messages", messengerHandler.ClearHistory)
 				messengerWrite.DELETE("/messenger/conversations/:id/leave", messengerHandler.LeaveConversation)
 				messengerWrite.POST("/messenger/conversations/:id/encryption", messengerHandler.UpdateEncryptionMode)
 				messengerWrite.PUT("/messenger/keys", messengerHandler.PutDeviceKey)
 				messengerWrite.DELETE("/messenger/keys/:deviceId", messengerHandler.DeleteDeviceKey)
+				messengerWrite.PUT("/messenger/notes-key", messengerHandler.PutNotesKey)
 
 				// Group chats
 				messengerWrite.POST("/messenger/groups", messengerHandler.CreateGroupConversation)
@@ -1049,6 +1077,10 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 				// Emoji packs (protected)
 				protected.GET("/my-emoji-packs", emojiPacksHandler.GetMyPacks)
 				protected.GET("/my-emoji-subscriptions", emojiPacksHandler.GetMySubscriptions)
+
+				// Sticker packs (protected)
+				protected.GET("/my-sticker-packs", stickerPacksHandler.GetMyPacks)
+				protected.GET("/my-sticker-subscriptions", stickerPacksHandler.GetMySubscriptions)
 
 				// Community translations — writes/votes require auth (same group as
 				// friends/messenger writes).

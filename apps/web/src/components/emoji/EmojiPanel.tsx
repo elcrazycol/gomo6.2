@@ -29,7 +29,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { Clock, PackagePlus, Plus, Smile, X } from "lucide-react";
+import { Clock, PackagePlus, Plus, Smile } from "lucide-react";
 
 import { useEmojiData, type EmojiData, type EmojiPackData } from "@/contexts/EmojiDataContext";
 import {
@@ -47,6 +47,7 @@ import {
 import { UNICODE_EMOJIS } from "@/data/unicodeEmojis";
 import { storageUrl } from "@/utils/storage";
 import { cn } from "@/lib/utils";
+import StickerPickerPane, { type PickedSticker } from "@/components/emoji/StickerPickerPane";
 
 export interface PickedCustomEmoji {
   emojiId: string;
@@ -81,6 +82,8 @@ type PanelTab =
   | { id: "unicode"; kind: "unicode"; title: string; count: number }
   | { id: string; kind: "pack"; title: string; count: number; pack: EmojiPackData };
 
+export type { PickedSticker };
+
 export interface EmojiPanelHandle {
   /** Close the panel programmatically. */
   close: (restoreFocus?: boolean, keyboardExpected?: boolean) => void;
@@ -100,6 +103,9 @@ interface EmojiPanelProps {
   onEmojiSelect: (data: PickedCustomEmoji) => void;
   /** Enables the standard Unicode tab (and a text insertion callback). */
   onUnicodeEmojiSelect?: (emoji: string) => void;
+  /** Enables the sticker mode switch and selection. Selecting a sticker sends
+   *  it while keeping the sticker keyboard open. */
+  onStickerSelect?: (sticker: PickedSticker) => void;
   /** Close the panel right after a pick (one-shot pickers). */
   closeOnSelect?: boolean;
   /**
@@ -142,20 +148,118 @@ interface EmojiPanelProps {
 const TILE_CLASS =
   "grid aspect-square w-full place-items-center rounded-lg p-0.5 transition-colors duration-100 hover:bg-muted/60 active:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50";
 
+/** Long-press opens a big centred preview instead of inserting the emoji. */
+const EMOJI_PREVIEW_DELAY_MS = 420;
+const EMOJI_PREVIEW_MOVE_PX = 8;
+
+type CustomEmojiItem = Extract<EmojiGridItem, { kind: "custom" }>;
+
 const EmojiTile = memo(function EmojiTile({
   item,
   onPick,
+  onPreview,
 }: {
   item: EmojiGridItem;
   onPick: (item: EmojiGridItem) => void;
+  onPreview: (item: CustomEmojiItem | null) => void;
 }) {
+  const timerRef = useRef<number | null>(null);
+  const listenersRef = useRef<{
+    move: (event: PointerEvent) => void;
+    end: (event: PointerEvent) => void;
+  } | null>(null);
+  const pressRef = useRef<{ x: number; y: number; pointerId: number | undefined } | null>(null);
+  const longPressFiredRef = useRef(false);
+  const previewingRef = useRef(false);
+
+  const finishPreview = useCallback(() => {
+    if (!previewingRef.current) return;
+    previewingRef.current = false;
+    onPreview(null);
+  }, [onPreview]);
+
+  const cancelPress = useCallback(
+    (hidePreview: boolean) => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      const listeners = listenersRef.current;
+      if (listeners) {
+        window.removeEventListener("pointermove", listeners.move);
+        window.removeEventListener("pointerup", listeners.end);
+        window.removeEventListener("pointercancel", listeners.end);
+        listenersRef.current = null;
+      }
+      pressRef.current = null;
+      if (hidePreview) finishPreview();
+    },
+    [finishPreview],
+  );
+
+  useEffect(() => () => cancelPress(true), [cancelPress]);
+
+  const handlePointerDown = useCallback(
+    (event: React.PointerEvent<HTMLButtonElement>) => {
+      if (item.kind !== "custom") return;
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      longPressFiredRef.current = false;
+      cancelPress(true);
+
+      const pointerId = event.pointerId;
+      const startX = event.clientX;
+      const startY = event.clientY;
+      pressRef.current = { x: startX, y: startY, pointerId };
+
+      const move = (moveEvent: PointerEvent) => {
+        if (moveEvent.pointerId !== pointerId) return;
+        if (
+          Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) >
+          EMOJI_PREVIEW_MOVE_PX
+        ) {
+          // A finger that travels is scrolling the grid, not inspecting the emoji.
+          cancelPress(true);
+        }
+      };
+      const end = (endEvent: PointerEvent) => {
+        if (endEvent.pointerId !== pointerId) return;
+        cancelPress(true);
+      };
+      listenersRef.current = { move, end };
+      window.addEventListener("pointermove", move, { passive: true });
+      window.addEventListener("pointerup", end);
+      window.addEventListener("pointercancel", end);
+
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null;
+        if (!pressRef.current) return;
+        longPressFiredRef.current = true;
+        previewingRef.current = true;
+        onPreview(item);
+      }, EMOJI_PREVIEW_DELAY_MS);
+    },
+    [cancelPress, item, onPreview],
+  );
+
+  const handleClick = useCallback(() => {
+    if (longPressFiredRef.current) {
+      // Releasing the long press must not insert the inspected emoji.
+      longPressFiredRef.current = false;
+      return;
+    }
+    onPick(item);
+  }, [item, onPick]);
+
   return (
     <button
       type="button"
       title={item.title}
       aria-label={item.name || item.title}
-      onClick={() => onPick(item)}
+      onClick={handleClick}
+      onPointerDown={handlePointerDown}
+      onContextMenu={item.kind === "custom" ? (event) => event.preventDefault() : undefined}
       className={TILE_CLASS}
+      style={item.kind === "custom" ? { WebkitTouchCallout: "none" } : undefined}
     >
       {item.kind === "unicode" ? (
         <span aria-hidden="true" className="select-none text-[20px] leading-none">
@@ -178,14 +282,16 @@ const EmojiTile = memo(function EmojiTile({
 const EmojiGrid = memo(function EmojiGrid({
   items,
   onPick,
+  onPreview,
 }: {
   items: EmojiGridItem[];
   onPick: (item: EmojiGridItem) => void;
+  onPreview: (item: CustomEmojiItem | null) => void;
 }) {
   return (
     <div className="grid grid-cols-9 gap-0.5">
       {items.map((item) => (
-        <EmojiTile key={item.key} item={item} onPick={onPick} />
+        <EmojiTile key={item.key} item={item} onPick={onPick} onPreview={onPreview} />
       ))}
     </div>
   );
@@ -237,6 +343,7 @@ function resolveKeyboardSlotHeight(keyboardHeight: number, keyboardOpen: boolean
 export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function EmojiPanel({
   onEmojiSelect,
   onUnicodeEmojiSelect,
+  onStickerSelect,
   closeOnSelect = false,
   dockSheet = false,
   children,
@@ -263,6 +370,9 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
   const [activeUnicodeCategory, setActiveUnicodeCategory] = useState<string>(
     () => UNICODE_EMOJIS[0]?.id ?? "smileys",
   );
+  const [previewEmoji, setPreviewEmoji] = useState<CustomEmojiItem | null>(null);
+  const [pickerMode, setPickerMode] = useState<"emoji" | "stickers">("emoji");
+  const hasStickers = Boolean(onStickerSelect);
 
   const panelRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -281,6 +391,7 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
   const callbacksRef = useRef({
     onEmojiSelect,
     onUnicodeEmojiSelect,
+    onStickerSelect,
     onRestoreFocus,
     onKeyboardTransitionStart,
     onKeyboardTransitionCancel,
@@ -291,6 +402,7 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
   callbacksRef.current = {
     onEmojiSelect,
     onUnicodeEmojiSelect,
+    onStickerSelect,
     onRestoreFocus,
     onKeyboardTransitionStart,
     onKeyboardTransitionCancel,
@@ -756,6 +868,21 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
     [closePanel],
   );
 
+  const handlePreview = useCallback((item: CustomEmojiItem | null) => {
+    setPreviewEmoji(item);
+  }, []);
+
+  const handleStickerPick = useCallback((sticker: PickedSticker) => {
+    callbacksRef.current.onStickerSelect?.(sticker);
+    // The sticker keyboard stays open after sending (like Telegram): the
+    // reader closes it themselves when they are done sending stickers.
+  }, []);
+
+  // Never leave the enlarged preview behind when the panel closes.
+  useEffect(() => {
+    if (!open) setPreviewEmoji(null);
+  }, [open]);
+
   const handlePick = useCallback(
     (item: EmojiGridItem) => {
       if (item.kind === "unicode") {
@@ -827,22 +954,10 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
   const keyboardModeActive = keyboardMode && slotHeight > 0;
   const renderPanelContent = () => (
     <>
-      {!keyboardModeActive && (
-        <div className="flex shrink-0 items-center gap-2 border-b border-border/50 px-2.5 py-1">
-          <h2 className="truncate text-xs font-semibold">{title}</h2>
-          <div className="flex-1" />
-          <button
-            type="button"
-            title="Закрыть"
-            aria-label="Закрыть"
-            onClick={() => closePanel()}
-            className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors duration-100 hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-          >
-            <X className="h-4 w-4" strokeWidth={1.8} />
-          </button>
-        </div>
-      )}
-
+      {hasStickers && pickerMode === "stickers" ? (
+        <StickerPickerPane onSelect={handleStickerPick} onNavigate={closeWithoutRestore} />
+      ) : (
+      <>
       <div className="flex shrink-0 items-center gap-0.5 border-b border-border/50 pr-1">
         <div
           role="tablist"
@@ -872,9 +987,9 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
                   <Clock className="h-4 w-4" strokeWidth={1.8} />
                 ) : tab.kind === "unicode" ? (
                   <Smile className="h-4 w-4" strokeWidth={1.8} />
-                ) : tab.pack.icon_url ? (
+                ) : (tab.pack.icon_url || tab.pack.emojis?.[0]) ? (
                   <img
-                    src={storageUrl("emojis", tab.pack.icon_url) || ""}
+                    src={storageUrl("emojis", tab.pack.icon_url || tab.pack.emojis?.[0]?.image_url || "") || ""}
                     alt=""
                     loading="lazy"
                     decoding="async"
@@ -947,12 +1062,69 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
         className={cn(
           "min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 [scrollbar-width:thin]",
           keyboardModeActive
-            ? "pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] pt-1"
-            : "pb-2",
+            ? "pt-1"
+            : "pt-0.5",
+          hasStickers
+            ? "pb-[max(3rem,calc(env(safe-area-inset-bottom,0px)+2.5rem))]"
+            : keyboardModeActive
+              ? "pb-[max(0.5rem,env(safe-area-inset-bottom,0px))]"
+              : "pb-2",
         )}
       >
-        {emptyState ?? <EmojiGrid items={activeItems} onPick={handlePick} />}
+        {emptyState ?? <EmojiGrid items={activeItems} onPick={handlePick} onPreview={handlePreview} />}
       </div>
+      </>
+      )}
+      {hasStickers && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center pb-[max(0.5rem,env(safe-area-inset-bottom,0px))]">
+          <div
+            role="tablist"
+            aria-label="Эмодзи или стикеры"
+            className="pointer-events-auto relative inline-flex items-center rounded-full border border-border/50 bg-background/85 p-0.5 shadow-lg backdrop-blur-md"
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                "pointer-events-none absolute inset-y-0.5 left-0.5 w-[86px] rounded-full bg-foreground/[0.09] transition-transform duration-150 ease-[cubic-bezier(0.34,1.35,0.64,1)] motion-reduce:transition-none",
+                pickerMode === "stickers" ? "translate-x-full" : "translate-x-0",
+              )}
+            >
+              <span
+                key={pickerMode}
+                className="emoji-switch-ink absolute inset-0 rounded-full bg-foreground/20"
+              />
+            </span>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={pickerMode === "emoji"}
+              onClick={() => setPickerMode("emoji")}
+              className={cn(
+                "relative z-[1] inline-flex h-7 w-[86px] items-center justify-center text-xs font-medium transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                pickerMode === "emoji"
+                  ? "text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Эмодзи
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={pickerMode === "stickers"}
+              onClick={() => setPickerMode("stickers")}
+              className={cn(
+                "relative z-[1] inline-flex h-7 w-[86px] items-center justify-center text-xs font-medium transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                pickerMode === "stickers"
+                  ? "text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Стикеры
+            </button>
+          </div>
+        </div>
+      )}
     </>
   );
 
@@ -973,7 +1145,7 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
               tabIndex={-1}
               data-testid="emoji-panel"
               data-keyboard-mode="true"
-              className="emoji-keyboard-panel-in flex h-full w-full flex-col overflow-hidden border-t border-border/60 bg-background outline-none"
+              className="emoji-keyboard-panel-in relative flex h-full w-full flex-col overflow-hidden border-t border-border/60 bg-background outline-none"
             >
               {renderPanelContent()}
             </div>
@@ -1000,7 +1172,7 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
                 aria-label={title}
                 tabIndex={-1}
                 data-testid="emoji-panel"
-                className="emoji-panel-sheet-in pointer-events-auto flex h-[50%] max-h-[410px] min-h-[180px] w-full flex-col overflow-hidden rounded-t-2xl border-t border-border/60 bg-background shadow-2xl outline-none sm:h-[400px] sm:max-h-full sm:w-[380px] sm:rounded-2xl sm:border"
+                className="emoji-panel-sheet-in pointer-events-auto relative flex h-[50%] max-h-[410px] min-h-[180px] w-full flex-col overflow-hidden rounded-t-2xl border-t border-border/60 bg-background shadow-2xl outline-none sm:h-[400px] sm:max-h-full sm:w-[380px] sm:rounded-2xl sm:border"
               >
                 {renderPanelContent()}
               </div>
@@ -1010,6 +1182,26 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
         document.body,
       )
     : null;
+
+  const previewOverlay = previewEmoji
+    ? createPortal(
+        <div
+          data-testid="emoji-preview-overlay"
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-[170] flex items-center justify-center p-6"
+        >
+          <div className="emoji-preview-backdrop-in absolute inset-0 bg-black/45 backdrop-blur-md" />
+          <img
+            src={previewEmoji.url}
+            alt=""
+            draggable={false}
+            className="emoji-preview-image-in relative h-[min(52vmin,280px)] w-[min(52vmin,280px)] select-none object-contain drop-shadow-2xl"
+          />
+        </div>,
+        document.body,
+      )
+    : null;
+
   return (
     <>
       <div
@@ -1060,6 +1252,7 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
       </div>
 
       {panelOverlay}
+      {previewOverlay}
     </>
   );
 });

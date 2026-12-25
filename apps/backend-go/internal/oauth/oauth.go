@@ -21,10 +21,11 @@ import (
 
 // OAuthClaims represents custom JWT claims for OAuth access tokens
 type OAuthClaims struct {
-	UserID   string   `json:"user_id"`
-	Username string   `json:"username"`
-	ClientID string   `json:"client_id"`
-	Scopes   []string `json:"scopes"`
+	UserID    string   `json:"user_id"`
+	Username  string   `json:"username"`
+	ClientID  string   `json:"client_id"`
+	Scopes    []string `json:"scopes"`
+	TokenType string   `json:"typ"`
 	jwt.RegisteredClaims
 }
 

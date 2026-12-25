@@ -79,7 +79,7 @@ describe("MessageBubble — tap menu and selection", () => {
   const rowOf = () => screen.getByText("Hello, world!").closest(".bubble-row")!;
   const innerOf = () => screen.getByText("Hello, world!").closest(".bubble-row-inner")!;
 
-  it("opens the action panel on a single tap on the message text", async () => {
+  it("does not open the action panel on a single click on desktop", () => {
     const onToggleReaction = vi.fn();
     renderInChat(
       <MessageBubble
@@ -91,18 +91,82 @@ describe("MessageBubble — tap menu and selection", () => {
     );
 
     fireEvent.click(screen.getByText("Hello, world!"));
-
-    await screen.findByRole("menu");
-    // The real message stays in the list — no clone, no hiding.
-    expect(document.querySelector(".msg-action-popover .message-bubble")).toBeNull();
-    expect(screen.getByText("Hello, world!")).toBeInTheDocument();
-    expect(document.querySelector(".msg-reaction-bar")).not.toBeNull();
+    fireEvent.click(rowOf());
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
-  it("opens the action panel from a tap on the empty horizontal part of the row", async () => {
+  it("opens the action panel from a tap on the empty horizontal part of the row on touch", async () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("pointer: coarse"),
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+    try {
+      renderInChat(<MessageBubble message={createMessage()} {...defaultProps} />);
+      fireEvent.click(rowOf());
+      await screen.findByRole("menu");
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
+
+  it("opens the action panel on right-click over the message bubble itself", async () => {
     renderInChat(<MessageBubble message={createMessage()} {...defaultProps} />);
-    fireEvent.click(rowOf());
+    fireEvent.contextMenu(screen.getByText("Hello, world!"));
     await screen.findByRole("menu");
+  });
+
+  it("does not open the action panel on right-click over the free row space", () => {
+    renderInChat(<MessageBubble message={createMessage()} {...defaultProps} />);
+    fireEvent.contextMenu(rowOf());
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("adds the desktop «Выбрать» action to the right-click menu", async () => {
+    const onStartSelection = vi.fn();
+    renderInChat(
+      <MessageBubble
+        message={createMessage()}
+        {...defaultProps}
+        onStartSelection={onStartSelection}
+      />,
+    );
+    fireEvent.contextMenu(screen.getByText("Hello, world!"));
+    const selectItem = await screen.findByRole("menuitem", { name: "Выбрать" });
+    fireEvent.click(selectItem);
+    expect(onStartSelection).toHaveBeenCalledWith("msg-1");
+  });
+
+  it("replies on a double-click over the free row space on desktop", () => {
+    const onReply = vi.fn();
+    renderInChat(
+      <MessageBubble
+        message={createMessage()}
+        {...defaultProps}
+        onReply={onReply}
+      />,
+    );
+    fireEvent.doubleClick(rowOf());
+    expect(onReply).toHaveBeenCalledWith(expect.objectContaining({ id: "msg-1" }));
+  });
+
+  it("does not hijack a double-click inside the message bubble", () => {
+    const onReply = vi.fn();
+    renderInChat(
+      <MessageBubble
+        message={createMessage()}
+        {...defaultProps}
+        onReply={onReply}
+      />,
+    );
+    fireEvent.doubleClick(screen.getByText("Hello, world!"));
+    expect(onReply).not.toHaveBeenCalled();
   });
 
   it("opens the action panel on a real touch tap (no swipe, no swallowed click)", async () => {
@@ -127,6 +191,21 @@ describe("MessageBubble — tap menu and selection", () => {
     } finally {
       window.matchMedia = originalMatchMedia;
     }
+  });
+
+  it("sends a bot slash command on tap without opening the action menu", () => {
+    const onBotCommand = vi.fn();
+    renderInChat(
+      <MessageBubble
+        message={createMessage({ content: "Команды: /start и /help" })}
+        {...defaultProps}
+        onBotCommand={onBotCommand}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "/start" }));
+    expect(onBotCommand).toHaveBeenCalledWith("/start");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
   it("leaves clicks on interactive controls alone (quote jump does not open the menu)", async () => {
@@ -172,6 +251,41 @@ describe("MessageBubble — tap menu and selection", () => {
       expect(onStartSelection).toHaveBeenCalledWith("msg-1");
       expect(onToggleReaction).not.toHaveBeenCalled();
       expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps native text selection locked during the long-press until release", () => {
+    vi.useFakeTimers();
+    try {
+      const onStartSelection = vi.fn();
+      renderInChat(
+        <MessageBubble
+          message={createMessage()}
+          {...defaultProps}
+          onStartSelection={onStartSelection}
+        />,
+      );
+      const bubble = document.querySelector(".message-bubble")!;
+      const inner = innerOf();
+
+      fireEvent.pointerDown(inner, {
+        pointerType: "touch",
+        pointerId: 1,
+        button: 0,
+        clientX: 100,
+        clientY: 100,
+      });
+      act(() => { vi.advanceTimersByTime(400); });
+      expect(onStartSelection).toHaveBeenCalledWith("msg-1");
+      // Finger is still down: the bubble must not become text-selectable yet.
+      expect(bubble.className).toContain("is-select-locked");
+
+      fireEvent.pointerUp(inner, { pointerType: "touch", pointerId: 1, clientX: 100, clientY: 100 });
+      // Releasing ends the gesture; a fresh long press on the selected text
+      // can now use the browser's native selection.
+      expect(bubble.className).not.toContain("is-select-locked");
     } finally {
       vi.useRealTimers();
     }

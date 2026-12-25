@@ -12,6 +12,11 @@ export { clearQueryCache } from './queryCache';
 // interactions → wall post lists) must list those prefixes too, mirroring the
 // backend's cache invalidator.
 const INVALIDATE_ON_WRITE: Record<string, string[]> = {
+  // Emoji packs and their emojis share counts/previews across endpoints: an
+  // emoji write changes pack metadata (emoji_count, previews, by-slug page).
+  custom_emojis: ['/api/v1/emoji_packs'],
+  emoji_packs: ['/api/v1/custom_emojis'],
+  user_emoji_subscriptions: ['/api/v1/emoji_packs', '/api/v1/custom_emojis'],
   post_likes: ['/api/v1/posts', '/api/v1/post_likes'],
   // A post write changes the thread's post_count and the thread list ordering.
   posts: ['/api/v1/threads'],
@@ -52,6 +57,11 @@ const TABLE_TTL_MS: Record<string, number> = {
   posts: 5 * 1000,
   threads: 5 * 1000,
   notifications: 10 * 1000,
+  // Emoji management surfaces are edited in place; a cached GET here made the
+  // editor show the pre-save emoji list for up to 30 seconds. Always refetch.
+  custom_emojis: 0,
+  emoji_packs: 0,
+  user_emoji_subscriptions: 0,
 };
 
 // ── Real-time channels (placeholder) ──────────────────────────────────────────

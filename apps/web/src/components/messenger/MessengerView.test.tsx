@@ -276,6 +276,33 @@ describe("MessengerView", () => {
     });
   });
 
+  it("opens the chat list immediately on mobile and drops a stale conversation on bare /messages", () => {
+    (globalThis as any).__origMatchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("max-width: 980px"),
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+
+    mockStore.conversations = [mockConversation()];
+    mockStore.selectedConversationId = "conv-1";
+    render(<MessengerView />);
+
+    const shell = document.querySelector(".messenger-shell")!;
+    const panel = document.querySelector(".chat-panel")!;
+    // The previous visit's chat never renders as open and never transitions
+    // closed over the list: the messenger lands straight on the chat list.
+    expect(shell.className).not.toContain("mobile-chat-open");
+    expect(panel.className).not.toContain("is-open");
+    expect(document.body.classList.contains("messenger-mobile-chat-active")).toBe(false);
+    expect(mockStore.selectConversation).toHaveBeenCalledWith(null);
+  });
+
   it("adds the messenger-mobile-chat-active body class when a chat is open on mobile", async () => {
     // Force mobile via matchMedia polyfill override
     (globalThis as any).__origMatchMedia = window.matchMedia;

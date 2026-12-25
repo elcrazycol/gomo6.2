@@ -5,6 +5,7 @@ import {
   EmojiPanel,
   type EmojiKeyboardTransitionInfo,
   type EmojiPanelHandle,
+  type PickedSticker,
 } from "@/components/emoji/EmojiPanel";
 
 import { useEmojiKeyboardSwap } from "@/hooks/useEmojiKeyboardSwap";
@@ -51,6 +52,8 @@ interface Props {
   onSend: () => void;
   /** A finished voice note, already uploaded; the parent sends the message. */
   onSendVoice?: (attachment: Attachment) => void;
+  /** A sticker picked in the shared emoji/sticker keyboard: sent immediately. */
+  onSendSticker?: (sticker: PickedSticker) => void;
   composerRef: RefObject<GomoRichEditorHandle | null>;
   onTyping?: (isTyping: boolean) => void;
   editingMessageId?: string | null;
@@ -119,6 +122,7 @@ export const MessageComposer = memo(function MessageComposer({
   isSending,
   onSend,
   onSendVoice,
+  onSendSticker,
   composerRef,
   onTyping,
   editingMessageId,
@@ -675,6 +679,10 @@ export const MessageComposer = memo(function MessageComposer({
   // The shared EmojiPanel owns the keyboard slot and keeps the editor blurred:
   // insert at the saved caret without refocusing so several emojis can be
   // added in a row without the keyboard flashing back between them.
+  const handleStickerSelect = useCallback((sticker: PickedSticker) => {
+    onSendSticker?.(sticker);
+  }, [onSendSticker]);
+
   const handleEmojiSelect = useCallback((data: { emojiId: string; packId: string; url: string; name: string }) => {
     editorRef.current?.insertEmoji(data, { focus: false });
   }, []);
@@ -1145,6 +1153,7 @@ useEffect(() => {
       dockSheet
       onEmojiSelect={handleEmojiSelect}
       onUnicodeEmojiSelect={handleUnicodeEmojiSelect}
+      onStickerSelect={onSendSticker ? handleStickerSelect : undefined}
       onRestoreFocus={restoreComposerFocus}
       onOpenChange={(nextOpen) => {
         emojiOpenRef.current = nextOpen;
@@ -1158,8 +1167,8 @@ useEffect(() => {
       <button
         type="button"
         className={`composer-emoji-btn${emojiOpen ? " is-active" : ""}`}
-        title={emojiOpen ? "Скрыть эмодзи" : "Добавить эмодзи"}
-        aria-label={emojiOpen ? "Скрыть эмодзи" : "Добавить эмодзи"}
+        title={emojiOpen ? "Скрыть эмодзи" : onSendSticker ? "Эмодзи и стикеры" : "Добавить эмодзи"}
+        aria-label={emojiOpen ? "Скрыть эмодзи" : onSendSticker ? "Эмодзи и стикеры" : "Добавить эмодзи"}
         aria-pressed={emojiOpen}
         onClick={handleEmojiTriggerClick}
       >

@@ -1,12 +1,18 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
   NOTES_MARKER_PREFIX,
+  clearNotesKey,
+  createNotesKeyBackup,
   decryptNote,
   decryptNotesMeta,
   encryptNote,
   encryptNotesMeta,
-  hasNotesKey,
+  exportNotesKey,
   importNotesKey,
+  rewrapNotesKeyPassphrase,
+  rewrapNotesRecovery,
+  unlockNotesKeyBackup,
+  unwrapNotesKeyBackup,
 } from "./notesCrypto";
 
 type NotesCryptoModule = typeof import("./notesCrypto");
@@ -72,19 +78,25 @@ describe("notesCrypto (E2E notes encryption)", () => {
     expect(await decryptNote(corrupted, "conv-a")).toBeNull();
   });
 
-  it("encrypts and decrypts notes metadata (pin/folder/tags) without leaking plaintext", async () => {
+  it("encrypts and decrypts notes metadata (pin / reaction tags) without leaking plaintext", async () => {
     const convId = "conv-a";
-    const wire = await encryptNotesMeta({ pinned: true, folder: "Идеи", tags: ["важно", "работа"] }, convId);
+    const wire = await encryptNotesMeta({ pinned: true, reactions: ["❤️", "🔥"] }, convId);
 
     expect(wire.startsWith(NOTES_MARKER_PREFIX)).toBe(true);
-    // Folder/tag plaintext must never appear in the wire payload.
-    expect(wire.includes("Идеи")).toBe(false);
+    // Reaction tags must never appear in the wire payload.
+    expect(wire.includes("❤️")).toBe(false);
 
     expect(await decryptNotesMeta(wire, convId)).toEqual({
       pinned: true,
-      folder: "Идеи",
-      tags: ["важно", "работа"],
+      reactions: ["❤️", "🔥"],
     });
+  });
+
+  it("ignores legacy folder/text tags (clean slate)", async () => {
+    const convId = "conv-a";
+    // A legacy payload encrypted under the old schema.
+    const legacy = await encryptNote(JSON.stringify({ pinned: true, folder: "Идеи", tags: ["важно"] }), convId);
+    expect(await decryptNotesMeta(legacy, convId)).toEqual({ pinned: true });
   });
 
   it("returns null for absent or corrupt notes metadata", async () => {
@@ -98,9 +110,9 @@ describe("notesCrypto (E2E notes encryption)", () => {
   });
 
   it("binds notes metadata to the conversation id (AAD)", async () => {
-    const wire = await encryptNotesMeta({ folder: "секрет" }, "conv-a");
+    const wire = await encryptNotesMeta({ reactions: ["🔥"] }, "conv-a");
     expect(await decryptNotesMeta(wire, "conv-b")).toBeNull();
-    expect(await decryptNotesMeta(wire, "conv-a")).toEqual({ folder: "секрет" });
+    expect(await decryptNotesMeta(wire, "conv-a")).toEqual({ reactions: ["🔥"] });
   });
 
   it("restores access after storage is cleared (backup key flow)", async () => {
@@ -128,5 +140,52 @@ describe("notesCrypto (E2E notes encryption)", () => {
     expect(await fresh.importNotesKey(exported!)).toBe(true);
     expect(fresh.hasNotesKey()).toBe(true);
     expect(await fresh.decryptNote(payload, convId)).toBe("backup me");
+  });
+
+  it("wraps the key with a passphrase + recovery code and unwraps it on another device", async () => {
+    const convId = "conv-a";
+    const payload = await encryptNote("межкодовая заметка", convId);
+    const rawKey = await exportNotesKey();
+    const backup = await createNotesKeyBackup("correct horse battery");
+    expect(backup).not.toBeNull();
+    expect(backup!.payload.startsWith("e2ekey1:")).toBe(true);
+    expect(backup!.recoveryCode).toMatch(/^[0-9a-f-]+$/);
+    // Neither the passphrase nor the raw key may appear in the backup blob.
+    expect(backup!.payload.includes("correct horse")).toBe(false);
+    expect(backup!.payload.includes(rawKey!)).toBe(false);
+
+    // Simulate a fresh device: no local key, only the server backup.
+    clearNotesKey();
+    expect(await decryptNote(payload, convId)).toBeNull();
+
+    expect(await unwrapNotesKeyBackup(backup!.payload, "wrong phrase", "passphrase")).toBeNull();
+    expect(await unwrapNotesKeyBackup(backup!.payload, "correct horse battery", "passphrase")).toBe(rawKey);
+    expect(await unwrapNotesKeyBackup(backup!.payload, backup!.recoveryCode, "recovery")).toBe(rawKey);
+    expect(await unwrapNotesKeyBackup(backup!.payload, "0000-0000", "recovery")).toBeNull();
+
+    expect(await unlockNotesKeyBackup(backup!.payload, "correct horse battery", "passphrase")).toBe(true);
+    expect(await decryptNote(payload, convId)).toBe("межкодовая заметка");
+  });
+
+  it("changes the passphrase without changing the key and rotates the recovery code", async () => {
+    const convId = "conv-a";
+    const payload = await encryptNote("заметка", convId);
+    const rawKey = await exportNotesKey();
+    const backup = (await createNotesKeyBackup("old passphrase"))!;
+
+    const changed = (await rewrapNotesKeyPassphrase(backup.payload, "new passphrase"))!;
+    expect(changed.payload).not.toBe(backup.payload);
+    expect(await unwrapNotesKeyBackup(changed.payload, "old passphrase", "passphrase")).toBeNull();
+    expect(await unwrapNotesKeyBackup(changed.payload, "new passphrase", "passphrase")).toBe(rawKey);
+    // Same DEK: old ciphertext still decrypts.
+    expect(await decryptNote(payload, convId)).toBe("заметка");
+    // Existing recovery code still works (same wrapped DEK).
+    expect(await unwrapNotesKeyBackup(changed.payload, backup.recoveryCode, "recovery")).toBe(rawKey);
+
+    const rotated = (await rewrapNotesRecovery(changed.payload))!;
+    expect(rotated.recoveryCode).not.toBe(backup.recoveryCode);
+    expect(await unwrapNotesKeyBackup(rotated.payload, backup.recoveryCode, "recovery")).toBeNull();
+    expect(await unwrapNotesKeyBackup(rotated.payload, rotated.recoveryCode, "recovery")).toBe(rawKey);
+    expect(await unwrapNotesKeyBackup(rotated.payload, "new passphrase", "passphrase")).toBe(rawKey);
   });
 });

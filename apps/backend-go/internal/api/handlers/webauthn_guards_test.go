@@ -152,6 +152,31 @@ func TestFinishRegistration_PasskeyCap_Refused(t *testing.T) {
 	}
 }
 
+// Adding a passkey is persistent access: a stolen session alone must not be
+// able to start the registration ceremony without fresh proof of identity.
+func TestBeginRegistration_RequiresProof(t *testing.T) {
+	h, mock := newWebAuthnHandlerWithMock(t)
+	hash, err := bcrypt.GenerateFromPassword([]byte("right-password"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatalf("bcrypt: %v", err)
+	}
+	mock.ExpectQuery(`SELECT password_hash, totp_secret, totp_enabled FROM users WHERE id`).
+		WithArgs("u1").
+		WillReturnRows(sqlmock.NewRows([]string{"password_hash", "totp_secret", "totp_enabled"}).
+			AddRow(string(hash), nil, false))
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest(http.MethodPost, "/api/v1/auth/webauthn/register/begin", bytes.NewReader([]byte(`{}`)))
+	c.Request.Header.Set("Content-Type", "application/json")
+	c.Set("claims", &auth.Claims{UserID: "u1", Username: "testuser", Domain: "localhost:8080"})
+	h.BeginRegistration(c)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 without password/2FA/reauth proof, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
 // ─── FinishLogin reads the ceremony token from the JSON body ────────────────
 
 func TestFinishLogin_SessionTokenViaBody(t *testing.T) {

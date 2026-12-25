@@ -76,6 +76,35 @@ func invalidateCustomEmojisCache(h *Engine, _ *gin.Context, result map[string]in
 	invalidateMyEmojiLists(h)
 }
 
+// invalidateMyStickerLists clears the cached sticker pack lists used by the
+// messenger sticker picker.
+func invalidateMyStickerLists(h *Engine) {
+	cache.InvalidateByPattern(h.redis, "data:/api/v1/my-sticker-subscriptions*")
+	cache.InvalidateByPattern(h.redis, "data:/api/v1/my-sticker-packs*")
+}
+
+func invalidateStickerPacksCache(h *Engine, _ *gin.Context, result map[string]interface{}) {
+	cache.InvalidateByPattern(h.redis, "data:/api/v1/sticker_packs*")
+	cache.InvalidateByPattern(h.redis, "data:/api/v1/sticker_packs/by-slug*")
+	invalidateMyStickerLists(h)
+}
+
+func invalidateStickersCache(h *Engine, _ *gin.Context, result map[string]interface{}) {
+	cache.InvalidateByPattern(h.redis, "data:/api/v1/stickers*")
+	cache.InvalidateByPattern(h.redis, "data:/api/v1/sticker_packs*")
+	cache.InvalidateByPattern(h.redis, "data:/api/v1/sticker_packs/by-slug*")
+	invalidateMyStickerLists(h)
+}
+
+func invalidateUserStickerSubscriptionsCache(h *Engine, _ *gin.Context, result map[string]interface{}) {
+	userID := crud.WallResultString(result["user_id"])
+	if userID != "" {
+		cache.InvalidateByPattern(h.redis, fmt.Sprintf("data:/api/v1/user_sticker_subscriptions*user_id=eq.%s*", userID))
+	}
+	cache.InvalidateByPattern(h.redis, "data:/api/v1/sticker_packs*")
+	invalidateMyStickerLists(h)
+}
+
 // invalidateChannelsCache clears the board's channels list.
 func invalidateChannelsCache(h *Engine, _ *gin.Context, result map[string]interface{}) {
 	boardID := crud.WallResultString(result["board_id"])

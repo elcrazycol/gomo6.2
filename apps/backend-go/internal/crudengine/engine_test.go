@@ -856,7 +856,11 @@ func TestEnginePost_GomosubMemberships_SelfJoinRoleRejected(t *testing.T) {
 func TestEnginePost_GomosubMemberships_SelfJoinWithoutRole(t *testing.T) {
 	h, mock := setupEngine(t)
 
-	// Legitimate self-join without a role still works (default member).
+	// Legitimate self-join without a role still works (default member) on a
+	// public board.
+	mock.ExpectQuery(`(?s).*FROM boards b WHERE b\.id = \$1.*`).
+		WithArgs("b1", "u1").
+		WillReturnRows(sqlmock.NewRows([]string{"visibility", "banned"}).AddRow("public", false))
 	mock.ExpectQuery(`(?s).*INSERT INTO gomosub_memberships.*RETURNING \*`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "board_id", "user_id"}).
 			AddRow("m1", "b1", "u1"))
@@ -869,6 +873,93 @@ func TestEnginePost_GomosubMemberships_SelfJoinWithoutRole(t *testing.T) {
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestEnginePut_GomosubMemberships_CannotMoveBoard(t *testing.T) {
+	h, mock := setupEngine(t)
+	mockBoardOwner(mock, "b1", "u1")
+
+	c, w := newRequestContext("PUT", "/api/v1/gomosub_memberships?board_id=eq.b1&id=eq.m1", map[string]interface{}{
+		"board_id": "victim-board",
+	}, &auth.Claims{UserID: "u1"})
+	h.HandleTableRequest(c)
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-board membership move, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestEnginePut_GomosubRoles_CannotMoveBoard(t *testing.T) {
+	h, mock := setupEngine(t)
+	mockBoardOwner(mock, "b1", "u1")
+
+	c, w := newRequestContext("PUT", "/api/v1/gomosub_roles?id=eq.r1&board_id=eq.b1", map[string]interface{}{
+		"name":     "Sneaky",
+		"board_id": "victim-board",
+	}, &auth.Claims{UserID: "u1"})
+	h.HandleTableRequest(c)
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-board role move, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestEnginePut_Channels_ForeignCategoryRejected(t *testing.T) {
+	h, mock := setupEngine(t)
+	mockBoardOwner(mock, "b1", "u1")
+
+	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM channel_categories WHERE id = \$1 AND board_id = \$2\)`).
+		WithArgs("foreign-cat", "b1").
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+
+	c, w := newRequestContext("PUT", "/api/v1/channels?id=eq.ch1&board_id=eq.b1", map[string]interface{}{
+		"name":        "renamed",
+		"category_id": "foreign-cat",
+	}, &auth.Claims{UserID: "u1"})
+	h.HandleTableRequest(c)
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for foreign category, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestEnginePost_ChannelPermissions_ForeignChannelRejected(t *testing.T) {
+	h, mock := setupEngine(t)
+	mockBoardOwner(mock, "b1", "u1")
+
+	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM channels WHERE id = \$1 AND board_id = \$2\)`).
+		WithArgs("victim-channel", "b1").
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+
+	c, w := newRequestContext("POST", "/api/v1/channel_permissions", map[string]interface{}{
+		"board_id":   "b1",
+		"channel_id": "victim-channel",
+		"role_id":    "role1",
+		"can_read":   true,
+	}, &auth.Claims{UserID: "u1"})
+	h.HandleTableRequest(c)
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for foreign channel permission, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestEnginePost_GomosubMemberships_SelfJoinPrivateBoardRejected(t *testing.T) {
+	h, mock := setupEngine(t)
+
+	mock.ExpectQuery(`(?s).*FROM boards b WHERE b\.id = \$1.*`).
+		WithArgs("private-board", "u1").
+		WillReturnRows(sqlmock.NewRows([]string{"visibility", "banned"}).AddRow("private", false))
+
+	c, w := newRequestContext("POST", "/api/v1/gomosub_memberships", map[string]interface{}{
+		"board_id": "private-board",
+		"user_id":  "u1",
+	}, &auth.Claims{UserID: "u1"})
+	h.HandleTableRequest(c)
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for self-join of private board, got %d: %s", w.Code, w.Body.String())
 	}
 }
 
@@ -1396,6 +1487,99 @@ func TestInvalidateEmojiPacksDispatch(t *testing.T) {
 	for _, key := range keys {
 		if mr.Exists(key) {
 			t.Errorf("cache key %q was not invalidated after emoji_packs write", key)
+		}
+	}
+}
+
+// TestInvalidateCustomEmojisDispatch verifies a custom_emojis write (add,
+// rename, delete) clears every snapshot that embeds the pack's emoji list:
+// the editor's generic GET, the public by-slug page, the catalog/mine lists
+// and /my-emoji-* used by the picker. Missing any of these left deleted or
+// old emojis visible until the cache TTL expired.
+func TestInvalidateCustomEmojisDispatch(t *testing.T) {
+	h, _ := setupEngine(t)
+
+	mr, err := miniredis.Run()
+	if err != nil {
+		t.Fatalf("failed to start miniredis: %v", err)
+	}
+	t.Cleanup(mr.Close)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { client.Close() })
+	h.redis = client
+
+	keys := []string{
+		"data:/api/v1/custom_emojis?pack_id=eq.pack-1&order=sort_order.asc|viewer=u1",
+		"data:/api/v1/emoji_packs/by-slug/my-pack|viewer=anon",
+		"data:/api/v1/emoji_packs/catalog?limit=60|viewer=anon",
+		"data:/api/v1/emoji_packs?author_id=eq.u1|viewer=u1",
+		"data:/api/v1/my-emoji-packs?user_id=eq.u1",
+		"data:/api/v1/my-emoji-subscriptions?user_id=eq.u1",
+	}
+	for _, key := range keys {
+		if err := mr.Set(key, `{"data":[]}`); err != nil {
+			t.Fatalf("failed to seed cache key %q: %v", key, err)
+		}
+	}
+
+	c, _ := newRequestContext("DELETE", "/api/v1/custom_emojis?id=eq.e1", nil, nil)
+	h.invalidateCacheForTableResult(c, "custom_emojis", map[string]interface{}{
+		"id":      "e1",
+		"pack_id": "pack-1",
+	})
+
+	for _, key := range keys {
+		if mr.Exists(key) {
+			t.Errorf("cache key %q was not invalidated after custom_emojis write", key)
+		}
+	}
+}
+
+// TestInvalidateStickerTablesDispatch verifies sticker writes clear every
+// cached list that embeds them (catalog, by-slug page, picker lists and the
+// generic editor reads).
+func TestInvalidateStickerTablesDispatch(t *testing.T) {
+	h, _ := setupEngine(t)
+	mr, err := miniredis.Run()
+	if err != nil {
+		t.Fatalf("failed to start miniredis: %v", err)
+	}
+	t.Cleanup(mr.Close)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { client.Close() })
+	h.redis = client
+
+	packKeys := []string{
+		"data:/api/v1/sticker_packs/catalog?limit=60|viewer=anon",
+		"data:/api/v1/sticker_packs/by-slug/cats|viewer=anon",
+		"data:/api/v1/sticker_packs?author_id=eq.u1|viewer=u1",
+		"data:/api/v1/my-sticker-packs?user_id=eq.u1",
+		"data:/api/v1/my-sticker-subscriptions?user_id=eq.u1",
+	}
+	stickerKey := "data:/api/v1/stickers?pack_id=eq.p1&order=sort_order.asc|viewer=u1"
+
+	cases := []struct {
+		table string
+		keys  []string
+	}{
+		{"sticker_packs", packKeys},
+		{"stickers", append(append([]string{}, packKeys...), stickerKey)},
+		{"user_sticker_subscriptions", packKeys},
+	}
+	for _, tc := range cases {
+		for _, key := range tc.keys {
+			if err := mr.Set(key, `{"data":[]}`); err != nil {
+				t.Fatalf("failed to seed cache key %q: %v", key, err)
+			}
+		}
+		c, _ := newRequestContext("POST", "/api/v1/"+tc.table, nil, nil)
+		h.invalidateCacheForTableResult(c, tc.table, map[string]interface{}{
+			"id": "x", "pack_id": "p1", "user_id": "u1",
+		})
+		for _, key := range tc.keys {
+			if mr.Exists(key) {
+				t.Errorf("cache key %q was not invalidated after %s write", key, tc.table)
+			}
 		}
 	}
 }

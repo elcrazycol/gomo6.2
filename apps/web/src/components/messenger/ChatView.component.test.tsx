@@ -39,6 +39,8 @@ const { mockStore } = vi.hoisted(() => {
       forwardMessages: vi.fn().mockResolvedValue([]),
       togglePin: vi.fn().mockResolvedValue(undefined),
       toggleNotesPin: vi.fn().mockResolvedValue(undefined),
+      toggleNotesReaction: vi.fn().mockResolvedValue(undefined),
+      reencryptNotesWithActiveKey: vi.fn().mockResolvedValue({ migrated: 0, stillLocked: 0 }),
       setConversationBlockedByMe: vi.fn(),
       loadConversations: vi.fn().mockResolvedValue([]),
     },
@@ -91,6 +93,7 @@ vi.mock("@/hooks/useFileDrop", () => ({
 
 vi.mock("@/utils/notesCrypto", () => ({
   hasNotesKey: () => false,
+  NOTES_LOCKED: "Заметки зашифрованы — ключ недоступен на этом устройстве",
 }));
 
 vi.mock("./utils", () => ({
@@ -108,18 +111,15 @@ vi.mock("./MessageContent", () => ({
 }));
 
 vi.mock("./NotesSettingsDialog", () => ({
-  NotesSettingsDialog: () => <div data-testid="notes-settings" />,
-}));
-
-vi.mock("./NotesOrganizeDialog", () => ({
-  NotesOrganizeDialog: () => <div data-testid="notes-organize" />,
+  NotesSettingsDialog: ({ open }: { open: boolean }) => (open ? <div data-testid="notes-settings" /> : null),
 }));
 
 vi.mock("./UserInfoPanel", () => ({
-  UserInfoPanel: ({ open, onClose }: any) =>
+  UserInfoPanel: ({ open, onClose, onOpenSecurity }: any) =>
     open ? (
       <div data-testid="user-info-panel">
         <button onClick={onClose}>close-panel</button>
+        {onOpenSecurity && <button onClick={onOpenSecurity}>notes-security</button>}
       </div>
     ) : null,
 }));
@@ -759,19 +759,30 @@ describe("ChatView", () => {
       expect(screen.getByText("Обычная заметка")).toBeInTheDocument();
     });
 
-    it("filters notes by folder", async () => {
+    it("has no folder filter buttons (folders are gone)", () => {
       mockStore.messages = [
-        mockMessage({ id: "n1", content: "Рабочая", notesFolder: "Работа", notesPinned: false }),
-        mockMessage({ id: "n2", content: "Личная", notesFolder: "Личное", notesPinned: false }),
+        mockMessage({ id: "n1", content: "Рабочая", notesReactions: ["🔥"], notesPinned: false }),
+        mockMessage({ id: "n2", content: "Личная", notesPinned: false }),
+      ];
+      const { container } = render(<ChatView {...defaultProps} />);
+
+      expect(screen.queryByText("Без папки")).not.toBeInTheDocument();
+      expect(container.querySelector(".notes-filter-bar")).not.toBeInTheDocument();
+      expect(screen.getByText("Рабочая")).toBeInTheDocument();
+      expect(screen.getByText("Личная")).toBeInTheDocument();
+    });
+
+    it("passes reaction toggling for notes and shows search tag chips", async () => {
+      mockStore.messages = [
+        mockMessage({ id: "n1", content: "Любимая", notesReactions: ["❤️"], notesPinned: false }),
+        mockMessage({ id: "n2", content: "Срочная", notesReactions: ["🔥", "❤️"], notesPinned: false }),
       ];
       render(<ChatView {...defaultProps} />);
-
-      fireEvent.click(screen.getByRole("button", { name: "Работа" }));
-
-      await waitFor(() => {
-        expect(screen.queryByText("Личная")).not.toBeInTheDocument();
-        expect(screen.getByText("Рабочая")).toBeInTheDocument();
-      });
+      // Open search via right-click on the header capsule on desktop.
+      fireEvent.contextMenu(document.querySelector(".chat-topbar-pill") as HTMLElement);
+      expect(screen.getByRole("tablist", { name: "Теги заметок" })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "❤️ — 2" })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: "🔥 — 1" })).toBeInTheDocument();
     });
 
     it("shows empty notes state when there are no messages", () => {
@@ -779,9 +790,12 @@ describe("ChatView", () => {
       expect(screen.getByText("Личные Заметки")).toBeInTheDocument();
     });
 
-    it("opens notes settings dialog from the header", () => {
+    it("opens the chat info panel first and reaches security from its menu action", () => {
       render(<ChatView {...defaultProps} />);
       fireEvent.click(screen.getByText("Заметки"));
+      expect(screen.getByTestId("user-info-panel")).toBeInTheDocument();
+      expect(screen.queryByTestId("notes-settings")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "notes-security" }));
       expect(screen.getByTestId("notes-settings")).toBeInTheDocument();
     });
   });

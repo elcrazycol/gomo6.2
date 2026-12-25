@@ -1,6 +1,7 @@
 import { CornerDownRight, Pencil, X } from "lucide-react";
 import type { Attachment, MessageView, UploadingFile } from "./types";
 import { messengerPlainPreview } from "./messengerRichTextUtils";
+import { parseStickerPayload } from "./core/stickers";
 import { formatFileSize, getAttachmentIcon } from "./core/display";
 
 interface Props {
@@ -34,7 +35,9 @@ export function ComposerBanners({
           <CornerDownRight size={14} style={{ color: "oklch(var(--primary))", flexShrink: 0 }} />
           <span className="reply-label">{replySenderLabel}</span>
           <span className="reply-text">
-            {messengerPlainPreview(replyToMessage.content, 120)}
+            {parseStickerPayload(replyToMessage.payload)
+              ? "Стикер"
+              : messengerPlainPreview(replyToMessage.content, 120)}
           </span>
           {/* The ✕ must NOT steal focus from the editor: the browser's mousedown
               default would blur it (dismissing the iOS keyboard) and leave a

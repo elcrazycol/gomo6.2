@@ -6,7 +6,6 @@ import { toast } from "sonner";
 import { messengerWs } from "@/services/messengerWebSocket";
 import { eventManager } from "@/services/eventManager";
 import { useMessengerPresence } from "@/hooks/useMessengerPresence";
-import { useMobileKeyboard } from "@/hooks/useMobileKeyboard";
 import { useSwipeBackToClose } from "@/hooks/useSwipeBackToClose";
 import { MessengerErrorBoundary } from "./ErrorBoundary";
 import { ConversationList } from "./ConversationList";
@@ -61,8 +60,14 @@ export const MessengerView = () => {
   const shellRef = useRef<HTMLDivElement | null>(null);
   const handledBotStartRef = useRef<string | null>(null);
 
-  // Mobile
-  const [isMobile, setIsMobile] = useState(false);
+  // Mobile. Read the media query synchronously: starting at `false` made the
+  // first frame render the desktop layout (chat panel open) on a phone, and
+  // when the effect flipped it the panel animated its close over the list.
+  const [isMobile, setIsMobile] = useState(() => (
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(max-width: 980px)").matches
+      : false
+  ));
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(getInitialSidebarWidth);
   const sidebarWidthRef = useRef(sidebarWidth);
@@ -100,15 +105,20 @@ export const MessengerView = () => {
   useMessengerPresence();
 
   // ── URL sync ──────────────────────────────────────────────────────────
-  useEffect(() => {
+  // Layout effect: the route decides what is open before the first paint. A
+  // bare `/messages` (opening the messenger from a profile / bottom nav) must
+  // clear the conversation the store still holds from the previous visit so
+  // the chat panel never flashes and animates its close over the chat list.
+  useLayoutEffect(() => {
     if (isInitialLoading) return;
     const reqConv = searchParams.get("conversation");
     const targetUser = searchParams.get("user");
+    const current = useMessengerStore.getState().selectedConversationId;
     if (reqConv) {
       // Header-search navigation can change the query while /messages is
       // already mounted. Only reload when the selection actually changed
       // (handleSelectConversation sets both the store and the URL together).
-      if (useMessengerStore.getState().selectedConversationId !== reqConv) {
+      if (current !== reqConv) {
         selectConversation(reqConv);
       }
       // A deep link / search-opened chat must land ON that chat on mobile too.
@@ -117,8 +127,14 @@ export const MessengerView = () => {
       // notifications and shared chat links looked broken).
       setSidebarOpen(false);
     } else if (targetUser && targetUser !== "null") {
+      // Starting a chat from a profile: drop the stale selection first so the
+      // old conversation is not shown while the target chat is being created.
+      if (current !== null) selectConversation(null);
       // eslint-disable-next-line @typescript-eslint/no-use-before-define
       handleStartChat(targetUser);
+    } else {
+      if (current !== null) selectConversation(null);
+      setSidebarOpen(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isInitialLoading, searchParams]);
@@ -341,17 +357,17 @@ export const MessengerView = () => {
   // ── Mobile swipe-right-to-go-back ───────────────────────────────────────
   // The chat panel slides with the finger over the conversation list; on
   // release past the threshold (or a fast flick) it glides fully off and
-  // leaves the chat. Disabled while the soft keyboard is open (the swipe
-  // belongs to typing there), desktop never drags. The stylesheet transition
-  // owns open/close (compositor-only, no Spring RAF loop); see
-  // `useSwipeBackToClose` for the drag hand-off.
-  const kb = useMobileKeyboard();
+  // leaves the chat. Works even while the soft keyboard is up: committing the
+  // swipe blurs the composer so the keyboard dismisses and the gesture goes
+  // through. Desktop never drags. The stylesheet transition owns open/close
+  // (compositor-only, no Spring RAF loop); see `useSwipeBackToClose` for the
+  // drag hand-off.
   const {
     panelRef: chatPanelRef,
     isBackDragging,
     close: closeChatPanel,
   } = useSwipeBackToClose({
-    enabled: isMobile && !kb.isOpen,
+    enabled: isMobile,
     open: showMobileChat,
     onBack: finishBack,
   });

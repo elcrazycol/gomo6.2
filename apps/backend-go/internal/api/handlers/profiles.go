@@ -142,6 +142,35 @@ func (h *ProfilesHandler) invalidateAuthorContentCache(c *gin.Context, userID st
 	}
 }
 
+// applyLivePresence overlays the Redis presence store on profile rows so REST
+// responses (and therefore the first paint of a profile page) carry the live
+// online/last_seen state instead of the asynchronously flushed DB cache. Rows
+// unknown to Redis keep their DB fallback; privacy masking still runs afterwards
+// in the caller, so hidden presences stay hidden.
+func (h *ProfilesHandler) applyLivePresence(profiles []models.User) {
+	if h.hub == nil || len(profiles) == 0 {
+		return
+	}
+	ids := make([]string, 0, len(profiles))
+	for i := range profiles {
+		if profiles[i].ID != "" {
+			ids = append(ids, profiles[i].ID)
+		}
+	}
+	statuses := h.hub.GetPresenceStatuses(ids)
+	for i := range profiles {
+		st, ok := statuses[profiles[i].ID]
+		if !ok {
+			continue
+		}
+		profiles[i].IsOnline = st.Online
+		if !st.LastSeen.IsZero() {
+			seen := st.LastSeen
+			profiles[i].LastSeen = &seen
+		}
+	}
+}
+
 // GetProfiles godoc
 // @Summary      List profiles
 // @Description  Get user profiles with optional filters
@@ -345,6 +374,7 @@ func (h *ProfilesHandler) GetProfiles(c *gin.Context) {
 		}
 		profiles = append(profiles, profile)
 	}
+	h.applyLivePresence(profiles)
 
 	// Private profile: strip sensitive fields for non-friends.
 	//
@@ -477,6 +507,8 @@ func (h *ProfilesHandler) GetProfile(c *gin.Context) {
 			}
 		}
 	}
+
+	h.applyLivePresence([]models.User{profile})
 
 	// Private profile: strip sensitive fields for non-friends. Resolved through
 	// the same batched helper GetProfiles uses (a single target here), so the

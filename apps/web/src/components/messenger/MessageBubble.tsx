@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "motion/react";
 import { useDrag } from "@use-gesture/react";
-import { Pencil, Trash2, Pin, PinOff, RefreshCw, CornerDownRight, Reply, Copy, Forward, Folder, Tag, Tags, CheckCheck, Check, Clock, ExternalLink } from "lucide-react";
+import { Pencil, Trash2, Pin, PinOff, RefreshCw, CornerDownRight, Reply, Copy, Forward, CheckCheck, Check, SquareCheck, Clock, ExternalLink } from "lucide-react";
 import { SPRING, springFor } from "@/lib/motion";
 import { runDeleteExit } from "./core/deleteAnimation";
 
@@ -57,6 +57,7 @@ import { messengerPlainPreview } from "./messengerRichTextUtils";
 import { MessageActionOverlay } from "./MessageActionOverlay";
 import type { MessageView } from "./types";
 import { replyMarkupOf } from "./core/botMarkup";
+import { parseStickerPayload } from "./core/stickers";
 import { useLanguageStore } from "@/stores/languageStore";
 import { hapticTick, hapticSuccess } from "@/lib/haptics";
 import { ReactionChips } from "./ReactionChips";
@@ -110,10 +111,6 @@ interface Props {
   isConsecutive: boolean;
   isPinned: boolean;
   isGroup?: boolean;
-  /** Notes self-chat: show quick pin button + folder/tag chips. */
-  notesControls?: boolean;
-  /** Notes self-chat: open the organize dialog for this note. */
-  onNotesOrganize?: (message: MessageView) => void;
   senderName?: string;
   onEdit: (id: string, content: string) => void;
   onDelete: (id: string) => void;
@@ -138,6 +135,8 @@ interface Props {
   viewerId?: string;
   /** An incoming voice note started playing (drops its unheard dot). */
   onVoiceListen?: () => void;
+  /** Bot chat only: tapping a `/command` in the message sends it immediately. */
+  onBotCommand?: (command: string) => void;
   /** Shows the "unheard" dot on a voice note (computed by the chat view). */
   voiceUnheard?: boolean;
   /** Bot inline-keyboard callback button pressed. */
@@ -161,8 +160,6 @@ export const MessageBubble = memo(function MessageBubble({
   isConsecutive,
   isPinned,
   isGroup,
-  notesControls,
-  onNotesOrganize,
   senderName,
   onEdit,
   onDelete,
@@ -176,6 +173,7 @@ export const MessageBubble = memo(function MessageBubble({
   peerReadAt,
   viewerId = "",
   onVoiceListen,
+  onBotCommand,
   voiceUnheard = false,
   onBotCallback,
   onBotSwitchInline,
@@ -198,6 +196,11 @@ export const MessageBubble = memo(function MessageBubble({
   const lastDismissAtRef = useRef(0);
   const scrollCancelRef = useRef<(() => void) | null>(null);
   const longPressTriggeredRef = useRef(false);
+  // Set while the finger that triggered selection is still down. The selected
+  // bubble turns selectable for native text copy, but switching that on under
+  // a still-pressed finger made the browser select the text at once. Keep it
+  // locked until release; a second long press on the text selects normally.
+  const [selectionGestureLocked, setSelectionGestureLocked] = useState(false);
   const selectionModeRef = useRef(selectionMode);
   selectionModeRef.current = selectionMode;
   // A failed send is a property of ONE message. Its retry/delete menu must not
@@ -450,7 +453,10 @@ export const MessageBubble = memo(function MessageBubble({
   }, []);
 
   const handleRowPointerDown = useCallback((e: React.PointerEvent) => {
-    if (e.pointerType === "mouse" && e.button !== 0) return;
+    // Press-and-hold selection is a touch gesture; the desktop entry point is
+    // the «Выбрать» item in the right-click action menu.
+    if (e.pointerType === "mouse") return;
+    if (e.button !== 0) return;
     // While the panel is open or selection mode is active the gesture budget
     // belongs to it — no new long-press timers from the message row.
     if (isSwiping || menuOpenRef.current || selectionMode) return;
@@ -467,8 +473,10 @@ export const MessageBubble = memo(function MessageBubble({
       clearLongPress();
       longPressTriggeredRef.current = true;
       // A long press selects the message. Suppress the click that follows the
-      // release so it does not immediately toggle the freshly selected row.
+      // release so it does not immediately toggle the freshly selected row,
+      // and keep native text selection locked until the finger lifts.
       ignoreClickUntilRef.current = performance.now() + 600;
+      setSelectionGestureLocked(true);
       hapticTick(10);
       if (onStartSelection) onStartSelection(message.id);
       else openMenu();
@@ -487,6 +495,7 @@ export const MessageBubble = memo(function MessageBubble({
       // suppressed relative to the release, not relative to the timer firing.
       ignoreClickUntilRef.current = performance.now() + 400;
     }
+    setSelectionGestureLocked(false);
     clearLongPress();
   }, [clearLongPress]);
 
@@ -585,9 +594,10 @@ export const MessageBubble = memo(function MessageBubble({
     floatTimerRef.current = setTimeout(() => setFloatingEmoji(null), 700);
   }, []);
 
-  // One tap anywhere on the row (or the bubble itself) opens the compact
-  // action popover over the message. Controls inside the row keep their own
-  // clicks. In selection mode the same tap toggles the message's check circle,
+  // Mobile: one tap anywhere on the row opens the compact action popover.
+  // Desktop: a single click does nothing (the menu is on right-click over the
+  // message itself, and reply is a double-click on the row's free space).
+  // In selection mode the same tap toggles the message's check circle,
   // unless the reader has an active text selection (then it belongs to copying).
   const handleRowClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     if (performance.now() < ignoreClickUntilRef.current) return;
@@ -600,13 +610,21 @@ export const MessageBubble = memo(function MessageBubble({
       onToggleSelect?.(message.id);
       return;
     }
+    if (isTouchDevice === false) return;
     if (message.is_deleted || message.deleting) return;
     openMenu();
-  }, [message.deleting, message.id, message.is_deleted, onToggleSelect, openMenu, selectionMode]);
+  }, [isTouchDevice, message.deleting, message.id, message.is_deleted, onToggleSelect, openMenu, selectionMode]);
 
   const handleRowContextMenu = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     const target = event.target as Element | null;
     if (target?.closest("input, textarea, [contenteditable='true']")) return;
+    // The long press that enters selection must not also raise the native
+    // text-selection callout/noise; a later, deliberate long press on the
+    // already-selected text still gets it.
+    if (selectionGestureLocked) {
+      event.preventDefault();
+      return;
+    }
     if (selectionMode) {
       // On an already-selected bubble the native text-selection menu is the
       // point (copy the highlighted part); elsewhere don't open the browser
@@ -618,8 +636,24 @@ export const MessageBubble = memo(function MessageBubble({
     }
     if (target?.closest("a[href]")) return;
     event.preventDefault();
+    // Desktop opens the action menu only when right-clicking the message
+    // itself, never on the empty horizontal part of the row.
+    if (!isTouchDevice && !target?.closest(".message-bubble")) return;
     openMenu();
-  }, [isSelected, message.id, onToggleSelect, openMenu, selectionMode]);
+  }, [isSelected, isTouchDevice, message.id, onToggleSelect, openMenu, selectionGestureLocked, selectionMode]);
+
+  // Desktop reply: double-click the message row's free space (left of an
+  // incoming bubble, right of an own one) — the mouse counterpart of the
+  // mobile swipe-to-reply. The bubble itself is left alone so double-clicking
+  // text keeps its native word selection. Mobile keeps using the swipe.
+  const handleRowDoubleClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+    if (isTouchDevice || selectionMode) return;
+    const target = event.target as Element | null;
+    if (target?.closest(".message-bubble, button, a, input, textarea, select, [contenteditable='true'], .msg-action-panel")) return;
+    if (message.is_deleted || message.deleting) return;
+    event.preventDefault();
+    onReply(message);
+  }, [isTouchDevice, message, onReply, selectionMode]);
 
   useEffect(() => {
     if (selectionMode) dismissMenu();
@@ -679,6 +713,7 @@ export const MessageBubble = memo(function MessageBubble({
   // measurement does not apply, and the card reserves its own meta space, so
   // skip the whole inline-meta path for it.
   const isShareMessage = message.type === "share" || (message.content?.startsWith("__SHARE__") ?? false);
+  const isStickerMessage = message.type === "sticker" || Boolean(parseStickerPayload(message.payload));
   const forwardRaw = message.payload?.forward_from;
   const forwardFrom = forwardRaw && typeof forwardRaw === "object"
     ? forwardRaw as { id?: string; username?: string; first_name?: string; is_bot?: boolean }
@@ -690,6 +725,7 @@ export const MessageBubble = memo(function MessageBubble({
   const canUseInlineMeta = !isVoiceBubble
     && !isMediaBubble
     && !isShareMessage
+    && !isStickerMessage
     && !hasInlineKeyboard
     && !message.attachments?.length
     && message.localStatus !== "failed";
@@ -746,6 +782,7 @@ export const MessageBubble = memo(function MessageBubble({
       className={`bubble-row${isMine ? " is-mine" : ""}${isConsecutive ? " is-consecutive" : ""}${deleting ? " is-deleting" : ""}${selectionMode ? " is-selecting" : ""}${isSelected ? " is-selected" : ""}`}
       onClick={handleRowClick}
       onContextMenu={handleRowContextMenu}
+      onDoubleClick={handleRowDoubleClick}
     >
       {selectionMode && (
         <button
@@ -798,11 +835,12 @@ export const MessageBubble = memo(function MessageBubble({
           </div>
         )}
 
-        {/* The message bubble — one tap opens the compact action popover over
-            it (right-click too). The bubble itself never moves or disappears. */}
+        {/* The message bubble. On touch a tap opens the action popover; on
+            desktop it opens on right-click over the bubble. The bubble itself
+            never moves or disappears. */}
         <div
           ref={messageBubbleRef}
-          className={`message-bubble${isMine ? " is-mine" : ""}${isVoiceBubble ? " is-voice-bubble" : ""}${isPinned ? " is-pinned" : ""}${message.localStatus === "failed" ? " is-stuck" : ""}${isMediaBubble ? " is-media-bubble" : ""}${isMediaBubble && (message.attachments?.length ?? 0) > 1 ? " is-media-album" : ""}${isMediaBubble && message.content.trim() ? " has-caption" : ""}${isShareMessage ? " is-share-bubble" : ""}${hasInlineKeyboard ? " has-inline-keyboard" : ""}${isSelected ? " is-selected" : ""}`}
+          className={`message-bubble${isMine ? " is-mine" : ""}${isVoiceBubble ? " is-voice-bubble" : ""}${isPinned ? " is-pinned" : ""}${message.localStatus === "failed" ? " is-stuck" : ""}${isMediaBubble ? " is-media-bubble" : ""}${isMediaBubble && (message.attachments?.length ?? 0) > 1 ? " is-media-album" : ""}${isMediaBubble && message.content.trim() ? " has-caption" : ""}${isShareMessage ? " is-share-bubble" : ""}${isStickerMessage ? " is-sticker-bubble" : ""}${hasInlineKeyboard ? " has-inline-keyboard" : ""}${isSelected ? " is-selected" : ""}${selectionGestureLocked ? " is-select-locked" : ""}`}
           data-message-id={message.id}
         >
           {quotedMessage && (() => {
@@ -813,9 +851,11 @@ export const MessageBubble = memo(function MessageBubble({
                   {quotedMessage.sender_user_id === message.sender_user_id ? "Вы" : "Собеседник"}
                 </span>
                 <span className="quoted-text">
-                  {quotedMessage.attachments?.some((attachment) => isVoiceAttachment(attachment))
-                    ? "Голосовое сообщение"
-                    : messengerPlainPreview(quotedMessage.content)}
+                  {parseStickerPayload(quotedMessage.payload)
+                    ? "Стикер"
+                    : quotedMessage.attachments?.some((attachment) => isVoiceAttachment(attachment))
+                      ? "Голосовое сообщение"
+                      : messengerPlainPreview(quotedMessage.content)}
                 </span>
               </>
             );
@@ -874,6 +914,7 @@ export const MessageBubble = memo(function MessageBubble({
               hasQuotedMessage={Boolean(quotedMessage)}
               isMine={isMine}
               onVoiceListen={onVoiceListen}
+              onBotCommand={onBotCommand}
               trailingMeta={canUseInlineMeta ? (
                 <span className="message-meta-reserve" aria-hidden="true">
                   {metaChildren}
@@ -995,33 +1036,6 @@ export const MessageBubble = memo(function MessageBubble({
             </span>
           )}
 
-          {notesControls && (message.notesFolder || (message.notesTags?.length ?? 0) > 0) && (
-            <div className="notes-bubble-chips">
-              {message.notesFolder && (
-                <button
-                  type="button"
-                  className="notes-chip notes-folder-chip"
-                  onClick={() => onNotesOrganize?.(message)}
-                  title="Папка — нажми, чтобы изменить"
-                >
-                  <Folder size={10} />
-                  <span>{message.notesFolder}</span>
-                </button>
-              )}
-              {message.notesTags?.map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  className="notes-chip notes-tag-chip"
-                  onClick={() => onNotesOrganize?.(message)}
-                  title="Тег — нажми, чтобы изменить"
-                >
-                  <Tag size={10} />
-                  <span>{tag}</span>
-                </button>
-              ))}
-            </div>
-          )}
         </div>
 
         {message.reactions && message.reactions.length > 0 && onToggleReaction && (
@@ -1030,24 +1044,6 @@ export const MessageBubble = memo(function MessageBubble({
             viewerId={viewerId}
             onToggle={(emoji) => onToggleReaction(message.id, emoji)}
           />
-        )}
-
-        {/* Notes quick pin — sibling of the bubble so media bubbles' overflow
-            cannot clip it; notes are a self-chat, so the bubble always sits at
-            the row's right edge and the button lands on its corner. */}
-        {notesControls && (
-          <button
-            type="button"
-            className={`notes-quick-pin${message.notesPinned ? " is-pinned" : ""}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              onTogglePin(message.id);
-            }}
-            aria-label={message.notesPinned ? "Открепить заметку" : "Закрепить заметку"}
-            title={message.notesPinned ? "Открепить заметку" : "Закрепить заметку"}
-          >
-            {message.notesPinned ? <PinOff size={13} /> : <Pin size={13} />}
-          </button>
         )}
       </div>
 
@@ -1092,15 +1088,24 @@ export const MessageBubble = memo(function MessageBubble({
                 <Forward size={15} /><span>Переслать</span>
               </button>
             )}
-            <button type="button" role="menuitem" className="msg-action-item" onClick={() => { dismissMenu({ animate: true }); onCopy(message.content); }}>
-              <Copy size={15} /><span>Копировать</span>
-            </button>
+            {!isStickerMessage && (
+              <button type="button" role="menuitem" className="msg-action-item" onClick={() => { dismissMenu({ animate: true }); onCopy(message.content); }}>
+                <Copy size={15} /><span>Копировать</span>
+              </button>
+            )}
+            {!isTouchDevice && onStartSelection && (
+              <button type="button" role="menuitem" className="msg-action-item" onClick={() => { dismissMenu({ animate: true }); onStartSelection(message.id); }}>
+                <SquareCheck size={15} /><span>Выбрать</span>
+              </button>
+            )}
             <div className="msg-action-sep" role="separator" />
             {isMine && !message.is_deleted && (
               <>
-                <button type="button" role="menuitem" className="msg-action-item" onClick={() => { dismissMenu({ animate: true }); onEdit(message.id, message.content); }}>
-                  <Pencil size={15} /><span>Редактировать</span>
-                </button>
+                {!isStickerMessage && (
+                  <button type="button" role="menuitem" className="msg-action-item" onClick={() => { dismissMenu({ animate: true }); onEdit(message.id, message.content); }}>
+                    <Pencil size={15} /><span>Редактировать</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   role="menuitem"
@@ -1121,14 +1126,6 @@ export const MessageBubble = memo(function MessageBubble({
               {isPinned ? <PinOff size={15} /> : <Pin size={15} />}
               <span>{isPinned ? "Открепить" : "Закрепить"}</span>
             </button>
-            {notesControls && (
-              <>
-                <div className="msg-action-sep" role="separator" />
-                <button type="button" role="menuitem" className="msg-action-item" onClick={() => { dismissMenu({ animate: true }); onNotesOrganize?.(message); }}>
-                  <Tags size={15} /><span>Папка и теги…</span>
-                </button>
-              </>
-            )}
             {/* When the interlocutor read this message — an informational row,
                 separate from the actions, with the exact time. */}
             {isMine && peerReadAt && (

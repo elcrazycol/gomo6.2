@@ -450,7 +450,7 @@ export default function ActivityPass() {
 
       {tab === "daily" && (
         <div className="mx-auto w-full max-w-2xl">
-          <DailyQuests embedded />
+          <DailyQuests embedded onClaimed={() => void reload()} />
         </div>
       )}
 

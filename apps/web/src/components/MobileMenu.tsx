@@ -997,7 +997,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
         // Guest: shown at every size — this menu holds the only login entry.
         className={user ? "lg:hidden" : ""}
         badge={
-          user && passAttention.total > 0 ? (
+          user && passAttention.daily_ready > 0 ? (
             <span
               aria-hidden="true"
               data-testid="pass-attention-dot"

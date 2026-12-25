@@ -263,6 +263,45 @@ describe("WebSocketService", () => {
       expect(MockWebSocket.instances.length).toBeGreaterThanOrEqual(2);
     });
 
+    it("keeps reconnect attempts until the server confirms authentication", () => {
+      apiClient.setToken("test-token");
+      wsService.connect();
+      const first = MockWebSocket.instances[0]!;
+      first.simulateOpen();
+      // Socket opened but auth failed (server closed before `connected`).
+      first.simulateClose(1006);
+      expect(wsService.connectionAttempts).toBe(1);
+
+      vi.advanceTimersByTime(1100);
+      const second = MockWebSocket.instances[1]!;
+      second.simulateOpen();
+      // An open socket alone must not reset the retry budget.
+      expect(wsService.connectionAttempts).toBe(1);
+      second.simulateClose(1006);
+      expect(wsService.connectionAttempts).toBe(2);
+
+      vi.advanceTimersByTime(2100);
+      const third = MockWebSocket.instances[2]!;
+      third.simulateOpen();
+      third.simulateMessage({ type: "connected", data: {}, timestamp: Date.now() });
+      expect(wsService.connectionAttempts).toBe(0);
+    });
+
+    it("refreshes the session when the server reports an auth error", () => {
+      apiClient.setToken("test-token");
+      const refresh = vi.spyOn(apiClient, "tryRefreshToken").mockResolvedValue("fresh");
+      wsService.connect();
+      const ws = MockWebSocket.instances[0]!;
+      ws.simulateOpen();
+      ws.simulateMessage({
+        type: "error",
+        data: { error: "Authentication failed: invalid token" },
+        timestamp: Date.now(),
+      });
+      expect(refresh).toHaveBeenCalledWith(true);
+      refresh.mockRestore();
+    });
+
     it("notifies connection-state subscribers and exposes explicit states", () => {
       apiClient.setToken("test-token");
       const listener = vi.fn();

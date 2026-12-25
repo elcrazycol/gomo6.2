@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Folder, Lock, MessageCircle, StickyNote, Gift, FileUp } from "lucide-react";
+import { Lock, MessageCircle, StickyNote, Gift, FileUp } from "lucide-react";
 import { toast } from "sonner";
 import { PentagramLoader } from "@/components/PentagramLoader";
 import { isAnimatedAvatarUrl } from "@/components/UserAvatar";
@@ -19,12 +19,12 @@ import { useLanguageStore } from "@/stores/languageStore";
 import { formatTime, getUserColorClass } from "./utils";
 import { MessageBubble } from "./MessageBubble";
 import { MessageComposer } from "./MessageComposer";
+import type { PickedSticker } from "@/components/emoji/EmojiPanel";
 import { UserInfoPanel } from "./UserInfoPanel";
 import { parseGiftContent, GiftDetailDialog } from "./MessageContent";
 import { isVoiceUnheard } from "./voice";
 import { MessageList, type MessageListHandle, type MessageRenderExtras } from "./MessageList";
 import { NotesSettingsDialog } from "./NotesSettingsDialog";
-import { NotesOrganizeDialog } from "./NotesOrganizeDialog";
 import { NotesPinnedBanner } from "./NotesPinnedBanner";
 import { ChatTopbar } from "./ChatTopbar";
 import { ChatSelectionBar } from "./ChatSelectionBar";
@@ -33,7 +33,7 @@ import { PinnedMessagesBar } from "./PinnedMessagesBar";
 import { ChatSearchHeader, ChatSearchResults, useChatSearch } from "./ChatSearch";
 import { messengerApi } from "@/services/messengerApi";
 import { useMessengerConnection } from "@/hooks/useMessengerConnection";
-import { hasNotesKey } from "@/utils/notesCrypto";
+import { hasNotesKey, NOTES_LOCKED } from "@/utils/notesCrypto";
 import { uploadStagedAttachment } from "./attachmentUpload";
 import { releaseStaged, stageFile, stageFiles, validatePickedFiles, type StagedAttachment } from "./mediaStaging";
 import { MAX_ALBUM_ATTACHMENTS } from "./attachmentAlbum";
@@ -99,6 +99,7 @@ export const ChatView = memo(function ChatView({
   const toggleReaction = useMessengerStore((s) => s.toggleReaction);
   const markVoiceListened = useMessengerStore((s) => s.markVoiceListened);
   const toggleNotesPin = useMessengerStore((s) => s.toggleNotesPin);
+  const toggleNotesReaction = useMessengerStore((s) => s.toggleNotesReaction);
   const setConversationBlockedByMe = useMessengerStore((s) => s.setConversationBlockedByMe);
   const loadConversations = useMessengerStore((s) => s.loadConversations);
 
@@ -206,11 +207,7 @@ export const ChatView = memo(function ChatView({
     setSearchOpen(false);
     search.reset();
   }, [search.reset]);
-  // Notes self-chat organization
-  const [notesFolderFilter, setNotesFolderFilter] = useState<string | null>(null);
-  const [organizeMessage, setOrganizeMessage] = useState<MessageView | null>(null);
-
-  // ── Multi-select mode (long-press a message) ───────────────────────────
+  // ── Multi-select mode (long-press a message on touch, «Выбрать» on desktop) ──
   // Selection lives in ChatView, not in the store: it is a view state of the
   // open chat, like search. Any non-empty set turns the topbar into the
   // selection toolbar and makes a tap toggle a message's check circle.
@@ -237,6 +234,7 @@ export const ChatView = memo(function ChatView({
       const active = document.activeElement;
       if (active instanceof HTMLElement) active.blur();
     }
+    if (typeof window !== "undefined") window.getSelection?.()?.removeAllRanges?.();
     setSelectedMessageIds((prev) => {
       if (prev.has(messageId)) return prev;
       const next = new Set(prev);
@@ -368,14 +366,6 @@ export const ChatView = memo(function ChatView({
     navigate(`/profile/${userId}`);
   }, [navigate]);
 
-  // Folder chips for the notes chat (decrypted client-side).
-  const noteFolders = useMemo(() => {
-    if (!isNotesChat) return [] as string[];
-    const set = new Set<string>();
-    for (const m of messages) if (m.notesFolder) set.add(m.notesFolder);
-    return [...set].sort((a, b) => a.localeCompare(b, "ru"));
-  }, [isNotesChat, messages]);
-
   // Pinned notes are shown in a dedicated section on top of the chat. Notes
   // load page by page like any chat, so an older pinned note is hydrated by id
   // into `pinnedNotesById` (one bounded request) instead of forcing the whole
@@ -395,9 +385,45 @@ export const ChatView = memo(function ChatView({
     );
   }, [isNotesChat, messages, pinnedNotesById]);
 
+  // Notes key / conflict state (client-side E2E). The backup blob itself is
+  // opaque; its presence tells us whether this key is protected cross-device.
+  const [notesBackup, setNotesBackup] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (!conversation?.is_notes) return;
+    let cancelled = false;
+    if (typeof messengerApi.getNotesKey !== "function") return;
+    void messengerApi.getNotesKey()
+      .then((resp) => {
+        if (!cancelled) setNotesBackup(resp?.payload ?? null);
+      })
+      .catch(() => {
+        // Network error: leave unknown so no misleading setup banner appears.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [conversation?.id, conversation?.is_notes, showNotesInfo]);
+
+  const lockedNotesCount = useMemo(() => {
+    if (!isNotesChat) return 0;
+    return messages.filter((m) => !m.is_deleted && m.content === NOTES_LOCKED).length;
+  }, [isNotesChat, messages]);
+
+  const showsNotesKeyBanner = isNotesChat
+    && !selectionMode
+    && !searchOpen
+    && (
+      (!hasNotesKey() && (messages.length > 0 || Boolean(conversation?.last_message_at)))
+      || (hasNotesKey() && lockedNotesCount > 0)
+      || (hasNotesKey()
+        && lockedNotesCount === 0
+        && notesBackup === null
+        && (messages.length > 0 || Boolean(conversation?.last_message_at)))
+    );
+
   // Notes are a normal chronological list — pinned notes included, exactly like
   // Telegram keeps a pinned message in its place in the history. The compact
-  // banner above the list is only a shortcut. The folder chip filters the list.
+  // banner above the list is only a shortcut.
   const replyKeyboardMarkup = useMemo<BotReplyMarkup | null>(() => {
     if (!conversation || conversation.is_notes || conversation.is_group) return null;
     for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -421,18 +447,13 @@ export const ChatView = memo(function ChatView({
     replyKeyboardMarkup && replyKeyboardKey && collapsedReplyKeyboardKey !== replyKeyboardKey,
   );
 
-  const visibleMessages = useMemo(() => {
-    if (!isNotesChat) return messages;
-    if (notesFolderFilter === null) return messages;
-    if (notesFolderFilter === "none") return messages.filter((m) => !m.notesFolder);
-    return messages.filter((m) => m.notesFolder === notesFolderFilter);
-  }, [isNotesChat, messages, notesFolderFilter]);
-
-  // Reset notes organization UI when switching chats.
-  useEffect(() => {
-    setNotesFolderFilter(null);
-    setOrganizeMessage(null);
-  }, [conversation?.id]);
+  // 1:1 chat with a *_bot peer (backend enforces the username suffix).
+  const isBotChat = Boolean(
+    conversation
+    && !conversation.is_group
+    && !conversation.is_notes
+    && conversation.other_username?.endsWith("bot"),
+  );
 
   // Bot command menu for the composer (1:1 chat with a *_bot peer).
   useEffect(() => {
@@ -537,11 +558,9 @@ export const ChatView = memo(function ChatView({
     messageListRef.current?.scrollToMessage(messageId);
   }, []);
 
-  // A pinned note may live outside the active folder filter (the bar is
-  // independent of it): clear the filter first, then scroll on the next frame
-  // so the list already contains the target.
+  // Scroll to the pinned note on the next frame so the list already contains
+  // the target (the pinned strip is a shortcut into the normal chronology).
   const handleJumpToPinnedNote = useCallback((messageId: string) => {
-    setNotesFolderFilter(null);
     requestAnimationFrame(() => messageListRef.current?.scrollToMessage(messageId));
   }, []);
 
@@ -885,6 +904,26 @@ export const ChatView = memo(function ChatView({
     if (sentId) setReplyToMessage(null);
   }, [sendMessage, replyToMessage]);
 
+  const handleSendSticker = useCallback((sticker: PickedSticker) => {
+    if (!conversation) return;
+    const replyTo = replyToMessage?.id ?? undefined;
+    setReplyToMessage(null);
+    requestAnimationFrame(() => messageListRef.current?.scrollToBottom());
+    const clientId = `c${Date.now().toString(36)}_s${Math.random().toString(36).slice(2, 8)}`;
+    void Promise.resolve(
+      sendMessage("", clientId, replyTo, undefined, undefined, {
+        type: "sticker",
+        payload: {
+          sticker_id: sticker.stickerId,
+          pack_id: sticker.packId,
+          image_url: sticker.imageUrl,
+          name: sticker.name,
+          is_animated: sticker.isAnimated,
+        },
+      }),
+    ).catch(() => "");
+  }, [conversation, replyToMessage, sendMessage]);
+
   const sendTextImmediate = useCallback((text: string) => {
     if (!conversation || !text) return;
     if (sendLockRef.current) return;
@@ -898,9 +937,17 @@ export const ChatView = memo(function ChatView({
     void Promise.resolve(sendMessage(text, clientId, replyTo)).catch(() => "");
   }, [conversation, replyToMessage, setDraft, sendMessage]);
 
+  // Stable across renders: message rows keep this callback while memoized, so
+  // a command link must always reach the latest `sendTextImmediate` (draft /
+  // reply state) rather than the closure captured when the row mounted.
+  const sendTextImmediateRef = useRef(sendTextImmediate);
+  sendTextImmediateRef.current = sendTextImmediate;
   const handleSendCommand = useCallback((command: string) => {
-    sendTextImmediate(`/${command.replace(/^\/+/, "")}`);
-  }, [sendTextImmediate]);
+    const text = command.startsWith("/")
+      ? command
+      : `/${command.replace(/^\/+/, "")}`;
+    sendTextImmediateRef.current(text);
+  }, []);
 
   const handleBotCallback = useCallback((messageId: string, data: string) => {
     if (!conversation) return;
@@ -1004,6 +1051,10 @@ export const ChatView = memo(function ChatView({
         message.client_id,
         message.parent_message_id ?? undefined,
         message.attachments,
+        undefined,
+        message.type === "sticker" || message.payload
+          ? { type: message.type, payload: message.payload ?? undefined }
+          : undefined,
       ),
     ).catch(() => "");
   }, [runStagedSend, sendMessage]);
@@ -1098,12 +1149,10 @@ export const ChatView = memo(function ChatView({
             isConsecutive={isGrouped}
             isPinned={pinnedIdSet.has(msg.id)}
             isGroup={conversation.is_group}
-            notesControls={Boolean(conversation.is_notes)}
-            onNotesOrganize={conversation.is_notes ? (m) => setOrganizeMessage(m) : undefined}
             onEdit={handleStartEdit}
             onDelete={deleteMessage}
             onTogglePin={conversation.is_notes ? toggleNotesPin : togglePin}
-            onToggleReaction={conversation.is_notes ? undefined : toggleReaction}
+            onToggleReaction={conversation.is_notes ? toggleNotesReaction : toggleReaction}
             onVoiceListen={msg.sender_user_id === me.id ? undefined : () => void markVoiceListened(msg.id)}
             voiceUnheard={isVoiceUnheard(msg, {
               viewerId: me.id,
@@ -1118,6 +1167,7 @@ export const ChatView = memo(function ChatView({
             onJumpToMessage={handleJumpToMessage}
             onBotCallback={handleBotCallback}
             onBotSwitchInline={handleBotSwitchInline}
+            onBotCommand={isBotChat ? handleSendCommand : undefined}
             onForward={conversation.is_notes || conversation.encryption_mode === "e2e" ? undefined : handleForwardSingle}
             onOpenProfile={handleOpenUserProfile}
             quotedMessage={quoted}
@@ -1139,12 +1189,15 @@ export const ChatView = memo(function ChatView({
       deleteMessage,
       togglePin,
       toggleNotesPin,
+      toggleNotesReaction,
       handleRetryMessage,
       handleReply,
       handleCopy,
       handleJumpToMessage,
       handleBotCallback,
       handleBotSwitchInline,
+      handleSendCommand,
+      isBotChat,
       handleForwardSingle,
       handleOpenUserProfile,
       toggleReaction,
@@ -1172,10 +1225,11 @@ export const ChatView = memo(function ChatView({
       pinned: pinnedVersion,
       group: conversation?.is_group ?? false,
       notes: conversation?.is_notes ?? false,
+      bot: isBotChat,
       me: me?.id ?? null,
       selection: selectionKey,
     }),
-    [pinnedVersion, conversation?.is_group, conversation?.is_notes, me?.id, selectionKey],
+    [pinnedVersion, conversation?.is_group, conversation?.is_notes, isBotChat, me?.id, selectionKey],
   );
 
   if (!conversation || !me) {
@@ -1189,7 +1243,10 @@ export const ChatView = memo(function ChatView({
   }
 
   return (
-    <div className={`chat-view-dnd-root${selectionMode ? " has-selection" : ""}`} {...dragHandlers}>
+    <div
+      className={`chat-view-dnd-root${selectionMode ? " has-selection" : ""}${searchOpen && search.tags.length > 0 ? " has-search-tags" : ""}${showsNotesKeyBanner ? " has-notes-key-banner" : ""}`}
+      {...dragHandlers}
+    >
       {/* Header group: topbar + pinned banner — one grid row */}
       <div className="chat-header-group">
         {selectionMode ? (
@@ -1210,10 +1267,7 @@ export const ChatView = memo(function ChatView({
             connection={connection}
             typingUsername={typingUsername}
             onBack={handleBack}
-            onOpenInfo={() => {
-              if (conversation.is_notes) setShowNotesInfo(true);
-              else setShowUserInfo(true);
-            }}
+            onOpenInfo={() => setShowUserInfo(true)}
             onOpenProfile={openConversationProfile}
             onOpenSearch={openSearch}
           />
@@ -1231,6 +1285,37 @@ export const ChatView = memo(function ChatView({
         {!selectionMode && conversation.is_notes && pinnedNotes.length > 0 && (
           <NotesPinnedBanner notes={pinnedNotes} onJump={handleJumpToPinnedNote} />
         )}
+
+        {/* Notes encryption notice: lives in the floating header group right
+            under the topbar, never in the message column (where it would sit
+            behind the frosted header and read as a ghost message). */}
+        {showsNotesKeyBanner && !hasNotesKey() && (
+          <div className="notes-key-banner">
+            <Lock size={13} />
+            <span>Заметки зашифрованы — введи парольную фразу</span>
+            <button type="button" className="notes-key-banner-action" onClick={() => setShowNotesInfo(true)}>
+              Открыть
+            </button>
+          </div>
+        )}
+        {showsNotesKeyBanner && hasNotesKey() && lockedNotesCount > 0 && (
+          <div className="notes-key-banner">
+            <Lock size={13} />
+            <span>{lockedNotesCount} заметок зашифрованы другим ключом</span>
+            <button type="button" className="notes-key-banner-action" onClick={() => setShowNotesInfo(true)}>
+              Восстановить
+            </button>
+          </div>
+        )}
+        {showsNotesKeyBanner && hasNotesKey() && lockedNotesCount === 0 && notesBackup === null && (
+          <div className="notes-key-banner">
+            <Lock size={13} />
+            <span>Заметки не откроются на другом устройстве — задай парольную фразу</span>
+            <button type="button" className="notes-key-banner-action" onClick={() => setShowNotesInfo(true)}>
+              Настроить
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Messages */}
@@ -1238,59 +1323,15 @@ export const ChatView = memo(function ChatView({
         {searchOpen && (
           <ChatSearchResults search={search} conversation={conversation} meId={me.id} />
         )}
-        {conversation.is_notes && !hasNotesKey() && (messages.length > 0 || Boolean(conversation.last_message_at)) && (
-          <div className="notes-key-banner">
-            <Lock size={13} />
-            <span>Ключ шифрования недоступен на этом устройстве</span>
-            <button type="button" className="notes-key-banner-action" onClick={() => setShowNotesInfo(true)}>
-              Ключ
-            </button>
-          </div>
-        )}
-        {conversation.is_notes && noteFolders.length > 0 && (
-          <div className="notes-filter-bar" role="tablist" aria-label="Фильтр заметок по папкам">
-            <button
-              type="button"
-              className={notesFolderFilter === null ? "is-active" : ""}
-              onClick={() => setNotesFolderFilter(null)}
-            >
-              Все
-            </button>
-            <button
-              type="button"
-              className={notesFolderFilter === "none" ? "is-active" : ""}
-              onClick={() => setNotesFolderFilter("none")}
-            >
-              Без папки
-            </button>
-            {noteFolders.map((folder) => (
-              <button
-                key={folder}
-                type="button"
-                className={notesFolderFilter === folder ? "is-active" : ""}
-                onClick={() => setNotesFolderFilter(folder)}
-              >
-                {folder}
-              </button>
-            ))}
-          </div>
-        )}
         {isLoading && messages.length === 0 ? (
           <div className="inline-loader"><PentagramLoader size="md" /></div>
-        ) : visibleMessages.length === 0 ? (
+        ) : messages.length === 0 ? (
           conversation.is_notes ? (
-            messages.length === 0 ? (
-              <div className="empty-thread hero notes-empty">
-                <div className="notes-empty-icon"><StickyNote size={24} strokeWidth={2} /></div>
-                <h2>Личные Заметки</h2>
-                <p>Пиши сюда всё, что хочешь сохранить. Каждая заметка шифруется прямо на твоём устройстве — сервер хранит только шифротекст и не может его прочитать.</p>
-              </div>
-            ) : (
-              <div className="notes-filter-empty">
-                <Folder size={18} />
-                <span>В этой папке пока нет заметок</span>
-              </div>
-            )
+            <div className="empty-thread hero notes-empty">
+              <div className="notes-empty-icon"><StickyNote size={24} strokeWidth={2} /></div>
+              <h2>Личные Заметки</h2>
+              <p>Пиши сюда всё, что хочешь сохранить. Каждая заметка шифруется прямо на твоём устройстве — сервер хранит только шифротекст и не может его прочитать.</p>
+            </div>
           ) : (
             <div className="empty-thread hero">
               <MessageCircle size={18} />
@@ -1304,7 +1345,7 @@ export const ChatView = memo(function ChatView({
             ref={messageListRef}
             renderMessage={renderMessage}
             renderVersion={renderVersion}
-            messagesOverride={visibleMessages}
+            messagesOverride={messages}
             unreadBoundaryAt={unreadBoundaryRef.current?.at}
           />
         )}
@@ -1341,6 +1382,7 @@ export const ChatView = memo(function ChatView({
         isSending={isSending}
         onSend={handleSend}
         onSendVoice={handleSendVoice}
+        onSendSticker={conversation.is_notes ? undefined : handleSendSticker}
         composerRef={composerRef}
         onTyping={onTyping}
         editingMessageId={editingMessageId}
@@ -1404,37 +1446,37 @@ export const ChatView = memo(function ChatView({
         }}
       />
 
-      {/* Notes security dialog (self-chat) */}
-      <NotesSettingsDialog open={showNotesInfo} onOpenChange={setShowNotesInfo} conversationId={conversation.id} />
-
-      {/* Notes organize dialog (pin/folder/tags) */}
-      <NotesOrganizeDialog
-        message={organizeMessage}
-        open={Boolean(organizeMessage)}
-        onOpenChange={(open) => { if (!open) setOrganizeMessage(null); }}
+      {/* Notes security dialog (self-chat): passphrase/recovery unlock + backup */}
+      <NotesSettingsDialog
+        open={showNotesInfo}
+        onOpenChange={setShowNotesInfo}
+        conversationId={conversation.id}
+        lockedCount={lockedNotesCount}
+        hasEncryptedNotes={messages.length > 0 || Boolean(conversation.last_message_at)}
+        onKeyChanged={() => setNotesBackup(undefined)}
       />
 
-      {/* User info panel */}
-      {!conversation.is_notes && (
-        <UserInfoPanel
-          open={showUserInfo}
-          onClose={() => setShowUserInfo(false)}
-          conversationId={conversation.id}
-          userId={conversation.other_user_id || undefined}
-          username={conversation.other_username || undefined}
-          displayName={conversation.other_display_name}
-          avatarUrl={conversation.other_avatar_url}
-          isOnline={conversation.other_is_online}
-          lastSeenAt={conversation.other_last_seen_at}
-          presenceHidden={conversation.presence_hidden}
-          isMuted={conversation.is_muted}
-          onJumpToMessage={handleJumpToMessage}
-          isGroup={conversation.is_group}
-          groupName={conversation.group_name}
-          groupAvatarUrl={conversation.group_avatar_url}
-          memberCount={conversation.member_count}
-        />
-      )}
+      {/* Chat info panel (for notes: the notes card with one security menu item) */}
+      <UserInfoPanel
+        open={showUserInfo}
+        onClose={() => setShowUserInfo(false)}
+        conversationId={conversation.id}
+        userId={conversation.other_user_id || undefined}
+        username={conversation.other_username || undefined}
+        displayName={conversation.other_display_name}
+        avatarUrl={conversation.other_avatar_url}
+        isOnline={conversation.other_is_online}
+        lastSeenAt={conversation.other_last_seen_at}
+        presenceHidden={conversation.presence_hidden}
+        isMuted={conversation.is_muted}
+        onJumpToMessage={handleJumpToMessage}
+        isGroup={conversation.is_group}
+        groupName={conversation.group_name}
+        groupAvatarUrl={conversation.group_avatar_url}
+        memberCount={conversation.member_count}
+        isNotes={Boolean(conversation.is_notes)}
+        onOpenSecurity={() => setShowNotesInfo(true)}
+      />
 
       {/* Gift detail dialog */}
       {giftDetailId && (

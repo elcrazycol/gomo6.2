@@ -64,7 +64,14 @@ export type MessengerStore = {
   /** Sends a message. When `conversationId` is omitted the currently open
    *  conversation is used; the explicit override lets the share sheet send
    *  into a chat without opening the messenger. */
-  sendMessage: (content: string, clientId: string, parentMessageId?: string, attachments?: Attachment[], conversationId?: string) => Promise<string>;
+  sendMessage: (
+    content: string,
+    clientId: string,
+    parentMessageId?: string,
+    attachments?: Attachment[],
+    conversationId?: string,
+    options?: { type?: import("@/components/messenger/types").MessageType; payload?: Record<string, unknown> },
+  ) => Promise<string>;
   /**
    * Inserts a local-only bubble before its files are uploaded (the staged-send
    * flow). No network and no outbox yet: the bubble carries local preview URLs
@@ -113,10 +120,19 @@ export type MessengerStore = {
   markVoiceListened: (messageId: string) => Promise<void>;
   /** A peer played a note (realtime): the sender's dot disappears too. */
   applyVoiceListenedEvent: (event: { message_id: string; user_id: string }) => void;
-  /** Updates a note's encrypted metadata (pin/folder/tags) and syncs it. */
+  /** Updates a note's encrypted metadata (pin / reaction tags) and syncs it. */
   setNotesMeta: (messageId: string, meta: NotesMeta) => Promise<void>;
   /** Flips the pin flag of a note. */
   toggleNotesPin: (messageId: string) => Promise<void>;
+  /** Toggles an emoji reaction (= tag) on a note, stored in encrypted meta. */
+  toggleNotesReaction: (messageId: string, emoji: string) => Promise<void>;
+  /** Re-encrypts notes previously encrypted with `previousRawKey` under the
+   *  active device key. Returns how many notes were migrated and how many
+   *  still cannot be decrypted with either key. */
+  reencryptNotesWithActiveKey: (
+    conversationId: string,
+    previousRawKey: string,
+  ) => Promise<{ migrated: number; stillLocked: number }>;
   /** Rehydrates the notes pinned strip (ids beyond the loaded page). */
   loadPinnedNotes: (conversationId: string) => Promise<void>;
   /** Mirrors a favorited post/thread into the notes chat as a note. Best-effort
@@ -151,6 +167,8 @@ export type MessengerStore = {
   /** Optimistic local mute state for a conversation (server is updated by the
    *  caller through messengerApi.setMuted). */
   setConversationMuted: (conversationId: string, muted: boolean) => void;
+  /** Pins or unpins a chat in the caller's list (optimistic; max 3). */
+  setConversationPinned: (conversationId: string, pinned: boolean) => Promise<boolean>;
   /** Optimistic block flag: flips the composer to the unblock panel (or back)
    *  the moment the block API answers, without waiting for a list refetch. */
   setConversationBlockedByMe: (conversationId: string, blocked: boolean) => void;

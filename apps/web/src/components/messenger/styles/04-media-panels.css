@@ -587,6 +587,15 @@
     padding: 0;
   }
 
+  .message-bubble.is-sticker-bubble {
+    max-width: 78%;
+  }
+
+  .msg-sticker-image {
+    width: 132px;
+    height: 132px;
+  }
+
   /* An album is a fixed-ratio block, not a hugging photo: keep its width
      definite so the mosaic grid has a real box to fill. */
   .message-bubble.is-media-bubble.is-media-album {
@@ -1449,3 +1458,291 @@
   cursor: default;
 }
 
+
+/* ── Notes encryption panel (passphrase + recovery + server backup) ─────── */
+.notes-key-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.notes-key-title-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: oklch(var(--primary) / 0.14);
+  color: oklch(var(--primary));
+}
+
+.notes-key-body {
+  gap: 12px;
+}
+
+.notes-key-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.notes-key-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid oklch(var(--input));
+  border-radius: 10px;
+  background: oklch(var(--background));
+  color: oklch(var(--foreground));
+  font: inherit;
+  font-size: 13.5px;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.notes-key-input:focus {
+  border-color: oklch(var(--primary));
+  box-shadow: 0 0 0 2px oklch(var(--primary) / 0.15);
+}
+
+.notes-key-input:disabled {
+  opacity: 0.6;
+}
+
+.notes-key-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+.notes-key-primary {
+  padding: 10px 16px;
+  border: none;
+  border-radius: 10px;
+  background: oklch(var(--primary));
+  color: oklch(var(--primary-foreground));
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: filter 0.15s ease, transform 0.12s ease;
+}
+
+.notes-key-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.notes-key-primary:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.notes-key-primary:disabled,
+.notes-key-secondary:disabled,
+.notes-key-action:disabled,
+.notes-key-link:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.notes-key-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 12px;
+  border: 1px solid oklch(var(--border));
+  border-radius: 10px;
+  background: oklch(var(--card));
+  color: oklch(var(--foreground));
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.notes-key-secondary:hover:not(:disabled) {
+  border-color: oklch(var(--primary) / 0.35);
+  background: oklch(var(--muted) / 0.45);
+}
+
+.notes-key-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.notes-key-alt-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.notes-key-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: oklch(var(--primary));
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+
+.notes-key-link:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.notes-key-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.notes-key-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid oklch(var(--border));
+  border-radius: 10px;
+  background: oklch(var(--muted) / 0.28);
+  color: oklch(var(--foreground));
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.notes-key-action:hover:not(:disabled) {
+  background: oklch(var(--muted) / 0.55);
+  border-color: oklch(var(--primary) / 0.35);
+}
+
+.notes-key-state {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid hsl(142 60% 42% / 0.35);
+  border-radius: 12px;
+  background: hsl(142 60% 42% / 0.08);
+}
+
+.notes-key-state > svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: hsl(142 60% 42%);
+}
+
+.notes-key-state > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.notes-key-state strong {
+  font-size: 13px;
+}
+
+.notes-key-state span {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: oklch(var(--muted-foreground));
+}
+
+.notes-key-conflict {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid hsl(38 92% 55% / 0.45);
+  border-radius: 12px;
+  background: hsl(38 92% 55% / 0.12);
+  font-size: 12px;
+}
+
+.notes-key-conflict-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.notes-key-conflict p {
+  margin: 0;
+  line-height: 1.45;
+  color: oklch(var(--muted-foreground));
+}
+
+.notes-key-code {
+  padding: 12px;
+  border: 1px dashed oklch(var(--border));
+  border-radius: 10px;
+  background: oklch(var(--muted) / 0.35);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  letter-spacing: 0.04em;
+  word-break: break-all;
+  text-align: center;
+  user-select: all;
+  -webkit-user-select: all;
+}
+
+.notes-key-status {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: hsl(142 60% 42% / 0.12);
+  color: oklch(var(--foreground));
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.notes-key-error {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: oklch(var(--destructive) / 0.12);
+  color: oklch(var(--destructive));
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.notes-key-hint {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: oklch(var(--muted-foreground));
+}
+
+.notes-key-danger-zone {
+  padding-top: 8px;
+  border-top: 1px solid oklch(var(--border));
+}
+
+.notes-key-forget {
+  color: oklch(var(--muted-foreground));
+  font-size: 11.5px;
+}
+
+.notes-key-forget.is-confirming {
+  color: oklch(var(--destructive));
+}
+
+@media (max-width: 640px) {
+  .notes-key-input {
+    font-size: 16px;
+    padding: 11px 12px;
+  }
+}

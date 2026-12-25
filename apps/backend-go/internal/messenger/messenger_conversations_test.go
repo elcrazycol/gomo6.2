@@ -29,9 +29,10 @@ func TestListConversations_Success(t *testing.T) {
 		"other_id", "other_username", "other_display_name", "other_nickname_emoji_id",
 		"other_avatar_url", "other_account_number", "other_is_online", "other_last_seen_at", "other_last_read_at",
 		"last_read_at",
+		"pinned_at",
 	}).
-		AddRow(testConv1, now, "Hello!", testUser2, nil, now, 3, false, false, false, false, nil, nil, false, "server", 2, testUser2, "alice", "Alice", "emoji-1", nil, 1001, true, nil, now, now.Add(-time.Hour)).
-		AddRow(testConv2, now.Add(-time.Hour), "Hey there", testUser3, nil, now, 0, false, false, false, false, nil, nil, false, "server", 2, testUser3, "bob", "Bob", "emoji-2", "avatar.jpg", 1002, false, now.Add(-time.Hour), now.Add(-2*time.Hour), nil)
+		AddRow(testConv1, now, "Hello!", testUser2, nil, now, 3, false, false, false, false, nil, nil, false, "server", 2, testUser2, "alice", "Alice", "emoji-1", nil, 1001, true, nil, now, now.Add(-time.Hour), now).
+		AddRow(testConv2, now.Add(-time.Hour), "Hey there", testUser3, nil, now, 0, false, false, false, false, nil, nil, false, "server", 2, testUser3, "bob", "Bob", "emoji-2", "avatar.jpg", 1002, false, now.Add(-time.Hour), now.Add(-2*time.Hour), nil, nil)
 
 	mock.ExpectQuery(`SELECT.*FROM chat_members cm.*LEFT JOIN`).
 		WithArgs(testUser1).
@@ -60,6 +61,12 @@ func TestListConversations_Success(t *testing.T) {
 	if second["last_read_at"] != nil {
 		t.Fatalf("expected no last_read_at on the second conversation, got %v", second["last_read_at"])
 	}
+	if first["is_pinned"] != true || first["pinned_at"] == nil {
+		t.Fatalf("expected first conversation pinned with pinned_at, got %v / %v", first["is_pinned"], first["pinned_at"])
+	}
+	if second["is_pinned"] == true || second["pinned_at"] != nil {
+		t.Fatalf("expected second conversation unpinned, got %v / %v", second["is_pinned"], second["pinned_at"])
+	}
 }
 
 // Regression: a group with N members used to return N-1 duplicate rows because
@@ -80,7 +87,8 @@ func TestListConversations_GroupNotDuplicated(t *testing.T) {
 		"other_id", "other_username", "other_display_name", "other_nickname_emoji_id",
 		"other_avatar_url", "other_account_number", "other_is_online", "other_last_seen_at", "other_last_read_at",
 		"last_read_at",
-	}).AddRow(testConv1, now, "group msg", testUser2, nil, now, 1, false, false, false, true, "Friends", nil, false, "server", 5, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+		"pinned_at",
+	}).AddRow(testConv1, now, "group msg", testUser2, nil, now, 1, false, false, false, true, "Friends", nil, false, "server", 5, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 
 	mock.ExpectQuery(`LEFT JOIN chat_members cm2 ON cm2\.conversation_id = cm\.conversation_id AND cm2\.user_id != \$1 AND c\.is_group = false`).
 		WithArgs(testUser1).
@@ -119,6 +127,7 @@ func TestListConversations_Empty(t *testing.T) {
 		"other_id", "other_username", "other_display_name", "other_nickname_emoji_id",
 		"other_avatar_url", "other_account_number", "other_is_online", "other_last_seen_at", "other_last_read_at",
 		"last_read_at",
+		"pinned_at",
 	})
 
 	mock.ExpectQuery(`SELECT.*FROM chat_members cm.*`).
@@ -159,10 +168,11 @@ func TestListConversations_PeerBlockedErasesRow(t *testing.T) {
 		"other_id", "other_username", "other_display_name", "other_nickname_emoji_id",
 		"other_avatar_url", "other_account_number", "other_is_online", "other_last_seen_at", "other_last_read_at",
 		"last_read_at",
+		"pinned_at",
 	}).AddRow(
 		testConv1, now, nil, testUser2, nil, now,
 		0, false, false, true, false, nil, nil, false, "server", 2,
-		testUser2, "alice", "Alice", nil, nil, 1001, false, oldSeen, nil, nil,
+		testUser2, "alice", "Alice", nil, nil, 1001, false, oldSeen, nil, nil, nil,
 	)
 
 	mock.ExpectQuery(`SELECT.*FROM chat_members cm.*`).
@@ -231,10 +241,11 @@ func TestListConversations_BlockerKeepsPeerAsBefore(t *testing.T) {
 		"other_id", "other_username", "other_display_name", "other_nickname_emoji_id",
 		"other_avatar_url", "other_account_number", "other_is_online", "other_last_seen_at", "other_last_read_at",
 		"last_read_at",
+		"pinned_at",
 	}).AddRow(
 		testConv1, now, "Hello!", testUser2, nil, now,
 		2, false, true, false, false, nil, nil, false, "server", 2,
-		testUser2, "alice", "Alice", "emoji-1", "alice.png", 1001, true, now, now, now,
+		testUser2, "alice", "Alice", "emoji-1", "alice.png", 1001, true, now, now, now, nil,
 	)
 
 	mock.ExpectQuery(`SELECT.*FROM chat_members cm.*`).
@@ -292,7 +303,8 @@ func TestListConversations_DecryptionFailureNoCiphertextLeak(t *testing.T) {
 		"other_id", "other_username", "other_display_name", "other_nickname_emoji_id",
 		"other_avatar_url", "other_account_number", "other_is_online", "other_last_seen_at", "other_last_read_at",
 		"last_read_at",
-	}).AddRow(testConv1, now, "not-a-valid-ciphertext!", testUser2, nil, now, 3, false, false, false, false, nil, nil, false, "server", 2, testUser2, "alice", "Alice", "emoji-1", nil, 1001, true, nil, nil, nil)
+		"pinned_at",
+	}).AddRow(testConv1, now, "not-a-valid-ciphertext!", testUser2, nil, now, 3, false, false, false, false, nil, nil, false, "server", 2, testUser2, "alice", "Alice", "emoji-1", nil, 1001, true, nil, nil, nil, nil)
 
 	mock.ExpectQuery(`SELECT.*FROM chat_members cm.*`).
 		WithArgs(testUser1).
@@ -578,8 +590,9 @@ func TestListConversations_NotesPreviewPassthrough(t *testing.T) {
 		"other_id", "other_username", "other_display_name", "other_nickname_emoji_id",
 		"other_avatar_url", "other_account_number", "other_is_online", "other_last_seen_at", "other_last_read_at",
 		"last_read_at",
+		"pinned_at",
 	}).AddRow(testConv1, now, ciphertext, testUser1, nil, now, 0, false, false, false, false, nil, nil, true, "server", 1,
-		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 
 	mock.ExpectQuery(`SELECT.*FROM chat_members cm.*`).
 		WithArgs(testUser1).

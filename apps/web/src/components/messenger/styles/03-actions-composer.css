@@ -107,6 +107,20 @@
   -webkit-touch-callout: default;
 }
 
+/* The long press that enters selection is still under the finger when the
+   bubble flips to selectable text. Keep it locked until pointer-up so the
+   initial press does not instantly highlight the message; a second long press
+   on the selected text (a fresh gesture) brings the native selection handles. */
+.chat-panel.is-open .message-bubble.is-select-locked,
+.chat-panel.is-open .message-bubble.is-select-locked .message-content,
+.chat-panel.is-open .message-bubble.is-select-locked .message-content p,
+.chat-panel.is-open .message-bubble.is-select-locked .message-content span,
+.chat-panel.is-open .message-bubble.is-select-locked .message-content a {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
 .chat-panel.is-open .message-meta,
 .chat-panel.is-open .message-meta span {
   -webkit-user-select: none;

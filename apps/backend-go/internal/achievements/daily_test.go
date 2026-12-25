@@ -178,6 +178,9 @@ func TestClaimDaily_NotCompleted(t *testing.T) {
 	tmpl := DailySetFor(dailyNow())[0]
 	day := DailyDayString(dailyNow())
 	mock.ExpectBegin()
+	mock.ExpectExec("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)").
+		WithArgs("achievements:daily:u1:" + day).
+		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery(dailyProgressQueries[tmpl.Key]).WithArgs("u1", day).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 	mock.ExpectRollback()
@@ -205,19 +208,19 @@ func TestClaimDaily_GrantsRewardAndForwardsPassXP(t *testing.T) {
 	amount := tmpl.Rewards[0].Amount
 
 	mock.ExpectBegin()
+	mock.ExpectExec("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)").
+		WithArgs("achievements:daily:u1:" + day).
+		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery(dailyProgressQueries[tmpl.Key]).WithArgs("u1", day).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(tmpl.Threshold))
-	mock.ExpectQuery("SELECT TRUE FROM daily_quest_claims WHERE user_id = $1 AND quest_day = $2::date AND quest_key = $3").
-		WithArgs("u1", day, tmpl.Key).
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}))
+	mock.ExpectExec("INSERT INTO daily_quest_claims").
+		WithArgs("u1", day, tmpl.Key, sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery("UPDATE users SET drops = COALESCE(drops, 0) + $1 WHERE id = $2 RETURNING COALESCE(drops, 0)").
 		WithArgs(amount, "u1").
 		WillReturnRows(sqlmock.NewRows([]string{"drops"}).AddRow(200))
 	mock.ExpectExec("INSERT INTO drops_transactions").
 		WithArgs("u1", amount, 200, "daily", fmt.Sprintf("Daily quest: +%d drops", amount)).
-		WillReturnResult(sqlmock.NewResult(1, 1))
-	mock.ExpectExec("INSERT INTO daily_quest_claims").
-		WithArgs("u1", day, tmpl.Key, sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectCommit()
 
@@ -226,6 +229,10 @@ func TestClaimDaily_GrantsRewardAndForwardsPassXP(t *testing.T) {
 	e.SetPassSink(func(ctx context.Context, userID, sourceType, sourceID string, points int, at time.Time) error {
 		gotUser, gotType, gotSource, gotPoints = userID, sourceType, sourceID, points
 		return nil
+	})
+	var notified []string
+	e.SetProgressNotifier(func(userID string) {
+		notified = append(notified, userID)
 	})
 
 	granted, err := e.ClaimDaily(t.Context(), "u1", tmpl.Key)
@@ -240,6 +247,41 @@ func TestClaimDaily_GrantsRewardAndForwardsPassXP(t *testing.T) {
 	}
 	if gotPoints != tmpl.XP || gotPoints <= 0 {
 		t.Fatalf("pass sink points = %d, want quest XP %d", gotPoints, tmpl.XP)
+	}
+	if len(notified) != 1 || notified[0] != "u1" {
+		t.Fatalf("progress notifier calls = %v, want [u1]", notified)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("unfulfilled: %v", err)
+	}
+}
+
+// A concurrent claim that loses the claim-row race must return ErrQuestClaimed
+// and credit nothing: the claim row is inserted before any reward is granted.
+func TestClaimDaily_AlreadyClaimedNoDoubleGrant(t *testing.T) {
+	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(exactMatcher()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	e := New(db, reconcileTestCatalog(t))
+
+	day := DailyDayString(dailyNow())
+	tmpl := DailySetFor(dailyNow())[0]
+
+	mock.ExpectBegin()
+	mock.ExpectExec("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)").
+		WithArgs("achievements:daily:u1:" + day).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(dailyProgressQueries[tmpl.Key]).WithArgs("u1", day).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(tmpl.Threshold))
+	mock.ExpectExec("INSERT INTO daily_quest_claims").
+		WithArgs("u1", day, tmpl.Key, sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectRollback()
+
+	if _, err := e.ClaimDaily(t.Context(), "u1", tmpl.Key); err != ErrQuestClaimed {
+		t.Fatalf("expected ErrQuestClaimed, got %v", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Errorf("unfulfilled: %v", err)
@@ -272,15 +314,15 @@ func TestSettleDailyDay_AutoGrants(t *testing.T) {
 		amount := tmpl.Rewards[0].Amount
 		mock.ExpectQuery(dailyProgressQueries[tmpl.Key]).WithArgs("u1", day).
 			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(tmpl.Threshold))
+		mock.ExpectExec("INSERT INTO daily_quest_claims").
+			WithArgs("u1", day, tmpl.Key, sqlmock.AnyArg()).
+			WillReturnResult(sqlmock.NewResult(0, 1))
 		balance += amount
 		mock.ExpectQuery("UPDATE users SET drops = COALESCE(drops, 0) + $1 WHERE id = $2 RETURNING COALESCE(drops, 0)").
 			WithArgs(amount, "u1").
 			WillReturnRows(sqlmock.NewRows([]string{"drops"}).AddRow(balance))
 		mock.ExpectExec("INSERT INTO drops_transactions").
 			WithArgs("u1", amount, balance, "daily_auto", fmt.Sprintf("Daily quest: +%d drops", amount)).
-			WillReturnResult(sqlmock.NewResult(1, 1))
-		mock.ExpectExec("INSERT INTO daily_quest_claims").
-			WithArgs("u1", day, tmpl.Key, sqlmock.AnyArg()).
 			WillReturnResult(sqlmock.NewResult(1, 1))
 	}
 	mock.ExpectCommit()

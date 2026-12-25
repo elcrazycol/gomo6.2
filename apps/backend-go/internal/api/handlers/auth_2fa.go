@@ -48,8 +48,9 @@ func (h *AuthHandler) Verify2FA(c *gin.Context) {
 		return
 	}
 
-	// Validate the partial token
-	claims, err := h.authService.ValidateToken(req.Token)
+	// Validate the partial token (must be a 2FA partial token, never a full
+	// session token).
+	claims, err := h.authService.ValidatePartialToken(req.Token)
 	if err != nil {
 		c.JSON(http.StatusUnauthorized, models.ErrorResponse("Invalid or expired token"))
 		return

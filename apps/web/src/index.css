@@ -539,10 +539,52 @@ html.kb-open body {
   will-change: transform;
 }
 
+/* Long-press preview of a custom emoji: dimmed blurred screen, big centred art. */
+@keyframes emoji-switch-ink {
+  0% {
+    transform: scale(0.78);
+    opacity: 0.5;
+  }
+  55% {
+    transform: scale(1.04);
+    opacity: 0.22;
+  }
+  100% {
+    transform: scale(1.22);
+    opacity: 0;
+  }
+}
+
+.emoji-switch-ink {
+  animation: emoji-switch-ink 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .emoji-switch-ink {
+    animation: none;
+  }
+}
+
+@keyframes emoji-preview-image-in {
+  from { opacity: 0; transform: scale(0.86); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.emoji-preview-backdrop-in {
+  animation: emoji-panel-fade-in 160ms ease-out both;
+}
+
+.emoji-preview-image-in {
+  animation: emoji-preview-image-in 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .emoji-panel-backdrop-in,
   .emoji-panel-sheet-in,
-  .emoji-keyboard-panel-in {
+  .emoji-keyboard-panel-in,
+  .emoji-preview-backdrop-in,
+  .emoji-preview-image-in {
     animation: none;
   }
 }

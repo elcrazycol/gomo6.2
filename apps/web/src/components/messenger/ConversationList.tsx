@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BellOff, Gift, Link2, MessageCircle, StickyNote, UserPlus } from "lucide-react";
+import { BellOff, Gift, Link2, MessageCircle, Pin, StickyNote, UserPlus, Sticker } from "lucide-react";
 import { PentagramLoader } from "@/components/PentagramLoader";
 import { UserBadge } from "@/components/UserBadge";
 import { UserAvatar } from "@/components/UserAvatar";
@@ -9,7 +9,7 @@ import { ConversationListSkeleton } from "@/components/skeletons/ContentSkeleton
 import { formatConversationDate, formatPresence, getGroupInitials, getInitials } from "./utils";
 import { messengerConversationPreview } from "./messengerRichTextUtils";
 import { useMessengerConnection } from "@/hooks/useMessengerConnection";
-import { ConversationActionsDialog } from "./ConversationActionsDialog";
+import { ConversationActionsMenu, type ConversationActionPoint } from "./ConversationActionsMenu";
 import type { ConversationView } from "./types";
 
 interface Props {
@@ -24,10 +24,16 @@ const LONG_PRESS_MS = 450;
 const LONG_PRESS_MOVE_CANCEL_PX = 10;
 
 /** Long-press / right-click handler for a chat row. */
-function useConversationLongPress(onLongPress?: () => void) {
+function useConversationLongPress(onLongPress?: (point: ConversationActionPoint) => void) {
   const timerRef = useRef<number | null>(null);
   const originRef = useRef<{ x: number; y: number } | null>(null);
   const firedRef = useRef(false);
+  // On touch, the browser fires its own `contextmenu` around the same moment
+  // as our long-press timer. Opening the menu twice (with slightly different
+  // coordinates) re-mounted/restarted its reveal, which read as a jerk. Keep
+  // track of the touch long-press and swallow that duplicate event.
+  const lastPointerTypeRef = useRef<string>("mouse");
+  const lastTouchOpenAtRef = useRef(0);
 
   const clear = useCallback(() => {
     if (timerRef.current !== null) {
@@ -44,11 +50,16 @@ function useConversationLongPress(onLongPress?: () => void) {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     clear();
     firedRef.current = false;
+    lastPointerTypeRef.current = event.pointerType || "mouse";
     originRef.current = { x: event.clientX, y: event.clientY };
+    const point = { x: event.clientX, y: event.clientY };
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
+      // The native contextmenu may have opened it first on some engines.
+      if (performance.now() - lastTouchOpenAtRef.current < 1200) return;
       firedRef.current = true;
-      onLongPress();
+      if (event.pointerType !== "mouse") lastTouchOpenAtRef.current = performance.now();
+      onLongPress(point);
     }, LONG_PRESS_MS);
   }, [clear, onLongPress]);
 
@@ -81,7 +92,20 @@ function useConversationLongPress(onLongPress?: () => void) {
   const onContextMenu = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
     if (!onLongPress) return;
     event.preventDefault();
-    onLongPress();
+    const now = performance.now();
+    const isTouch = lastPointerTypeRef.current !== "mouse";
+    // Already opened by the long-press timer (or a duplicate native event).
+    if (isTouch && now - lastTouchOpenAtRef.current < 1500) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const point = {
+      x: event.clientX || rect.left + 16,
+      y: event.clientY || rect.top + 16,
+    };
+    if (isTouch) {
+      lastTouchOpenAtRef.current = now;
+      firedRef.current = true;
+    }
+    onLongPress(point);
   }, [onLongPress]);
 
   return {
@@ -106,7 +130,7 @@ const ConversationCard = memo(function ConversationCard({
   conversation: ConversationView;
   isSelected: boolean;
   onSelect: () => void;
-  onLongPress?: () => void;
+  onLongPress?: (point: ConversationActionPoint) => void;
   isCollapsed: boolean;
   myUserId: string | null;
 }) {
@@ -127,6 +151,7 @@ const ConversationCard = memo(function ConversationCard({
   const rawPreview = conversation.last_message_preview;
   const previewIsGift = Boolean(rawPreview?.startsWith("__GIFT__"));
   const previewIsShare = Boolean(rawPreview?.startsWith("__SHARE__"));
+  const previewIsSticker = rawPreview === "Стикер";
 
   return (
     <button
@@ -177,6 +202,9 @@ const ConversationCard = memo(function ConversationCard({
             </div>
           </div>
           <div className="conversation-last-meta" aria-label={`Последнее сообщение: ${formatConversationDate(conversation.last_message_at)}`}>
+            {conversation.is_pinned && (
+              <Pin size={12} className="conversation-pin-icon" aria-label="Закреплён" />
+            )}
             {lastMessageIsMine && !conversation.is_notes && (
               <span
                 className={`conversation-status ${peerRead ? "status-double-check is-read" : "status-check"}`}
@@ -204,6 +232,7 @@ const ConversationCard = memo(function ConversationCard({
             <span className="conversation-preview">
               {previewIsGift && <Gift size={13} className="conversation-preview-icon" aria-hidden="true" />}
               {previewIsShare && <Link2 size={13} className="conversation-preview-icon" aria-hidden="true" />}
+              {previewIsSticker && <Sticker size={13} className="conversation-preview-icon" aria-hidden="true" />}
               {messengerConversationPreview(rawPreview)}
             </span>
           ) : !conversation.is_group && (conversation.other_is_online || conversation.other_last_seen_at) ? (
@@ -244,7 +273,7 @@ const NotesCard = memo(function NotesCard({
   creating: boolean;
   myUserId: string | null;
   onOpen: () => void;
-  onLongPress?: () => void;
+  onLongPress?: (point: ConversationActionPoint) => void;
 }) {
   const longPress = useConversationLongPress(onLongPress);
   const unread = notes?.unread_count ?? 0;
@@ -272,6 +301,9 @@ const NotesCard = memo(function NotesCard({
             </div>
           </div>
           <div className="conversation-last-meta" aria-label={`Последнее сообщение: ${formatConversationDate(notes?.last_message_at)}`}>
+            {notes?.is_pinned && (
+              <Pin size={12} className="conversation-pin-icon" aria-label="Закреплён" />
+            )}
             {lastMessageIsMine && <span className="conversation-status" aria-label="Отправлено">✓</span>}
             <span className="conversation-time">
               {formatConversationDate(notes?.last_message_at)}
@@ -324,6 +356,12 @@ function listItemTime(item: ConversationListItem): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+function listItemPinTime(item: ConversationListItem): number {
+  const value = item.conversation?.pinned_at;
+  const parsed = value ? Date.parse(value) : Number.NaN;
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
 export const ConversationList = memo(function ConversationList({
   onStartChat,
   onSelectConversation,
@@ -339,9 +377,13 @@ export const ConversationList = memo(function ConversationList({
   const initLoading = useMessengerStore((s) => s.isInitialLoading);
   const deleteConversation = useMessengerStore((s) => s.deleteConversation);
   const clearConversationHistory = useMessengerStore((s) => s.clearConversationHistory);
+  const setConversationPinned = useMessengerStore((s) => s.setConversationPinned);
   const [notesCreating, setNotesCreating] = useState(false);
-  const [actionsTarget, setActionsTarget] = useState<ConversationView | null>(null);
-  const [actionBusy, setActionBusy] = useState<"delete" | "clear" | null>(null);
+  const [actionsTarget, setActionsTarget] = useState<{
+    conversation: ConversationView;
+    point: ConversationActionPoint;
+  } | null>(null);
+  const [actionBusy, setActionBusy] = useState<"delete" | "clear" | "pin" | null>(null);
 
   const notesConversation = useMemo(() => conversations.find((c) => c.is_notes) ?? null, [conversations]);
 
@@ -351,9 +393,18 @@ export const ConversationList = memo(function ConversationList({
       .map((conversation) => ({ kind: "conversation" as const, conversation }));
     items.push({ kind: "notes", conversation: notesConversation });
 
-    // Notes are a normal chat-list row: they sink and rise with their
-    // last_message_at instead of being pinned above every conversation.
-    return items.sort((a, b) => listItemTime(b) - listItemTime(a));
+    // Pinned chats stay above every unpinned chat; within the pinned group
+    // the newest pin goes on top. Notes are a normal row in that ordering.
+    return items.sort((a, b) => {
+      const aPinned = Boolean(a.conversation?.is_pinned);
+      const bPinned = Boolean(b.conversation?.is_pinned);
+      if (aPinned !== bPinned) return aPinned ? -1 : 1;
+      if (aPinned) {
+        const byPin = listItemPinTime(b) - listItemPinTime(a);
+        if (byPin !== 0) return byPin;
+      }
+      return listItemTime(b) - listItemTime(a);
+    });
   }, [conversations, notesConversation]);
 
   const handleStartChat = useCallback(() => {
@@ -382,7 +433,7 @@ export const ConversationList = memo(function ConversationList({
   const handleDeleteChat = useCallback(async () => {
     if (!actionsTarget || actionBusy) return;
     setActionBusy("delete");
-    const ok = await deleteConversation(actionsTarget.id);
+    const ok = await deleteConversation(actionsTarget.conversation.id);
     setActionBusy(null);
     if (ok) setActionsTarget(null);
   }, [actionBusy, actionsTarget, deleteConversation]);
@@ -390,10 +441,27 @@ export const ConversationList = memo(function ConversationList({
   const handleClearHistory = useCallback(async () => {
     if (!actionsTarget || actionBusy) return;
     setActionBusy("clear");
-    const ok = await clearConversationHistory(actionsTarget.id);
+    const ok = await clearConversationHistory(actionsTarget.conversation.id);
     setActionBusy(null);
     if (ok) setActionsTarget(null);
   }, [actionBusy, actionsTarget, clearConversationHistory]);
+
+  const handleTogglePin = useCallback(async () => {
+    if (!actionsTarget || actionBusy) return;
+    setActionBusy("pin");
+    const target = actionsTarget.conversation;
+    const ok = await setConversationPinned(target.id, !target.is_pinned);
+    setActionBusy(null);
+    if (ok) setActionsTarget(null);
+  }, [actionBusy, actionsTarget, setConversationPinned]);
+
+  const handleCloseActions = useCallback(() => {
+    if (!actionBusy) setActionsTarget(null);
+  }, [actionBusy]);
+
+  const openActions = useCallback((conversation: ConversationView, point: ConversationActionPoint) => {
+    setActionsTarget({ conversation, point });
+  }, []);
 
   return (
     <>
@@ -416,7 +484,7 @@ export const ConversationList = memo(function ConversationList({
                   creating={notesCreating}
                   myUserId={myUserId}
                   onOpen={handleOpenNotes}
-                  onLongPress={notesConversation ? () => setActionsTarget(notesConversation) : undefined}
+                  onLongPress={notesConversation ? (point) => openActions(notesConversation, point) : undefined}
                 />
               </ConversationRowWrapper>
             ) : (
@@ -425,7 +493,7 @@ export const ConversationList = memo(function ConversationList({
                   conversation={item.conversation}
                   isSelected={item.conversation.id === selectedId}
                   onSelect={() => handleSelect(item.conversation.id)}
-                  onLongPress={() => setActionsTarget(item.conversation)}
+                  onLongPress={(point) => openActions(item.conversation, point)}
                   isCollapsed={isCollapsed}
                   myUserId={myUserId}
                 />
@@ -456,11 +524,12 @@ export const ConversationList = memo(function ConversationList({
         </div>
       )}
 
-      <ConversationActionsDialog
-        open={Boolean(actionsTarget)}
-        conversation={actionsTarget}
+      <ConversationActionsMenu
+        conversation={actionsTarget?.conversation ?? null}
+        anchor={actionsTarget?.point ?? null}
         busy={actionBusy}
-        onClose={() => { if (!actionBusy) setActionsTarget(null); }}
+        onClose={handleCloseActions}
+        onPin={() => void handleTogglePin()}
         onDelete={() => void handleDeleteChat()}
         onClear={() => void handleClearHistory()}
       />

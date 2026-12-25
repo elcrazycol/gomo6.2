@@ -64,6 +64,11 @@ const (
 	// in), never broadcast — the event carries no content.
 	MessageTypeMessengerRefresh  = "messenger_refresh"
 	MessageTypeBotCallbackAnswer = "bot_callback_answer"
+	// MessageTypeProgressUpdated is a personal, content-free hint that the
+	// user's Activity Pass / daily quest state changed (XP credited, a daily
+	// quest completed or claimed). Sent to the user's own notifications room;
+	// clients refetch /pass/me, /quests/daily and /pass/attention.
+	MessageTypeProgressUpdated = "progress_updated"
 
 	// GomoSub text-channel (chat) events — separate from the E2E messenger
 	// pipeline: this content is plaintext and moderatable by design.
@@ -116,7 +121,11 @@ const (
 	// Presence lifecycle timings
 	PresenceTTL        = 60 * time.Second // how long a user stays "online" without any heartbeat
 	PresenceSweepEvery = 15 * time.Second // how often the sweeper expires stale presence markers
-	PresenceTouchEvery = 5 * time.Minute  // how often REST activity may touch the presence marker per user
+	// Must stay below PresenceTTL: a user whose WebSocket is unavailable (or
+	// between pings) is kept online by their REST activity alone, and a touch
+	// throttle longer than the TTL let the marker expire while they were
+	// actively using the site.
+	PresenceTouchEvery = 30 * time.Second
 )
 
 // Redis keys of the presence store
@@ -594,6 +603,12 @@ func (h *Hub) dispatchRealtimeBroadcast(eventType string, payload interface{}, m
 
 	case MessageTypeMessengerRefresh:
 		// Personal, content-free "refetch your conversations" hint.
+		if userID := extractRoomID(payload, "user_id"); userID != "" {
+			h.BroadcastToRoom(fmt.Sprintf("notifications_%s", userID), messageBytes)
+		}
+
+	case MessageTypeProgressUpdated:
+		// Personal, content-free "refetch pass/daily progress" hint.
 		if userID := extractRoomID(payload, "user_id"); userID != "" {
 			h.BroadcastToRoom(fmt.Sprintf("notifications_%s", userID), messageBytes)
 		}
@@ -1866,6 +1881,20 @@ func (h *Hub) PublishMessengerRefresh(userID string) error {
 	}
 	return h.PublishToRedis(RedisChannelChat, RealtimeEvent{
 		Type:    MessageTypeMessengerRefresh,
+		Payload: map[string]string{"user_id": userID},
+	})
+}
+
+// PublishProgressUpdated tells one user's clients that their Activity Pass /
+// daily quest state changed, so open pages refetch immediately instead of
+// waiting for the next mount, visibility change or cache TTL. Payload carries
+// only the user id — no progress data.
+func (h *Hub) PublishProgressUpdated(userID string) error {
+	if h == nil || userID == "" {
+		return nil
+	}
+	return h.PublishToRedis(RedisChannelNotifications, RealtimeEvent{
+		Type:    MessageTypeProgressUpdated,
 		Payload: map[string]string{"user_id": userID},
 	})
 }

@@ -140,6 +140,7 @@ func (h *RandomHandler) GetRandom(c *gin.Context) {
 				items[i].AvatarURL = nil
 				items[i].PublicID = nil
 				items[i].WallUserPublicID = nil
+				items[i].AuthorID = ""
 				items[i].Sublabel = "Аноним"
 			}
 			kept = append(kept, items[i])
@@ -283,6 +284,8 @@ func (h *RandomHandler) randomWallPosts(n int) []randomItem {
 		sublabel := "пост на стене"
 		if isAnonymous {
 			sublabel = "Аноним · пост"
+			username = ""
+			authorID = ""
 		} else if username != "" {
 			sublabel = "@" + username
 		}
@@ -366,6 +369,8 @@ func (h *RandomHandler) randomWallComments(n int) []randomItem {
 		sublabel := "комментарий"
 		if isAnonymous {
 			sublabel = "Аноним · комментарий"
+			username = ""
+			authorID = ""
 		} else if username != "" {
 			sublabel = "@" + username + " · комментарий"
 		}

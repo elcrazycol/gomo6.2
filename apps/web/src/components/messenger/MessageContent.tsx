@@ -26,7 +26,9 @@ import { ShareCard } from "@/components/share/ShareCard";
 import { parseShareToken } from "@/components/share/share";
 import { VoicePlayer } from "./VoicePlayer";
 import { isVoiceAttachment } from "./voice";
+import { hasBotCommand } from "./core/botCommands";
 import type { Attachment } from "./types";
+import { parseStickerPayload } from "./core/stickers";
 
 // ─── Gift message (exported for ChatView) ────────────────────────────────────
 
@@ -136,6 +138,8 @@ interface MessageContentProps {
   isMine?: boolean;
   /** An incoming voice note started playing (drops the unheard dot). */
   onVoiceListen?: () => void;
+  /** Bot chat only: tapping a `/command` in the text sends it immediately. */
+  onBotCommand?: (command: string) => void;
   /** Invisible inline twin of the time/status pill. It sits at the end of the
    *  text so normal line breaking reserves the pill's exact width — no DOM
    *  measurement, no overlap, no second layout pass. */
@@ -307,18 +311,20 @@ function AttachmentView({
 }
 
 export const MessageContent = memo(function MessageContent({
-  content, payload, attachments, hasQuotedMessage = false, isMine = false, onVoiceListen, trailingMeta,
+  content, payload, attachments, hasQuotedMessage = false, isMine = false, onVoiceListen, onBotCommand, trailingMeta,
 }: MessageContentProps) {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   const hasAttachments = attachments && attachments.length > 0;
   // Anything beyond plain text needs the BBCode/link renderer: emoji tokens,
-  // formatting tags, or bare URLs.
+  // formatting tags, bare URLs, or bot slash commands (clickable in bot chats).
   const hasLinks = /https?:\/\//.test(content);
-  const hasRichText = /\[(?:b|i|u|s|spoiler|blur|col|size|url|e)[\]:=]/i.test(content) || hasLinks;
+  const hasCommands = Boolean(onBotCommand && hasBotCommand(content));
+  const hasRichText = /\[(?:b|i|u|s|spoiler|blur|col|size|url|e)[\]:=]/i.test(content) || hasLinks || hasCommands;
   // Shared posts arrive as a content token or typed payload; they render as a
   // rich card instead of raw token text.
   const share = parseShareToken(content, payload);
+  const sticker = parseStickerPayload(payload);
   const visualAttachments = useMemo(
     () => attachments?.filter((attachment) => attachment.type === "image" || attachment.type === "video") ?? [],
     [attachments],
@@ -340,6 +346,21 @@ export const MessageContent = memo(function MessageContent({
     );
   }
 
+  if (sticker) {
+    return (
+      <div className="message-content message-content-sticker">
+        <img
+          className="msg-sticker-image"
+          src={storageUrl("emojis", sticker.imageUrl) || ""}
+          alt={sticker.name}
+          draggable={false}
+          decoding="async"
+        />
+      </div>
+    );
+  }
+
+
   if (!hasRichText && !hasAttachments) {
     return (
       <p className="message-content message-content-text whitespace-pre-wrap break-words">
@@ -349,7 +370,7 @@ export const MessageContent = memo(function MessageContent({
     );
   }
 
-  const renderedText = <MessengerRichText text={content} />;
+  const renderedText = <MessengerRichText text={content} onBotCommand={onBotCommand} />;
 
   if (isMediaMessage) {
     return (

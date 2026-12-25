@@ -226,6 +226,25 @@ func TestVerify2FA_InvalidToken(t *testing.T) {
 	}
 }
 
+func TestVerify2FA_RejectsFullAccessToken(t *testing.T) {
+	h, mock := setupAuthHandler(t)
+	fullToken, err := h.authService.GenerateToken("u1", "testuser", "localhost:8080")
+	if err != nil {
+		t.Fatalf("failed to generate access token: %v", err)
+	}
+
+	c, w := newPOSTContext("/auth/v1/verify-2fa", map[string]string{
+		"token": fullToken,
+		"code":  "123456",
+	}, nil, nil)
+	h.Verify2FA(c)
+	_ = mock
+
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
 func TestVerify2FA_No2FAEnabled(t *testing.T) {
 	h, mock := setupAuthHandler(t)
 	partialToken, err := h.authService.GeneratePartialToken("u1", "testuser", "localhost:8080")

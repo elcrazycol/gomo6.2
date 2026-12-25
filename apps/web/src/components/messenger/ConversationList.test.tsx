@@ -29,6 +29,7 @@ const mockSelectConversation = vi.fn();
 const mockPrefetchConversation = vi.fn().mockResolvedValue(undefined);
 const mockDeleteConversation = vi.fn().mockResolvedValue(true);
 const mockClearConversationHistory = vi.fn().mockResolvedValue(true);
+const mockSetConversationPinned = vi.fn().mockResolvedValue(true);
 const mockSetError = vi.fn();
 const mockStore = {
   conversations: [] as any[],
@@ -37,6 +38,7 @@ const mockStore = {
   prefetchConversation: mockPrefetchConversation,
   deleteConversation: mockDeleteConversation,
   clearConversationHistory: mockClearConversationHistory,
+  setConversationPinned: mockSetConversationPinned,
   error: null as string | null,
   setError: mockSetError,
   isInitialLoading: false,
@@ -354,8 +356,8 @@ describe("ConversationList", () => {
         fireEvent.pointerDown(card, { pointerType: "touch", clientX: 10, clientY: 10, button: 0 });
         act(() => { vi.advanceTimersByTime(500); });
 
-        const clearButton = screen.getByRole("button", { name: "Очистить историю" });
-        const deleteButton = screen.getByRole("button", { name: "Удалить чат" });
+        const clearButton = screen.getByRole("menuitem", { name: "Очистить историю" });
+        const deleteButton = screen.getByRole("menuitem", { name: "Удалить чат" });
         expect(deleteButton).toBeInTheDocument();
 
         await act(async () => { fireEvent.click(clearButton); });
@@ -376,7 +378,7 @@ describe("ConversationList", () => {
         fireEvent.pointerDown(card, { pointerType: "touch", clientX: 10, clientY: 10, button: 0 });
         act(() => { vi.advanceTimersByTime(500); });
         await act(async () => {
-          fireEvent.click(screen.getByRole("button", { name: "Удалить чат" }));
+          fireEvent.click(screen.getByRole("menuitem", { name: "Удалить чат" }));
         });
 
         expect(mockDeleteConversation).toHaveBeenCalledWith("conv-1");
@@ -384,6 +386,108 @@ describe("ConversationList", () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it("does not re-open or jump the menu when mobile contextmenu fires after long press", () => {
+      vi.useFakeTimers();
+      try {
+        mockStore.conversations = conversations;
+        const { container } = render(<ConversationList />);
+        const card = container.querySelector<HTMLElement>(".conversation-card:not(.notes-card)")!;
+
+        fireEvent.pointerDown(card, { pointerType: "touch", clientX: 30, clientY: 40, button: 0 });
+        act(() => { vi.advanceTimersByTime(500); });
+        const menu = screen.getByRole("menu", { name: "Действия с чатом" });
+        expect(menu.style.left).toBe("30px");
+        expect(menu.style.top).toBe("40px");
+
+        // The browser's native contextmenu arrives right after our timer.
+        fireEvent.contextMenu(card, { clientX: 300, clientY: 500 });
+        expect(screen.getByRole("menu", { name: "Действия с чатом" })).toBe(menu);
+        expect(menu.style.left).toBe("30px");
+        expect(menu.style.top).toBe("40px");
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("opens an anchored context menu on right-click without a centered dialog", () => {
+      mockStore.conversations = conversations;
+      render(<ConversationList />);
+      const card = document.querySelector<HTMLElement>(".conversation-card:not(.notes-card)")!;
+
+      fireEvent.contextMenu(card, { clientX: 120, clientY: 90 });
+
+      const menu = screen.getByRole("menu", { name: "Действия с чатом" });
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Отмена" })).not.toBeInTheDocument();
+      expect(menu.style.left).toBe("120px");
+      expect(menu.style.top).toBe("90px");
+      expect(screen.getAllByRole("menuitem")).toHaveLength(3);
+    });
+
+    it("clamps and flips the context menu near the viewport edges", () => {
+      mockStore.conversations = conversations;
+      render(<ConversationList />);
+      const card = document.querySelector<HTMLElement>(".conversation-card:not(.notes-card)")!;
+
+      fireEvent.contextMenu(card, { clientX: 1000, clientY: 760 });
+
+      const menu = screen.getByRole("menu", { name: "Действия с чатом" });
+      expect(menu.style.left).toBe("776px");
+      expect(menu.style.top).toBe("632px");
+      expect(menu.style.transformOrigin).toBe("bottom right");
+    });
+
+    it("closes the context menu on outside click or Escape", () => {
+      mockStore.conversations = conversations;
+      render(<ConversationList />);
+      const card = document.querySelector<HTMLElement>(".conversation-card:not(.notes-card)")!;
+
+      fireEvent.contextMenu(card, { clientX: 120, clientY: 90 });
+      expect(screen.getByRole("menu")).toBeInTheDocument();
+      fireEvent.pointerDown(document.body);
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+      fireEvent.contextMenu(card, { clientX: 120, clientY: 90 });
+      expect(screen.getByRole("menu")).toBeInTheDocument();
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    });
+
+    it("pins a chat from the context menu", async () => {
+      mockStore.conversations = conversations;
+      render(<ConversationList />);
+      const card = document.querySelector<HTMLElement>(".conversation-card:not(.notes-card)")!;
+
+      fireEvent.contextMenu(card, { clientX: 120, clientY: 90 });
+      fireEvent.click(screen.getByRole("menuitem", { name: "Закрепить" }));
+      await act(async () => {});
+      expect(mockSetConversationPinned).toHaveBeenCalledWith("conv-1", true);
+    });
+
+    it("unpins a pinned chat from the context menu", async () => {
+      mockStore.conversations = [mockConversation({ id: "conv-1", is_pinned: true, pinned_at: "2026-01-01T00:00:00Z" })];
+      render(<ConversationList />);
+      const pinnedCard = document.querySelector<HTMLElement>(".conversation-card:not(.notes-card)")!;
+      fireEvent.contextMenu(pinnedCard, { clientX: 120, clientY: 90 });
+      expect(screen.getByRole("menuitem", { name: "Открепить" })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("menuitem", { name: "Открепить" }));
+      await act(async () => {});
+      expect(mockSetConversationPinned).toHaveBeenCalledWith("conv-1", false);
+    });
+
+    it("sorts pinned chats above unpinned and shows the pin marker", () => {
+      mockStore.conversations = [
+        mockConversation({ id: "unpinned", other_username: "zzz", last_message_at: "2026-06-01T12:00:00Z" }),
+        mockConversation({ id: "pin-old", other_username: "aaa", is_pinned: true, pinned_at: "2026-01-01T00:00:00Z", last_message_at: "2026-01-01T00:00:00Z" }),
+        mockConversation({ id: "pin-new", other_username: "bbb", is_pinned: true, pinned_at: "2026-05-01T00:00:00Z", last_message_at: "2026-02-01T00:00:00Z" }),
+      ];
+      const { container } = render(<ConversationList />);
+      const names = [...container.querySelectorAll(".conversation-card:not(.notes-card) .conversation-name")]
+        .map((node) => node.textContent);
+      expect(names).toEqual(["bbb", "aaa", "zzz"]);
+      expect(screen.getAllByLabelText("Закреплён")).toHaveLength(2);
     });
 
     it("does not open the menu on a short tap", async () => {
@@ -398,7 +502,7 @@ describe("ConversationList", () => {
         fireEvent.pointerUp(card, { pointerType: "touch", clientX: 10, clientY: 10, button: 0 });
         act(() => { vi.advanceTimersByTime(400); });
 
-        expect(screen.queryByRole("button", { name: "Удалить чат" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("menuitem", { name: "Удалить чат" })).not.toBeInTheDocument();
       } finally {
         vi.useRealTimers();
       }

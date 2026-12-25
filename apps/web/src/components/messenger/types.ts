@@ -78,6 +78,10 @@ export type ConversationView = {
    */
   last_read_at?: string | null;
   is_muted: boolean;
+  /** Pinned in the caller's chat list (max 3 per user). Pinned chats sort above unpinned. */
+  is_pinned?: boolean;
+  /** When the chat was pinned (RFC3339); newer pins sort above older pinned chats. */
+  pinned_at?: string | null;
   /** The viewer blocked the peer (1:1 only). Drives the unblock panel instead
    *  of the composer; the blocked side never receives this flag. */
   blocked_by_me?: boolean;
@@ -127,7 +131,16 @@ export type ReactionSummary = {
   mineAt?: string;
 };
 
-export type MessageType = "text" | "media" | "voice" | "gift" | "share" | "system";
+export type MessageType = "text" | "media" | "voice" | "gift" | "share" | "system" | "sticker";
+
+/** Canonical sticker snapshot stored on a sticker message payload. */
+export type StickerMessagePayload = {
+  sticker_id: string;
+  pack_id?: string;
+  image_url: string;
+  name?: string;
+  is_animated?: boolean;
+};
 
 export type MessageEnc = {
   v: number;
@@ -161,13 +174,13 @@ export type MessageView = {
    * the peer does.
    */
   voiceListenedBy?: string[];
-  // Notes self-chat: client-side E2E-encrypted metadata (pin/folder/tags).
-  // notes_meta is the wire ciphertext; notesPinned/notesFolder/notesTags are
-  // the decrypted values the store exposes to the UI.
+  // Notes self-chat: client-side E2E-encrypted metadata (pin / reaction tags).
+  // notes_meta is the wire ciphertext; notesPinned/notesReactions are the
+  // decrypted values the store exposes to the UI. Reactions are mirror images
+  // of notesReactions so the shared reaction bar/chips UI works unchanged.
   notes_meta?: string | null;
   notesPinned?: boolean;
-  notesFolder?: string | null;
-  notesTags?: string[];
+  notesReactions?: string[];
   // Client-side state
   localStatus?: "sending" | "sent" | "failed";
   /**

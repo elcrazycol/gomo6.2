@@ -123,20 +123,22 @@ func (h *HistoryHandler) RecordView(c *gin.Context) {
 		return
 	}
 
-	// item_id is polymorphic (no FK), so confirm the target exists before
-	// storing it — otherwise a stale/deleted id would linger in the history.
-	var exists bool
+	// item_id is polymorphic (no FK), so confirm the target exists and is
+	// visible to this viewer before storing it — otherwise history becomes an
+	// existence oracle and a read primitive for private-board/hidden-wall
+	// content by UUID.
+	var visible bool
 	var err error
 	if body.ItemType == "thread" {
-		err = h.db.QueryRow("SELECT EXISTS(SELECT 1 FROM threads WHERE id = $1)", body.ItemID).Scan(&exists)
+		visible, err = canViewThreadForUser(h.db, userID, body.ItemID)
 	} else {
-		err = h.db.QueryRow("SELECT EXISTS(SELECT 1 FROM profile_wall_posts WHERE id = $1)", body.ItemID).Scan(&exists)
+		visible, err = canViewWallPostForUser(h.db, userID, body.ItemID)
 	}
 	if err != nil {
-		httpx.ServerError(c, "history existence check failed", err)
+		httpx.ServerError(c, "history visibility check failed", err)
 		return
 	}
-	if !exists {
+	if !visible {
 		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 		return
 	}
@@ -274,6 +276,29 @@ func (h *HistoryHandler) GetHistory(c *gin.Context) {
 
 		items = append(items, it)
 	}
+
+	// Re-check each target's current visibility (board/channel/wall/author
+	// privacy) — a viewed item must not stay readable in history after it was
+	// made private.
+	visible := items[:0]
+	for i := range items {
+		it := items[i]
+		var ok bool
+		var checkErr error
+		if it.ItemType == "thread" {
+			ok, checkErr = canViewThreadForUser(h.db, userID, it.ItemID)
+		} else {
+			ok, checkErr = canViewWallPostForUser(h.db, userID, it.ItemID)
+		}
+		if checkErr != nil {
+			httpx.ServerError(c, "history visibility filter failed", checkErr)
+			return
+		}
+		if ok {
+			visible = append(visible, it)
+		}
+	}
+	items = visible
 
 	// The same per-viewer privacy pass as the feed: hidden authors drop out,
 	// anonymous authors are redacted and hidden avatars are cleared.

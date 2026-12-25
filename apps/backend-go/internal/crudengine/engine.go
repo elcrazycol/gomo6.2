@@ -256,20 +256,28 @@ func genericEmojiVisibility(c *gin.Context, tableName string, argIndex int) (str
 	}
 	viewerID := httpx.AuthenticatedUserID(c)
 	switch tableName {
-	case "emoji_packs":
+	case "emoji_packs", "sticker_packs":
+		subsTable := "user_emoji_subscriptions"
+		if tableName == "sticker_packs" {
+			subsTable = "user_sticker_subscriptions"
+		}
 		if viewerID == "" {
 			return "is_public = TRUE", nil, argIndex
 		}
 		clause := "(is_public = TRUE OR author_id = $" + strconv.Itoa(argIndex) +
-			" OR EXISTS (SELECT 1 FROM user_emoji_subscriptions s WHERE s.user_id = $" + strconv.Itoa(argIndex) +
-			" AND s.pack_id = emoji_packs.id))"
+			" OR EXISTS (SELECT 1 FROM " + subsTable + " s WHERE s.user_id = $" + strconv.Itoa(argIndex) +
+			" AND s.pack_id = " + tableName + ".id))"
 		return clause, []interface{}{viewerID}, argIndex + 1
-	case "custom_emojis":
-		if viewerID == "" {
-			return "EXISTS (SELECT 1 FROM emoji_packs ep WHERE ep.id = custom_emojis.pack_id AND ep.is_public = TRUE)", nil, argIndex
+	case "custom_emojis", "stickers":
+		packsTable, subsTable := "emoji_packs", "user_emoji_subscriptions"
+		if tableName == "stickers" {
+			packsTable, subsTable = "sticker_packs", "user_sticker_subscriptions"
 		}
-		clause := "EXISTS (SELECT 1 FROM emoji_packs ep WHERE ep.id = custom_emojis.pack_id AND (ep.is_public = TRUE OR ep.author_id = $" +
-			strconv.Itoa(argIndex) + " OR EXISTS (SELECT 1 FROM user_emoji_subscriptions s WHERE s.user_id = $" +
+		if viewerID == "" {
+			return "EXISTS (SELECT 1 FROM " + packsTable + " ep WHERE ep.id = " + tableName + ".pack_id AND ep.is_public = TRUE)", nil, argIndex
+		}
+		clause := "EXISTS (SELECT 1 FROM " + packsTable + " ep WHERE ep.id = " + tableName + ".pack_id AND (ep.is_public = TRUE OR ep.author_id = $" +
+			strconv.Itoa(argIndex) + " OR EXISTS (SELECT 1 FROM " + subsTable + " s WHERE s.user_id = $" +
 			strconv.Itoa(argIndex) + " AND s.pack_id = ep.id)))"
 		return clause, []interface{}{viewerID}, argIndex + 1
 	default:

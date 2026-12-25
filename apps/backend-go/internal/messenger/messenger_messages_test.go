@@ -914,3 +914,97 @@ func TestSendMessage_PeerBlockedAcknowledgesButStoresNothing(t *testing.T) {
 		t.Fatal("expected a synthetic message id")
 	}
 }
+
+// ─── Sticker messages ────────────────────────────────────────────────────────
+
+func TestSendMessage_StickerResolvesCanonicalPayload(t *testing.T) {
+	handler, mock := setupMessengerHandler(t)
+
+	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
+	const stickerID = "30000000-0000-0000-0000-000000000001"
+	const packID = "40000000-0000-0000-0000-000000000001"
+	body := SendMessageRequest{
+		Type:     "sticker",
+		Content:  "ignored",
+		Payload:  []byte(`{"sticker_id":"` + stickerID + `","image_url":"https://evil.example/x.png"}`),
+		ClientID: testClientID1,
+	}
+	c, w := testutil.NewPOSTContext("/api/v1/messenger/conversations/10000000-0000-0000-0000-000000000001/messages", body, claims, map[string]string{"id": testConv1})
+
+	// Sticker lookup (pack visibility enforced by the WHERE clause).
+	mock.ExpectQuery(`FROM stickers s\s+JOIN sticker_packs p ON p.id = s.pack_id`).
+		WithArgs(stickerID, testUser1).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "pack_id", "name", "image_url", "is_animated"}).
+			AddRow(stickerID, packID, "cat", testUser1+"/p/cat.webp", false))
+
+	expectConversationAccess(mock, testConv1, testUser1, "", false, false, false, "server")
+	mock.ExpectBegin()
+
+	now := time.Now()
+	canonical := []byte(`{"image_url":"` + testUser1 + `/p/cat.webp","is_animated":false,"name":"cat","pack_id":"` + packID + `","sticker_id":"` + stickerID + `"}`)
+	msgRows := sqlmock.NewRows([]string{
+		"event_id", "id", "conversation_id", "sender_user_id", "parent_message_id",
+		"content", "type", "payload", "enc_v", "enc_alg", "is_edited", "is_deleted",
+		"edited_at", "sent_at", "client_id",
+	}).AddRow(int64(20), "20000000-0000-0000-0000-000000000020", testConv1, testUser1, nil, "", "sticker", canonical, 0, nil, false, false, nil, now, testClientID1)
+
+	mock.ExpectQuery(`INSERT INTO chat_messages`).
+		WithArgs(testConv1, testUser1, sqlmock.AnyArg(), testClientID1, nil, "sticker", sqlmock.AnyArg(), 0, nil).
+		WillReturnRows(msgRows)
+
+	mock.ExpectExec(`UPDATE chat_conversations.*SET last_message_preview = \$1, last_message_sender_id = \$2, updated_at = NOW\(\).*WHERE id = \$3`).
+		WithArgs(sqlmock.AnyArg(), testUser1, testConv1).
+		WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectCommit()
+
+	handler.SendMessage(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d. Body: %s", w.Code, w.Body.String())
+	}
+	resp, err := stripJSON(w.Body.Bytes())
+	if err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if resp["type"] != "sticker" {
+		t.Fatalf("expected sticker type, got %v", resp["type"])
+	}
+	payload, _ := resp["payload"].(map[string]interface{})
+	if payload["sticker_id"] != stickerID || payload["image_url"] != testUser1+"/p/cat.webp" {
+		t.Fatalf("expected canonical sticker payload, got %+v", payload)
+	}
+}
+
+func TestSendMessage_StickerNotFound(t *testing.T) {
+	handler, mock := setupMessengerHandler(t)
+	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
+	const stickerID = "30000000-0000-0000-0000-000000000099"
+	body := SendMessageRequest{
+		Type:     "sticker",
+		Payload:  []byte(`{"sticker_id":"` + stickerID + `"}`),
+		ClientID: testClientID1,
+	}
+	c, w := testutil.NewPOSTContext("/api/v1/messenger/conversations/10000000-0000-0000-0000-000000000001/messages", body, claims, map[string]string{"id": testConv1})
+	mock.ExpectQuery(`FROM stickers s\s+JOIN sticker_packs p ON p.id = s.pack_id`).
+		WithArgs(stickerID, testUser1).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "pack_id", "name", "image_url", "is_animated"}))
+
+	handler.SendMessage(c)
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for unknown/private sticker, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestSendMessage_StickerRequiresValidID(t *testing.T) {
+	handler, _ := setupMessengerHandler(t)
+	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
+	body := SendMessageRequest{Type: "sticker", Payload: []byte(`{"sticker_id":"nope"}`), ClientID: testClientID1}
+	c, w := testutil.NewPOSTContext("/api/v1/messenger/conversations/10000000-0000-0000-0000-000000000001/messages", body, claims, map[string]string{"id": testConv1})
+
+	handler.SendMessage(c)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for invalid sticker id, got %d", w.Code)
+	}
+}

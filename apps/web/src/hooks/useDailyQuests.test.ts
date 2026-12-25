@@ -1,6 +1,29 @@
 import { renderHook, act, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { useDailyQuests } from "./useDailyQuests";
+import { eventManager } from "@/services/eventManager";
+
+vi.mock("@/services/eventManager", () => {
+  const handlers: Record<string, Set<(m: { data?: unknown }) => void>> = {};
+  return {
+    eventManager: {
+      on: (type: string, h: (m: { data?: unknown }) => void) => {
+        (handlers[type] ??= new Set()).add(h);
+        return () => handlers[type]?.delete(h);
+      },
+      __emit: (type: string, data: unknown) => {
+        handlers[type]?.forEach((h) => h({ data }));
+      },
+    },
+  };
+});
+
+function emitProgress(data: unknown) {
+  (eventManager as unknown as { __emit: (type: string, data: unknown) => void }).__emit(
+    "progress_updated",
+    data,
+  );
+}
 
 const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);
@@ -88,6 +111,31 @@ describe("useDailyQuests", () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.autoGranted).toHaveLength(1);
     expect(result.current.autoGranted[0].amount).toBe(40);
+  });
+
+  it("refetches on progress_updated for the current user (debounced)", async () => {
+    const { result } = renderHook(() => useDailyQuests("u1"));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    mockFetch.mockClear();
+
+    act(() => {
+      emitProgress({ user_id: "someone-else" });
+    });
+    await new Promise((r) => setTimeout(r, 400));
+    expect(mockFetch).not.toHaveBeenCalled();
+
+    act(() => {
+      emitProgress({ user_id: "u1" });
+      emitProgress({ user_id: "u1" });
+      emitProgress({ user_id: "u1" });
+    });
+    await waitFor(
+      () =>
+        expect(
+          mockFetch.mock.calls.filter(([u]) => String(u).includes("/quests/daily")).length,
+        ).toBe(1),
+      { timeout: 2000 },
+    );
   });
 
   it("does not touch the removed restore/chest endpoints", async () => {

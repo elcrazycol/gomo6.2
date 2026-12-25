@@ -136,6 +136,11 @@ type Engine struct {
 	// Nil = the pass is not wired (the engine keeps working).
 	passSink func(ctx context.Context, userID, sourceType, sourceID string, points int, at time.Time) error
 
+	// progressNotifier is called after a daily quest claim (or auto-grant) has
+	// committed so connected clients refresh their pass/daily state at once.
+	// Nil = silent.
+	progressNotifier func(userID string)
+
 	mu          sync.Mutex
 	dirtyGroups map[string]bool // groups whose definition changed at last Sync
 }
@@ -171,6 +176,13 @@ func (e *Engine) SetActivityRecorder(r *activity.Recorder) {
 // is logged and never fails the claim).
 func (e *Engine) SetPassSink(fn func(ctx context.Context, userID, sourceType, sourceID string, points int, at time.Time) error) {
 	e.passSink = fn
+}
+
+// SetProgressNotifier wires the post-claim progress update hint (WS push). It
+// runs after the claim/auto-grant transaction committed and the pass XP sink
+// returned, so a refetch sees both the claimed daily quest and the new XP.
+func (e *Engine) SetProgressNotifier(fn func(userID string)) {
+	e.progressNotifier = fn
 }
 
 func (e *Engine) logf(format string, args ...interface{}) {

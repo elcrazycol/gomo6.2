@@ -237,7 +237,9 @@ func (h *MessengerHandler) ForwardMessages(c *gin.Context) {
 		}
 
 		previewBody := plainContent
-		if strings.TrimSpace(previewBody) == "" {
+		if src.Type == "sticker" {
+			previewBody = "Стикер"
+		} else if strings.TrimSpace(previewBody) == "" {
 			if label := attachmentPreviewLabel(src.AttachmentInputs); label != "" {
 				previewBody = label
 			}
@@ -277,7 +279,7 @@ func (h *MessengerHandler) ForwardMessages(c *gin.Context) {
 		// Normalize the persisted type to the allow-list computed above.
 		msgType := item.source.Type
 		switch msgType {
-		case "text", "media", "voice", "gift", "share":
+		case "text", "media", "voice", "gift", "share", "sticker":
 		default:
 			if len(item.attachmentInputs) > 0 {
 				msgType = "media"

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MessengerRichText } from "./MessengerRichText";
 
 vi.mock("@/components/EmojiInline", () => ({
@@ -94,5 +94,22 @@ describe("MessengerRichText", () => {
     const mention = screen.getByTestId("mention-link");
     expect(mention).toHaveTextContent("@bob");
     expect(mention).toHaveAttribute("href", "/profile/bob");
+  });
+
+  it("keeps slash commands as plain text when no bot handler is present", () => {
+    render(<MessengerRichText text="Нажми /start" />);
+    expect(screen.queryByRole("button", { name: "/start" })).toBeNull();
+    expect(screen.getByText("Нажми /start")).toBeInTheDocument();
+  });
+
+  it("turns /commands into clickable send-on-tap links in a bot chat", () => {
+    const onBotCommand = vi.fn();
+    render(<MessengerRichText text="Нажми /start или /help@demo_bot." onBotCommand={onBotCommand} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "/start" }));
+    expect(onBotCommand).toHaveBeenLastCalledWith("/start");
+
+    fireEvent.click(screen.getByRole("button", { name: "/help@demo_bot" }));
+    expect(onBotCommand).toHaveBeenLastCalledWith("/help@demo_bot");
   });
 });

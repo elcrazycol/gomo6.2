@@ -191,6 +191,7 @@ func main() {
 		log.Fatal("Failed to configure trusted proxies:", err)
 	}
 	router.Use(gin.Recovery())
+	router.Use(middleware.BodyLimitMiddleware())
 	router.Use(middleware.RejectQueryTokenMiddleware())
 	router.Use(middleware.CORS(cfg.AllowedOrigins))
 	router.Use(middleware.Logger())

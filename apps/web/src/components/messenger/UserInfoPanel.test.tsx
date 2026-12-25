@@ -181,6 +181,33 @@ describe("UserInfoPanel", () => {
     expect(store.loadConversations).toHaveBeenCalledWith({ force: true });
   });
 
+  it("shows the notes card and a single security menu item", async () => {
+    const onClose = vi.fn();
+    const onOpenSecurity = vi.fn();
+    render(
+      <UserInfoPanel
+        {...baseProps}
+        userId={undefined}
+        username={undefined}
+        displayName={undefined}
+        isNotes
+        onClose={onClose}
+        onOpenSecurity={onOpenSecurity}
+      />,
+    );
+
+    expect(screen.getByText("Заметки")).toBeInTheDocument();
+    expect(screen.getByText("Шифрование на устройстве")).toBeInTheDocument();
+    expect(screen.queryByText("@alice")).not.toBeInTheDocument();
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "Ещё" }), { key: "Enter" });
+    const item = await screen.findByRole("menuitem", { name: "Шифрование заметок" });
+    expect(screen.getAllByRole("menuitem")).toHaveLength(1);
+    fireEvent.click(item);
+    expect(onClose).toHaveBeenCalled();
+    expect(onOpenSecurity).toHaveBeenCalled();
+  });
+
   it("closes from the mobile page back arrow", () => {
     const onClose = vi.fn();
     render(<UserInfoPanel {...baseProps} onClose={onClose} />);

@@ -21,6 +21,7 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/gomo6/backend/internal/auth"
 	"github.com/gomo6/backend/internal/authz"
+	"github.com/gomo6/backend/internal/httpx"
 	"github.com/gomo6/backend/internal/middleware"
 	"github.com/gomo6/backend/internal/models"
 	"github.com/google/uuid"
@@ -196,6 +197,17 @@ func (h *WebAuthnHandler) BeginRegistration(c *gin.Context) {
 	}
 	claims := claimsI.(*auth.Claims)
 
+	// Sensitive account action: adding a passkey is persistent login access
+	// (survives password changes and session revocation), so a stolen session
+	// alone must never be able to register one. Require the current password,
+	// a 2FA/recovery code, or a fresh passkey re-auth token — the same proof
+	// DeleteCredential / SetupTOTP demand.
+	var proof sensitiveActionProof
+	_ = c.ShouldBindJSON(&proof)
+	if !h.requireSensitiveActionProof(c, claims.UserID, proof) {
+		return
+	}
+
 	user := &webAuthnUser{
 		userID:      claims.UserID,
 		username:    claims.Username,
@@ -325,6 +337,88 @@ func (h *WebAuthnHandler) FinishRegistration(c *gin.Context) {
 		"ok":   true,
 		"name": name,
 	}))
+}
+
+// sensitiveActionProof carries the re-authentication material accepted by
+// sensitive account endpoints (current password, 2FA/recovery code, or a
+// single-use passkey re-auth token).
+type sensitiveActionProof struct {
+	CurrentPassword string `json:"current_password"`
+	Code            string `json:"code"`
+	ReauthToken     string `json:"reauth_token"`
+}
+
+// requireSensitiveActionProof enforces fresh proof of identity for a sensitive
+// change made from an already-authenticated session. Mirrors DeleteCredential:
+// password-based accounts need the current password (unless reauth), 2FA
+// accounts need a TOTP/recovery code (unless reauth), passkey-only accounts
+// need a fresh passkey ceremony. Writes the error response and returns false
+// when the proof is missing/invalid.
+func (h *WebAuthnHandler) requireSensitiveActionProof(c *gin.Context, userID string, proof sensitiveActionProof) bool {
+	reauthOK := consumeReauthToken(h.authService, userID, proof.ReauthToken)
+
+	var passwordHash sql.NullString
+	var totpSecret *string
+	var totpEnabled bool
+	if err := h.db.QueryRow(
+		`SELECT password_hash, totp_secret, totp_enabled FROM users WHERE id = $1`, userID,
+	).Scan(&passwordHash, &totpSecret, &totpEnabled); err != nil {
+		httpx.ServerError(c, "load account state", err)
+		return false
+	}
+
+	hasPassword := passwordHash.Valid && passwordHash.String != ""
+	if hasPassword || totpEnabled {
+		// Re-auth attempts are throttled per account like the other
+		// password/code oracles, so a stolen session cannot brute-force them.
+		if isAuthActionLockedRDB(h.redis, userID) {
+			c.JSON(http.StatusTooManyRequests, models.ErrorResponse("Too many attempts. Please try again later."))
+			return false
+		}
+	}
+	if hasPassword && !reauthOK {
+		if strings.TrimSpace(proof.CurrentPassword) == "" {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("Current password or re-authentication is required"))
+			return false
+		}
+		if verifyPassword(passwordHash.String, proof.CurrentPassword) != nil {
+			recordAuthActionFailureRDB(h.redis, userID)
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("Current password is incorrect"))
+			return false
+		}
+	}
+	if totpEnabled && !reauthOK {
+		code := strings.TrimSpace(proof.Code)
+		if code == "" {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("Current 2FA code or re-authentication is required"))
+			return false
+		}
+		plain := ""
+		if totpSecret != nil && *totpSecret != "" {
+			var err error
+			plain, err = openTOTPSecret(h.authService, *totpSecret)
+			if err != nil {
+				c.JSON(http.StatusInternalServerError, models.ErrorResponse("2FA is not available"))
+				return false
+			}
+		}
+		valid, err := validateTOTPWithRecoveryDB(h.db, userID, plain, code)
+		if err != nil || !valid {
+			if err == nil {
+				recordAuthActionFailureRDB(h.redis, userID)
+			}
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid 2FA code"))
+			return false
+		}
+	}
+	if !hasPassword && !totpEnabled && !reauthOK && userHasPasskeys(h.db, userID) {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("reauth_token is required"))
+		return false
+	}
+	if hasPassword || totpEnabled {
+		clearAuthActionLockRDB(h.redis, userID)
+	}
+	return true
 }
 
 // ─── Login ───────────────────────────────────────────────────────────────────

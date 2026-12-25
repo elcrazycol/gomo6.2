@@ -289,8 +289,33 @@ func (e *Engine) dailyClaims(ctx context.Context, tx *sql.Tx, userID, day string
 	return out, rows.Err()
 }
 
+// claimDailyKey atomically reserves the (user, day, quest) claim before any
+// reward is credited. Only the transaction that inserts the row may grant the
+// rewards; concurrent claims (or a claim racing the daily settle) see zero
+// rows affected and must stop. The caller must already hold the advisory lock
+// for the user/day; the primary-key conflict guard is the final hard barrier.
+func claimDailyKey(ctx context.Context, tx *sql.Tx, userID, day, key string, rewards []Reward) (bool, error) {
+	blob, err := marshalRewards(rewards)
+	if err != nil {
+		return false, err
+	}
+	res, err := tx.ExecContext(ctx, `
+INSERT INTO daily_quest_claims (user_id, quest_day, quest_key, rewards)
+VALUES ($1, $2::date, $3, $4::jsonb)
+ON CONFLICT (user_id, quest_day, quest_key) DO NOTHING`, userID, day, key, blob)
+	if err != nil {
+		return false, fmt.Errorf("achievements: daily claim ledger: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("achievements: daily claim ledger rows: %w", err)
+	}
+	return n > 0, nil
+}
+
 // grantDailyReward credits one daily reward inside the caller's transaction.
-func grantDailyReward(ctx context.Context, tx *sql.Tx, userID, day, key string, r Reward, ref string) (GrantedReward, error) {
+// The claim row must already have been inserted by claimDailyKey.
+func grantDailyReward(ctx context.Context, tx *sql.Tx, userID, day string, r Reward, ref string) (GrantedReward, error) {
 	gr := GrantedReward{Reward: r}
 	switch r.Kind {
 	case RewardDrops:
@@ -319,16 +344,6 @@ VALUES ($1, $2::date, $3) RETURNING id::text`,
 		}
 	default:
 		return gr, fmt.Errorf("achievements: unknown daily reward kind %q", r.Kind)
-	}
-	blob, err := marshalRewards([]Reward{r})
-	if err != nil {
-		return gr, err
-	}
-	if _, err := tx.ExecContext(ctx, `
-INSERT INTO daily_quest_claims (user_id, quest_day, quest_key, rewards)
-VALUES ($1, $2::date, $3, $4::jsonb)
-ON CONFLICT (user_id, quest_day, quest_key) DO NOTHING`, userID, day, key, blob); err != nil {
-		return gr, fmt.Errorf("achievements: daily claim ledger: %w", err)
 	}
 	return gr, nil
 }
@@ -439,9 +454,16 @@ func (e *Engine) settleDailyDay(ctx context.Context, userID, day string) ([]Gran
 		if claims[t.Key] {
 			continue
 		}
+		inserted, err := claimDailyKey(ctx, tx, userID, day, t.Key, t.Rewards)
+		if err != nil {
+			return nil, err
+		}
+		if !inserted {
+			continue
+		}
 		claimed := false
 		for _, r := range t.Rewards {
-			gr, err := grantDailyReward(ctx, tx, userID, day, t.Key, r, "daily_auto")
+			gr, err := grantDailyReward(ctx, tx, userID, day, r, "daily_auto")
 			if err != nil {
 				return nil, err
 			}
@@ -483,6 +505,16 @@ func (e *Engine) ClaimDaily(ctx context.Context, userID, key string) ([]GrantedR
 	}
 	defer tx.Rollback()
 
+	// Serialize with concurrent claims and with settleDailyDay for the same
+	// user+day. Without this lock two claim requests both pass the "not yet
+	// claimed" check and both credit drops/chests before one INSERT loses the
+	// ON CONFLICT race.
+	if _, err := tx.ExecContext(ctx,
+		"SELECT pg_advisory_xact_lock(hashtext($1)::bigint)",
+		"achievements:daily:"+userID+":"+day); err != nil {
+		return nil, fmt.Errorf("achievements: daily claim lock: %w", err)
+	}
+
 	n, err := e.dailyCountTx(ctx, tx, userID, key, day)
 	if err != nil {
 		return nil, err
@@ -490,18 +522,16 @@ func (e *Engine) ClaimDaily(ctx context.Context, userID, key string) ([]GrantedR
 	if n < tmpl.Threshold {
 		return nil, ErrQuestNotCompleted
 	}
-	var exists bool
-	if err := tx.QueryRowContext(ctx,
-		"SELECT TRUE FROM daily_quest_claims WHERE user_id = $1 AND quest_day = $2::date AND quest_key = $3",
-		userID, day, key).Scan(&exists); err != nil && err != sql.ErrNoRows {
-		return nil, fmt.Errorf("achievements: daily claim read: %w", err)
+	inserted, err := claimDailyKey(ctx, tx, userID, day, key, tmpl.Rewards)
+	if err != nil {
+		return nil, err
 	}
-	if exists {
+	if !inserted {
 		return nil, ErrQuestClaimed
 	}
 	granted := make([]GrantedReward, 0, len(tmpl.Rewards))
 	for _, r := range tmpl.Rewards {
-		gr, err := grantDailyReward(ctx, tx, userID, day, key, r, "daily")
+		gr, err := grantDailyReward(ctx, tx, userID, day, r, "daily")
 		if err != nil {
 			return nil, err
 		}
@@ -525,17 +555,22 @@ type dailyPassAward struct {
 // Best-effort: nil sink is a no-op and sink errors are logged, never failing
 // the claim.
 func (e *Engine) recordPassDaily(ctx context.Context, userID, day string, awards []dailyPassAward, at time.Time) {
-	if e.passSink == nil || len(awards) == 0 {
+	if len(awards) == 0 {
 		return
 	}
-	for _, a := range awards {
-		xp := a.XP
-		if xp <= 0 {
-			continue
+	if e.passSink != nil {
+		for _, a := range awards {
+			xp := a.XP
+			if xp <= 0 {
+				continue
+			}
+			if err := e.passSink(ctx, userID, "daily_quest", day+":"+a.Key, xp, at); err != nil {
+				e.logf("pass sink daily %s: %v", a.Key, err)
+			}
 		}
-		if err := e.passSink(ctx, userID, "daily_quest", day+":"+a.Key, xp, at); err != nil {
-			e.logf("pass sink daily %s: %v", a.Key, err)
-		}
+	}
+	if e.progressNotifier != nil {
+		e.progressNotifier(userID)
 	}
 }
 

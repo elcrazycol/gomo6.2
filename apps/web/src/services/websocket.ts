@@ -35,6 +35,7 @@ export type WebSocketMessageType =
   | 'typing'
   | 'presence'
   | 'connected'
+  | 'error'
   | 'confirmation'
   | 'ping'
   | 'pong'
@@ -60,6 +61,7 @@ export type WebSocketMessageType =
   | 'delivery_receipt'
   | 'conversation_updated'
   | 'messenger_refresh'
+  | 'progress_updated'
   | 'chat_typing'
   | 'group_updated'
   | 'now_playing'
@@ -295,8 +297,12 @@ class WebSocketService {
   private handleOpen(): void {
     this.isConnected = true;
     this.isConnecting = false;
-    this.reconnectAttempts = 0;
-    this.reconnectDelay = 1000;
+    // Do NOT reset the reconnect budget here: the TCP/WebSocket upgrade can
+    // succeed while authentication still fails (expired cookie, revoked
+    // session, proxy closing the stream). Resetting on open made such a
+    // connection loop forever at "authenticating" with 1s retries and the
+    // messenger pill stuck on «Соединение…». The budget resets only once the
+    // server confirms `connected` below.
     this.clearConnectTimeout();
     this.clearPendingConnect();
 
@@ -327,7 +333,22 @@ class WebSocketService {
       // Any frame proves the link is alive (pong or normal traffic).
       this.markServerAlive();
       if (message.type === 'connected') {
+        // A live, authenticated socket is the only point where the retry
+        // budget resets.
+        this.reconnectAttempts = 0;
+        this.reconnectDelay = 1000;
         this.setSocketState("connected");
+      }
+      if (message.type === 'error') {
+        const payload = message.data as { error?: unknown } | null;
+        const text = typeof payload?.error === 'string' ? payload.error : '';
+        // An expired/blacklisted access token is the common cause of an
+        // upgrade that opens but immediately fails auth. Try to rotate the
+        // session now so the next dial (backoff) succeeds with the fresh
+        // token/cookie instead of burning the whole retry budget.
+        if (/auth/i.test(text)) {
+          void apiClient.tryRefreshToken(true).catch(() => {});
+        }
       }
       if (message.type === 'pong') {
         return;

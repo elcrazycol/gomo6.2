@@ -279,3 +279,23 @@ describe("GiftDetailDialog", () => {
     requestSpy.mockRestore();
   });
 });
+
+describe('sticker messages', () => {
+  it('renders a standalone sticker image from the payload', () => {
+    render(
+      <MessageContent
+        content=""
+        payload={{
+          sticker_id: 'sticker-1',
+          pack_id: 'pack-1',
+          image_url: 'u1/pack-1/cat.webp',
+          name: 'Кот',
+          is_animated: false,
+        }}
+      />,
+    );
+    const img = screen.getByRole('img', { name: 'Кот' });
+    expect(img).toHaveClass('msg-sticker-image');
+    expect(img.getAttribute('src')).toContain('/storage/v1/object/emojis/u1/pack-1/cat.webp');
+  });
+});
