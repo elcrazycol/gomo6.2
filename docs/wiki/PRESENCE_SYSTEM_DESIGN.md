@@ -109,7 +109,7 @@ B) Тихий обрыв сети (нет close frame):
 ```
 Любой авторизованный REST-запрос
   └─► PresenceActivityMiddleware
-       ├─► троттлинг: не чаще 1 раза в 5 мин на userID (in-memory map + mutex, сброс по TTL)
+       ├─► троттлинг: не чаще 1 раза в 30 сек на userID (in-memory map + mutex, сброс по TTL) — строго меньше PresenceTTL (60с), иначе активный пользователь без WS успевает истечь
        └─► ZADD presence:online {userID: now} + SET presence:last_seen:{userID}
 ```
 
@@ -187,7 +187,7 @@ func (h *Hub) sendPresenceSnapshot(client *Client, userID string)
 const (
     PresenceTTL        = 60 * time.Second // онлайн-маркер
     PresenceSweepEvery = 15 * time.Second // интервал sweeper
-    PresenceTouchEvery = 5 * time.Minute  // троттлинг активности
+    PresenceTouchEvery = 30 * time.Second // троттлинг активности (меньше PresenceTTL)
 )
 ```
 
@@ -195,7 +195,7 @@ const (
 
 ```go
 // PresenceActivity обновляет Redis-маркер активности для авторизованных
-// запросов (троттлинг: не чаще 1 раза в 5 мин на userID).
+// запросов (троттлинг: не чаще 1 раза в 30 сек на userID).
 // Работает по claims из контекста (после AuthMiddleware).
 func PresenceActivity(redis *redis.Client) gin.HandlerFunc
 ```
@@ -309,7 +309,7 @@ const { is_online, last_seen } = usePresenceStatus(profileOwnerId);
 | Redis падает → все статусы «оффлайн» | Фолбэк на БД в REST-чтении; sweeper логирует; hub уже fail-safe по Redis (nil-проверки) |
 | Разрыв мульти-инстанса (два хаба, разные Redis) | Redis pub/sub уже покрывает кросс-серверную рассылку; `presence:online` общий |
 | Событие `user_offline` от sweeper при живом клиенте (гонка TTL vs ping) | Ping каждые 30с «перезаряжает» score (TTL 60с) — окно гонки 30с; при повторном ping статус вернётся в онлайн и придёт `user_online` |
-| Нагрузка ZADD на каждый REST-запрос | Троттлинг 5 мин на пользователя в middleware; пинг — уже 1/30с |
+| Нагрузка ZADD на каждый REST-запрос | Троттлинг 30 сек на пользователя в middleware; пинг — уже 1/30с |
 | Ломающее изменение глобальных событий | Вся задача переводит фронт на подписки синхронно; убрать глобальный фид только после перевода всех потребителей |
 
 ## 10. Тестирование
@@ -331,7 +331,7 @@ const { is_online, last_seen } = usePresenceStatus(profileOwnerId);
 ## 11. Открытые вопросы
 
 1. **Пик статусов на профиле**: показывать ли «в сети» мгновенно, а last_seen догружать — или ждать полный снапшот? (рекомендация: показывать сразу, снапшот приходит < 100мс)
-2. **Троттлинг активности 5 мин** — достаточно ли для правдивого last_seen? (можно 2 мин, если хочется живее)
+2. **Троттлинг активности 30 сек** — должен быть меньше PresenceTTL (60с), чтобы REST-активность сама держала онлайн
 3. Нужен ли флаг-переключатель (env) для отключения глобального фида на время миграции фронта?
 4. `GET /users/online` (админ-лист) — оставляем как есть?
 
