@@ -85,10 +85,10 @@ beforeEach(() => {
   mockFetch.mockReset();
 });
 
-function renderPage() {
+function renderPage(props: { onClaimed?: () => void } = {}) {
   return render(
     <MotionConfig reducedMotion="always">
-      <DailyQuests />
+      <DailyQuests onClaimed={props.onClaimed} />
     </MotionConfig>,
   );
 }
@@ -110,7 +110,8 @@ describe("DailyQuests page", () => {
 
   it("claims a quest with one POST and seals the row", async () => {
     setupFetch();
-    renderPage();
+    const onClaimed = vi.fn();
+    renderPage({ onClaimed });
 
     await waitFor(() => {
       expect(screen.getByText("Создай 1 тему")).toBeInTheDocument();
@@ -127,6 +128,7 @@ describe("DailyQuests page", () => {
       expect(posts.length).toBe(1);
     });
     expect(await screen.findByText("Забрано")).toBeInTheDocument();
+    expect(onClaimed).toHaveBeenCalledTimes(1);
   });
 
   it("formats the auto-grant toast line", () => {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiClient, type ApiClientError } from "@/integrations/api/client";
 import type { ChestOpenOutcome } from "@/components/ChestOpenModal";
+import { eventManager } from "@/services/eventManager";
 
 /** HTTP status of an apiClient failure, if any. */
 export function passErrorStatus(err: unknown): number | undefined {
@@ -168,14 +169,35 @@ export function useActivityPass(userId: string | undefined): UseActivityPassResu
   }, [reload]);
 
   // Progress lands asynchronously after the user's actions (activity sink /
-  // daily quest hook); refresh when the tab regains focus.
+  // daily quest hook). The backend sends a progress_updated hint right after
+  // crediting XP, so the level/XP bar moves without a manual reload; focus and
+  // visibility cover a dropped socket.
   useEffect(() => {
     if (!userId) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const schedule = () => {
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        void reload();
+      }, 200);
+    };
+    const offProgress = eventManager.on("progress_updated", (message) => {
+      const data = message.data as { user_id?: string } | undefined;
+      if (data?.user_id && data.user_id !== userId) return;
+      schedule();
+    });
     const onVisible = () => {
-      if (document.visibilityState === "visible") void reload();
+      if (document.visibilityState === "visible") schedule();
     };
     document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", schedule);
+    return () => {
+      offProgress();
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", schedule);
+      if (timer) clearTimeout(timer);
+    };
   }, [userId, reload]);
 
   const claim = useCallback(async (level: number): Promise<PassReward[]> => {

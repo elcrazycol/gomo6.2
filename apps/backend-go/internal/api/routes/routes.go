@@ -186,13 +186,35 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	activityRecorder.SetSink(func(userID, eventType, sourceID string, at time.Time) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if _, err := passService.RecordEvent(ctx, userID, eventType, sourceID, at); err != nil {
+		res, err := passService.RecordEvent(ctx, userID, eventType, sourceID, at)
+		if err != nil {
 			logsafe.Printf("[pass] record %s for %s failed: %v", eventType, userID, err)
+		}
+		if wsHub == nil {
+			return
+		}
+		// Daily quests read live from the source tables, so content creation
+		// changes them even when the pass award was capped or duplicated.
+		dailyRelevant := eventType == string(achievements.EventEntryCreated) ||
+			eventType == string(achievements.EventCommentCreated)
+		if !res.Applied && !dailyRelevant {
+			return
+		}
+		if err := wsHub.PublishProgressUpdated(userID); err != nil {
+			logsafe.Printf("[pass] publish update %s for %s failed: %v", eventType, userID, err)
 		}
 	})
 	achEngine.SetPassSink(func(ctx context.Context, userID, sourceType, sourceID string, points int, at time.Time) error {
 		_, err := passService.RecordEventPoints(ctx, userID, sourceType, sourceID, points, at)
 		return err
+	})
+	achEngine.SetProgressNotifier(func(userID string) {
+		if wsHub == nil || userID == "" {
+			return
+		}
+		if err := wsHub.PublishProgressUpdated(userID); err != nil {
+			logsafe.Printf("[pass] publish daily update for %s failed: %v", userID, err)
+		}
 	})
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)

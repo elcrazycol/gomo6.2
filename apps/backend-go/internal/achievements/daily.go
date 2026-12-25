@@ -555,17 +555,22 @@ type dailyPassAward struct {
 // Best-effort: nil sink is a no-op and sink errors are logged, never failing
 // the claim.
 func (e *Engine) recordPassDaily(ctx context.Context, userID, day string, awards []dailyPassAward, at time.Time) {
-	if e.passSink == nil || len(awards) == 0 {
+	if len(awards) == 0 {
 		return
 	}
-	for _, a := range awards {
-		xp := a.XP
-		if xp <= 0 {
-			continue
+	if e.passSink != nil {
+		for _, a := range awards {
+			xp := a.XP
+			if xp <= 0 {
+				continue
+			}
+			if err := e.passSink(ctx, userID, "daily_quest", day+":"+a.Key, xp, at); err != nil {
+				e.logf("pass sink daily %s: %v", a.Key, err)
+			}
 		}
-		if err := e.passSink(ctx, userID, "daily_quest", day+":"+a.Key, xp, at); err != nil {
-			e.logf("pass sink daily %s: %v", a.Key, err)
-		}
+	}
+	if e.progressNotifier != nil {
+		e.progressNotifier(userID)
 	}
 }
 

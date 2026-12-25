@@ -108,7 +108,7 @@ export function useDailyQuests(userId: string | undefined) {
       reloadTimer.current = setTimeout(() => {
         reloadTimer.current = null;
         void reload();
-      }, 700);
+      }, 300);
     };
     const off = eventManager.on("new_notification", (message) => {
       const notif = message.data as { type?: string; user_id?: string } | undefined;
@@ -116,13 +116,24 @@ export function useDailyQuests(userId: string | undefined) {
       if (notif.user_id && notif.user_id !== userId) return;
       schedule();
     });
+    // Content actions change the daily counters in the source tables without
+    // creating an unlock notification — the backend pushes this hint after
+    // recording the event so open quest pages refresh on their own.
+    const offProgress = eventManager.on("progress_updated", (message) => {
+      const data = message.data as { user_id?: string } | undefined;
+      if (data?.user_id && data.user_id !== userId) return;
+      schedule();
+    });
     const onVisible = () => {
       if (document.visibilityState === "visible") schedule();
     };
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", schedule);
     return () => {
       off();
+      offProgress();
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", schedule);
       if (reloadTimer.current) {
         clearTimeout(reloadTimer.current);
         reloadTimer.current = null;

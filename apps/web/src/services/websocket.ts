@@ -61,6 +61,7 @@ export type WebSocketMessageType =
   | 'delivery_receipt'
   | 'conversation_updated'
   | 'messenger_refresh'
+  | 'progress_updated'
   | 'chat_typing'
   | 'group_updated'
   | 'now_playing'

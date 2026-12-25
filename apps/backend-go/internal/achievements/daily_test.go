@@ -230,6 +230,10 @@ func TestClaimDaily_GrantsRewardAndForwardsPassXP(t *testing.T) {
 		gotUser, gotType, gotSource, gotPoints = userID, sourceType, sourceID, points
 		return nil
 	})
+	var notified []string
+	e.SetProgressNotifier(func(userID string) {
+		notified = append(notified, userID)
+	})
 
 	granted, err := e.ClaimDaily(t.Context(), "u1", tmpl.Key)
 	if err != nil {
@@ -243,6 +247,9 @@ func TestClaimDaily_GrantsRewardAndForwardsPassXP(t *testing.T) {
 	}
 	if gotPoints != tmpl.XP || gotPoints <= 0 {
 		t.Fatalf("pass sink points = %d, want quest XP %d", gotPoints, tmpl.XP)
+	}
+	if len(notified) != 1 || notified[0] != "u1" {
+		t.Fatalf("progress notifier calls = %v, want [u1]", notified)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Errorf("unfulfilled: %v", err)

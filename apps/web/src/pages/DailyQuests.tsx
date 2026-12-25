@@ -163,7 +163,7 @@ export function formatAutoGranted(
  * date). The set is seen-marked on load so the quests-page button can raise
  * its «!» for unvisited days only.
  */
-export default function DailyQuests({ embedded = false }: { embedded?: boolean } = {}) {
+export default function DailyQuests({ embedded = false, onClaimed }: { embedded?: boolean; onClaimed?: () => void } = {}) {
   const { t } = useTranslation();
   const { user } = useAuth();
   const { day, quests, autoGranted, loading, claim, reload, applyClaim } =
@@ -202,6 +202,7 @@ export default function DailyQuests({ embedded = false }: { embedded?: boolean }
       const granted = await claim(quest.key);
       applyClaim(quest.key, granted);
       refreshPassAttention(user?.id);
+      onClaimed?.();
       const dropsWon = granted
         .filter((g) => g.kind === "drops")
         .reduce((sum, g) => sum + (g.amount ?? 0), 0);

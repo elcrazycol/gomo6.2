@@ -44,13 +44,41 @@ export function usePassAttention(userId: string | undefined): PassAttention {
 
   useEffect(() => {
     if (!userId) return;
-    const off = eventManager.on("new_notification", (message) => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const refresh = () => {
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        invalidateByPrefix(passAttentionKey(userId));
+      }, 150);
+    };
+    const matchesUser = (message: { data?: unknown }) => {
+      const data = message.data as { user_id?: string } | undefined;
+      return !data?.user_id || data.user_id === userId;
+    };
+    const offNotif = eventManager.on("new_notification", (message) => {
       const notif = message.data as { type?: string; user_id?: string } | undefined;
       if (!notif || notif.type !== "achievement_unlock") return;
       if (notif.user_id && notif.user_id !== userId) return;
-      invalidateByPrefix(passAttentionKey(userId));
+      refresh();
     });
-    return off;
+    // Daily quest completion is not an achievement notification: the backend
+    // pushes a dedicated progress hint when content actions or claims change
+    // pass/daily state, so the dot/badge appears right away.
+    const offProgress = eventManager.on("progress_updated", (message) => {
+      if (!matchesUser(message)) return;
+      refresh();
+    });
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      offNotif();
+      offProgress();
+      document.removeEventListener("visibilitychange", onVisible);
+      if (timer) clearTimeout(timer);
+    };
   }, [userId]);
 
   return data ?? EMPTY;
