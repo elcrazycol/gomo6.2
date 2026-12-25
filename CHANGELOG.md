@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.53.0](https://github.com/elcrazycol/gomo6.2/compare/v2.52.0...v2.53.0) (2026-12-25)
+
+
+### Features
+
+* **bots:** add rich messages, emoji/sticker APIs and docs redesign ([#639](https://github.com/elcrazycol/gomo6.2/issues/639)) ([e605249](https://github.com/elcrazycol/gomo6.2/commit/e6052493cf41fb34b6d12f6f6704e3c7ff77e83e))
+
 ## [2.52.0](https://github.com/elcrazycol/gomo6.2/compare/v2.51.1...v2.52.0) (2026-12-25)
 
 
