@@ -434,6 +434,14 @@ export const ChatView = memo(function ChatView({
     setOrganizeMessage(null);
   }, [conversation?.id]);
 
+  // 1:1 chat with a *_bot peer (backend enforces the username suffix).
+  const isBotChat = Boolean(
+    conversation
+    && !conversation.is_group
+    && !conversation.is_notes
+    && conversation.other_username?.endsWith("bot"),
+  );
+
   // Bot command menu for the composer (1:1 chat with a *_bot peer).
   useEffect(() => {
     setBotCommands([]);
@@ -898,9 +906,17 @@ export const ChatView = memo(function ChatView({
     void Promise.resolve(sendMessage(text, clientId, replyTo)).catch(() => "");
   }, [conversation, replyToMessage, setDraft, sendMessage]);
 
+  // Stable across renders: message rows keep this callback while memoized, so
+  // a command link must always reach the latest `sendTextImmediate` (draft /
+  // reply state) rather than the closure captured when the row mounted.
+  const sendTextImmediateRef = useRef(sendTextImmediate);
+  sendTextImmediateRef.current = sendTextImmediate;
   const handleSendCommand = useCallback((command: string) => {
-    sendTextImmediate(`/${command.replace(/^\/+/, "")}`);
-  }, [sendTextImmediate]);
+    const text = command.startsWith("/")
+      ? command
+      : `/${command.replace(/^\/+/, "")}`;
+    sendTextImmediateRef.current(text);
+  }, []);
 
   const handleBotCallback = useCallback((messageId: string, data: string) => {
     if (!conversation) return;
@@ -1118,6 +1134,7 @@ export const ChatView = memo(function ChatView({
             onJumpToMessage={handleJumpToMessage}
             onBotCallback={handleBotCallback}
             onBotSwitchInline={handleBotSwitchInline}
+            onBotCommand={isBotChat ? handleSendCommand : undefined}
             onForward={conversation.is_notes || conversation.encryption_mode === "e2e" ? undefined : handleForwardSingle}
             onOpenProfile={handleOpenUserProfile}
             quotedMessage={quoted}
@@ -1145,6 +1162,8 @@ export const ChatView = memo(function ChatView({
       handleJumpToMessage,
       handleBotCallback,
       handleBotSwitchInline,
+      handleSendCommand,
+      isBotChat,
       handleForwardSingle,
       handleOpenUserProfile,
       toggleReaction,
@@ -1172,10 +1191,11 @@ export const ChatView = memo(function ChatView({
       pinned: pinnedVersion,
       group: conversation?.is_group ?? false,
       notes: conversation?.is_notes ?? false,
+      bot: isBotChat,
       me: me?.id ?? null,
       selection: selectionKey,
     }),
-    [pinnedVersion, conversation?.is_group, conversation?.is_notes, me?.id, selectionKey],
+    [pinnedVersion, conversation?.is_group, conversation?.is_notes, isBotChat, me?.id, selectionKey],
   );
 
   if (!conversation || !me) {

@@ -129,6 +129,21 @@ describe("MessageBubble — tap menu and selection", () => {
     }
   });
 
+  it("sends a bot slash command on tap without opening the action menu", () => {
+    const onBotCommand = vi.fn();
+    renderInChat(
+      <MessageBubble
+        message={createMessage({ content: "Команды: /start и /help" })}
+        {...defaultProps}
+        onBotCommand={onBotCommand}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "/start" }));
+    expect(onBotCommand).toHaveBeenCalledWith("/start");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
   it("leaves clicks on interactive controls alone (quote jump does not open the menu)", async () => {
     const onJumpToMessage = vi.fn();
     const quoted = createMessage({ id: "q1", content: "quoted text" });

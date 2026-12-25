@@ -138,6 +138,8 @@ interface Props {
   viewerId?: string;
   /** An incoming voice note started playing (drops its unheard dot). */
   onVoiceListen?: () => void;
+  /** Bot chat only: tapping a `/command` in the message sends it immediately. */
+  onBotCommand?: (command: string) => void;
   /** Shows the "unheard" dot on a voice note (computed by the chat view). */
   voiceUnheard?: boolean;
   /** Bot inline-keyboard callback button pressed. */
@@ -176,6 +178,7 @@ export const MessageBubble = memo(function MessageBubble({
   peerReadAt,
   viewerId = "",
   onVoiceListen,
+  onBotCommand,
   voiceUnheard = false,
   onBotCallback,
   onBotSwitchInline,
@@ -874,6 +877,7 @@ export const MessageBubble = memo(function MessageBubble({
               hasQuotedMessage={Boolean(quotedMessage)}
               isMine={isMine}
               onVoiceListen={onVoiceListen}
+              onBotCommand={onBotCommand}
               trailingMeta={canUseInlineMeta ? (
                 <span className="message-meta-reserve" aria-hidden="true">
                   {metaChildren}

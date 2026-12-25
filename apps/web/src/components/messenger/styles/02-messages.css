@@ -589,6 +589,26 @@
 }
 .msg-link:hover { opacity: 0.8; }
 
+/* Bot slash commands (`/start`) in messages: link-like, sends on tap. */
+.msg-bot-command {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: oklch(var(--primary));
+  font: inherit;
+  line-height: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.msg-bot-command:hover { opacity: 0.85; }
+.msg-bot-command:active { opacity: 0.65; }
+
 /* ── Message meta (time + status) ── */
 
 .message-content-media {

@@ -7,6 +7,7 @@ import { parseMessageLinks, type LinkSegment } from "./MessageLinks";
 import { LinkSegmentView } from "./MessageLinkViews";
 import { sanitizeMessengerHref, sanitizeColor } from "./messengerRichTextUtils";
 import { splitTextMentions } from "@/utils/mentionParser";
+import { splitBotCommands } from "./core/botCommands";
 
 /**
  * Renders the messenger wire format (BBCode + [e:…] emoji tokens) back into
@@ -113,7 +114,31 @@ const sizeToPx = (attr: string): number | null => {
   return 12 + Math.round(px) * 2;
 };
 
-function TextLeaf({ text }: { text: string }) {
+function TextWithMentions({ text }: { text: string }) {
+  // Mentions travel as plain `@username` in the messenger wire format;
+  // render them as clickable chips with the privacy-resolved avatar.
+  const parts = splitTextMentions(text);
+  if (parts.length === 1 && parts[0].type === "text") return <>{parts[0].text}</>;
+  return (
+    <>
+      {parts.map((part, partIndex) =>
+        part.type === "mention" ? (
+          <MentionLink key={partIndex} username={part.username || ""} />
+        ) : (
+          <React.Fragment key={partIndex}>{part.text}</React.Fragment>
+        ),
+      )}
+    </>
+  );
+}
+
+function TextLeaf({
+  text,
+  onBotCommand,
+}: {
+  text: string;
+  onBotCommand?: (command: string) => void;
+}) {
   const segments = useMemo<LinkSegment[]>(() => parseMessageLinks(text), [text]);
   return (
     <>
@@ -121,19 +146,29 @@ function TextLeaf({ text }: { text: string }) {
         if (segment.type !== "text") {
           return <LinkSegmentView key={index} segment={segment} />;
         }
-        // Mentions travel as plain `@username` in the messenger wire format;
-        // render them as clickable chips with the privacy-resolved avatar.
-        const parts = splitTextMentions(segment.content);
-        if (parts.length === 1 && parts[0].type === "text") {
-          return <React.Fragment key={index}>{parts[0].text}</React.Fragment>;
+        if (!onBotCommand) {
+          return <TextWithMentions key={index} text={segment.content} />;
         }
+        // In a bot chat `/command` tokens are links that send the command at
+        // once (Telegram's bot_command behaviour), not ordinary white text.
+        const commandParts = splitBotCommands(segment.content);
         return (
           <React.Fragment key={index}>
-            {parts.map((part, partIndex) =>
-              part.type === "mention" ? (
-                <MentionLink key={partIndex} username={part.username || ""} />
+            {commandParts.map((part, partIndex) =>
+              part.type === "command" ? (
+                <button
+                  key={partIndex}
+                  type="button"
+                  className="msg-bot-command"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onBotCommand(part.command);
+                  }}
+                >
+                  {part.command}
+                </button>
               ) : (
-                <React.Fragment key={partIndex}>{part.text}</React.Fragment>
+                <TextWithMentions key={partIndex} text={part.content} />
               ),
             )}
           </React.Fragment>
@@ -143,16 +178,16 @@ function TextLeaf({ text }: { text: string }) {
   );
 }
 
-function renderNode(node: BBCodeNode, key: number): ReactNode {
+function renderNode(node: BBCodeNode, key: number, onBotCommand?: (command: string) => void): ReactNode {
   switch (node.kind) {
     case "text":
-      return <TextLeaf key={key} text={node.text} />;
+      return <TextLeaf key={key} text={node.text} onBotCommand={onBotCommand} />;
     case "emoji":
       return <EmojiInline key={key} emojiId={node.id} />;
     case "br":
       return <br key={key} />;
     case "tag": {
-      const children = node.children.map((child, index) => renderNode(child, index));
+      const children = node.children.map((child, index) => renderNode(child, index, onBotCommand));
       switch (node.name) {
         case "b": return <strong key={key}>{children}</strong>;
         case "i": return <em key={key}>{children}</em>;
@@ -185,7 +220,14 @@ function renderNode(node: BBCodeNode, key: number): ReactNode {
   }
 }
 
-export const MessengerRichText = memo(function MessengerRichText({ text }: { text: string }) {
+export const MessengerRichText = memo(function MessengerRichText({
+  text,
+  onBotCommand,
+}: {
+  text: string;
+  /** Present only in a bot chat: turns `/command` tokens into send-on-tap links. */
+  onBotCommand?: (command: string) => void;
+}) {
   const nodes = useMemo(() => parseBBCode(text), [text]);
-  return <>{nodes.map((node, index) => renderNode(node, index))}</>;
+  return <>{nodes.map((node, index) => renderNode(node, index, onBotCommand))}</>;
 });
