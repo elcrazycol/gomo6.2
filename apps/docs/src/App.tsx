@@ -8,7 +8,8 @@ import { OAuthUserinfo } from './pages/OAuthUserinfo'
 import { OAuthClientLibrary } from './pages/OAuthClientLibrary'
 import { OAuthReference } from './pages/OAuthReference'
 import { ThemeProvider } from './contexts/ThemeContext'
-import { Key, ChevronRight, Menu, X, ExternalLink, Code2, BookOpen } from 'lucide-react'
+import { Key, ChevronRight, Menu, X, ExternalLink, Code2, BookOpen, Bot } from 'lucide-react'
+import { BotApi } from './pages/BotApi'
 
 const RestApiReference = lazy(() => import('./pages/RestApiReference'))
 
@@ -19,6 +20,14 @@ const sidebarSections = [
     icon: Code2,
     items: [
       { path: '/rest-api', label: 'API Reference', icon: Code2 },
+    ],
+  },
+  {
+    id: 'bots',
+    label: 'Боты',
+    icon: Bot,
+    items: [
+      { path: '/bots', label: 'Bot API и SDK', icon: Bot, badge: 'NEW' },
     ],
   },
   {
@@ -39,7 +48,7 @@ const sidebarSections = [
 function Sidebar({ onNavClick }: { onNavClick?: () => void }) {
   const location = useLocation()
   const [expandedSections, setExpandedSections] = useState<Set<string>>(
-    new Set(['rest-api', 'oauth'])
+    new Set(['bots', 'oauth'])
   )
 
   const toggleSection = (id: string) => {
@@ -183,9 +192,8 @@ function PageContainer({ children }: { children: React.ReactNode }) {
       )}
 
       <div
-        className={`fixed inset-y-0 left-0 z-40 transform transition-transform duration-300 ease-in-out lg:hidden ${
-          sidebarOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
+        className="fixed inset-y-0 left-0 z-40 w-64 transition-transform duration-300 ease-in-out lg:hidden"
+        style={{ transform: sidebarOpen ? 'translateX(0)' : 'translateX(-100%)' }}
       >
         <Sidebar onNavClick={() => setSidebarOpen(false)} />
       </div>
@@ -216,6 +224,7 @@ function AppContent() {
           <RestApiReference />
         </Suspense>
       } />
+      <Route path="/bots" element={<PageContainer><BotApi /></PageContainer>} />
       <Route path="/oauth" element={<PageContainer><OAuthOverview /></PageContainer>} />
       <Route path="/oauth/authorization" element={<PageContainer><OAuthAuthorization /></PageContainer>} />
       <Route path="/oauth/tokens" element={<PageContainer><OAuthTokens /></PageContainer>} />

@@ -37,6 +37,8 @@ RUN --mount=type=cache,target=/root/.npm \
 
 # App source last — the expensive layers above stay cached across commits.
 COPY apps/docs/ ./apps/docs/
+# BotApi page renders docs/wiki/BOT_API.md at build time (single source of truth).
+COPY docs/wiki/BOT_API.md ./docs/wiki/BOT_API.md
 
 RUN npm run build --workspace=@gomo6/docs
 

@@ -110,6 +110,7 @@ jobs:
             frontend:
               - 'apps/web/**'
               - 'apps/docs/**'
+              - 'docs/wiki/BOT_API.md'
               - 'apps/dev-dashboard/**'
               - 'apps/witchhut-bot/**'
               - 'packages/**'
