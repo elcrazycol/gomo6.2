@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useState, useRef } from "react";
 import { createPortal } from "react-dom";
 import { motion, useReducedMotion } from "motion/react";
 import { useDrag } from "@use-gesture/react";
-import { Pencil, Trash2, Pin, PinOff, RefreshCw, CornerDownRight, Reply, Copy, Forward, Folder, Tag, Tags, CheckCheck, Check, Clock, ExternalLink } from "lucide-react";
+import { Pencil, Trash2, Pin, PinOff, RefreshCw, CornerDownRight, Reply, Copy, Forward, Folder, Tag, Tags, CheckCheck, Check, SquareCheck, Clock, ExternalLink } from "lucide-react";
 import { SPRING, springFor } from "@/lib/motion";
 import { runDeleteExit } from "./core/deleteAnimation";
 
@@ -453,7 +453,10 @@ export const MessageBubble = memo(function MessageBubble({
   }, []);
 
   const handleRowPointerDown = useCallback((e: React.PointerEvent) => {
-    if (e.pointerType === "mouse" && e.button !== 0) return;
+    // Press-and-hold selection is a touch gesture; the desktop entry point is
+    // the «Выбрать» item in the right-click action menu.
+    if (e.pointerType === "mouse") return;
+    if (e.button !== 0) return;
     // While the panel is open or selection mode is active the gesture budget
     // belongs to it — no new long-press timers from the message row.
     if (isSwiping || menuOpenRef.current || selectionMode) return;
@@ -588,9 +591,10 @@ export const MessageBubble = memo(function MessageBubble({
     floatTimerRef.current = setTimeout(() => setFloatingEmoji(null), 700);
   }, []);
 
-  // One tap anywhere on the row (or the bubble itself) opens the compact
-  // action popover over the message. Controls inside the row keep their own
-  // clicks. In selection mode the same tap toggles the message's check circle,
+  // Mobile: one tap anywhere on the row opens the compact action popover.
+  // Desktop: a single click does nothing (the menu is on right-click over the
+  // message itself, and reply is a double-click on the row's free space).
+  // In selection mode the same tap toggles the message's check circle,
   // unless the reader has an active text selection (then it belongs to copying).
   const handleRowClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     if (performance.now() < ignoreClickUntilRef.current) return;
@@ -603,9 +607,10 @@ export const MessageBubble = memo(function MessageBubble({
       onToggleSelect?.(message.id);
       return;
     }
+    if (isTouchDevice === false) return;
     if (message.is_deleted || message.deleting) return;
     openMenu();
-  }, [message.deleting, message.id, message.is_deleted, onToggleSelect, openMenu, selectionMode]);
+  }, [isTouchDevice, message.deleting, message.id, message.is_deleted, onToggleSelect, openMenu, selectionMode]);
 
   const handleRowContextMenu = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     const target = event.target as Element | null;
@@ -621,8 +626,24 @@ export const MessageBubble = memo(function MessageBubble({
     }
     if (target?.closest("a[href]")) return;
     event.preventDefault();
+    // Desktop opens the action menu only when right-clicking the message
+    // itself, never on the empty horizontal part of the row.
+    if (!isTouchDevice && !target?.closest(".message-bubble")) return;
     openMenu();
-  }, [isSelected, message.id, onToggleSelect, openMenu, selectionMode]);
+  }, [isSelected, isTouchDevice, message.id, onToggleSelect, openMenu, selectionMode]);
+
+  // Desktop reply: double-click the message row's free space (left of an
+  // incoming bubble, right of an own one) — the mouse counterpart of the
+  // mobile swipe-to-reply. The bubble itself is left alone so double-clicking
+  // text keeps its native word selection. Mobile keeps using the swipe.
+  const handleRowDoubleClick = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
+    if (isTouchDevice || selectionMode) return;
+    const target = event.target as Element | null;
+    if (target?.closest(".message-bubble, button, a, input, textarea, select, [contenteditable='true'], .msg-action-panel")) return;
+    if (message.is_deleted || message.deleting) return;
+    event.preventDefault();
+    onReply(message);
+  }, [isTouchDevice, message, onReply, selectionMode]);
 
   useEffect(() => {
     if (selectionMode) dismissMenu();
@@ -749,6 +770,7 @@ export const MessageBubble = memo(function MessageBubble({
       className={`bubble-row${isMine ? " is-mine" : ""}${isConsecutive ? " is-consecutive" : ""}${deleting ? " is-deleting" : ""}${selectionMode ? " is-selecting" : ""}${isSelected ? " is-selected" : ""}`}
       onClick={handleRowClick}
       onContextMenu={handleRowContextMenu}
+      onDoubleClick={handleRowDoubleClick}
     >
       {selectionMode && (
         <button
@@ -801,8 +823,9 @@ export const MessageBubble = memo(function MessageBubble({
           </div>
         )}
 
-        {/* The message bubble — one tap opens the compact action popover over
-            it (right-click too). The bubble itself never moves or disappears. */}
+        {/* The message bubble. On touch a tap opens the action popover; on
+            desktop it opens on right-click over the bubble. The bubble itself
+            never moves or disappears. */}
         <div
           ref={messageBubbleRef}
           className={`message-bubble${isMine ? " is-mine" : ""}${isVoiceBubble ? " is-voice-bubble" : ""}${isPinned ? " is-pinned" : ""}${message.localStatus === "failed" ? " is-stuck" : ""}${isMediaBubble ? " is-media-bubble" : ""}${isMediaBubble && (message.attachments?.length ?? 0) > 1 ? " is-media-album" : ""}${isMediaBubble && message.content.trim() ? " has-caption" : ""}${isShareMessage ? " is-share-bubble" : ""}${hasInlineKeyboard ? " has-inline-keyboard" : ""}${isSelected ? " is-selected" : ""}`}
@@ -1099,6 +1122,11 @@ export const MessageBubble = memo(function MessageBubble({
             <button type="button" role="menuitem" className="msg-action-item" onClick={() => { dismissMenu({ animate: true }); onCopy(message.content); }}>
               <Copy size={15} /><span>Копировать</span>
             </button>
+            {!isTouchDevice && onStartSelection && (
+              <button type="button" role="menuitem" className="msg-action-item" onClick={() => { dismissMenu({ animate: true }); onStartSelection(message.id); }}>
+                <SquareCheck size={15} /><span>Выбрать</span>
+              </button>
+            )}
             <div className="msg-action-sep" role="separator" />
             {isMine && !message.is_deleted && (
               <>

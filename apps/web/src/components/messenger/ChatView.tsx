@@ -210,7 +210,7 @@ export const ChatView = memo(function ChatView({
   const [notesFolderFilter, setNotesFolderFilter] = useState<string | null>(null);
   const [organizeMessage, setOrganizeMessage] = useState<MessageView | null>(null);
 
-  // ── Multi-select mode (long-press a message) ───────────────────────────
+  // ── Multi-select mode (long-press a message on touch, «Выбрать» on desktop) ──
   // Selection lives in ChatView, not in the store: it is a view state of the
   // open chat, like search. Any non-empty set turns the topbar into the
   // selection toolbar and makes a tap toggle a message's check circle.
