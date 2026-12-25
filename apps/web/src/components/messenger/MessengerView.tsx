@@ -6,7 +6,6 @@ import { toast } from "sonner";
 import { messengerWs } from "@/services/messengerWebSocket";
 import { eventManager } from "@/services/eventManager";
 import { useMessengerPresence } from "@/hooks/useMessengerPresence";
-import { useMobileKeyboard } from "@/hooks/useMobileKeyboard";
 import { useSwipeBackToClose } from "@/hooks/useSwipeBackToClose";
 import { MessengerErrorBoundary } from "./ErrorBoundary";
 import { ConversationList } from "./ConversationList";
@@ -341,17 +340,17 @@ export const MessengerView = () => {
   // ── Mobile swipe-right-to-go-back ───────────────────────────────────────
   // The chat panel slides with the finger over the conversation list; on
   // release past the threshold (or a fast flick) it glides fully off and
-  // leaves the chat. Disabled while the soft keyboard is open (the swipe
-  // belongs to typing there), desktop never drags. The stylesheet transition
-  // owns open/close (compositor-only, no Spring RAF loop); see
-  // `useSwipeBackToClose` for the drag hand-off.
-  const kb = useMobileKeyboard();
+  // leaves the chat. Works even while the soft keyboard is up: committing the
+  // swipe blurs the composer so the keyboard dismisses and the gesture goes
+  // through. Desktop never drags. The stylesheet transition owns open/close
+  // (compositor-only, no Spring RAF loop); see `useSwipeBackToClose` for the
+  // drag hand-off.
   const {
     panelRef: chatPanelRef,
     isBackDragging,
     close: closeChatPanel,
   } = useSwipeBackToClose({
-    enabled: isMobile && !kb.isOpen,
+    enabled: isMobile,
     open: showMobileChat,
     onBack: finishBack,
   });

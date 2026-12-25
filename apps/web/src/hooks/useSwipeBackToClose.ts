@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getChatUnderlayFrame } from "@/components/messenger/core/chatDepth";
+import { isEditableElement } from "@/lib/mobileKeyboard";
 
 // ─── Swipe-right-to-go-back (mobile chat → conversation list) ──────────────
 // The chat panel follows the finger horizontally, revealing the conversation
@@ -80,7 +81,8 @@ export function useSwipeBackToClose(options: {
   const [isBackDragging, setIsBackDragging] = useState(false);
 
   // Live mirrors so the native listeners never race a stale closure (the
-  // enabled flag can flip mid-session as the soft keyboard opens/closes).
+  // enabled flag can flip mid-session when the viewport crosses the mobile
+  // breakpoint).
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
   const onBackRef = useRef(onBack);
@@ -199,7 +201,7 @@ export function useSwipeBackToClose(options: {
       if (target?.closest(
         ".user-info-panel, .user-info-panel-backdrop, .msg-action-panel, .msg-reaction-bar, .composer-attach-sheet, .emoji-panel, [data-no-swipe-close]",
       )) return;
-      // Only a single-finger, enabled (mobile + keyboard closed) gesture.
+      // Only a single-finger, enabled (mobile) gesture.
       if (!enabledRef.current || e.touches.length > 1) return;
       const t = e.touches[0];
       anchor = { x: t.clientX, y: t.clientY };
@@ -221,6 +223,12 @@ export function useSwipeBackToClose(options: {
         // scrolls and leftward swipes (the reply on a message row) fall
         // through untouched.
         if (dx > 0 && Math.abs(dy) <= dx * SWIPE_BACK_ANGLE_TAN) {
+          // The reader may have been typing with the soft keyboard up. The
+          // swipe has won the gesture: drop focus so the keyboard closes while
+          // the panel follows the finger, instead of staying glued above it
+          // (and instead of disabling swipe-back entirely while typing).
+          const active = document.activeElement;
+          if (active && isEditableElement(active)) (active as HTMLElement).blur();
           dragging = true;
           setIsBackDragging(true);
           clearSlidingTimer();

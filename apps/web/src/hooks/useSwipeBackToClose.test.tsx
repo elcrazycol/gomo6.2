@@ -131,6 +131,33 @@ describe("useSwipeBackToClose", () => {
     }
   });
 
+  it("dismisses the soft keyboard (blurs the focused editor) when a back-swipe commits", () => {
+    const restore = mockReducedMotion(false);
+    try {
+      const onBack = vi.fn();
+      const { container } = render(<Harness open onBack={onBack} />);
+      const panel = container.querySelector<HTMLElement>(".chat-panel")!;
+      const input = document.createElement("textarea");
+      panel.appendChild(input);
+      input.focus();
+      expect(document.activeElement).toBe(input);
+
+      fireEvent.touchStart(input, { touches: [{ clientX: 10, clientY: 10 }] });
+      // Below the arm dead zone: the finger has not committed to a swipe yet,
+      // so typing focus must stay untouched.
+      fireEvent.touchMove(input, { touches: [{ clientX: 20, clientY: 10 }] });
+      expect(document.activeElement).toBe(input);
+
+      fireEvent.touchMove(input, { touches: [{ clientX: 110, clientY: 10 }] });
+      expect(document.activeElement).not.toBe(input);
+      expect(panel.style.transform).toBe("translate3d(84px, 0, 0)");
+
+      fireEvent.touchEnd(input);
+    } finally {
+      restore();
+    }
+  });
+
   it("follows the finger and snaps back by handing control to the stylesheet", () => {
     const restore = mockReducedMotion(false);
     try {
