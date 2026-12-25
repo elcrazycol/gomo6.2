@@ -17,6 +17,15 @@ SDK `@gomo6/bot`.
 Бот — отдельный аккаунт с username, оканчивающимся на `bot` (`my_bot`,
 `witchhutbot`), и токеном вида `gomo6_bot_...`.
 
+### Через @witchhutbot (быстрее всего)
+
+Откройте чат с официальным ботом
+[**@witchhutbot**](https://gomo6.wtf/messages?user=0ce5216b-3aba-4216-925c-76dca0b12d2a&start=new)
+и отправьте `/new` (или `/start`). WitchHutBot спросит username, создаст
+аккаунт бота и один раз покажет токен. Он же умеет менять имя, описание,
+аватар, команды, перевыпускать токен и удалять бота — см.
+[WITCHHUT_BOT.md](https://github.com/elcrazycol/gomo6.2/blob/main/docs/wiki/WITCHHUT_BOT.md).
+
 ### Через dev-дашборд
 
 1. Откройте `https://dev.gomo6.wtf/bots` и войдите своим аккаунтом.
