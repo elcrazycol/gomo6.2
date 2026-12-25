@@ -86,7 +86,7 @@ export default function EmojiPacks() {
   const hasQuery = Boolean(search.trim());
 
   return (
-    <main className="mx-auto w-full max-w-3xl px-4 pb-24 pt-2">
+    <main className="mx-auto w-full max-w-2xl px-4 pb-24 pt-2">
       <header className="flex items-center gap-1.5 py-2">
         <button
           type="button"
@@ -106,8 +106,8 @@ export default function EmojiPacks() {
         </Link>
       </header>
 
-      <div className="flex flex-wrap items-center gap-2 pb-3 pt-1">
-        <div className="inline-flex items-center rounded-md border border-border/60 bg-muted/15 p-0.5">
+      <div className="flex flex-col gap-2.5 pb-3 pt-1 sm:flex-row sm:items-center sm:justify-between">
+        <div className="-mx-1 flex items-center gap-0.5 overflow-x-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {TABS.map((item) => {
             const active = item.id === tab;
             const count =
@@ -122,41 +122,41 @@ export default function EmojiPacks() {
                 type="button"
                 onClick={() => setTab(item.id)}
                 className={cn(
-                  'inline-flex h-8 items-center gap-1.5 rounded-[5px] px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
+                  'inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3 text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60',
                   active
-                    ? 'bg-background text-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground',
+                    ? 'bg-foreground/[0.08] text-foreground'
+                    : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground',
                 )}
               >
                 {item.label}
                 {count !== null && (
-                  <span className="tabular-nums text-[10px] text-muted-foreground">{count}</span>
+                  <span className="text-[11px] tabular-nums opacity-60">{count}</span>
                 )}
               </button>
             );
           })}
         </div>
 
-        <div className="relative min-w-[180px] flex-1">
+        <div className="relative w-full sm:w-56">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Поиск паков"
             aria-label="Поиск паков"
-            className="h-9 w-full rounded-md border border-border/60 bg-muted/15 pl-8 pr-3 text-sm outline-none placeholder:text-muted-foreground focus:border-primary/45"
+            className="h-8 w-full rounded-full border-0 bg-foreground/[0.04] pl-8 pr-3 text-sm outline-none placeholder:text-muted-foreground focus:bg-foreground/[0.07]"
           />
         </div>
       </div>
 
       {loadingNow && visible.length === 0 ? (
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
           {Array.from({ length: 4 }, (_, index) => (
-            <div key={index} className="h-[132px] animate-pulse rounded-lg bg-muted/20" />
+            <div key={index} className="h-[62px] animate-pulse rounded-lg bg-foreground/[0.035]" />
           ))}
         </div>
       ) : empty ? (
-        <div className="flex flex-col items-center rounded-lg border border-dashed border-border/60 px-4 py-12 text-center text-muted-foreground">
+        <div className="flex flex-col items-center rounded-lg bg-foreground/[0.03] px-4 py-12 text-center text-muted-foreground">
           <Package className="mb-2 h-7 w-7 opacity-40" strokeWidth={1.5} />
           <p className="text-sm">
             {hasQuery
@@ -170,7 +170,7 @@ export default function EmojiPacks() {
           {!hasQuery && tab === 'mine' && (
             <Link
               to="/emojis/create"
-              className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-md border border-border/70 px-3 text-xs font-semibold text-foreground transition-colors hover:border-primary/45 hover:text-primary"
+              className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-md bg-background/60 px-3 text-xs font-semibold text-foreground transition-colors hover:bg-background"
             >
               <Plus className="h-3.5 w-3.5" />
               Создать пак
@@ -180,7 +180,7 @@ export default function EmojiPacks() {
             <button
               type="button"
               onClick={() => setTab('catalog')}
-              className="mt-3 inline-flex h-8 items-center rounded-md border border-border/70 px-3 text-xs font-semibold text-foreground transition-colors hover:border-primary/45 hover:text-primary"
+              className="mt-3 inline-flex h-8 items-center rounded-md bg-background/60 px-3 text-xs font-semibold text-foreground transition-colors hover:bg-background"
             >
               Открыть каталог
             </button>
@@ -188,7 +188,7 @@ export default function EmojiPacks() {
           {!hasQuery && tab === 'catalog' && (
             <Link
               to="/emojis/create"
-              className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-md border border-border/70 px-3 text-xs font-semibold text-foreground transition-colors hover:border-primary/45 hover:text-primary"
+              className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-md bg-background/60 px-3 text-xs font-semibold text-foreground transition-colors hover:bg-background"
             >
               <Plus className="h-3.5 w-3.5" />
               Создать первый
@@ -196,7 +196,7 @@ export default function EmojiPacks() {
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
           {visible.map((pack) => (
             <EmojiPackCard
               key={pack.id}

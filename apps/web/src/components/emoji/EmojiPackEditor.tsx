@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, ChevronDown, ExternalLink, Loader2, Package, X } from 'lucide-react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, ChevronDown, Loader2, Package, Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/integrations/api/compat';
 import { uploadFile, removeFile, storageUrl } from '@/utils/storage';
 import { processEmojiImage, validateEmojiFile } from '@/utils/emojiCompression';
 import { EmojiPackForm } from '@/components/emoji/EmojiPackForm';
-import { EmojiUploader } from '@/components/emoji/EmojiUploader';
 import { EmojiGrid } from '@/components/emoji/EmojiGrid';
 import { EmojiDetailsDialog, type EmojiDetailsUpdate } from '@/components/emoji/EmojiDetailsDialog';
 import { useEmojiData } from '@/contexts/EmojiDataContext';
@@ -50,6 +49,7 @@ export function EmojiPackEditor() {
   const sortOrderRef = useRef(0);
   const pendingRef = useRef<PendingEmoji[]>([]);
   pendingRef.current = pending;
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => () => {
     for (const item of pendingRef.current) URL.revokeObjectURL(item.previewUrl);
@@ -299,9 +299,6 @@ export function EmojiPackEditor() {
   if (!createMode && !pack) return null;
 
   const uploading = pending.some((item) => item.status !== 'staged');
-  const busyLabel = pending.length > 0
-    ? `${pending.some((item) => item.status === 'processing' || item.status === 'staged') ? 'Обрабатываем' : 'Загружаем'} ${pending.length}…`
-    : 'Обрабатываем…';
 
   return (
     <main className="mx-auto w-full max-w-3xl px-4 pb-24 pt-2">
@@ -336,19 +333,31 @@ export function EmojiPackEditor() {
               : 'Настройки и эмодзи на одной странице'}
           </p>
         </div>
-        {pack?.is_public && (
-          <Link
-            to={`/emojis/pack/${pack.slug}`}
-            title="Открыть страницу пака"
-            aria-label="Открыть страницу пака"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-          >
-            <ExternalLink className="h-[17px] w-[17px]" />
-          </Link>
-        )}
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={uploading || Boolean(createdPackId)}
+          title="Добавить эмодзи"
+          aria-label="Добавить эмодзи"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+        >
+          {uploading ? <Loader2 className="h-[18px] w-[18px] animate-spin" /> : <Plus className="h-[18px] w-[18px]" />}
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept="image/png,image/jpeg,image/webp,image/gif"
+          className="hidden"
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? []);
+            event.target.value = '';
+            if (files.length > 0) handleFiles(files);
+          }}
+        />
       </header>
 
-      <section className="mt-1 rounded-lg border border-border/60 bg-card/30">
+      <section className="mt-1 rounded-lg bg-foreground/[0.035]">
         {createdPackId ? (
           <div className="flex items-center gap-2 p-4 py-3 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin text-primary" />
@@ -375,7 +384,7 @@ export function EmojiPackEditor() {
               </button>
             )}
             {(createMode || settingsOpen) && (
-              <div className={createMode ? 'p-4' : 'border-t border-border/50 p-4'}>
+              <div className={createMode ? 'p-4' : 'border-t border-border/40 p-4'}>
                 <EmojiPackForm
                   initialData={pack ?? undefined}
                   onSuccess={(packId) => {
@@ -401,21 +410,12 @@ export function EmojiPackEditor() {
           <span className="text-[11px] tabular-nums text-muted-foreground">{emojis.length}</span>
         </div>
 
-        <EmojiUploader
-          onFiles={handleFiles}
-          busy={uploading}
-          busyLabel={busyLabel}
-          hint={createMode && !pack
-            ? 'PNG, JPG, WebP или GIF — можно несколько. Загрузятся после создания пака.'
-            : 'PNG, JPG, WebP или GIF — можно несколько.'}
-        />
-
         {pending.length > 0 && (
           <div className={`mt-3 grid gap-1.5 ${EMOJI_COLUMNS}`}>
             {pending.map((item) => (
               <div
                 key={item.id}
-                className="relative grid aspect-square w-full place-items-center rounded-md border border-border/50 bg-muted/15 p-1.5"
+                className="relative grid aspect-square w-full place-items-center rounded-md bg-foreground/[0.04] p-1.5"
                 title={item.name}
               >
                 <img src={item.previewUrl} alt="" className="h-full w-full object-contain opacity-60" draggable={false} />
@@ -426,7 +426,7 @@ export function EmojiPackEditor() {
                       onClick={() => removePending(item.id)}
                       aria-label={`Убрать ${item.name}`}
                       title="Убрать"
-                      className="grid h-6 w-6 place-items-center rounded-md border border-border/60 bg-background/90 text-muted-foreground transition-colors hover:text-destructive"
+                      className="grid h-6 w-6 place-items-center rounded-md bg-background/90 text-muted-foreground shadow-sm transition-colors hover:text-destructive"
                     >
                       <X className="h-3 w-3" />
                     </button>
@@ -440,12 +440,14 @@ export function EmojiPackEditor() {
         )}
 
         {emojis.length > 0 ? (
-          <div className="mt-3 rounded-lg border border-border/60 bg-card/25 p-2">
+          <div className="mt-3">
             <EmojiGrid emojis={emojis} onEdit={setEditingEmoji} columnsClassName={EMOJI_COLUMNS} />
           </div>
         ) : pending.length === 0 ? (
-          <div className="mt-3 rounded-lg border border-dashed border-border/60 py-8 text-center text-sm text-muted-foreground">
-            {createMode ? 'Добавьте эмодзи — они появятся здесь.' : 'Пока пусто — добавьте первый эмодзи выше.'}
+          <div className="mt-2 rounded-lg bg-foreground/[0.03] py-8 text-center text-sm text-muted-foreground">
+            {createMode
+              ? 'Нажмите + вверху, чтобы добавить эмодзи — они загрузятся после создания пака.'
+              : 'Пока пусто — нажмите + вверху, чтобы добавить первый эмодзи.'}
           </div>
         ) : null}
       </section>
