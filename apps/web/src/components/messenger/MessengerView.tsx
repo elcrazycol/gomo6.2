@@ -60,8 +60,14 @@ export const MessengerView = () => {
   const shellRef = useRef<HTMLDivElement | null>(null);
   const handledBotStartRef = useRef<string | null>(null);
 
-  // Mobile
-  const [isMobile, setIsMobile] = useState(false);
+  // Mobile. Read the media query synchronously: starting at `false` made the
+  // first frame render the desktop layout (chat panel open) on a phone, and
+  // when the effect flipped it the panel animated its close over the list.
+  const [isMobile, setIsMobile] = useState(() => (
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(max-width: 980px)").matches
+      : false
+  ));
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(getInitialSidebarWidth);
   const sidebarWidthRef = useRef(sidebarWidth);
@@ -99,15 +105,20 @@ export const MessengerView = () => {
   useMessengerPresence();
 
   // ── URL sync ──────────────────────────────────────────────────────────
-  useEffect(() => {
+  // Layout effect: the route decides what is open before the first paint. A
+  // bare `/messages` (opening the messenger from a profile / bottom nav) must
+  // clear the conversation the store still holds from the previous visit so
+  // the chat panel never flashes and animates its close over the chat list.
+  useLayoutEffect(() => {
     if (isInitialLoading) return;
     const reqConv = searchParams.get("conversation");
     const targetUser = searchParams.get("user");
+    const current = useMessengerStore.getState().selectedConversationId;
     if (reqConv) {
       // Header-search navigation can change the query while /messages is
       // already mounted. Only reload when the selection actually changed
       // (handleSelectConversation sets both the store and the URL together).
-      if (useMessengerStore.getState().selectedConversationId !== reqConv) {
+      if (current !== reqConv) {
         selectConversation(reqConv);
       }
       // A deep link / search-opened chat must land ON that chat on mobile too.
@@ -116,8 +127,14 @@ export const MessengerView = () => {
       // notifications and shared chat links looked broken).
       setSidebarOpen(false);
     } else if (targetUser && targetUser !== "null") {
+      // Starting a chat from a profile: drop the stale selection first so the
+      // old conversation is not shown while the target chat is being created.
+      if (current !== null) selectConversation(null);
       // eslint-disable-next-line @typescript-eslint/no-use-before-define
       handleStartChat(targetUser);
+    } else {
+      if (current !== null) selectConversation(null);
+      setSidebarOpen(true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isInitialLoading, searchParams]);
