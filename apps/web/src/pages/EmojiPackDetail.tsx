@@ -91,58 +91,56 @@ export default function EmojiPackDetail() {
         <span className="min-w-0 flex-1 truncate text-base font-semibold tracking-tight">Пак эмодзи</span>
       </header>
 
-      <section className="mt-2 rounded-lg bg-foreground/[0.035] p-4">
-        <div className="flex items-start gap-3">
-          <PackThumb pack={thumbPack} className="h-16 w-16" />
+      <section className="mt-2 rounded-lg bg-foreground/[0.035] px-3 py-2.5">
+        <div className="flex items-center gap-2.5">
+          <PackThumb pack={thumbPack} className="h-11 w-11" />
           <div className="min-w-0 flex-1">
-            <div className="flex items-start gap-2">
-              <div className="min-w-0 flex-1">
-                <h1 className="break-words text-lg font-bold leading-tight tracking-tight sm:text-xl">
-                  {pack.name}
-                </h1>
-                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                  {pack.author_username && <span>@{pack.author_username}</span>}
-                  <span>{emojis.length} эмодзи</span>
-                  <span className="inline-flex items-center gap-1">
-                    <Users className="h-3.5 w-3.5" />
-                    {pack.subscriber_count}
-                  </span>
-                  {!pack.is_public && <span>Приватный</span>}
-                </div>
-              </div>
+            <div className="flex items-center gap-2">
+              <h1 className="min-w-0 flex-1 truncate text-sm font-semibold leading-tight tracking-tight">
+                {pack.name}
+              </h1>
               {isOwned ? (
                 <Link
                   to={`/emojis/edit/${pack.id}`}
                   title="Редактировать"
                   aria-label="Редактировать"
-                  className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-foreground/[0.07] text-foreground transition-colors hover:bg-foreground/[0.11] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                  className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-foreground/[0.07] text-foreground transition-colors hover:bg-foreground/[0.11] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
                 >
-                  <Pencil className="h-3.5 w-3.5" />
+                  <Pencil className="h-3 w-3" />
                 </Link>
               ) : (
                 <button
                   type="button"
                   onClick={() => void handleToggleSubscribe()}
                   disabled={subscribing}
-                  className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-2.5 text-xs font-semibold transition-all hover:opacity-90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 ${
+                  className={`inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[11px] font-semibold transition-all hover:opacity-90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 ${
                     isSubscribed
                       ? 'bg-foreground/[0.07] text-foreground hover:bg-foreground/[0.11]'
                       : 'bg-primary text-primary-foreground'
                   }`}
                 >
                   {subscribing ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <Loader2 className="h-3 w-3 animate-spin" />
                   ) : isSubscribed ? (
-                    <Check className="h-3.5 w-3.5" />
+                    <Check className="h-3 w-3" />
                   ) : (
-                    <Plus className="h-3.5 w-3.5" />
+                    <Plus className="h-3 w-3" />
                   )}
                   {isSubscribed ? 'Установлен' : 'Установить'}
                 </button>
               )}
             </div>
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+              {pack.author_username && <span>@{pack.author_username}</span>}
+              <span>{emojis.length} эмодзи</span>
+              <span className="inline-flex items-center gap-1">
+                <Users className="h-3 w-3" />
+                {pack.subscriber_count}
+              </span>
+              {!pack.is_public && <span>Приватный</span>}
+            </div>
             {pack.description && (
-              <p className="mt-2 max-w-xl whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
+              <p className="mt-1 line-clamp-2 whitespace-pre-line text-xs leading-snug text-muted-foreground">
                 {pack.description}
               </p>
             )}
