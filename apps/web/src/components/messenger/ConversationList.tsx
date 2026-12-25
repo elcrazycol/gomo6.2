@@ -9,7 +9,7 @@ import { ConversationListSkeleton } from "@/components/skeletons/ContentSkeleton
 import { formatConversationDate, formatPresence, getGroupInitials, getInitials } from "./utils";
 import { messengerConversationPreview } from "./messengerRichTextUtils";
 import { useMessengerConnection } from "@/hooks/useMessengerConnection";
-import { ConversationActionsDialog } from "./ConversationActionsDialog";
+import { ConversationActionsMenu, type ConversationActionPoint } from "./ConversationActionsMenu";
 import type { ConversationView } from "./types";
 
 interface Props {
@@ -24,7 +24,7 @@ const LONG_PRESS_MS = 450;
 const LONG_PRESS_MOVE_CANCEL_PX = 10;
 
 /** Long-press / right-click handler for a chat row. */
-function useConversationLongPress(onLongPress?: () => void) {
+function useConversationLongPress(onLongPress?: (point: ConversationActionPoint) => void) {
   const timerRef = useRef<number | null>(null);
   const originRef = useRef<{ x: number; y: number } | null>(null);
   const firedRef = useRef(false);
@@ -45,10 +45,11 @@ function useConversationLongPress(onLongPress?: () => void) {
     clear();
     firedRef.current = false;
     originRef.current = { x: event.clientX, y: event.clientY };
+    const point = { x: event.clientX, y: event.clientY };
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
       firedRef.current = true;
-      onLongPress();
+      onLongPress(point);
     }, LONG_PRESS_MS);
   }, [clear, onLongPress]);
 
@@ -81,7 +82,11 @@ function useConversationLongPress(onLongPress?: () => void) {
   const onContextMenu = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
     if (!onLongPress) return;
     event.preventDefault();
-    onLongPress();
+    const rect = event.currentTarget.getBoundingClientRect();
+    onLongPress({
+      x: event.clientX || rect.left + 16,
+      y: event.clientY || rect.top + 16,
+    });
   }, [onLongPress]);
 
   return {
@@ -106,7 +111,7 @@ const ConversationCard = memo(function ConversationCard({
   conversation: ConversationView;
   isSelected: boolean;
   onSelect: () => void;
-  onLongPress?: () => void;
+  onLongPress?: (point: ConversationActionPoint) => void;
   isCollapsed: boolean;
   myUserId: string | null;
 }) {
@@ -244,7 +249,7 @@ const NotesCard = memo(function NotesCard({
   creating: boolean;
   myUserId: string | null;
   onOpen: () => void;
-  onLongPress?: () => void;
+  onLongPress?: (point: ConversationActionPoint) => void;
 }) {
   const longPress = useConversationLongPress(onLongPress);
   const unread = notes?.unread_count ?? 0;
@@ -340,7 +345,10 @@ export const ConversationList = memo(function ConversationList({
   const deleteConversation = useMessengerStore((s) => s.deleteConversation);
   const clearConversationHistory = useMessengerStore((s) => s.clearConversationHistory);
   const [notesCreating, setNotesCreating] = useState(false);
-  const [actionsTarget, setActionsTarget] = useState<ConversationView | null>(null);
+  const [actionsTarget, setActionsTarget] = useState<{
+    conversation: ConversationView;
+    point: ConversationActionPoint;
+  } | null>(null);
   const [actionBusy, setActionBusy] = useState<"delete" | "clear" | null>(null);
 
   const notesConversation = useMemo(() => conversations.find((c) => c.is_notes) ?? null, [conversations]);
@@ -382,7 +390,7 @@ export const ConversationList = memo(function ConversationList({
   const handleDeleteChat = useCallback(async () => {
     if (!actionsTarget || actionBusy) return;
     setActionBusy("delete");
-    const ok = await deleteConversation(actionsTarget.id);
+    const ok = await deleteConversation(actionsTarget.conversation.id);
     setActionBusy(null);
     if (ok) setActionsTarget(null);
   }, [actionBusy, actionsTarget, deleteConversation]);
@@ -390,10 +398,18 @@ export const ConversationList = memo(function ConversationList({
   const handleClearHistory = useCallback(async () => {
     if (!actionsTarget || actionBusy) return;
     setActionBusy("clear");
-    const ok = await clearConversationHistory(actionsTarget.id);
+    const ok = await clearConversationHistory(actionsTarget.conversation.id);
     setActionBusy(null);
     if (ok) setActionsTarget(null);
   }, [actionBusy, actionsTarget, clearConversationHistory]);
+
+  const handleCloseActions = useCallback(() => {
+    if (!actionBusy) setActionsTarget(null);
+  }, [actionBusy]);
+
+  const openActions = useCallback((conversation: ConversationView, point: ConversationActionPoint) => {
+    setActionsTarget({ conversation, point });
+  }, []);
 
   return (
     <>
@@ -416,7 +432,7 @@ export const ConversationList = memo(function ConversationList({
                   creating={notesCreating}
                   myUserId={myUserId}
                   onOpen={handleOpenNotes}
-                  onLongPress={notesConversation ? () => setActionsTarget(notesConversation) : undefined}
+                  onLongPress={notesConversation ? (point) => openActions(notesConversation, point) : undefined}
                 />
               </ConversationRowWrapper>
             ) : (
@@ -425,7 +441,7 @@ export const ConversationList = memo(function ConversationList({
                   conversation={item.conversation}
                   isSelected={item.conversation.id === selectedId}
                   onSelect={() => handleSelect(item.conversation.id)}
-                  onLongPress={() => setActionsTarget(item.conversation)}
+                  onLongPress={(point) => openActions(item.conversation, point)}
                   isCollapsed={isCollapsed}
                   myUserId={myUserId}
                 />
@@ -456,11 +472,11 @@ export const ConversationList = memo(function ConversationList({
         </div>
       )}
 
-      <ConversationActionsDialog
-        open={Boolean(actionsTarget)}
-        conversation={actionsTarget}
+      <ConversationActionsMenu
+        conversation={actionsTarget?.conversation ?? null}
+        anchor={actionsTarget?.point ?? null}
         busy={actionBusy}
-        onClose={() => { if (!actionBusy) setActionsTarget(null); }}
+        onClose={handleCloseActions}
         onDelete={() => void handleDeleteChat()}
         onClear={() => void handleClearHistory()}
       />

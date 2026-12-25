@@ -354,8 +354,8 @@ describe("ConversationList", () => {
         fireEvent.pointerDown(card, { pointerType: "touch", clientX: 10, clientY: 10, button: 0 });
         act(() => { vi.advanceTimersByTime(500); });
 
-        const clearButton = screen.getByRole("button", { name: "Очистить историю" });
-        const deleteButton = screen.getByRole("button", { name: "Удалить чат" });
+        const clearButton = screen.getByRole("menuitem", { name: "Очистить историю" });
+        const deleteButton = screen.getByRole("menuitem", { name: "Удалить чат" });
         expect(deleteButton).toBeInTheDocument();
 
         await act(async () => { fireEvent.click(clearButton); });
@@ -376,7 +376,7 @@ describe("ConversationList", () => {
         fireEvent.pointerDown(card, { pointerType: "touch", clientX: 10, clientY: 10, button: 0 });
         act(() => { vi.advanceTimersByTime(500); });
         await act(async () => {
-          fireEvent.click(screen.getByRole("button", { name: "Удалить чат" }));
+          fireEvent.click(screen.getByRole("menuitem", { name: "Удалить чат" }));
         });
 
         expect(mockDeleteConversation).toHaveBeenCalledWith("conv-1");
@@ -384,6 +384,50 @@ describe("ConversationList", () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it("opens an anchored context menu on right-click without a centered dialog", () => {
+      mockStore.conversations = conversations;
+      render(<ConversationList />);
+      const card = document.querySelector<HTMLElement>(".conversation-card:not(.notes-card)")!;
+
+      fireEvent.contextMenu(card, { clientX: 120, clientY: 90 });
+
+      const menu = screen.getByRole("menu", { name: "Действия с чатом" });
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Отмена" })).not.toBeInTheDocument();
+      expect(menu.style.left).toBe("120px");
+      expect(menu.style.top).toBe("90px");
+      expect(screen.getAllByRole("menuitem")).toHaveLength(2);
+    });
+
+    it("clamps and flips the context menu near the viewport edges", () => {
+      mockStore.conversations = conversations;
+      render(<ConversationList />);
+      const card = document.querySelector<HTMLElement>(".conversation-card:not(.notes-card)")!;
+
+      fireEvent.contextMenu(card, { clientX: 1000, clientY: 760 });
+
+      const menu = screen.getByRole("menu", { name: "Действия с чатом" });
+      expect(menu.style.left).toBe("776px");
+      expect(menu.style.top).toBe("656px");
+      expect(menu.style.transformOrigin).toBe("bottom right");
+    });
+
+    it("closes the context menu on outside click or Escape", () => {
+      mockStore.conversations = conversations;
+      render(<ConversationList />);
+      const card = document.querySelector<HTMLElement>(".conversation-card:not(.notes-card)")!;
+
+      fireEvent.contextMenu(card, { clientX: 120, clientY: 90 });
+      expect(screen.getByRole("menu")).toBeInTheDocument();
+      fireEvent.pointerDown(document.body);
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+
+      fireEvent.contextMenu(card, { clientX: 120, clientY: 90 });
+      expect(screen.getByRole("menu")).toBeInTheDocument();
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     });
 
     it("does not open the menu on a short tap", async () => {
@@ -398,7 +442,7 @@ describe("ConversationList", () => {
         fireEvent.pointerUp(card, { pointerType: "touch", clientX: 10, clientY: 10, button: 0 });
         act(() => { vi.advanceTimersByTime(400); });
 
-        expect(screen.queryByRole("button", { name: "Удалить чат" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("menuitem", { name: "Удалить чат" })).not.toBeInTheDocument();
       } finally {
         vi.useRealTimers();
       }
