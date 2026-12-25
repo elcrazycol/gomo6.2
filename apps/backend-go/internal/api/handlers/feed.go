@@ -272,18 +272,28 @@ func stripFeedAuthorPrivacy(db *sql.DB, viewerID string, items []feedItem) ([]fe
 		if items[i].AuthorID != nil {
 			id = *items[i].AuthorID
 		}
+		if id != "" {
+			if vis, ok := visMap[id]; ok && vis.Blocked {
+				continue
+			}
+		}
 		if items[i].ItemType == "thread" && id != "" && hidden[id] {
 			continue
 		}
-		if items[i].Author != nil && id != "" {
-			if anon[id] {
+		if id != "" && anon[id] {
+			// Redact the identity everywhere, not only on the display name:
+			// the raw UUID on the item would re-link the anonymous author.
+			items[i].AuthorID = nil
+			if items[i].Author != nil {
 				items[i].Author.Username = "anon"
 				items[i].Author.DisplayName = nil
 				items[i].Author.NicknameEmojiID = nil
 				items[i].Author.AvatarURL = nil
 				items[i].Author.PublicID = nil
 				items[i].Author.IsAnonymous = true
-			} else if vis, ok := visMap[id]; ok {
+			}
+		} else if items[i].Author != nil && id != "" {
+			if vis, ok := visMap[id]; ok {
 				items[i].Author.AvatarURL = vis.AvatarFor(viewerID, id, items[i].Author.AvatarURL)
 			}
 		}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/gomo6/backend/internal/auth"
 	"github.com/google/uuid"
 )
 
@@ -116,10 +117,11 @@ func (s *OAuthService) GenerateAccessToken(clientID, userID, username string, sc
 	expiresAt := now.Add(1 * time.Hour)
 
 	claims := OAuthClaims{
-		UserID:   userID,
-		Username: username,
-		ClientID: clientID,
-		Scopes:   scopes,
+		UserID:    userID,
+		Username:  username,
+		ClientID:  clientID,
+		Scopes:    scopes,
+		TokenType: auth.TokenTypeOAuthAccess,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ID:        tokenID,
 			Issuer:    s.issuer,
@@ -218,7 +220,7 @@ func (s *OAuthService) GenerateIDToken(clientID, userID, username, nonce string,
 // ValidateAccessToken validates an OAuth access token and returns its claims
 func (s *OAuthService) ValidateAccessToken(tokenString string) (*OAuthClaims, error) {
 	token, err := jwt.ParseWithClaims(tokenString, &OAuthClaims{}, func(token *jwt.Token) (interface{}, error) {
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+		if token.Method.Alg() != jwt.SigningMethodHS256.Alg() {
 			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
 		}
 		return s.jwtSecret, nil
@@ -232,11 +234,19 @@ func (s *OAuthService) ValidateAccessToken(tokenString string) (*OAuthClaims, er
 	if !ok || !token.Valid {
 		return nil, fmt.Errorf("invalid token")
 	}
+	// Reject first-party session tokens, 2FA partial tokens and reauth tokens:
+	// they share the signing key but must never be honoured as OAuth tokens.
+	if claims.TokenType != auth.TokenTypeOAuthAccess || claims.UserID == "" || claims.ClientID == "" {
+		return nil, fmt.Errorf("invalid token type")
+	}
 
-	// Check if token has been revoked
+	// Check if token has been revoked. Fail closed when the token row cannot be
+	// found or the database check errors.
 	var revoked bool
-	err = s.db.QueryRow(`SELECT revoked FROM oauth_access_tokens WHERE token_id = $1`, claims.ID).Scan(&revoked)
-	if err == nil && revoked {
+	if err := s.db.QueryRow(`SELECT revoked FROM oauth_access_tokens WHERE token_id = $1`, claims.ID).Scan(&revoked); err != nil {
+		return nil, fmt.Errorf("token lookup failed")
+	}
+	if revoked {
 		return nil, fmt.Errorf("token has been revoked")
 	}
 

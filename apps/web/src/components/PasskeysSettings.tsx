@@ -50,6 +50,11 @@ export function PasskeysSettings({ withHeader = true }: PasskeysSettingsProps = 
   // up as identical "Passkey" rows.
   const [naming, setNaming] = useState(false);
   const [newName, setNewName] = useState("");
+  // Re-auth gate for adding a passkey: registration grants persistent login
+  // access, so the backend requires the current password / 2FA code (or a
+  // fresh passkey ceremony) even for an already-authenticated session.
+  const [addPassword, setAddPassword] = useState("");
+  const [addCode, setAddCode] = useState("");
   // Re-auth gate for deletion: the backend requires the current password
   // (when set) and a 2FA code (when enabled) — a stolen session alone must
   // not strip the account's passkeys.
@@ -73,26 +78,12 @@ export function PasskeysSettings({ withHeader = true }: PasskeysSettingsProps = 
     loadPasskeys();
   }, []);
 
-  const handleAddPasskey = async () => {
-    if (!supportsWebAuthn()) {
-      toast.error(t("settings.passkeysUnsupported"));
-      return;
-    }
-    if (passkeys.length >= MAX_PASSKEYS) {
-      toast.error(t("settings.passkeyLimitReached"));
-      return;
-    }
-    // First click opens the naming step; the ceremony starts on confirm.
-    if (!naming) {
-      setNaming(true);
-      return;
-    }
+  const finishAddPasskey = async (proof: { current_password?: string; code?: string; reauth_token?: string }) => {
     const name = newName.trim() || t("settings.passkeyDefaultName");
-
     setAdding(true);
     try {
-      // Step 1: get registration options from server
-      const optionsData = await apiClient.beginPasskeyRegistration();
+      // Step 1: get registration options from server (with fresh proof)
+      const optionsData = await apiClient.beginPasskeyRegistration(proof);
       const wrapped = optionsData.options as Record<string, unknown>;
       if (!wrapped) throw new Error(t("settings.passkeysNoOptions"));
       // go-webauthn nests options under {publicKey: {challenge, user, ...}}
@@ -113,11 +104,49 @@ export function PasskeysSettings({ withHeader = true }: PasskeysSettingsProps = 
       toast.success(t("settings.passkeyAdded"));
       setNaming(false);
       setNewName("");
+      setAddPassword("");
+      setAddCode("");
       loadPasskeys();
     } catch (err) {
       const msg = (err as Error).message || t("settings.passkeyAddError");
       toast.error(msg);
     } finally {
+      setAdding(false);
+    }
+  };
+
+  const handleAddPasskey = async () => {
+    if (!supportsWebAuthn()) {
+      toast.error(t("settings.passkeysUnsupported"));
+      return;
+    }
+    if (passkeys.length >= MAX_PASSKEYS) {
+      toast.error(t("settings.passkeyLimitReached"));
+      return;
+    }
+    // First click opens the naming/re-auth step; the ceremony starts on confirm.
+    if (!naming) {
+      setNaming(true);
+      return;
+    }
+    await finishAddPasskey({
+      ...(addPassword ? { current_password: addPassword } : {}),
+      ...(addCode.trim() ? { code: addCode.trim() } : {}),
+    });
+  };
+
+  const handleAddWithPasskey = async () => {
+    setAdding(true);
+    try {
+      const token = await reauthWithPasskey(
+        () => apiClient.beginPasskeyReauth(),
+        (cred) => apiClient.finishPasskeyReauth(cred),
+      );
+      await finishAddPasskey({ reauth_token: token });
+    } catch (err) {
+      const msg = (err as Error).message || t("settings.passkeyAddError");
+      if (msg === "passkeysUnsupported") toast.error(t("settings.passkeysUnsupported"));
+      else if (msg !== "passkeyReauthCancelled") toast.error(t("settings.passkeyReauthFailed"));
       setAdding(false);
     }
   };
@@ -230,12 +259,54 @@ export function PasskeysSettings({ withHeader = true }: PasskeysSettingsProps = 
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => { setNaming(false); setNewName(""); }}
+              onClick={() => { setNaming(false); setNewName(""); setAddPassword(""); setAddCode(""); }}
               disabled={adding}
             >
               {t("common.cancel")}
             </Button>
           </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="pk-add-password" className="text-xs">
+              {t("settings.currentPassword")}
+            </Label>
+            <Input
+              id="pk-add-password"
+              type="password"
+              autoComplete="current-password"
+              value={addPassword}
+              onChange={(e) => setAddPassword(e.target.value)}
+              placeholder={t("settings.currentPasswordPlaceholder")}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="pk-add-code" className="text-xs">
+              {t("settings.twoFACode")}
+            </Label>
+            <Input
+              id="pk-add-code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              value={addCode}
+              onChange={(e) => setAddCode(e.target.value)}
+              placeholder={t("settings.twoFACodePlaceholder")}
+            />
+            <p className="text-xs text-muted-foreground">{t("settings.passkeyRemoveReauthHint")}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="h-px flex-1 bg-border" />
+            <span className="text-xs text-muted-foreground">{t("settings.orUse")}</span>
+            <div className="h-px flex-1 bg-border" />
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full gap-2"
+            onClick={handleAddWithPasskey}
+            disabled={adding}
+          >
+            <Fingerprint className="h-4 w-4" />
+            {t("settings.usePasskeyInstead")}
+          </Button>
           <p className="text-xs text-muted-foreground">
             {t("settings.passkeyNameHint", { count: passkeys.length, max: MAX_PASSKEYS })}
           </p>

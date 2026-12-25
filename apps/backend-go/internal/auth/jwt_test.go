@@ -159,9 +159,14 @@ func TestGeneratePartialToken_Success(t *testing.T) {
 		t.Fatal("expected non-empty partial token")
 	}
 
-	claims, err := svc.ValidateToken(token)
+	// A partial token is valid ONLY as a partial token for the 2FA step.
+	if _, err := svc.ValidateToken(token); err == nil {
+		t.Fatal("SECURITY: 2FA partial token was accepted as a full session access token")
+	}
+
+	claims, err := svc.ValidatePartialToken(token)
 	if err != nil {
-		t.Fatalf("ValidateToken failed for partial token: %v", err)
+		t.Fatalf("ValidatePartialToken failed for partial token: %v", err)
 	}
 	if claims.UserID != "user-123" {
 		t.Errorf("expected UserID 'user-123', got %q", claims.UserID)
@@ -176,9 +181,9 @@ func TestGeneratePartialToken_Expiry5Minutes(t *testing.T) {
 		t.Fatalf("GeneratePartialToken failed: %v", err)
 	}
 
-	claims, err := svc.ValidateToken(token)
+	claims, err := svc.ValidatePartialToken(token)
 	if err != nil {
-		t.Fatalf("ValidateToken failed: %v", err)
+		t.Fatalf("ValidatePartialToken failed: %v", err)
 	}
 
 	now := time.Now()
@@ -204,11 +209,65 @@ func TestPartialToken_ShorterThanFullToken(t *testing.T) {
 		t.Fatalf("GeneratePartialToken failed: %v", err)
 	}
 
-	fullClaims, _ := svc.ValidateToken(fullToken)
-	partialClaims, _ := svc.ValidateToken(partialToken)
+	fullClaims, err := svc.ValidateToken(fullToken)
+	if err != nil {
+		t.Fatalf("ValidateToken(full) failed: %v", err)
+	}
+	partialClaims, err := svc.ValidatePartialToken(partialToken)
+	if err != nil {
+		t.Fatalf("ValidatePartialToken(partial) failed: %v", err)
+	}
 
 	if !partialClaims.ExpiresAt.Before(fullClaims.ExpiresAt.Time) {
 		t.Error("partial token must expire before full token")
+	}
+}
+
+func TestValidateToken_RejectsNonAccessTokenTypes(t *testing.T) {
+	svc := NewAuthService()
+
+	// Full access token must not be accepted by the partial-token validator.
+	full, err := svc.GenerateToken("user-123", "alice", "gomo6.wtf")
+	if err != nil {
+		t.Fatalf("GenerateToken failed: %v", err)
+	}
+	if _, err := svc.ValidatePartialToken(full); err == nil {
+		t.Fatal("SECURITY: full access token was accepted as a 2FA partial token")
+	}
+
+	// Reauth token must not be accepted as a session token.
+	reauth, err := svc.GenerateReauthToken("user-123")
+	if err != nil {
+		t.Fatalf("GenerateReauthToken failed: %v", err)
+	}
+	if _, err := svc.ValidateToken(reauth); err == nil {
+		t.Fatal("SECURITY: passkey reauth token was accepted as a session token")
+	}
+}
+
+func TestValidateToken_RejectsOAuthAccessToken(t *testing.T) {
+	svc := NewAuthService()
+	now := time.Now()
+
+	// Same signing key and shape as an OAuth access token, but the type claim
+	// must keep it out of the first-party session validator.
+	claims := Claims{
+		UserID:    "user-123",
+		Username:  "alice",
+		TokenType: TokenTypeOAuthAccess,
+		RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(now.Add(time.Hour)),
+			IssuedAt:  jwt.NewNumericDate(now),
+			ID:        "oauth-jti-1",
+		},
+	}
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	tokenStr, err := token.SignedString(svc.jwtSecret)
+	if err != nil {
+		t.Fatalf("sign token: %v", err)
+	}
+	if _, err := svc.ValidateToken(tokenStr); err == nil {
+		t.Fatal("SECURITY: OAuth access token was accepted as a first-party session token")
 	}
 }
 
@@ -278,9 +337,10 @@ func TestValidateToken_ExpiredToken(t *testing.T) {
 
 	// Create a token with a custom expiry in the past
 	claims := Claims{
-		UserID:   "user-123",
-		Username: "alice",
-		Domain:   "gomo6.wtf",
+		UserID:    "user-123",
+		Username:  "alice",
+		Domain:    "gomo6.wtf",
+		TokenType: TokenTypeAccess,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(-1 * time.Hour)),
 			IssuedAt:  jwt.NewNumericDate(time.Now().Add(-2 * time.Hour)),
@@ -329,9 +389,10 @@ func TestValidateToken_AlgorithmConfusion_RS256(t *testing.T) {
 
 	// Create a token signed with HS256 but claiming RS256
 	claims := Claims{
-		UserID:   "admin",
-		Username: "admin",
-		Domain:   "gomo6.wtf",
+		UserID:    "admin",
+		Username:  "admin",
+		Domain:    "gomo6.wtf",
+		TokenType: TokenTypeAccess,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
@@ -358,9 +419,10 @@ func TestValidateToken_AlgorithmConfusion_HS384(t *testing.T) {
 	svc := NewAuthService()
 
 	claims := Claims{
-		UserID:   "admin",
-		Username: "admin",
-		Domain:   "gomo6.wtf",
+		UserID:    "admin",
+		Username:  "admin",
+		Domain:    "gomo6.wtf",
+		TokenType: TokenTypeAccess,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
@@ -384,9 +446,10 @@ func TestValidateToken_NoExpiration(t *testing.T) {
 	svc := NewAuthService()
 
 	claims := Claims{
-		UserID:   "user-123",
-		Username: "alice",
-		Domain:   "gomo6.wtf",
+		UserID:    "user-123",
+		Username:  "alice",
+		Domain:    "gomo6.wtf",
+		TokenType: TokenTypeAccess,
 		RegisteredClaims: jwt.RegisteredClaims{
 			IssuedAt: jwt.NewNumericDate(time.Now()),
 			// No ExpiresAt

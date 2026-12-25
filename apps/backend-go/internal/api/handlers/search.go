@@ -650,7 +650,7 @@ func (h *SearchHandler) applySearchPrivacy(result *SearchResult, viewerID, q str
 	if result == nil {
 		return nil
 	}
-	ids := make([]string, 0, len(result.Users)+len(result.Threads)+len(result.Posts))
+	ids := make([]string, 0, len(result.Users)+len(result.Threads)+len(result.Posts)+2*len(result.WallPosts))
 	seen := make(map[string]struct{}, cap(ids))
 	add := func(id string) {
 		if id == "" {
@@ -674,6 +674,14 @@ func (h *SearchHandler) applySearchPrivacy(result *SearchResult, viewerID, q str
 		id, _ := row["author_id"].(string)
 		add(id)
 	}
+	for _, row := range result.WallPosts {
+		if id, _ := row["author_id"].(string); id != "" {
+			add(id)
+		}
+		if id, _ := row["wall_user_id"].(string); id != "" {
+			add(id)
+		}
+	}
 	if len(ids) == 0 {
 		return nil
 	}
@@ -689,10 +697,14 @@ func (h *SearchHandler) applySearchPrivacy(result *SearchResult, viewerID, q str
 		return c.RepliesVisibility
 	})
 	anon := privacy.AnonymousFrom(visMap, viewerID)
+	// Wall posts follow the author's content search switch and blocks; the
+	// wall-owner visibility itself is enforced in wallPostsSQL/PublicWallClause.
+	wallHidden := make(map[string]bool, len(visMap))
 	for id, vis := range visMap {
-		if !vis.Config.SearchContent {
+		if !vis.Config.SearchContent || vis.Blocked {
 			threadHidden[id] = true
 			postHidden[id] = true
+			wallHidden[id] = true
 		}
 	}
 
@@ -729,6 +741,7 @@ func (h *SearchHandler) applySearchPrivacy(result *SearchResult, viewerID, q str
 				continue
 			}
 			if id != "" && anon[id] {
+				row["author_id"] = nil
 				row["username"] = "anon"
 				row["display_name"] = nil
 				row["avatar_url"] = nil
@@ -747,6 +760,34 @@ func (h *SearchHandler) applySearchPrivacy(result *SearchResult, viewerID, q str
 	}
 	result.Threads = filter(result.Threads, threadHidden)
 	result.Posts = filter(result.Posts, postHidden)
+
+	wallPosts := result.WallPosts[:0]
+	for _, row := range result.WallPosts {
+		authorID, _ := row["author_id"].(string)
+		wallUserID, _ := row["wall_user_id"].(string)
+		if authorID != "" && wallHidden[authorID] {
+			continue
+		}
+		if wallUserID != "" && wallHidden[wallUserID] {
+			continue
+		}
+		if authorID != "" && anon[authorID] {
+			row["author_username"] = "anon"
+			row["author_id"] = nil
+			row["author_avatar_url"] = nil
+			row["is_anonymous"] = true
+		} else if authorID != "" {
+			if vis, ok := visMap[authorID]; ok {
+				applyAvatarVisibility(row, vis, viewerID, authorID)
+			}
+		}
+		if wallUserID != "" && anon[wallUserID] {
+			row["wall_username"] = "anon"
+			row["wall_user_id"] = nil
+		}
+		wallPosts = append(wallPosts, row)
+	}
+	result.WallPosts = wallPosts
 	return nil
 }
 

@@ -295,14 +295,36 @@ func prepareGomosubMembershipsBody(h *Engine, c *gin.Context, tableName, method 
 				c.JSON(http.StatusForbidden, models.ErrorResponse("Joining a board cannot assign a role"))
 				return false
 			}
-			// Banned users cannot rejoin through self-join (the ban row
-			// survives the membership delete by design).
+			// Self-join is only allowed for public boards. Private gomosubs
+			// require an invite (AcceptInvite) or a manager adding the member;
+			// this path bypasses the management-permission check, so without
+			// the visibility check anyone who knows a private board UUID could
+			// join it. Banned users cannot rejoin either (the ban row survives
+			// the membership delete by design).
 			if bid, _ := data["board_id"].(string); bid != "" {
+				var visibility string
 				var banned bool
-				if err := h.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM gomosub_bans WHERE board_id = $1 AND user_id = $2 AND (expires_at IS NULL OR expires_at > NOW()))`, bid, uid).Scan(&banned); err == nil && banned {
+				err := h.db.QueryRow(`
+					SELECT COALESCE(b.visibility, 'public'),
+					       EXISTS(SELECT 1 FROM gomosub_bans gb
+					              WHERE gb.board_id = b.id AND gb.user_id = $2
+					                AND (gb.expires_at IS NULL OR gb.expires_at > NOW()))
+					FROM boards b WHERE b.id = $1`, bid, uid).Scan(&visibility, &banned)
+				if err != nil {
+					c.JSON(http.StatusNotFound, models.ErrorResponse("Board not found"))
+					return false
+				}
+				if visibility == "private" {
+					c.JSON(http.StatusForbidden, models.ErrorResponse("Private gomosubs require an invite"))
+					return false
+				}
+				if banned {
 					c.JSON(http.StatusForbidden, models.ErrorResponse("You are banned from this gomosub"))
 					return false
 				}
+			} else {
+				c.JSON(http.StatusBadRequest, models.ErrorResponse("board_id is required"))
+				return false
 			}
 		}
 		return true

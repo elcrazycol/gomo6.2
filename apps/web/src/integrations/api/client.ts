@@ -818,8 +818,11 @@ class ApiClient {
 
   // ── Passkeys / WebAuthn ───────────────────────────────────────────────────
 
-  async beginPasskeyRegistration(): Promise<Record<string, unknown>> {
-    const resp = await this.request<Record<string, unknown>>('/api/v1/auth/webauthn/register/begin', { method: 'POST' });
+  async beginPasskeyRegistration(proof?: { current_password?: string; code?: string; reauth_token?: string }): Promise<Record<string, unknown>> {
+    const resp = await this.request<Record<string, unknown>>('/api/v1/auth/webauthn/register/begin', {
+      method: 'POST',
+      body: JSON.stringify(proof ?? {}),
+    });
     return resp.data as Record<string, unknown>;
   }
 

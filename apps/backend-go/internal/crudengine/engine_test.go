@@ -856,7 +856,11 @@ func TestEnginePost_GomosubMemberships_SelfJoinRoleRejected(t *testing.T) {
 func TestEnginePost_GomosubMemberships_SelfJoinWithoutRole(t *testing.T) {
 	h, mock := setupEngine(t)
 
-	// Legitimate self-join without a role still works (default member).
+	// Legitimate self-join without a role still works (default member) on a
+	// public board.
+	mock.ExpectQuery(`(?s).*FROM boards b WHERE b\.id = \$1.*`).
+		WithArgs("b1", "u1").
+		WillReturnRows(sqlmock.NewRows([]string{"visibility", "banned"}).AddRow("public", false))
 	mock.ExpectQuery(`(?s).*INSERT INTO gomosub_memberships.*RETURNING \*`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "board_id", "user_id"}).
 			AddRow("m1", "b1", "u1"))
@@ -869,6 +873,93 @@ func TestEnginePost_GomosubMemberships_SelfJoinWithoutRole(t *testing.T) {
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestEnginePut_GomosubMemberships_CannotMoveBoard(t *testing.T) {
+	h, mock := setupEngine(t)
+	mockBoardOwner(mock, "b1", "u1")
+
+	c, w := newRequestContext("PUT", "/api/v1/gomosub_memberships?board_id=eq.b1&id=eq.m1", map[string]interface{}{
+		"board_id": "victim-board",
+	}, &auth.Claims{UserID: "u1"})
+	h.HandleTableRequest(c)
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-board membership move, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestEnginePut_GomosubRoles_CannotMoveBoard(t *testing.T) {
+	h, mock := setupEngine(t)
+	mockBoardOwner(mock, "b1", "u1")
+
+	c, w := newRequestContext("PUT", "/api/v1/gomosub_roles?id=eq.r1&board_id=eq.b1", map[string]interface{}{
+		"name":     "Sneaky",
+		"board_id": "victim-board",
+	}, &auth.Claims{UserID: "u1"})
+	h.HandleTableRequest(c)
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-board role move, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestEnginePut_Channels_ForeignCategoryRejected(t *testing.T) {
+	h, mock := setupEngine(t)
+	mockBoardOwner(mock, "b1", "u1")
+
+	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM channel_categories WHERE id = \$1 AND board_id = \$2\)`).
+		WithArgs("foreign-cat", "b1").
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+
+	c, w := newRequestContext("PUT", "/api/v1/channels?id=eq.ch1&board_id=eq.b1", map[string]interface{}{
+		"name":        "renamed",
+		"category_id": "foreign-cat",
+	}, &auth.Claims{UserID: "u1"})
+	h.HandleTableRequest(c)
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for foreign category, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestEnginePost_ChannelPermissions_ForeignChannelRejected(t *testing.T) {
+	h, mock := setupEngine(t)
+	mockBoardOwner(mock, "b1", "u1")
+
+	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM channels WHERE id = \$1 AND board_id = \$2\)`).
+		WithArgs("victim-channel", "b1").
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+
+	c, w := newRequestContext("POST", "/api/v1/channel_permissions", map[string]interface{}{
+		"board_id":   "b1",
+		"channel_id": "victim-channel",
+		"role_id":    "role1",
+		"can_read":   true,
+	}, &auth.Claims{UserID: "u1"})
+	h.HandleTableRequest(c)
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for foreign channel permission, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestEnginePost_GomosubMemberships_SelfJoinPrivateBoardRejected(t *testing.T) {
+	h, mock := setupEngine(t)
+
+	mock.ExpectQuery(`(?s).*FROM boards b WHERE b\.id = \$1.*`).
+		WithArgs("private-board", "u1").
+		WillReturnRows(sqlmock.NewRows([]string{"visibility", "banned"}).AddRow("private", false))
+
+	c, w := newRequestContext("POST", "/api/v1/gomosub_memberships", map[string]interface{}{
+		"board_id": "private-board",
+		"user_id":  "u1",
+	}, &auth.Claims{UserID: "u1"})
+	h.HandleTableRequest(c)
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for self-join of private board, got %d: %s", w.Code, w.Body.String())
 	}
 }
 

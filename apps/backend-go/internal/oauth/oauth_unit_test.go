@@ -503,6 +503,30 @@ func TestValidateAccessToken_AlgorithmConfusion_None(t *testing.T) {
 	}
 }
 
+func TestValidateAccessToken_RejectsSessionTokenType(t *testing.T) {
+	svc := &OAuthService{jwtSecret: []byte("test-secret")}
+
+	// A first-party session token shares the signing key but must never be
+	// accepted by the OAuth access-token validator.
+	claims := OAuthClaims{
+		UserID:    "user-1",
+		Username:  "testuser",
+		ClientID:  "client-1",
+		TokenType: auth.TokenTypeAccess,
+		RegisteredClaims: jwt.RegisteredClaims{
+			ID:        "jti-1",
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+			IssuedAt:  jwt.NewNumericDate(time.Now()),
+		},
+	}
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	tokenStr, _ := token.SignedString(svc.jwtSecret)
+
+	if _, err := svc.ValidateAccessToken(tokenStr); err == nil || !strings.Contains(err.Error(), "invalid token type") {
+		t.Fatalf("SECURITY: session-type token was not rejected as an OAuth access token: %v", err)
+	}
+}
+
 func TestValidateAccessToken_ExpiredToken(t *testing.T) {
 	svc := &OAuthService{jwtSecret: []byte("test-secret")}
 

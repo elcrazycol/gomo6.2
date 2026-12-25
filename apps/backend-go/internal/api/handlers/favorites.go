@@ -117,19 +117,21 @@ func (h *FavoritesHandler) AddFavorite(c *gin.Context) {
 		return
 	}
 
-	// item_id is polymorphic (no FK) — confirm the target exists.
-	var exists bool
+	// item_id is polymorphic (no FK). Confirm the target both exists AND is
+	// visible to this viewer: a bookmark must never be usable to read (or even
+	// probe the existence of) private-board threads / hidden-wall posts.
+	var visible bool
 	var err error
 	if body.ItemType == "thread" {
-		err = h.db.QueryRow("SELECT EXISTS(SELECT 1 FROM threads WHERE id = $1)", body.ItemID).Scan(&exists)
+		visible, err = canViewThreadForUser(h.db, userID, body.ItemID)
 	} else {
-		err = h.db.QueryRow("SELECT EXISTS(SELECT 1 FROM profile_wall_posts WHERE id = $1)", body.ItemID).Scan(&exists)
+		visible, err = canViewWallPostForUser(h.db, userID, body.ItemID)
 	}
 	if err != nil {
-		httpx.ServerError(c, "favorite existence check failed", err)
+		httpx.ServerError(c, "favorite visibility check failed", err)
 		return
 	}
-	if !exists {
+	if !visible {
 		c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
 		return
 	}
@@ -327,6 +329,34 @@ func (h *FavoritesHandler) GetFavorites(c *gin.Context) {
 		}
 
 		items = append(items, it)
+	}
+
+	// A favorite saved while the item was visible must not outlive the item's
+	// privacy: re-check each target's current visibility (board/channel/wall/
+	// author privacy) and apply the shared anonymous/avatar pass.
+	visible := items[:0]
+	for i := range items {
+		it := items[i]
+		var ok bool
+		var checkErr error
+		if it.ItemType == "thread" {
+			ok, checkErr = canViewThreadForUser(h.db, userID, it.ItemID)
+		} else {
+			ok, checkErr = canViewWallPostForUser(h.db, userID, it.ItemID)
+		}
+		if checkErr != nil {
+			httpx.ServerError(c, "favorites visibility filter failed", checkErr)
+			return
+		}
+		if ok {
+			visible = append(visible, it)
+		}
+	}
+	items = visible
+	items, err = stripFeedAuthorPrivacy(h.db, userID, items)
+	if err != nil {
+		httpx.ServerError(c, "favorites privacy filter failed", err)
+		return
 	}
 
 	itemCount := len(items)

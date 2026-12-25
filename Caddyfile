@@ -46,6 +46,13 @@
 	# disabled in apps/web/nginx.conf to avoid double compression.
 	encode zstd gzip
 
+	# Hard cap on request bodies at the edge as defense-in-depth for the
+	# backend's per-content-type MaxBytesReader limits. Uploads are capped at
+	# 50 MiB by the application; 64 MB covers multipart overhead.
+	request_body {
+		max_size 64MB
+	}
+
 	# ── Security headers ──────────────────────────────────────────────────
 	# Drop any Alt-Svc entry (notably the old h3 advertisement) cached by a
 	# browser, so Firefox immediately stops trying WebSockets over HTTP/3.
