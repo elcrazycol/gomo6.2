@@ -292,7 +292,7 @@ const StickerPickerPane = memo(function StickerPickerPane({ onSelect, onNavigate
       <div
         data-emoji-panel-scroll
         data-testid="sticker-picker-scroll"
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-2 [scrollbar-width:thin]"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-[max(3rem,calc(env(safe-area-inset-bottom,0px)+2.5rem))] [scrollbar-width:thin]"
       >
         {!hasAnyContent ? (
           <div className="flex flex-col items-center justify-center px-5 py-8 text-center">

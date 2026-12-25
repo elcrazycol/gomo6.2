@@ -29,7 +29,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { Clock, PackagePlus, Plus, Smile, Sticker as StickerIcon, X } from "lucide-react";
+import { Clock, PackagePlus, Plus, Smile } from "lucide-react";
 
 import { useEmojiData, type EmojiData, type EmojiPackData } from "@/contexts/EmojiDataContext";
 import {
@@ -954,62 +954,6 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
   const keyboardModeActive = keyboardMode && slotHeight > 0;
   const renderPanelContent = () => (
     <>
-      {(!keyboardModeActive || hasStickers) && (
-        <div className="flex shrink-0 items-center gap-2 border-b border-border/50 px-2.5 py-1">
-          {!keyboardModeActive && <h2 className="truncate text-xs font-semibold">{title}</h2>}
-          {hasStickers && (
-            <div
-              role="tablist"
-              aria-label="Эмодзи или стикеры"
-              className="inline-flex items-center rounded-full bg-foreground/[0.06] p-0.5"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={pickerMode === "emoji"}
-                title="Эмодзи"
-                aria-label="Эмодзи"
-                onClick={() => setPickerMode("emoji")}
-                className={cn(
-                  "grid h-7 w-8 place-items-center rounded-full transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-                  pickerMode === "emoji"
-                    ? "bg-background text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <Smile className="h-4 w-4" strokeWidth={1.8} />
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={pickerMode === "stickers"}
-                title="Стикеры"
-                aria-label="Стикеры"
-                onClick={() => setPickerMode("stickers")}
-                className={cn(
-                  "grid h-7 w-8 place-items-center rounded-full transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
-                  pickerMode === "stickers"
-                    ? "bg-background text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <StickerIcon className="h-4 w-4" strokeWidth={1.8} />
-              </button>
-            </div>
-          )}
-          <div className="flex-1" />
-          <button
-            type="button"
-            title="Закрыть"
-            aria-label="Закрыть"
-            onClick={() => closePanel()}
-            className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors duration-100 hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-          >
-            <X className="h-4 w-4" strokeWidth={1.8} />
-          </button>
-        </div>
-      )}
-
       {hasStickers && pickerMode === "stickers" ? (
         <StickerPickerPane onSelect={handleStickerPick} onNavigate={closeWithoutRestore} />
       ) : (
@@ -1118,13 +1062,56 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
         className={cn(
           "min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 [scrollbar-width:thin]",
           keyboardModeActive
-            ? "pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] pt-1"
-            : "pb-2",
+            ? "pt-1"
+            : "pt-0.5",
+          hasStickers
+            ? "pb-[max(3rem,calc(env(safe-area-inset-bottom,0px)+2.5rem))]"
+            : keyboardModeActive
+              ? "pb-[max(0.5rem,env(safe-area-inset-bottom,0px))]"
+              : "pb-2",
         )}
       >
         {emptyState ?? <EmojiGrid items={activeItems} onPick={handlePick} onPreview={handlePreview} />}
       </div>
       </>
+      )}
+      {hasStickers && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center pb-[max(0.5rem,env(safe-area-inset-bottom,0px))]">
+          <div
+            role="tablist"
+            aria-label="Эмодзи или стикеры"
+            className="pointer-events-auto inline-flex items-center gap-0.5 rounded-full border border-border/50 bg-background/85 p-0.5 shadow-lg backdrop-blur-md"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={pickerMode === "emoji"}
+              onClick={() => setPickerMode("emoji")}
+              className={cn(
+                "inline-flex h-7 items-center rounded-full px-3 text-xs font-medium transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                pickerMode === "emoji"
+                  ? "bg-foreground/[0.09] text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Эмодзи
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={pickerMode === "stickers"}
+              onClick={() => setPickerMode("stickers")}
+              className={cn(
+                "inline-flex h-7 items-center rounded-full px-3 text-xs font-medium transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
+                pickerMode === "stickers"
+                  ? "bg-foreground/[0.09] text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Стикеры
+            </button>
+          </div>
+        </div>
       )}
     </>
   );
@@ -1146,7 +1133,7 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
               tabIndex={-1}
               data-testid="emoji-panel"
               data-keyboard-mode="true"
-              className="emoji-keyboard-panel-in flex h-full w-full flex-col overflow-hidden border-t border-border/60 bg-background outline-none"
+              className="emoji-keyboard-panel-in relative flex h-full w-full flex-col overflow-hidden border-t border-border/60 bg-background outline-none"
             >
               {renderPanelContent()}
             </div>
@@ -1173,7 +1160,7 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
                 aria-label={title}
                 tabIndex={-1}
                 data-testid="emoji-panel"
-                className="emoji-panel-sheet-in pointer-events-auto flex h-[50%] max-h-[410px] min-h-[180px] w-full flex-col overflow-hidden rounded-t-2xl border-t border-border/60 bg-background shadow-2xl outline-none sm:h-[400px] sm:max-h-full sm:w-[380px] sm:rounded-2xl sm:border"
+                className="emoji-panel-sheet-in pointer-events-auto relative flex h-[50%] max-h-[410px] min-h-[180px] w-full flex-col overflow-hidden rounded-t-2xl border-t border-border/60 bg-background shadow-2xl outline-none sm:h-[400px] sm:max-h-full sm:w-[380px] sm:rounded-2xl sm:border"
               >
                 {renderPanelContent()}
               </div>

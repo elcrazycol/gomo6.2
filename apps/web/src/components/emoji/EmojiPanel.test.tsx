@@ -121,7 +121,7 @@ describe("EmojiPanel", () => {
     expect(screen.getByTestId("emoji-panel")).toBeInTheDocument();
     expect(editor).not.toHaveFocus();
 
-    await user.click(screen.getByRole("button", { name: "Закрыть" }));
+    fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByTestId("emoji-panel")).not.toBeInTheDocument();
     expect(editor).toHaveFocus();
   });
@@ -146,7 +146,7 @@ describe("EmojiPanel", () => {
     await user.click(trigger);
     expect(screen.getByTestId("emoji-panel")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Закрыть" }));
+    fireEvent.keyDown(window, { key: "Escape" });
     expect(editor).toHaveFocus();
   });
 
