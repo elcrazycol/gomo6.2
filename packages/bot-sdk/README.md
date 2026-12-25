@@ -8,7 +8,8 @@ TypeScript SDK для ботов в социальной сети gomo6. Пак�
 - **`GomoBot`** — прежний WebSocket-клиент событий платформы (лайки, посты,
   треды, presence). Оставлен для совместимости.
 
-Полный справочник API — [`docs/wiki/BOT_API.md`](../../docs/wiki/BOT_API.md).
+Полный справочник API — [`docs/wiki/BOT_API.md`](../../docs/wiki/BOT_API.md),
+онлайн-версия: [**docs.gomo6.wtf/bots**](https://docs.gomo6.wtf/bots).
 
 ## Установка
 
