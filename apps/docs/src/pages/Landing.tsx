@@ -1,55 +1,67 @@
-import { Link } from 'react-router-dom'
-import { Bot, Code2, Key } from 'lucide-react'
+import { Link } from "react-router-dom";
+
+const cards = [
+  {
+    kicker: "Bot API v1",
+    title: "Боты",
+    description:
+      "Создание бота через @witchhutbot или API, токен, long polling и webhooks, сообщения, стикеры, кастомные эмодзи, альбомы, rich-сообщения с кнопками и SDK @gomo6/bot.",
+    to: "/bots",
+    link: "Bot API и SDK",
+  },
+  {
+    kicker: "OAuth 2.0 + OpenID Connect",
+    title: "Авторизация",
+    description:
+      "Вход через gomo6 для сторонних приложений: Authorization Code + PKCE, токены и refresh, UserInfo, TypeScript-клиент без зависимостей и полный справочник endpoint'ов.",
+    to: "/oauth",
+    link: "OAuth 2.0",
+  },
+  {
+    kicker: "REST",
+    title: "API Reference",
+    description:
+      "Интерактивная справка по REST API платформы: запросы, схемы ответов и параметры, сгенерированные из OpenAPI-спецификации.",
+    to: "/rest-api",
+    link: "Открыть API Reference",
+  },
+];
 
 export function Landing() {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background">
-      <div className="max-w-2xl w-full px-6">
-        <div className="text-center mb-12">
-          <h1 className="text-4xl font-bold text-foreground mb-4">Gomo6 API Documentation</h1>
-          <p className="text-lg text-muted-foreground">
-            Документация по REST API, OAuth 2.0 и Bot API для интеграций и ботов
-          </p>
+    <div className="doc-page">
+      <header className="page-head">
+        <div className="eyebrow">Developer documentation</div>
+        <h1 className="page-title">Документация gomo6</h1>
+        <p className="page-description">
+          Всё для интеграции с gomo6: Bot API и SDK для ботов, OAuth 2.0 для входа через
+          платформу и REST API для работы с данными.
+        </p>
+        <div className="page-actions">
+          <Link to="/bots" className="doc-button doc-button-primary">
+            Начать с ботов
+          </Link>
+          <a
+            href="https://gomo6.wtf"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="doc-button doc-button-quiet"
+          >
+            gomo6.wtf ↗
+          </a>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-          <Link
-            to="/rest-api"
-            className="group block p-8 rounded-2xl border border-[var(--border)] bg-[var(--card)] hover:border-emerald-500/50 hover:shadow-lg hover:shadow-emerald-500/5 transition-all duration-200"
-          >
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-500 to-emerald-700 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
-              <Code2 className="w-6 h-6 text-white" />
-            </div>
-            <h2 className="text-xl font-semibold text-foreground mb-2">REST API</h2>
-            <p className="text-sm text-muted-foreground">
-              Полная справка по API. Автоматическая генерация из кода, интерактивные запросы.
-            </p>
+      </header>
+
+      <div className="doc-grid cols-3">
+        {cards.map((card) => (
+          <Link key={card.to} to={card.to} className="doc-card is-interactive doc-home-card">
+            <div className="doc-card-kicker">{card.kicker}</div>
+            <h2>{card.title}</h2>
+            <p>{card.description}</p>
+            <span className="doc-card-link">{card.link} →</span>
           </Link>
-          <Link
-            to="/oauth"
-            className="group block p-8 rounded-2xl border border-[var(--border)] bg-[var(--card)] hover:border-emerald-500/50 hover:shadow-lg hover:shadow-emerald-500/5 transition-all duration-200"
-          >
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-500 to-emerald-700 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
-              <Key className="w-6 h-6 text-white" />
-            </div>
-            <h2 className="text-xl font-semibold text-foreground mb-2">OAuth 2.0</h2>
-            <p className="text-sm text-muted-foreground">
-              Авторизация и токены. Интеграция с внешними приложениями.
-            </p>
-          </Link>
-          <Link
-            to="/bots"
-            className="group block p-8 rounded-2xl border border-[var(--border)] bg-[var(--card)] hover:border-emerald-500/50 hover:shadow-lg hover:shadow-emerald-500/5 transition-all duration-200"
-          >
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-500 to-emerald-700 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
-              <Bot className="w-6 h-6 text-white" />
-            </div>
-            <h2 className="text-xl font-semibold text-foreground mb-2">Боты</h2>
-            <p className="text-sm text-muted-foreground">
-              Bot API и SDK: создание бота, updates, вебхуки, медиа, стикеры, rich-сообщения и кнопки.
-            </p>
-          </Link>
-        </div>
+        ))}
       </div>
     </div>
-  )
+  );
 }
