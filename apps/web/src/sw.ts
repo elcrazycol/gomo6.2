@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import { precacheAndRoute, cleanupOutdatedCaches, matchPrecache } from "workbox-precaching";
 import { registerRoute, NavigationRoute } from "workbox-routing";
-import { NetworkFirst, NetworkOnly, CacheFirst, StaleWhileRevalidate } from "workbox-strategies";
+import { NetworkFirst, CacheFirst, StaleWhileRevalidate } from "workbox-strategies";
 import { ExpirationPlugin } from "workbox-expiration";
 
 declare let self: ServiceWorkerGlobalScope;
@@ -57,19 +57,13 @@ registerRoute(
   })
 );
 
-// ── Range requests bypass the SW ─────────────────────────────────────────
-// Video/audio seeking issues `Range` requests (206 Partial Content). Letting
-// them through CacheFirst/StaleWhileRevalidate breaks playback: a cached 200
-// served to a Range request (or a 206 pushed through a strategy that only
-// understands full responses) makes the strategy throw, and the browser
-// surfaces it as "ServiceWorker перехватил запрос и столкнулся с
-// неожиданной ошибкой". Media always goes straight to the network.
-// Registered before every caching route (first match wins); navigation
-// requests never carry Range, so the SPA fallback below is unaffected.
-registerRoute(
-  ({ request }) => request.headers.has("range"),
-  new NetworkOnly(),
-);
+// ── Range requests are never intercepted ────────────────────────────────
+// Video/audio seeking issues `Range` requests. Intercepting them at all (even
+// with NetworkOnly) breaks playback in Firefox: `fetch(event.request)` rejects
+// for Range requests and the media element fails with the console error
+// "ServiceWorker перехватил запрос и столкнулся с неожиданной ошибкой".
+// Leaving them unmatched makes the browser perform the request natively, so
+// every cache route below explicitly excludes requests carrying a Range header.
 
 // Messenger conversation list: NetworkFirst with a tiny single-entry cache
 // (decrypted previews are privacy-sensitive, never persisted beyond 5 min).
@@ -101,7 +95,10 @@ registerRoute(
 const PUBLIC_API_GET_PATTERN = /^\/api\/v1\/(invites|translations|custom_emojis|emojis|emoji_packs)(\/|\?|$)/;
 
 registerRoute(
-  ({ url, request }) => request.method === "GET" && PUBLIC_API_GET_PATTERN.test(url.pathname),
+  ({ url, request }) =>
+    request.method === "GET" &&
+    !request.headers.has("range") &&
+    PUBLIC_API_GET_PATTERN.test(url.pathname),
   new StaleWhileRevalidate({
     cacheName: "public-api-v1",
     plugins: [
@@ -120,10 +117,13 @@ registerRoute(
 // Public storage buckets only (negative lookahead excludes the privacy-gated
 // uploads/wall buckets). CacheFirst keeps public avatars/post-images fast.
 registerRoute(
-  // stories/ is as private as uploads/ and wall/: a story has a per-viewer
-  // audience, and CacheFirst would keep the bytes after the story is deleted
-  // or its audience changes.
-  /^https?:\/\/.*\/storage\/v1\/object\/(?!uploads\/|wall\/|stories\/)/,
+  // Public storage buckets only. stories/ is as private as uploads/ and
+  // wall/: a story has a per-viewer audience, and CacheFirst would keep the
+  // bytes after the story is deleted or its audience changes. Range requests
+  // (video/audio seeking) are deliberately excluded — see above.
+  ({ url, request }) =>
+    !request.headers.has("range") &&
+    /^https?:\/\/.*\/storage\/v1\/object\/(?!uploads\/|wall\/|stories\/)/.test(url.href),
   new CacheFirst({
     cacheName: "storage-objects-v2",
     plugins: [
