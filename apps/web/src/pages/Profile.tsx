@@ -106,6 +106,10 @@ const Profile = () => {
     return row?.last_seen ?? row?.last_seen_at ?? null;
   });
   const [isOnline, setIsOnline] = useState<boolean>(() => peekWarmRow()?.is_online || false);
+  // Canonical id whose presence was last set from a live source (Redis status
+  // endpoint or WebSocket). A slower loadProfile response must not overwrite
+  // it with the profile row's stale cached is_online/last_seen.
+  const livePresenceForRef = useRef<string | null>(null);
   // A route parameter can resolve to nothing (deleted account, or an old public
   // number that was reissued). Without this flag the page rendered an empty
   // <main> forever — a link to a dead profile used to look like a broken site.
@@ -274,8 +278,10 @@ const Profile = () => {
         views_received_count: data.views_received_count ?? 0,
       });
       setAvatarUrl(data.avatar_url);
-      setLastSeen(data.last_seen ?? data.last_seen_at ?? null);
-      setIsOnline(data.is_online || false);
+      if (livePresenceForRef.current !== data.id) {
+        setLastSeen(data.last_seen ?? data.last_seen_at ?? null);
+        setIsOnline(data.is_online || false);
+      }
       setBlockedByMe(Boolean(data.blocked_by_me));
     }
 
@@ -387,9 +393,45 @@ const Profile = () => {
   );
   useEffect(() => {
     if (!realtimeStatus) return;
+    if (resolvedUserId) livePresenceForRef.current = resolvedUserId;
     setIsOnline(realtimeStatus.is_online);
     if (realtimeStatus.last_seen) setLastSeen(realtimeStatus.last_seen);
-  }, [realtimeStatus]);
+  }, [realtimeStatus, resolvedUserId]);
+
+  // Presence is served by the Redis-backed status endpoint (never cached),
+  // independent of the WebSocket: the profile row can come from the SWR cache
+  // and the socket may still be connecting (or blocked by the browser), so
+  // relying on it alone left the dot remembering an old «был(а) час назад»
+  // while the owner was online. Realtime deltas still override this as they
+  // arrive.
+  useEffect(() => {
+    const id = resolvedUserId;
+    if (!id) return;
+    let cancelled = false;
+    const controller = new AbortController();
+    fetch(`/api/v1/users/${encodeURIComponent(id)}/status`, {
+      credentials: "include",
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (cancelled || !json) return;
+        const status = (json.data ?? json) as { is_online?: unknown; last_seen?: unknown };
+        if (typeof status.is_online === "boolean") {
+          livePresenceForRef.current = id;
+          setIsOnline(status.is_online);
+        }
+        if (typeof status.last_seen === "string" && status.last_seen) {
+          livePresenceForRef.current = id;
+          setLastSeen(status.last_seen);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [resolvedUserId]);
 
   // Block / unblock straight from the profile actions menu. The server hides
   // the block from the other side entirely; here we only flip our own

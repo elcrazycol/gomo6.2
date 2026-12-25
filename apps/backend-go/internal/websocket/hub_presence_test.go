@@ -468,3 +468,12 @@ func TestSendPresenceSnapshot_NoClientOrUser_Noop(t *testing.T) {
 	hub.SendPresenceSnapshot(nil, "user-42") // must not panic
 	hub.SendPresenceSnapshot(newTestClient(hub, "v", "V"), "")
 }
+
+func TestPresenceTouchEveryIsBelowTTL(t *testing.T) {
+	// REST activity must be able to keep a user online on its own: a touch
+	// throttle longer than PresenceTTL let the Redis score expire while the
+	// user was still making requests (e.g. when the WebSocket was unavailable).
+	if PresenceTouchEvery >= PresenceTTL {
+		t.Fatalf("PresenceTouchEvery (%v) must be shorter than PresenceTTL (%v)", PresenceTouchEvery, PresenceTTL)
+	}
+}

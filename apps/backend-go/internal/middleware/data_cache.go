@@ -176,6 +176,25 @@ func DataCacheMiddleware(redisClient *redis.Client, ttl time.Duration) gin.Handl
 			return
 		}
 
+		// Presence-bearing reads (profiles with online/last_seen, user status,
+		// online list, bulk status) are backed by the live Redis presence store.
+		// Caching them made a user who just came online look offline for the
+		// whole TTL — and the profile page's own row is exactly what paints the
+		// presence dot before the first WebSocket snapshot arrives. Status is
+		// cheap (one Redis pipeline), so these endpoints bypass the data cache.
+		isPresencePath := path == "/api/v1/profiles" ||
+			path == "/api/v1/users/online" ||
+			path == "/api/v1/users/status/bulk" ||
+			(strings.HasPrefix(path, "/api/v1/users/") && strings.HasSuffix(path, "/status")) ||
+			(strings.HasPrefix(path, "/api/v1/profiles/") &&
+				!strings.HasPrefix(path, "/api/v1/profiles/summary") &&
+				!strings.HasPrefix(path, "/api/v1/profiles/search") &&
+				!strings.HasPrefix(path, "/api/v1/profiles/mentions"))
+		if isPresencePath {
+			c.Next()
+			return
+		}
+
 		// Determine TTL based on path (threads/posts=30s, boards/profiles=5min)
 		effectiveTTL := cacheTTLByPath(c.Request.URL.Path, ttl)
 

@@ -216,6 +216,43 @@ describe("Profile", () => {
     expect(screen.getByText("testuser")).toBeInTheDocument();
   });
 
+  it("fetches fresh presence from the status endpoint even when the profile row is stale", async () => {
+    setupOwnProfile();
+    pd.seed.current = {
+      id: "profile-user-1", username: "testuser", bio: "Hello world", is_anonymous: false,
+      thread_count: 5, post_count: 42, wall_post_count: 3, comment_count: 7,
+      likes_received_count: 25, views_received_count: 1243, aura: 100,
+      created_at: "2025-01-01T00:00:00Z", avatar_url: "avatar.png",
+      is_online: false, last_seen_at: "2026-12-25T09:00:00Z",
+    };
+    const baseImpl = mockFetch.getMockImplementation();
+    mockFetch.mockImplementation((url: string, options?: RequestInit) => {
+      if (String(url).includes("/api/v1/users/profile-user-1/status")) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({
+            user_id: "profile-user-1",
+            is_online: true,
+            last_seen: "2026-12-25T12:00:00Z",
+          }),
+        });
+      }
+      return baseImpl?.(url, options);
+    });
+
+    renderWithProviders(<ProfileComponent />);
+    await waitFor(() => {
+      expect(screen.getByText("testuser")).toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(
+        screen
+          .getAllByTestId("presence-dot")
+          .some((el) => el.getAttribute("data-presence") === "online"),
+      ).toBe(true);
+    });
+  });
+
   it("shows only the Wall, Posts and Comments sections", async () => {
     setupOwnProfile();
     renderWithProviders(<ProfileComponent />);

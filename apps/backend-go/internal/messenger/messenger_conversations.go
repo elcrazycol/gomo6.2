@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"time"
 
 	"github.com/gomo6/backend/internal/httpx"
 
@@ -252,6 +253,46 @@ func (h *MessengerHandler) ListConversations(c *gin.Context) {
 
 	if conversations == nil {
 		conversations = []ConversationResponse{}
+	}
+
+	// Overlay the live Redis presence for 1:1 peers: ou.is_online /
+	// last_seen_at in Postgres is only a debounced cache and can be minutes
+	// stale, which made the conversation list show the wrong status until a
+	// WebSocket delta happened to arrive. Blocked conversations keep the masked
+	// state produced by the query above and are skipped.
+	if h.hub != nil {
+		ids := make([]string, 0, len(conversations))
+		seenIDs := make(map[string]struct{}, len(conversations))
+		for i := range conversations {
+			conv := &conversations[i]
+			if conv.IsGroup || conv.PresenceHidden || conv.OtherUserID == nil {
+				continue
+			}
+			id := *conv.OtherUserID
+			if _, seen := seenIDs[id]; seen {
+				continue
+			}
+			seenIDs[id] = struct{}{}
+			ids = append(ids, id)
+		}
+		if statuses := h.hub.GetPresenceStatuses(ids); len(statuses) > 0 {
+			for i := range conversations {
+				conv := &conversations[i]
+				if conv.IsGroup || conv.PresenceHidden || conv.OtherUserID == nil {
+					continue
+				}
+				st, ok := statuses[*conv.OtherUserID]
+				if !ok {
+					continue
+				}
+				online := st.Online
+				conv.OtherIsOnline = &online
+				if !st.LastSeen.IsZero() {
+					seen := st.LastSeen.UTC().Format(time.RFC3339)
+					conv.OtherLastSeenAt = &seen
+				}
+			}
+		}
 	}
 
 	c.JSON(http.StatusOK, models.SuccessResponse(conversations))

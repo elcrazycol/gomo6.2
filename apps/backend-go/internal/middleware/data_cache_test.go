@@ -407,3 +407,39 @@ func TestDataCache_SkipStories(t *testing.T) {
 		t.Errorf("no cache keys may exist for stories, got %v", keys)
 	}
 }
+
+// TestDataCache_SkipPresenceReads verifies that presence-bearing reads bypass
+// the response cache. A cached profile/status snapshot made a user who just
+// came online look offline for the whole TTL.
+func TestDataCache_SkipPresenceReads(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	defer rdb.Close()
+
+	for _, path := range []string{
+		"/api/v1/profiles?id=eq.550e8400-e29b-41d4-a716-446655440000",
+		"/api/v1/profiles/550e8400-e29b-41d4-a716-446655440000",
+		"/api/v1/users/550e8400-e29b-41d4-a716-446655440000/status",
+		"/api/v1/users/online",
+	} {
+		t.Run(path, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest("GET", path, nil)
+
+			DataCacheMiddleware(rdb, DefaultDataCacheTTL)(c)
+			testDummyHandler(c)
+
+			if w.Code != http.StatusOK {
+				t.Fatalf("expected 200, got %d", w.Code)
+			}
+			if xc := w.Header().Get("X-Cache"); xc != "" {
+				t.Errorf("presence read must bypass data cache, got X-Cache=%q", xc)
+			}
+		})
+	}
+	if keys := mr.Keys(); len(keys) != 0 {
+		t.Fatalf("presence reads must not write cache keys, got %v", keys)
+	}
+}

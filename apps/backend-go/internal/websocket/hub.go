@@ -116,7 +116,11 @@ const (
 	// Presence lifecycle timings
 	PresenceTTL        = 60 * time.Second // how long a user stays "online" without any heartbeat
 	PresenceSweepEvery = 15 * time.Second // how often the sweeper expires stale presence markers
-	PresenceTouchEvery = 5 * time.Minute  // how often REST activity may touch the presence marker per user
+	// Must stay below PresenceTTL: a user whose WebSocket is unavailable (or
+	// between pings) is kept online by their REST activity alone, and a touch
+	// throttle longer than the TTL let the marker expire while they were
+	// actively using the site.
+	PresenceTouchEvery = 30 * time.Second
 )
 
 // Redis keys of the presence store
