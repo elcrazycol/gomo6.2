@@ -121,6 +121,38 @@ describe("queryCache", () => {
     expect(fetcher).toHaveBeenCalledTimes(4);
   });
 
+  it("ttlMs <= 0 bypasses the cache entirely", async () => {
+    const fetcher = vi.fn().mockResolvedValue({ id: 1 });
+
+    await getCached("nocache", fetcher, { ttlMs: 0 });
+    await getCached("nocache", fetcher, { ttlMs: 0 });
+
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("a fetch invalidated while in flight does not poison the cache", async () => {
+    let resolveFirst!: (value: { v: number }) => void;
+    const first = new Promise<{ v: number }>((resolve) => { resolveFirst = resolve; });
+    const fetcher = vi
+      .fn()
+      .mockReturnValueOnce(first)
+      .mockResolvedValueOnce({ v: 2 });
+
+    const pending = getCached("/api/v1/custom_emojis?pack_id=eq.p1", fetcher);
+    // A write invalidates the prefix while the old GET is still in flight.
+    invalidateByPrefix("/api/v1/custom_emojis");
+    resolveFirst({ v: 1 });
+    await pending;
+
+    // The next read must start a fresh request, not reuse the stale response.
+    const fresh = await getCached("/api/v1/custom_emojis?pack_id=eq.p1", fetcher);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(fresh).toEqual({ v: 2 });
+    const cached = await getCached("/api/v1/custom_emojis?pack_id=eq.p1", fetcher);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(cached).toEqual({ v: 2 });
+  });
+
   it("peekCached returns a warm value without fetching", async () => {
     const fetcher = vi.fn().mockResolvedValue({ id: 1 });
 

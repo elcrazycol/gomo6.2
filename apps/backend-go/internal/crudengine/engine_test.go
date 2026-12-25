@@ -1400,6 +1400,50 @@ func TestInvalidateEmojiPacksDispatch(t *testing.T) {
 	}
 }
 
+// TestInvalidateCustomEmojisDispatch verifies a custom_emojis write (add,
+// rename, delete) clears every snapshot that embeds the pack's emoji list:
+// the editor's generic GET, the public by-slug page, the catalog/mine lists
+// and /my-emoji-* used by the picker. Missing any of these left deleted or
+// old emojis visible until the cache TTL expired.
+func TestInvalidateCustomEmojisDispatch(t *testing.T) {
+	h, _ := setupEngine(t)
+
+	mr, err := miniredis.Run()
+	if err != nil {
+		t.Fatalf("failed to start miniredis: %v", err)
+	}
+	t.Cleanup(mr.Close)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { client.Close() })
+	h.redis = client
+
+	keys := []string{
+		"data:/api/v1/custom_emojis?pack_id=eq.pack-1&order=sort_order.asc|viewer=u1",
+		"data:/api/v1/emoji_packs/by-slug/my-pack|viewer=anon",
+		"data:/api/v1/emoji_packs/catalog?limit=60|viewer=anon",
+		"data:/api/v1/emoji_packs?author_id=eq.u1|viewer=u1",
+		"data:/api/v1/my-emoji-packs?user_id=eq.u1",
+		"data:/api/v1/my-emoji-subscriptions?user_id=eq.u1",
+	}
+	for _, key := range keys {
+		if err := mr.Set(key, `{"data":[]}`); err != nil {
+			t.Fatalf("failed to seed cache key %q: %v", key, err)
+		}
+	}
+
+	c, _ := newRequestContext("DELETE", "/api/v1/custom_emojis?id=eq.e1", nil, nil)
+	h.invalidateCacheForTableResult(c, "custom_emojis", map[string]interface{}{
+		"id":      "e1",
+		"pack_id": "pack-1",
+	})
+
+	for _, key := range keys {
+		if mr.Exists(key) {
+			t.Errorf("cache key %q was not invalidated after custom_emojis write", key)
+		}
+	}
+}
+
 // TestInvalidateProfileCustomizationCoversPublicAppearance guards the cache half
 // of the "other people never see my nickname colour" bug: badges and profile
 // headers read a foreign user through the public /users/:id/customization route,

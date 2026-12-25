@@ -130,6 +130,49 @@ describe('EmojiDataContext subscriptions loading', () => {
   });
 });
 
+describe('EmojiDataContext stale emoji invalidation', () => {
+  it('drops emojis that disappeared from a pack after refresh', async () => {
+    const packWithTwo = {
+      id: 'p1', name: 'Pack', slug: 'pack', description: null, icon_url: null,
+      author_id: 'u-1', emoji_count: 2, subscriber_count: 0, is_public: true,
+      created_at: '', updated_at: '',
+      emojis: [
+        { id: 'e1', pack_id: 'p1', name: 'one', image_url: '1.webp', is_animated: false, unicode_triggers: [] },
+        { id: 'e2', pack_id: 'p1', name: 'two', image_url: '2.webp', is_animated: false, unicode_triggers: [] },
+      ],
+    };
+    const packWithOne = { ...packWithTwo, emoji_count: 1, emojis: [packWithTwo.emojis[0]] };
+
+    mockRawRequest.mockImplementation((url: string) => {
+      if (url.includes('/my-emoji-subscriptions')) return Promise.resolve({ data: [packWithTwo] });
+      if (url.includes('/my-emoji-packs')) return Promise.resolve({ data: [] });
+      return Promise.resolve({ data: [] });
+    });
+
+    const { result } = renderHook(() => useEmojiData(), { wrapper });
+    await waitFor(() => {
+      expect(result.current.allEmojis.has('e1')).toBe(true);
+      expect(result.current.allEmojis.has('e2')).toBe(true);
+    });
+
+    mockRawRequest.mockImplementation((url: string) => {
+      if (url.includes('/my-emoji-subscriptions')) return Promise.resolve({ data: [packWithOne] });
+      if (url.includes('/my-emoji-packs')) return Promise.resolve({ data: [] });
+      return Promise.resolve({ data: [] });
+    });
+
+    await act(async () => {
+      await result.current.refreshData();
+    });
+
+    await waitFor(() => {
+      expect(result.current.allEmojis.has('e1')).toBe(true);
+      expect(result.current.allEmojis.has('e2')).toBe(false);
+    });
+    expect(result.current.subscribedPacks[0].emojis?.map((e: { id: string }) => e.id)).toEqual(['e1']);
+  });
+});
+
 describe('EmojiDataContext resolveEmojis batching', () => {
   it('collapses same-tick requests into one REST call and dedupes ids', async () => {
     mockRawRequest.mockResolvedValue({ data: [] });

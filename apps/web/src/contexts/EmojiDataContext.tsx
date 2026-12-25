@@ -51,6 +51,15 @@ interface EmojiDataContextValue {
 
 const EmojiDataContext = createContext<EmojiDataContextValue | null>(null);
 
+/** Every emoji id currently owned by one of the given packs. */
+const collectPackEmojiIds = (packs: EmojiPackData[]): Set<string> => {
+  const ids = new Set<string>();
+  for (const pack of packs) {
+    for (const emoji of pack.emojis ?? []) ids.add(emoji.id);
+  }
+  return ids;
+};
+
 // Freshness window for the subscriptions snapshot: the picker reads it on
 // every open, so background re-reads only need to heal drift.
 const EMOJI_DATA_TTL_MS = 60_000;
@@ -89,6 +98,14 @@ export const EmojiDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const failedEmojiIdsRef = useRef(failedEmojiIds);
   allEmojisRef.current = allEmojis;
   failedEmojiIdsRef.current = failedEmojiIds;
+  // Ids that came from the subscribed/owned pack lists (as opposed to emojis
+  // resolved individually from posts). When a pack is refreshed, an emoji was
+  // deleted, or a pack is uninstalled, these ids must be pruned from
+  // allEmojis — otherwise the stale emoji survives in localStorage/picker
+  // until the 7-day cache TTL expires.
+  const packEmojiIdsRef = useRef<Set<string>>(
+    collectPackEmojiIds((cacheSeed?.packs ?? []).filter((pack) => cacheSeed?.ownedPackIds.includes(pack.id) || cacheSeed?.subscribedPackIds.includes(pack.id))),
+  );
   const resolveQueueRef = useRef<string[]>([]);
   const resolveQueuedSetRef = useRef<Set<string>>(new Set());
   const resolveInFlightSetRef = useRef<Set<string>>(new Set());
@@ -178,11 +195,20 @@ export const EmojiDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           }
         }
       }
+      const nextPackEmojiIds = new Set(emojiMap.keys());
+      const previousPackEmojiIds = packEmojiIdsRef.current;
+      packEmojiIdsRef.current = nextPackEmojiIds;
       setAllEmojis(prev => {
         const next = new Map(prev);
+        // Prune emojis from packs that are gone/deleted before adding fresh
+        // rows; individually resolved emojis (not in any pack) are kept.
+        for (const id of previousPackEmojiIds) {
+          if (!nextPackEmojiIds.has(id)) next.delete(id);
+        }
         for (const [k, v] of emojiMap) {
           next.set(k, v);
         }
+        allEmojisRef.current = next;
         return next;
       });
       // Emojis that just arrived are known — unmark any stale failure records.
@@ -392,11 +418,14 @@ export const EmojiDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     // taps install — no waiting for the subscriptions round-trip (which is
     // also why the pack used to appear only after a delay).
     setSubscribedPackIds(prev => new Set([...prev, packId]));
+    const addedEmojiIds = (pack?.emojis ?? []).map((emoji) => emoji.id);
     if (pack) {
+      for (const id of addedEmojiIds) packEmojiIdsRef.current.add(id);
       setSubscribedPacks(prev => prev.some(p => p.id === pack.id) ? prev : [pack, ...prev]);
       setAllEmojis(prev => {
         const next = new Map(prev);
         for (const emoji of pack.emojis ?? []) next.set(emoji.id, emoji);
+        allEmojisRef.current = next;
         return next;
       });
     }
@@ -412,7 +441,18 @@ export const EmojiDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         next.delete(packId);
         return next;
       });
-      if (pack) setSubscribedPacks(prev => prev.filter(p => p.id !== packId));
+      if (pack) {
+        setSubscribedPacks(prev => prev.filter(p => p.id !== packId));
+        if (addedEmojiIds.length > 0) {
+          for (const id of addedEmojiIds) packEmojiIdsRef.current.delete(id);
+          setAllEmojis(prev => {
+            const next = new Map(prev);
+            for (const id of addedEmojiIds) next.delete(id);
+            allEmojisRef.current = next;
+            return next;
+          });
+        }
+      }
       console.error('Error subscribing to emoji pack:', error);
       return false;
     }
@@ -431,12 +471,22 @@ export const EmojiDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     // Optimistic: hide the pack immediately, restore it if the server rejects.
     const pack = subscribedPacks.find(p => p.id === packId);
     const wasSubscribed = subscribedPackIds.has(packId);
+    const removedEmojiIds = (pack?.emojis ?? []).map((emoji) => emoji.id);
     setSubscribedPackIds(prev => {
       const next = new Set(prev);
       next.delete(packId);
       return next;
     });
     setSubscribedPacks(prev => prev.filter(p => p.id !== packId));
+    if (removedEmojiIds.length > 0) {
+      for (const id of removedEmojiIds) packEmojiIdsRef.current.delete(id);
+      setAllEmojis(prev => {
+        const next = new Map(prev);
+        for (const id of removedEmojiIds) next.delete(id);
+        allEmojisRef.current = next;
+        return next;
+      });
+    }
 
     const { error } = await api
       .from('user_emoji_subscriptions')
@@ -448,7 +498,18 @@ export const EmojiDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       // Full rollback: restore BOTH the id set and the pack object, otherwise
       // the picker tab disappears while the detail page still says installed.
       if (wasSubscribed) setSubscribedPackIds(prev => new Set([...prev, packId]));
-      if (pack) setSubscribedPacks(prev => prev.some(p => p.id === pack.id) ? prev : [pack, ...prev]);
+      if (pack) {
+        setSubscribedPacks(prev => prev.some(p => p.id === pack.id) ? prev : [pack, ...prev]);
+        if (removedEmojiIds.length > 0) {
+          for (const id of removedEmojiIds) packEmojiIdsRef.current.add(id);
+          setAllEmojis(prev => {
+            const next = new Map(prev);
+            for (const emoji of pack.emojis ?? []) next.set(emoji.id, emoji);
+            allEmojisRef.current = next;
+            return next;
+          });
+        }
+      }
       console.error('Error unsubscribing from emoji pack:', error);
       return false;
     }

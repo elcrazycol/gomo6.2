@@ -25,6 +25,8 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
+    // Drop the pre-fix public-api cache: it could hold stale emoji lists/packs.
+    await caches.delete("public-api-v1").catch(() => false);
     await self.clients.claim();
   })());
 });
@@ -83,16 +85,16 @@ registerRoute(
 
 // Public read-only API: identical for every viewer, so it is safe to serve
 // from cache on a slow connection while the network refreshes it in the
-// background (stale-while-revalidate). Only truly viewer-independent routes
-// are matched: boards/threads/posts/search are privacy-filtered per viewer
-// (private boards and channels, private profiles, hidden content) and must
-// never be served from the shared SW cache — the cache key carries no viewer
-// identity, so one viewer's filtered response would leak to (or hide content
-// from) the next viewer of this browser. Nothing user-specific is matched —
-// auth, messenger, notifications, feed, wall, profiles, users, friends, likes
-// and /api/rpc are all excluded. The cache is tiny (100 entries, 10 min) so
-// it can't grow unbounded.
-const PUBLIC_API_GET_PATTERN = /^\/api\/v1\/(invites|translations|custom_emojis|emojis|emoji_packs)(\/|\?|$)/;
+// background (stale-while-revalidate). Only truly viewer-independent,
+// rarely-mutating routes are matched. Emoji endpoints (custom_emojis,
+// emoji_packs) are deliberately excluded: authors mutate them from the editor
+// and StaleWhileRevalidate kept serving the pre-edit list/image for one more
+// request after every save/delete (the "old emojis never disappear" bug).
+// Boards/threads/posts/search are privacy-filtered per viewer, and profiles/
+// users/messenger/notifications/feed/wall/likes//api/rpc are per-user — the SW
+// cache key carries no viewer identity, so those must never be served from it.
+// The cache is tiny (100 entries, 10 min) so it can't grow unbounded.
+const PUBLIC_API_GET_PATTERN = /^\/api\/v1\/(invites|translations)(\/|\?|$)/;
 
 registerRoute(
   ({ url, request }) =>
@@ -100,7 +102,7 @@ registerRoute(
     !request.headers.has("range") &&
     PUBLIC_API_GET_PATTERN.test(url.pathname),
   new StaleWhileRevalidate({
-    cacheName: "public-api-v1",
+    cacheName: "public-api-v2",
     plugins: [
       new ExpirationPlugin({
         maxEntries: 100,

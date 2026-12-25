@@ -31,6 +31,14 @@ interface CacheEntry {
 const cache = new Map<string, CacheEntry>();
 const inflight = new Map<string, Promise<unknown>>();
 const listeners = new Map<string, Set<() => void>>();
+// Per-key generation bumped on invalidation. A fetch that started before a
+// write must not store its (now stale) response into the cache when it lands.
+const versions = new Map<string, number>();
+
+const versionOf = (key: string): number => versions.get(key) ?? 0;
+const bumpVersion = (key: string): void => {
+  versions.set(key, versionOf(key) + 1);
+};
 
 const clone = <T>(value: T): T => {
   if (value === null || typeof value !== "object") return value;
@@ -107,15 +115,22 @@ function runFetch<T>(
   const pending = inflight.get(key);
   if (pending) return pending as Promise<T>;
 
+  const version = versionOf(key);
   const promise = (async (): Promise<T> => {
     try {
       const value = await fetcher();
-      store(key, value, ttlMs, staleTtlMs, shouldCache);
+      // A write invalidated this key while the request was in flight: hand the
+      // result to this caller but do NOT poison the cache with stale data.
+      if (versionOf(key) === version) {
+        store(key, value, ttlMs, staleTtlMs, shouldCache);
+      }
       // Always return a clone — including the very first caller — so that
       // mutating the result cannot poison the cached copy.
       return clone(value);
     } finally {
-      inflight.delete(key);
+      // Only clear the entry if it still belongs to this request (an
+      // invalidation may already have removed it and started a fresh one).
+      if (inflight.get(key) === promise) inflight.delete(key);
     }
   })();
 
@@ -138,6 +153,13 @@ export function getCached<T>(
   opts: GetOptions<T> = {},
 ): Promise<T> {
   const { ttlMs = DEFAULT_TTL_MS, staleTtlMs = 0, shouldCache } = opts;
+
+  // ttlMs <= 0 explicitly disables caching for this query: always hit the
+  // network. Used by mutation-prone editor tables (custom_emojis, emoji_packs)
+  // so a save/delete is reflected on the very next read.
+  if (ttlMs <= 0) {
+    return fetcher().then((value) => clone(value));
+  }
 
   const now = Date.now();
   const hit = cache.get(key);
@@ -173,10 +195,20 @@ export function peekCached<T>(key: string): T | undefined {
 
 /** Evicts every cached entry whose key starts with `prefix`. */
 export function invalidateByPrefix(prefix: string): void {
-  for (const key of cache.keys()) {
+  for (const key of [...cache.keys()]) {
     if (key.startsWith(prefix)) {
       cache.delete(key);
+      bumpVersion(key);
       notify(key);
+    }
+  }
+  // Also cancel any in-flight request for this prefix: deleting the inflight
+  // entry lets the next read start a fresh request, and bumping the version
+  // prevents the old response from caching itself when it resolves.
+  for (const key of [...inflight.keys()]) {
+    if (key.startsWith(prefix)) {
+      inflight.delete(key);
+      bumpVersion(key);
     }
   }
 }
@@ -186,6 +218,7 @@ export function clearQueryCache(): void {
   // Clear BEFORE notifying, so a subscriber that reacts by peeking sees the
   // empty state and re-fetches instead of re-reading the dropped value.
   const keys = [...cache.keys()];
+  for (const key of new Set([...keys, ...inflight.keys()])) bumpVersion(key);
   cache.clear();
   inflight.clear();
   for (const key of keys) notify(key);
