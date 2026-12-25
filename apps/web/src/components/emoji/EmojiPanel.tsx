@@ -104,7 +104,7 @@ interface EmojiPanelProps {
   /** Enables the standard Unicode tab (and a text insertion callback). */
   onUnicodeEmojiSelect?: (emoji: string) => void;
   /** Enables the sticker mode switch and selection. Selecting a sticker sends
-   *  it and closes the panel (stickers are standalone, unlike inline emojis). */
+   *  it while keeping the sticker keyboard open. */
   onStickerSelect?: (sticker: PickedSticker) => void;
   /** Close the panel right after a pick (one-shot pickers). */
   closeOnSelect?: boolean;
@@ -874,9 +874,9 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
 
   const handleStickerPick = useCallback((sticker: PickedSticker) => {
     callbacksRef.current.onStickerSelect?.(sticker);
-    // Stickers are sent as standalone messages: the panel has done its job.
-    closePanel(false);
-  }, [closePanel]);
+    // The sticker keyboard stays open after sending (like Telegram): the
+    // reader closes it themselves when they are done sending stickers.
+  }, []);
 
   // Never leave the enlarged preview behind when the panel closes.
   useEffect(() => {
