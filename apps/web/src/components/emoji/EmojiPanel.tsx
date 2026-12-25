@@ -982,9 +982,9 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
                   <Clock className="h-4 w-4" strokeWidth={1.8} />
                 ) : tab.kind === "unicode" ? (
                   <Smile className="h-4 w-4" strokeWidth={1.8} />
-                ) : tab.pack.icon_url ? (
+                ) : (tab.pack.icon_url || tab.pack.emojis?.[0]) ? (
                   <img
-                    src={storageUrl("emojis", tab.pack.icon_url) || ""}
+                    src={storageUrl("emojis", tab.pack.icon_url || tab.pack.emojis?.[0]?.image_url || "") || ""}
                     alt=""
                     loading="lazy"
                     decoding="async"

@@ -95,17 +95,51 @@ export default function EmojiPackDetail() {
         <div className="flex items-start gap-3">
           <PackThumb pack={thumbPack} className="h-16 w-16" />
           <div className="min-w-0 flex-1">
-            <h1 className="break-words text-lg font-bold leading-tight tracking-tight sm:text-xl">
-              {pack.name}
-            </h1>
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-              {pack.author_username && <span>@{pack.author_username}</span>}
-              <span>{emojis.length} эмодзи</span>
-              <span className="inline-flex items-center gap-1">
-                <Users className="h-3.5 w-3.5" />
-                {pack.subscriber_count}
-              </span>
-              {!pack.is_public && <span>Приватный</span>}
+            <div className="flex items-start gap-2">
+              <div className="min-w-0 flex-1">
+                <h1 className="break-words text-lg font-bold leading-tight tracking-tight sm:text-xl">
+                  {pack.name}
+                </h1>
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                  {pack.author_username && <span>@{pack.author_username}</span>}
+                  <span>{emojis.length} эмодзи</span>
+                  <span className="inline-flex items-center gap-1">
+                    <Users className="h-3.5 w-3.5" />
+                    {pack.subscriber_count}
+                  </span>
+                  {!pack.is_public && <span>Приватный</span>}
+                </div>
+              </div>
+              {isOwned ? (
+                <Link
+                  to={`/emojis/edit/${pack.id}`}
+                  title="Редактировать"
+                  aria-label="Редактировать"
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-md bg-foreground/[0.07] text-foreground transition-colors hover:bg-foreground/[0.11] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleToggleSubscribe()}
+                  disabled={subscribing}
+                  className={`inline-flex h-8 shrink-0 items-center gap-1 rounded-md px-2.5 text-xs font-semibold transition-all hover:opacity-90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 ${
+                    isSubscribed
+                      ? 'bg-foreground/[0.07] text-foreground hover:bg-foreground/[0.11]'
+                      : 'bg-primary text-primary-foreground'
+                  }`}
+                >
+                  {subscribing ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : isSubscribed ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    <Plus className="h-3.5 w-3.5" />
+                  )}
+                  {isSubscribed ? 'Установлен' : 'Установить'}
+                </button>
+              )}
             </div>
             {pack.description && (
               <p className="mt-2 max-w-xl whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
@@ -113,43 +147,6 @@ export default function EmojiPackDetail() {
               </p>
             )}
           </div>
-        </div>
-
-        <div className="mt-4 flex flex-wrap items-center gap-2">
-          {isOwned ? (
-            <Link
-              to={`/emojis/edit/${pack.id}`}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-foreground/[0.07] px-3.5 text-sm font-medium text-foreground transition-colors hover:bg-foreground/[0.11] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-            >
-              <Pencil className="h-3.5 w-3.5" />
-              Редактировать
-            </Link>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void handleToggleSubscribe()}
-              disabled={subscribing}
-              className={`inline-flex h-9 items-center gap-1.5 rounded-md px-4 text-sm font-semibold transition-all hover:opacity-90 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60 ${
-                isSubscribed
-                  ? 'bg-foreground/[0.07] text-foreground hover:bg-foreground/[0.11]'
-                  : 'bg-primary text-primary-foreground'
-              }`}
-            >
-              {subscribing ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : isSubscribed ? (
-                <Check className="h-4 w-4" />
-              ) : (
-                <Plus className="h-4 w-4" />
-              )}
-              {isSubscribed ? 'Установлен' : 'Установить'}
-            </button>
-          )}
-          <span className="text-xs text-muted-foreground">
-            {isOwned
-              ? 'Добавляйте и редактируйте эмодзи в редакторе'
-              : 'Пак появится в выборе эмодзи в редакторах и мессенджере'}
-          </span>
         </div>
       </section>
 

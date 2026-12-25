@@ -308,6 +308,12 @@ export function EmojiPackEditor() {
   if (!createMode && !pack) return null;
 
   const uploading = pending.some((item) => item.status !== 'staged');
+  const autoIconUrl = emojis[0]
+    ? storageUrl('emojis', emojis[0].image_url)
+    : pending[0]?.previewUrl ?? null;
+  const headerIconSrc = pack?.icon_url
+    ? storageUrl('emojis', pack.icon_url)
+    : autoIconUrl;
 
   return (
     <main className="mx-auto w-full max-w-3xl px-4 pb-24 pt-2">
@@ -320,15 +326,15 @@ export function EmojiPackEditor() {
         >
           <ArrowLeft className="h-[18px] w-[18px]" />
         </button>
-        {pack?.icon_url ? (
+        {headerIconSrc ? (
           <img
-            src={storageUrl('emojis', pack.icon_url) || ''}
-            alt={pack.name}
-            className="h-9 w-9 shrink-0 rounded-md border border-border/50 bg-muted/20 object-contain p-0.5"
+            src={headerIconSrc}
+            alt={pack?.name || 'Иконка пака'}
+            className="h-9 w-9 shrink-0 rounded-md bg-foreground/[0.04] object-contain p-0.5"
             draggable={false}
           />
         ) : (
-          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-border/50 bg-muted/15 text-muted-foreground">
+          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-foreground/[0.04] text-muted-foreground">
             <Package className="h-4 w-4" strokeWidth={1.7} />
           </div>
         )}
@@ -396,6 +402,7 @@ export function EmojiPackEditor() {
               <div className={createMode ? 'p-4' : 'border-t border-border/40 p-4'}>
                 <EmojiPackForm
                   initialData={pack ?? undefined}
+                  autoIconUrl={pack?.icon_url ? null : autoIconUrl}
                   onSuccess={(packId) => {
                     if (createMode) {
                       handleCreateSuccess(packId);

@@ -21,6 +21,8 @@ interface EmojiPackFormProps {
   onSuccess: (packId?: string) => void;
   /** Omitted in the inline editor — the editor lives on a single page. */
   onCancel?: () => void;
+  /** Shown when no custom icon is set: the pack's first emoji becomes its icon. */
+  autoIconUrl?: string | null;
 }
 
 const TRANSLIT: Record<string, string> = {
@@ -46,7 +48,7 @@ function randomPackSlug(): string {
   return `pack-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export function EmojiPackForm({ initialData, onSuccess, onCancel }: EmojiPackFormProps) {
+export function EmojiPackForm({ initialData, onSuccess, onCancel, autoIconUrl }: EmojiPackFormProps) {
   const [name, setName] = useState(initialData?.name || '');
   const [slug, setSlug] = useState(initialData?.slug || '');
   const [description, setDescription] = useState(initialData?.description || '');
@@ -113,6 +115,8 @@ export function EmojiPackForm({ initialData, onSuccess, onCancel }: EmojiPackFor
     setIconFile(null);
     setIconPreview(null);
   };
+
+  const shownIconPreview = iconPreview ?? autoIconUrl ?? null;
 
   const uploadIcon = async (userId: string, packId: string): Promise<string> => {
     if (!iconFile) throw new Error('Нет иконки для загрузки');
@@ -255,8 +259,13 @@ export function EmojiPackForm({ initialData, onSuccess, onCancel }: EmojiPackFor
           />
           {iconProcessing ? (
             <Loader2 className="h-4 w-4 animate-spin" />
-          ) : iconPreview ? (
-            <img src={iconPreview} alt="Иконка пака" className="h-full w-full object-contain p-1" draggable={false} />
+          ) : shownIconPreview ? (
+            <img
+              src={shownIconPreview}
+              alt="Иконка пака"
+              className="h-full w-full object-contain p-1"
+              draggable={false}
+            />
           ) : (
             <ImagePlus className="h-5 w-5" strokeWidth={1.7} />
           )}
@@ -278,7 +287,9 @@ export function EmojiPackForm({ initialData, onSuccess, onCancel }: EmojiPackFor
             )}
           </div>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            Лучше всего смотрится картинка без фона. Нажмите на квадрат, чтобы выбрать файл.
+            {shownIconPreview && !iconPreview
+              ? 'Сейчас используется первый эмодзи пака. Нажмите на квадрат, чтобы выбрать свою иконку.'
+              : 'Необязательно. Если не выбрать — иконкой станет первый эмодзи пака.'}
           </p>
         </div>
       </div>
