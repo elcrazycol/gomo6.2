@@ -476,7 +476,13 @@
   opacity: 0.72;
 }
 
-.message-bubble.has-inline-keyboard .message-meta::before {
+/* The caption style in 02-messages.css asks for the meta scrim (`display:
+   block`), but with an inline keyboard the meta switches to normal flow
+   (`position: static`), so its absolutely positioned ::before would resolve
+   against `.message-bubble` and paint a card-colored sheet over the whole
+   media message (album/photo + caption). */
+.message-bubble.has-inline-keyboard .message-meta::before,
+.message-bubble.is-media-bubble.has-caption.has-inline-keyboard .message-meta::before {
   display: none;
 }
 
