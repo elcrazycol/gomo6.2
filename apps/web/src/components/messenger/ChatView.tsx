@@ -408,6 +408,18 @@ export const ChatView = memo(function ChatView({
     return messages.filter((m) => !m.is_deleted && m.content === NOTES_LOCKED).length;
   }, [isNotesChat, messages]);
 
+  const showsNotesKeyBanner = isNotesChat
+    && !selectionMode
+    && !searchOpen
+    && (
+      (!hasNotesKey() && (messages.length > 0 || Boolean(conversation?.last_message_at)))
+      || (hasNotesKey() && lockedNotesCount > 0)
+      || (hasNotesKey()
+        && lockedNotesCount === 0
+        && notesBackup === null
+        && (messages.length > 0 || Boolean(conversation?.last_message_at)))
+    );
+
   // Notes are a normal chronological list — pinned notes included, exactly like
   // Telegram keeps a pinned message in its place in the history. The compact
   // banner above the list is only a shortcut.
@@ -1207,7 +1219,7 @@ export const ChatView = memo(function ChatView({
 
   return (
     <div
-      className={`chat-view-dnd-root${selectionMode ? " has-selection" : ""}${searchOpen && search.tags.length > 0 ? " has-search-tags" : ""}`}
+      className={`chat-view-dnd-root${selectionMode ? " has-selection" : ""}${searchOpen && search.tags.length > 0 ? " has-search-tags" : ""}${showsNotesKeyBanner ? " has-notes-key-banner" : ""}`}
       {...dragHandlers}
     >
       {/* Header group: topbar + pinned banner — one grid row */}
@@ -1251,14 +1263,11 @@ export const ChatView = memo(function ChatView({
         {!selectionMode && conversation.is_notes && pinnedNotes.length > 0 && (
           <NotesPinnedBanner notes={pinnedNotes} onJump={handleJumpToPinnedNote} />
         )}
-      </div>
 
-      {/* Messages */}
-      <div className="chat-messages-area">
-        {searchOpen && (
-          <ChatSearchResults search={search} conversation={conversation} meId={me.id} />
-        )}
-        {conversation.is_notes && !hasNotesKey() && (messages.length > 0 || Boolean(conversation.last_message_at)) && (
+        {/* Notes encryption notice: lives in the floating header group right
+            under the topbar, never in the message column (where it would sit
+            behind the frosted header and read as a ghost message). */}
+        {showsNotesKeyBanner && !hasNotesKey() && (
           <div className="notes-key-banner">
             <Lock size={13} />
             <span>Заметки зашифрованы — введи парольную фразу</span>
@@ -1267,7 +1276,7 @@ export const ChatView = memo(function ChatView({
             </button>
           </div>
         )}
-        {conversation.is_notes && hasNotesKey() && lockedNotesCount > 0 && (
+        {showsNotesKeyBanner && hasNotesKey() && lockedNotesCount > 0 && (
           <div className="notes-key-banner">
             <Lock size={13} />
             <span>{lockedNotesCount} заметок зашифрованы другим ключом</span>
@@ -1276,11 +1285,7 @@ export const ChatView = memo(function ChatView({
             </button>
           </div>
         )}
-        {conversation.is_notes
-          && hasNotesKey()
-          && lockedNotesCount === 0
-          && notesBackup === null
-          && (messages.length > 0 || Boolean(conversation.last_message_at)) && (
+        {showsNotesKeyBanner && hasNotesKey() && lockedNotesCount === 0 && notesBackup === null && (
           <div className="notes-key-banner">
             <Lock size={13} />
             <span>Заметки не откроются на другом устройстве — задай парольную фразу</span>
@@ -1288,6 +1293,13 @@ export const ChatView = memo(function ChatView({
               Настроить
             </button>
           </div>
+        )}
+      </div>
+
+      {/* Messages */}
+      <div className="chat-messages-area">
+        {searchOpen && (
+          <ChatSearchResults search={search} conversation={conversation} meId={me.id} />
         )}
         {isLoading && messages.length === 0 ? (
           <div className="inline-loader"><PentagramLoader size="md" /></div>

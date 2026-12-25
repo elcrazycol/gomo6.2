@@ -600,6 +600,19 @@
   cursor: default;
 }
 
+/* ── Notes key notice in the header group ────────────────────────────────── */
+/* The floating header grows by the banner (6px margin + 34px banner ≈ 40px);
+   the message scroll reserves the extra height below the topbar and the
+   sticky date clears it too. */
+.chat-view-dnd-root.has-notes-key-banner .message-scroll {
+  padding-top: calc(var(--chat-topbar-height, 62px) + 44px);
+  scroll-padding: calc(var(--chat-topbar-height, 62px) + 44px) 0 var(--chat-composer-height, 0px);
+}
+
+.chat-view-dnd-root.has-notes-key-banner .chat-sticky-date {
+  top: calc(var(--chat-topbar-height, 62px) + 44px + 6px);
+}
+
 /* ── Notes search: reaction tag chips under the search field ─────────────── */
 .chat-view-dnd-root.has-search-tags .chat-search-panel {
   padding-top: calc(var(--chat-topbar-height, 62px) + 48px);
