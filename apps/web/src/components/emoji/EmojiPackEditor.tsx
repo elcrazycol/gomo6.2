@@ -38,6 +38,15 @@ export function EmojiPackEditor() {
   const createMode = !id;
   const navigate = useNavigate();
   const { refreshData } = useEmojiData();
+
+  // Back must return to the previous screen (marketplace/pack detail) and pop
+  // history instead of pushing a new entry — the old navigate('/emojis?tab=mine')
+  // ping-ponged between the editor and the list via browser back.
+  const goBack = useCallback(() => {
+    const idx = (window.history.state as { idx?: number } | null)?.idx;
+    if (typeof idx === 'number' && idx > 0) navigate(-1);
+    else navigate('/emojis?tab=mine', { replace: true });
+  }, [navigate]);
   const [pack, setPack] = useState<PackData | null>(null);
   const [emojis, setEmojis] = useState<EmojiData[]>([]);
   const [loading, setLoading] = useState(true);
@@ -305,7 +314,7 @@ export function EmojiPackEditor() {
       <header className="flex items-center gap-2 py-2">
         <button
           type="button"
-          onClick={() => navigate('/emojis?tab=mine')}
+          onClick={goBack}
           aria-label="Назад"
           className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
         >
