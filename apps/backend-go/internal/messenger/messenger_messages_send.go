@@ -602,9 +602,10 @@ func scheduleMessageSideEffects(h *MessengerHandler, conversationID string, clai
 		return
 	}
 	pushContent := cleanContent
-	if msg.Type == "sticker" {
+	switch msg.Type {
+	case "sticker":
 		pushContent = "Стикер"
-	} else if msg.Type == "rich" {
+	case "rich":
 		if richText := richmsg.PlainTextFromContent(cleanContent); richText != "" {
 			pushContent = richText
 		} else {

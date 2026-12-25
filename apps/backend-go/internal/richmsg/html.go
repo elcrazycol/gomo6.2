@@ -3,7 +3,6 @@ package richmsg
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 
 	"golang.org/x/net/html"
@@ -587,8 +586,6 @@ func parseHTMLTable(n *html.Node) (Block, bool, error) {
 	}
 	return Block{Type: "table", Header: header, Rows: rows}, true, nil
 }
-
-var buttonRowTagRe = regexp.MustCompile(`(?is)<tg-button-row\b[^>]*>.*?</tg-button-row>`)
 
 func parseHTMLButtonRow(fragment string) (Block, error) {
 	doc, err := html.Parse(strings.NewReader(fragment))
