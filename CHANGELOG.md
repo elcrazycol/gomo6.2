@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.52.0](https://github.com/elcrazycol/gomo6.2/compare/v2.51.1...v2.52.0) (2026-12-25)
+
+
+### Features
+
+* **messenger:** стикеры, полировка эмодзи и живое обновление пасса ([#637](https://github.com/elcrazycol/gomo6.2/issues/637)) ([32de3e6](https://github.com/elcrazycol/gomo6.2/commit/32de3e66872b69b2295ea2a11fc494da5c92bd39))
+
 ## [2.51.1](https://github.com/elcrazycol/gomo6.2/compare/v2.51.0...v2.51.1) (2026-12-24)
 
 
