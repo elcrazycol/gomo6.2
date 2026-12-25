@@ -233,6 +233,59 @@ export interface SendMessageParams {
   reply_markup?: ReplyMarkup;
 }
 
+export interface RichMessageListItem {
+  text: string;
+  checked?: boolean;
+}
+
+export interface RichMessageImage {
+  url: string;
+  caption?: string;
+  credit?: string;
+}
+
+export interface RichMessageButton {
+  text: string;
+  url?: string;
+  callback_data?: string;
+  copy_text?: string;
+  switch_inline_query?: string;
+  style?: "primary" | "success" | "danger" | "link";
+  disabled?: boolean;
+}
+
+export type RichMessageBlock =
+  | { type: "heading"; level?: 1 | 2 | 3 | 4 | 5 | 6; text: string }
+  | { type: "paragraph"; text: string }
+  | { type: "list"; ordered?: boolean; items: RichMessageListItem[] }
+  | { type: "quote"; text: string; author?: string }
+  | { type: "code"; language?: string; text: string }
+  | { type: "divider" }
+  | { type: "image"; url: string; caption?: string; credit?: string }
+  | { type: "gallery"; images: RichMessageImage[] }
+  | { type: "table"; header?: string[]; rows?: string[][] }
+  | { type: "buttons"; align?: "left" | "center" | "right"; buttons: RichMessageButton[] };
+
+/**
+ * Input for `sendRichMessage`: exactly one of `markdown`, `html` or `blocks`.
+ * Inline text supports messenger wire marks (`**bold**`, `_italic_`,
+ * `~~strike~~`, `==mark==`, `||spoiler||`, `` `code` ``, `[text](https://…)`)
+ * and custom emojis `![👍](tg://emoji?id=<uuid>)` / `[e:<uuid>]`.
+ */
+export interface InputRichMessage {
+  markdown?: string;
+  html?: string;
+  blocks?: RichMessageBlock[];
+}
+
+export interface SendRichMessageParams {
+  chat_id: string;
+  rich_message: InputRichMessage;
+  reply_to_message_id?: string;
+  reply_markup?: ReplyMarkup;
+  client_id?: string;
+}
+
 export interface SendStickerParams {
   chat_id: string;
   /** Sticker UUID from the catalog or a received message.sticker.id. */

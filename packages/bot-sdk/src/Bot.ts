@@ -37,6 +37,8 @@ import type {
   SendPhotoParams,
   SendVideoParams,
   SendStickerParams,
+  SendRichMessageParams,
+  InputRichMessage,
   SendMediaGroupParams,
   Message,
   MessageDeleted,
@@ -186,6 +188,26 @@ export class MessageContext {
     });
   }
 
+  async replyWithRichMessage(richMessage: InputRichMessage, options: MessageContextOptions = {}): Promise<Message> {
+    return this.bot.sendRichMessage({
+      chat_id: this.chatId,
+      rich_message: richMessage,
+      reply_to_message_id: options.reply_to_message_id ?? this.message.message_id,
+      reply_markup: options.reply_markup,
+      client_id: options.client_id,
+    });
+  }
+
+  async sendRichMessage(richMessage: InputRichMessage, options: MessageContextOptions = {}): Promise<Message> {
+    return this.bot.sendRichMessage({
+      chat_id: this.chatId,
+      rich_message: richMessage,
+      reply_to_message_id: options.reply_to_message_id,
+      reply_markup: options.reply_markup,
+      client_id: options.client_id,
+    });
+  }
+
   async replyWithSticker(sticker: string, options: MessageContextOptions = {}): Promise<Message> {
     return this.bot.sendSticker({
       chat_id: this.chatId,
@@ -273,6 +295,22 @@ export class CallbackContext {
 
   get from(): User {
     return this.callbackQuery.from;
+  }
+
+  /** Sends a new message into the chat where the button was tapped. */
+  async reply(text: string, options: MessageContextOptions = {}): Promise<Message> {
+    return this.bot.sendMessage({
+      chat_id: this.chatId,
+      text,
+      parse_mode: options.parse_mode,
+      reply_to_message_id: options.reply_to_message_id,
+      client_id: options.client_id,
+      reply_markup: options.reply_markup,
+    });
+  }
+
+  async send(text: string, options: MessageContextOptions = {}): Promise<Message> {
+    return this.reply(text, options);
   }
 
   /** Shows a toast (or alert with show_alert: true) to the user who tapped. */
@@ -543,6 +581,10 @@ export class Bot {
 
   sendSticker(params: SendStickerParams): Promise<Message> {
     return this.call<Message>("sendSticker", { ...params });
+  }
+
+  sendRichMessage(params: SendRichMessageParams): Promise<Message> {
+    return this.call<Message>("sendRichMessage", { ...params });
   }
 
   sendMediaGroup(params: SendMediaGroupParams): Promise<Message> {
