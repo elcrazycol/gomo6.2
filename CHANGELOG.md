@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.54.0](https://github.com/elcrazycol/gomo6.2/compare/v2.53.0...v2.54.0) (2026-12-26)
+
+
+### Features
+
+* drops economy, badges v2, bot drops API and UI overhaul ([#641](https://github.com/elcrazycol/gomo6.2/issues/641)) ([619afc8](https://github.com/elcrazycol/gomo6.2/commit/619afc8afe2d1dc9777d48d35b36bf3ec1d0e42a))
+
 ## [2.53.0](https://github.com/elcrazycol/gomo6.2/compare/v2.52.0...v2.53.0) (2026-12-25)
 
 
