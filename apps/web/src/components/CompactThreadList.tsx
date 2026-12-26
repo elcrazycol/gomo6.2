@@ -9,6 +9,7 @@ import { FavoriteButton } from "@/components/FavoriteButton";
 import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
 import { toFeedThread, type ThreadApiRow } from "@/utils/threadFeedItem";
 import { entityParam } from "@/utils/entityUrl";
+import { threadDisplayLabel } from "@/utils/threadDisplay";
 import { cn } from "@/lib/utils";
 
 /** Latest reply of a thread (right column + hover preview). */
@@ -158,6 +159,7 @@ export const CompactThreadList = ({
           const lastUserId = last ? last.user_id : thread.user_id;
           const lastUsername = last?.username || thread.profiles?.username || "Аноним";
           const lastAvatar = last ? last.avatar_url : thread.profiles?.avatar_url;
+          const label = threadDisplayLabel(thread);
 
           return (
             <div
@@ -177,14 +179,14 @@ export const CompactThreadList = ({
                   profile — an <a> nested in an <a> would be invalid. */}
               <Link
                 to={threadPath(row)}
-                aria-label={thread.title || "Открыть тему"}
+                aria-label={label || "Открыть тему"}
                 className="absolute inset-0 z-0 focus-visible:outline-none"
               />
 
               <div className="pointer-events-none relative z-10 min-w-0 flex-1">
                 <div className="flex min-w-0 items-center gap-1.5">
                   <h3 className="truncate text-[15px] font-semibold leading-6 text-foreground transition-colors group-hover:text-primary">
-                    {thread.title || "Без названия"}
+                    {label}
                   </h3>
                 </div>
 
@@ -279,6 +281,7 @@ const ThreadHoverPreview = ({
 }) => {
   const thread = toFeedThread(row);
   const content = (thread.content || "").trim();
+  const label = threadDisplayLabel(thread);
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [placement, setPlacement] = useState(() => placePreview(rect, PREVIEW_FALLBACK_HEIGHT));
 
@@ -316,7 +319,7 @@ const ThreadHoverPreview = ({
           />
           <div className="min-w-0">
             <div className="truncate text-[15px] font-semibold leading-5 text-foreground">
-              {thread.title || "Без названия"}
+              {label}
             </div>
             <div className="mt-1 text-[12px] text-muted-foreground">
               <span className="text-foreground/75">{thread.profiles?.username || "Аноним"}</span>

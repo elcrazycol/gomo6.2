@@ -9,6 +9,8 @@ import { formatDropsLabel } from "@/utils/formatDropsLabel";
 export interface TransactionItemData {
   id: string;
   type: string;
+  /** Ledger currency: drops is the primary wallet, gems is legacy/paid. */
+  currency?: string;
   amount: number;
   balance_after: number;
   description?: string;
@@ -41,13 +43,35 @@ const TYPE_CONFIG: Record<string, TxTypeConfig> = {
   quest_reward_gems: { currency: "gems", color: "text-rose-400", label: "Награда за квест" },
   daily_reward: { currency: "drops", color: "text-amber-400", label: "Награда за дейлик" },
   daily_restore: { currency: "drops", color: "text-muted-foreground", label: "Восстановление серии" },
+  pass_reward: { currency: "drops", color: "text-amber-400", label: "Награда за пропуск" },
+  pass_chest_reward: { currency: "drops", color: "text-amber-400", label: "Сундук пропуска" },
+  quest_clawback: { currency: "drops", color: "text-muted-foreground", label: "Списание наград за квесты" },
+  gem_clawback: { currency: "gems", color: "text-muted-foreground", label: "Списание гемов" },
+  bot_payment: { currency: "drops", color: "text-amber-400", label: "Оплата боту" },
+  bot_payout: { currency: "drops", color: "text-emerald-400", label: "Выплата от бота" },
 };
 
-/** Amount label in the row's own currency: earned drops pay drops, everything else moves gems. */
-export function formatTxAmountLabel(type: string, amount: number): string {
-  return type === "quest_reward" || type === "daily_reward" || type === "daily_restore"
-    ? formatDropsLabel(Math.abs(amount))
-    : formatGemsLabel(Math.abs(amount));
+const DROPS_TYPES = new Set([
+  "quest_reward",
+  "daily_reward",
+  "daily_restore",
+  "pass_reward",
+  "pass_chest_reward",
+  "quest_clawback",
+  "bot_payment",
+  "bot_payout",
+]);
+
+export function txCurrency(transaction: Pick<TransactionItemData, "type" | "currency">): CurrencyKind {
+  if (transaction.currency === "gems") return "gems";
+  if (transaction.currency === "drops") return "drops";
+  return DROPS_TYPES.has(transaction.type) ? "drops" : "gems";
+}
+
+/** Amount label in the row's own currency. */
+export function formatTxAmountLabel(type: string, amount: number, currency?: string): string {
+  const kind = currency === "gems" ? "gems" : currency === "drops" ? "drops" : DROPS_TYPES.has(type) ? "drops" : "gems";
+  return kind === "drops" ? formatDropsLabel(Math.abs(amount)) : formatGemsLabel(Math.abs(amount));
 }
 
 export function formatRelativeTime(dateStr: string): string {
@@ -70,6 +94,8 @@ export function TransactionItem({ transaction, onSelect }: TransactionItemProps)
   const config: TxTypeConfig = TYPE_CONFIG[transaction.type] || { icon: Coins, color: "text-muted-foreground", label: transaction.type };
   const Icon = config.icon;
   const isPositive = transaction.amount > 0;
+  const currency = txCurrency(transaction);
+  const showCurrencyIcon = Boolean(config.currency) || transaction.currency != null;
 
   return (
     <button
@@ -80,8 +106,8 @@ export function TransactionItem({ transaction, onSelect }: TransactionItemProps)
       <div className={`w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 ${
         isPositive ? "bg-green-500/10" : "bg-red-500/10"
       }`}>
-        {config.currency ? (
-          <CurrencyIcon kind={config.currency} className="w-4 h-4" />
+        {showCurrencyIcon ? (
+          <CurrencyIcon kind={currency} className="w-4 h-4" />
         ) : (
           Icon && <Icon className={`w-4 h-4 ${config.color}`} />
         )}
@@ -94,7 +120,7 @@ export function TransactionItem({ transaction, onSelect }: TransactionItemProps)
       </div>
       <div className="text-right flex-shrink-0">
         <div className={`text-sm font-semibold ${isPositive ? "text-green-400" : "text-red-400"}`}>
-          {isPositive ? "+" : ""}{transaction.amount} {formatTxAmountLabel(transaction.type, transaction.amount)}
+          {isPositive ? "+" : ""}{transaction.amount} {formatTxAmountLabel(transaction.type, transaction.amount, transaction.currency)}
         </div>
         <div className="text-xs text-muted-foreground">{formatRelativeTime(transaction.created_at)}</div>
       </div>

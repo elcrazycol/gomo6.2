@@ -18,7 +18,7 @@ import { VotePairIcon } from "@/components/votes/VotePairIcon";
 import { Poll } from "@/components/Poll";
 import type { Poll as PollData } from "@/components/Poll";
 import { storageUrl } from "@/utils/storage";
-import { getContentTagLabel, getFormatTagLabel, getAtmosphereTagLabel } from "@/constants/tags";
+import { parseTopicTags, postTagViews } from "@/utils/tags";
 import { parseAttachments } from "@/components/ThreadAttachments";
 import { ProcessedContent } from "@/components/ProcessedContent";
 import { PentagramLoader } from "@/components/PentagramLoader";
@@ -302,7 +302,7 @@ const Thread = () => {
     };
   };
 
-  const handleEditThread = async ({ title, json, text, attachments, tags }: EditThreadPayload): Promise<boolean> => {
+  const handleEditThread = async ({ json, text, attachments, tags }: EditThreadPayload): Promise<boolean> => {
     if (!resolvedThreadId) return false;
     try {
       const headers = await authHeaders();
@@ -311,7 +311,6 @@ const Thread = () => {
         method: "PUT",
         headers,
         body: JSON.stringify({
-          title,
           content: text,
           content_json: json,
           image_urls: imageAttachments.map((att) => att.url),
@@ -453,6 +452,7 @@ const Thread = () => {
                   reportLabel="Пожаловаться на запись"
                   reportTargetLabel="на запись"
                   triggerTitle="Меню записи"
+                  tags={postTagViews(tx.tags)}
                   onNotInterested={user ? () => void handleNotInterested() : undefined}
                 >
                   <DropdownMenuItem
@@ -508,39 +508,19 @@ const Thread = () => {
               }
             />
 
-            {/* Title */}
-            <h1 className="break-words text-[17px] font-semibold leading-[1.35] tracking-[-0.01em] sm:text-[19px]">{thread.title}</h1>
+            {/* Legacy titles only — new posts carry no separate title. */}
+            {thread.title?.trim() && (
+              <h1 className="break-words text-[17px] font-semibold leading-[1.35] tracking-[-0.01em] sm:text-[19px]">{thread.title}</h1>
+            )}
 
-            {/* Legacy tags / ephemeral */}
-            {tx.tags && (
+            {/* Ephemeral badge — tags themselves live behind the post menu. */}
+            {tx.ephemeral_type && (
               <div className="flex flex-wrap gap-1.5">
-                {tx.ephemeral_type && (
-                  <span className="inline-block px-2 py-0.5 text-xs bg-orange-500/10 text-orange-700 rounded-full border border-orange-500/20">
-                    {tx.ephemeral_type === "time"
-                      ? t("thread.ephemeralHours", { count: tx.ephemeral_value })
-                      : t("thread.ephemeralPosts", { count: tx.ephemeral_value })}
-                  </span>
-                )}
-                {tx.tags.content && (
-                  <span className="inline-block px-2 py-0.5 text-xs bg-blue-500/10 text-blue-600 rounded-full border border-blue-500/20">
-                    {getContentTagLabel(tx.tags.content)}
-                  </span>
-                )}
-                {tx.tags.format && (
-                  <span className="inline-block px-2 py-0.5 text-xs bg-green-500/10 text-green-600 rounded-full border border-green-500/20">
-                    {getFormatTagLabel(tx.tags.format)}
-                  </span>
-                )}
-                {tx.tags.atmosphere && (
-                  <span className="inline-block px-2 py-0.5 text-xs bg-purple-500/10 text-purple-600 rounded-full border border-purple-500/20">
-                    {getAtmosphereTagLabel(tx.tags.atmosphere)}
-                  </span>
-                )}
-                {tx.tags.flag === "night" && (
-                  <span className="inline-block px-2 py-0.5 text-xs bg-blue-500/10 text-blue-600 rounded-full border border-blue-500/20">
-                    Ночной
-                  </span>
-                )}
+                <span className="inline-block px-2 py-0.5 text-xs bg-orange-500/10 text-orange-700 rounded-full border border-orange-500/20">
+                  {tx.ephemeral_type === "time"
+                    ? t("thread.ephemeralHours", { count: tx.ephemeral_value })
+                    : t("thread.ephemeralPosts", { count: tx.ephemeral_value })}
+                </span>
               </div>
             )}
 
@@ -659,10 +639,10 @@ const Thread = () => {
       {editingThread && (
         <EditThreadComposer
           key={thread.id}
-          initialTitle={thread.title}
           initialContentJson={tx.content_json ?? null}
           initialLegacyContent={thread.content}
           initialAttachments={attachments}
+          initialTags={parseTopicTags(tx.tags)}
           onSubmit={handleEditThread}
           onClose={() => setEditingThread(false)}
         />

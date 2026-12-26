@@ -19,6 +19,7 @@ import {
   Shield,
   Crown,
   Trophy,
+  Coins,
 } from "lucide-react";
 
 interface IconProps {
@@ -401,6 +402,7 @@ export const ACHIEVEMENT_ICONS: Record<string, React.FC<IconProps>> = {
   shield: Shield,
   crown: Crown,
   trophy: Trophy,
+  coins: Coins,
 };
 
 /**

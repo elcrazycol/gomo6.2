@@ -86,7 +86,7 @@ SELECT * FROM (
   JOIN profile_wall_posts p ON p.id = h.item_id
   LEFT JOIN users u ON u.id = p.author_id
   LEFT JOIN users ow ON ow.id = p.user_id
-  WHERE h.user_id = $1 AND h.item_type = 'wall_post'
+  WHERE h.user_id = $1 AND h.item_type = 'wall_post' AND NOT p.is_hidden
 ) hist
 ORDER BY viewed_at DESC
 LIMIT $2 OFFSET $3`

@@ -1,6 +1,7 @@
-// Global topic composer. Sections were retired: a topic is a single global
-// feed entry; topic tags are typed inline as #hashtags inside the post body
-// (with autocomplete from the trusted dictionary) and extracted on publish.
+// Global topic composer. A topic is a single global feed entry; topic tags
+// live in their own quiet field under the editor (suggested from the trusted
+// dictionary) and are published separately — they never appear in the post
+// body and are only visible through the post menu.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -9,40 +10,41 @@ import { invalidateByPrefix } from "@/integrations/api/queryCache";
 import { toast } from "sonner";
 import type { AttachmentMeta } from "@/utils/mediaUpload";
 import { RichComposer, type RichComposerPayload } from "@/components/composer/RichComposer";
-import { countMediaNodes } from "@/components/editor/media/mediaSchema";
-import { Input } from "@/components/ui/input";
+import { TopicTagsField } from "@/components/composer/TopicTagsField";
 import { entityParam } from "@/utils/entityUrl";
-import { extractHashtags } from "@/utils/tags";
+import type { SelectedTag } from "@/utils/tags";
 
 const DRAFT_PREFIX = "gomo6:topic-draft:";
 
 interface TopicDraft {
-  title: string;
   contentJson: unknown;
   attachments: AttachmentMeta[];
+  tags?: SelectedTag[];
 }
 
 const CreateThread = () => {
   const navigate = useNavigate();
-  const [title, setTitle] = useState("");
   const [contentJson, setContentJson] = useState<unknown>(null);
-  const [hasMedia, setHasMedia] = useState(false);
+  const [selectedTags, setSelectedTags] = useState<SelectedTag[]>([]);
   const [restored, setRestored] = useState<TopicDraft | null>(null);
 
   const draftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const draftKey = DRAFT_PREFIX + "new";
 
-  // Restore the autosaved draft (title + body).
+  // Restore the autosaved draft (body + tags).
   useEffect(() => {
     try {
       const raw = localStorage.getItem(draftKey);
       if (!raw) return;
-      const draft = JSON.parse(raw) as TopicDraft;
-      if (draft?.title || draft?.contentJson) {
-        setTitle(draft.title || "");
+      const draft = JSON.parse(raw) as TopicDraft & { title?: string };
+      if (draft?.contentJson || (draft?.tags && draft.tags.length > 0)) {
         setContentJson(draft.contentJson ?? null);
-        setHasMedia(countMediaNodes(draft.contentJson) > 0);
-        setRestored({ title: draft.title || "", contentJson: draft.contentJson ?? null, attachments: [] });
+        if (Array.isArray(draft.tags)) setSelectedTags(draft.tags);
+        setRestored({
+          contentJson: draft.contentJson ?? null,
+          attachments: [],
+          tags: Array.isArray(draft.tags) ? draft.tags : [],
+        });
       }
     } catch {
       // Corrupt draft — ignore.
@@ -56,7 +58,7 @@ const CreateThread = () => {
       try {
         localStorage.setItem(
           draftKey,
-          JSON.stringify({ title, contentJson, attachments: [] } satisfies TopicDraft),
+          JSON.stringify({ contentJson, attachments: [], tags: selectedTags } satisfies TopicDraft),
         );
       } catch {
         // Storage full — publishing still works.
@@ -65,7 +67,7 @@ const CreateThread = () => {
     return () => {
       if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
     };
-  }, [title, contentJson, draftKey]);
+  }, [contentJson, selectedTags, draftKey]);
 
   // Closing returns to whatever is underneath: the background page in overlay
   // mode, or the previous entry for a direct visit. A bookmarked /create has
@@ -80,11 +82,7 @@ const CreateThread = () => {
 
   const handlePublish = useCallback(
     async ({ json, text, attachments }: RichComposerPayload) => {
-      if (!title.trim() && attachments.length === 0) {
-        toast.error("Введите заголовок или прикрепите фото");
-        return;
-      }
-      // The body may be media-only — a bare photo post needs neither title nor text.
+      // A post is its body: text or media (a bare photo needs no caption).
       if (!text.trim() && attachments.length === 0) {
         toast.error("Добавьте текст или медиафайл");
         return;
@@ -92,12 +90,11 @@ const CreateThread = () => {
 
       const imageAttachments = attachments.filter((att) => att.type === "image");
       const payload: Record<string, unknown> = {
-        title: title.trim(),
         content: text.trim(),
         content_json: json,
         image_urls: imageAttachments.map((a) => a.url),
         attachments: attachments.length ? attachments : null,
-        tags: extractHashtags(text),
+        tags: selectedTags.map((tag) => tag.name),
       };
 
       const session = await api.auth.getSession();
@@ -142,7 +139,7 @@ const CreateThread = () => {
         toast.error("Ошибка при создании темы");
       }
     },
-    [navigate, title, draftKey],
+    [navigate, draftKey, selectedTags],
   );
 
   return (
@@ -152,34 +149,15 @@ const CreateThread = () => {
       headerLabel={<span className="text-sm font-semibold">Новая тема</span>}
       placeholder="Текст записи…"
       escapeDisabled={false}
-      enableTagSuggestions
       initialContentJson={restored?.contentJson ?? contentJson}
-      publishDisabled={!title.trim() && !hasMedia}
-      onChange={({ json }) => {
-        setContentJson(json);
-        setHasMedia(countMediaNodes(json) > 0);
-      }}
+      autoFocusEditor
+      onChange={({ json }) => setContentJson(json)}
+      belowEditor={
+        <TopicTagsField value={selectedTags} onChange={setSelectedTags} />
+      }
       onPublish={handlePublish}
       onClose={handleClose}
-    >
-      <div className="shrink-0 px-4 pt-2.5">
-        <div>
-          <Input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            maxLength={200}
-            placeholder="Заголовок темы"
-            autoFocus
-            className="border-0 bg-transparent px-0 text-lg font-semibold shadow-none focus-visible:border-0 focus-visible:ring-0 focus-visible:ring-offset-0 sm:text-xl"
-          />
-          {title.length > 0 && (
-            <div className={`-mt-0.5 pr-1 text-right text-[11px] ${title.length > 190 ? "text-destructive" : "text-muted-foreground"}`}>
-              {title.length}/200
-            </div>
-          )}
-        </div>
-      </div>
-    </RichComposer>
+    />
   );
 };
 

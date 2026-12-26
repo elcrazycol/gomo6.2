@@ -57,6 +57,7 @@ import { messengerPlainPreview } from "./messengerRichTextUtils";
 import { MessageActionOverlay } from "./MessageActionOverlay";
 import type { MessageView } from "./types";
 import { replyMarkupOf } from "./core/botMarkup";
+import { openBotDropsPayment } from "@/utils/botDropsPayment";
 import { parseStickerPayload } from "./core/stickers";
 import { parseRichMessageContent } from "./core/richMessage";
 import { useLanguageStore } from "@/stores/languageStore";
@@ -984,6 +985,21 @@ export const MessageBubble = memo(function MessageBubble({
                 <div key={rowIndex} className="msg-inline-keyboard-row">
                   {row.map((button, buttonIndex) => {
                     const className = "msg-inline-keyboard-button";
+                    if (button.drops_payment_id) {
+                      return (
+                        <button
+                          key={`${rowIndex}-${buttonIndex}`}
+                          type="button"
+                          className={className}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            openBotDropsPayment(button.drops_payment_id as string);
+                          }}
+                        >
+                          {button.text}
+                        </button>
+                      );
+                    }
                     const switchQuery = button.switch_inline_query_current_chat !== undefined
                       ? button.switch_inline_query_current_chat
                       : button.switch_inline_query;

@@ -116,12 +116,10 @@ function UnlockToast({ unlock, onGo }: { unlock: Unlock; onGo: () => void }) {
 }
 
 /**
- * Quest unlock toast: appears above everything when the server reports a
- * completed level (`achievement_unlock` over WS), shows what the quest is
- * and what it gives, then glides away on its own. A button takes the user to
- * the achievements page to claim — claiming itself stays there. The quest's
- * group key rides along in the router state so the page can scroll to the
- * card and blink it once. One toast at a time; the next one waits in the queue.
+ * Badge unlock toast: appears above everything when the server reports a
+ * completed level (`achievement_unlock` over WS), shows the badge name, then
+ * glides away on its own. A button opens the badges page scrolled to that
+ * badge (its group key rides in the router state). One toast at a time.
  *
  * The dock sits above the mobile bottom nav (its height + safe area) and
  * back at bottom-6 on ≥sm, where the nav is gone.
@@ -166,7 +164,7 @@ export function QuestUnlockOverlay() {
               groupKey: params.group_key,
               nameKey: level.name_key,
               descKey: level.description_key,
-              rewards: level.rewards,
+              rewards: level.rewards ?? [],
               uid,
             },
           ]);
@@ -192,10 +190,9 @@ export function QuestUnlockOverlay() {
     };
   }, [current]);
 
-  const goToQuests = () => {
+  const goToBadges = () => {
     if (!current) return;
-    // The page scrolls to this quest and blinks it once (consumes the state).
-    navigate(`/achievements/${current.uid}`, { state: { focusQuest: current.groupKey } });
+    navigate(`/profile/${current.uid}`);
     dismiss();
   };
 
@@ -206,7 +203,7 @@ export function QuestUnlockOverlay() {
           key={current.key}
           className="pointer-events-none fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] z-[200] flex justify-center px-4 sm:bottom-6 sm:px-6"
         >
-          <UnlockToast unlock={current} onGo={goToQuests} />
+          <UnlockToast unlock={current} onGo={goToBadges} />
         </div>
       )}
     </AnimatePresence>

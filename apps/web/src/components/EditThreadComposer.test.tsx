@@ -78,25 +78,23 @@ describe("EditThreadComposer", () => {
     Object.defineProperty(globalThis, "localStorage", { value: ls, configurable: true });
   });
 
-  it("edits the title and body and submits the full payload", async () => {
+  it("edits the body without a title field, keeps the tag field separate, and submits the full payload", async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(true);
     const onClose = vi.fn();
     render(
       <EditThreadComposer
-        initialTitle="Old title"
         initialContentJson={{ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Old body" }] }] }}
         initialLegacyContent="Old body"
+        initialTags={[{ slug: "meme", name: "meme", status: "trusted" }]}
         onSubmit={onSubmit}
         onClose={onClose}
       />,
     );
 
-    const title = screen.getByPlaceholderText("Заголовок темы");
-    expect(title).toHaveValue("Old title");
-    await user.clear(title);
-    await user.type(title, "New title");
-    await user.type(screen.getByTestId("composer-editor"), "New body with #meme");
+    expect(screen.queryByPlaceholderText("Заголовок темы")).toBeNull();
+    await user.type(screen.getByTestId("composer-editor"), "New body with #news");
+    await user.type(screen.getByLabelText("Добавить тег"), "кот{Enter}");
 
     const save = screen.getByRole("button", { name: "Сохранить" });
     await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
@@ -105,11 +103,11 @@ describe("EditThreadComposer", () => {
     await waitFor(() => {
       expect(onSubmit).toHaveBeenCalledWith(
         expect.objectContaining({
-          title: "New title",
-          text: "New body with #meme",
-          tags: ["meme"],
+          text: "New body with #news",
+          tags: ["meme", "кот"],
         }),
       );
+      expect("title" in onSubmit.mock.calls[0][0]).toBe(false);
     });
     expect(onClose).toHaveBeenCalled();
   });
@@ -124,7 +122,6 @@ describe("EditThreadComposer", () => {
     };
     render(
       <EditThreadComposer
-        initialTitle="Title"
         initialLegacyContent="Body"
         initialAttachments={ensureAttachmentIds([attachment])}
         onSubmit={vi.fn().mockResolvedValue(true)}
@@ -138,11 +135,11 @@ describe("EditThreadComposer", () => {
     });
   });
 
-  it("disables save until there is a title or media", async () => {
+  it("disables save until there is text or media", async () => {
+    const user = userEvent.setup();
     const onSubmit = vi.fn().mockResolvedValue(true);
     render(
       <EditThreadComposer
-        initialTitle=""
         initialContentJson={{ type: "doc", content: [{ type: "paragraph" }] }}
         initialLegacyContent=""
         onSubmit={onSubmit}
@@ -151,6 +148,8 @@ describe("EditThreadComposer", () => {
     );
     const save = screen.getByRole("button", { name: "Сохранить" });
     expect(save).toBeDisabled();
+    await user.type(screen.getByTestId("composer-editor"), "Text");
+    await waitFor(() => expect(save).toBeEnabled());
     expect(onSubmit).not.toHaveBeenCalled();
   });
 });

@@ -23,9 +23,14 @@ import type {
   SetMyNameParams,
   SetMyDescriptionParams,
   SetMyShortDescriptionParams,
+  SetMyBalanceVisibilityParams,
   MenuButton,
   SetChatMenuButtonParams,
   SetMyProfilePhotoParams,
+  BotDropsPayment,
+  BotDropsPayout,
+  CreateDropsPaymentParams,
+  TransferDropsParams,
   MessageReactionUpdate,
   MyChatMemberUpdate,
   ChatAction,
@@ -648,6 +653,26 @@ export class Bot {
     return this.call<Message>("editMessageMedia", { ...params });
   }
 
+  getDropsBalance(): Promise<{ drops: number; currency: string }> {
+    return this.call<{ drops: number; currency: string }>("getDropsBalance");
+  }
+
+  createDropsPayment(params: CreateDropsPaymentParams): Promise<BotDropsPayment> {
+    return this.call<BotDropsPayment>("createDropsPayment", { ...params });
+  }
+
+  getDropsPayment(params: { payment_id: string }): Promise<BotDropsPayment> {
+    return this.call<BotDropsPayment>("getDropsPayment", { ...params });
+  }
+
+  cancelDropsPayment(params: { payment_id: string }): Promise<BotDropsPayment> {
+    return this.call<BotDropsPayment>("cancelDropsPayment", { ...params });
+  }
+
+  transferDrops(params: TransferDropsParams): Promise<BotDropsPayout> {
+    return this.call<BotDropsPayout>("transferDrops", { ...params });
+  }
+
   getFile(params: GetFileParams): Promise<File> {
     return this.call<File>("getFile", { ...params });
   }
@@ -720,6 +745,14 @@ export class Bot {
 
   setMyShortDescription(params: SetMyShortDescriptionParams = {}): Promise<true> {
     return this.call<true>("setMyShortDescription", { ...params });
+  }
+
+  getMyBalanceVisibility(): Promise<{ show_drops_balance: boolean }> {
+    return this.call<{ show_drops_balance: boolean }>("getMyBalanceVisibility");
+  }
+
+  setMyBalanceVisibility(params: SetMyBalanceVisibilityParams): Promise<true> {
+    return this.call<true>("setMyBalanceVisibility", { ...params });
   }
 
   setChatMenuButton(params: SetChatMenuButtonParams = {}): Promise<true> {

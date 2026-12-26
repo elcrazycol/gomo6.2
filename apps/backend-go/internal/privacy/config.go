@@ -42,6 +42,9 @@ type Config struct {
 	BioVisibility      Audience `json:"bio_visibility"`
 	FlairVisibility    Audience `json:"flair_visibility"`
 	CountersVisibility Audience `json:"counters_visibility"`
+	// DropsVisibility controls who sees the drops balance in the profile and
+	// messenger chat card. Defaults to nobody (opt-in).
+	DropsVisibility    Audience `json:"drops_visibility"`
 	JoinDateVisibility Audience `json:"join_date_visibility"`
 	PublicIDVisibility Audience `json:"public_id_visibility"`
 	BadgesVisibility   Audience `json:"badges_visibility"`
@@ -136,6 +139,7 @@ func DefaultConfig() Config {
 		BioVisibility:           AudienceEveryone,
 		FlairVisibility:         AudienceEveryone,
 		CountersVisibility:      AudienceEveryone,
+		DropsVisibility:         AudienceNobody,
 		JoinDateVisibility:      AudienceEveryone,
 		PublicIDVisibility:      AudienceEveryone,
 		BadgesVisibility:        AudienceEveryone,
@@ -249,6 +253,7 @@ func AnonymousPreset() Config {
 	c.BioVisibility = AudienceNobody
 	c.FlairVisibility = AudienceNobody
 	c.CountersVisibility = AudienceNobody
+	c.DropsVisibility = AudienceNobody
 	c.JoinDateVisibility = AudienceNobody
 	c.PublicIDVisibility = AudienceNobody
 	c.BadgesVisibility = AudienceNobody
@@ -432,9 +437,12 @@ func (c *Config) normalize() {
 	if c.Preset == "" {
 		c.Preset = PresetPublic
 	}
+	if c.DropsVisibility == "" {
+		c.DropsVisibility = AudienceNobody
+	}
 	for _, a := range []*Audience{
 		&c.ProfileVisibility, &c.AvatarVisibility, &c.BannerVisibility,
-		&c.BioVisibility, &c.FlairVisibility, &c.CountersVisibility, &c.JoinDateVisibility,
+		&c.BioVisibility, &c.FlairVisibility, &c.CountersVisibility, &c.DropsVisibility, &c.JoinDateVisibility,
 		&c.PublicIDVisibility, &c.BadgesVisibility, &c.ThemeVisibility,
 		&c.OnlineVisibility, &c.LastSeenVisibility,
 		&c.ThreadsVisibility, &c.RepliesVisibility, &c.WallVisibility,
@@ -483,6 +491,7 @@ func (c *Config) normalize() {
 		c.BioVisibility = AudienceNobody
 		c.FlairVisibility = AudienceNobody
 		c.CountersVisibility = AudienceNobody
+		c.DropsVisibility = AudienceNobody
 		c.JoinDateVisibility = AudienceNobody
 		c.PublicIDVisibility = AudienceNobody
 		c.BadgesVisibility = AudienceNobody
@@ -516,7 +525,7 @@ func (c Config) Validate() error {
 	}
 	for _, a := range []Audience{
 		c.ProfileVisibility, c.AvatarVisibility, c.BannerVisibility,
-		c.BioVisibility, c.FlairVisibility, c.CountersVisibility, c.JoinDateVisibility,
+		c.BioVisibility, c.FlairVisibility, c.CountersVisibility, c.DropsVisibility, c.JoinDateVisibility,
 		c.PublicIDVisibility, c.BadgesVisibility, c.ThemeVisibility,
 		c.OnlineVisibility, c.LastSeenVisibility,
 		c.ThreadsVisibility, c.RepliesVisibility, c.WallVisibility,
@@ -542,7 +551,7 @@ func (c Config) Validate() error {
 func (c Config) HasFriendsAudience() bool {
 	for _, a := range []Audience{
 		c.ProfileVisibility, c.AvatarVisibility, c.BannerVisibility,
-		c.BioVisibility, c.FlairVisibility, c.CountersVisibility, c.JoinDateVisibility,
+		c.BioVisibility, c.FlairVisibility, c.CountersVisibility, c.DropsVisibility, c.JoinDateVisibility,
 		c.PublicIDVisibility, c.BadgesVisibility, c.ThemeVisibility,
 		c.OnlineVisibility, c.LastSeenVisibility,
 		c.ThreadsVisibility, c.RepliesVisibility, c.WallVisibility,

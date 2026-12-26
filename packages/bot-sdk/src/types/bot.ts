@@ -102,6 +102,8 @@ export interface InlineKeyboardButton {
   url?: string;
   switch_inline_query?: string;
   switch_inline_query_current_chat?: string;
+  /** Opens the user's drops payment confirmation sheet for this payment request. */
+  drops_payment_id?: string;
 }
 
 export interface ReplyKeyboardButton {
@@ -142,6 +144,51 @@ export interface InlineQueryResultArticle {
 }
 
 export type InlineQueryResult = InlineQueryResultArticle;
+
+export interface BotDropsPayment {
+  id: string;
+  bot_id?: string;
+  chat_id: string;
+  user_id: string;
+  amount: number;
+  currency: string;
+  description: string;
+  payload?: unknown;
+  status: "pending" | "paid" | "declined" | "expired" | "cancelled" | string;
+  expires_at: string;
+  created_at: string;
+  resolved_at?: string | null;
+  bot_username?: string;
+  bot_display_name?: string;
+  bot_avatar_url?: string;
+}
+
+export interface BotDropsPayout {
+  id: string;
+  chat_id: string;
+  user_id: string;
+  amount: number;
+  currency: string;
+  description: string;
+  balance_after: number;
+  created_at: string;
+}
+
+export interface CreateDropsPaymentParams {
+  chat_id: string;
+  amount: number;
+  description?: string;
+  payload?: unknown;
+  idempotency_key?: string;
+  expires_in?: number;
+}
+
+export interface TransferDropsParams {
+  chat_id: string;
+  amount: number;
+  description?: string;
+  idempotency_key: string;
+}
 
 export interface AnswerInlineQueryParams {
   inline_query_id: string;
@@ -416,6 +463,11 @@ export interface SetMyProfilePhotoParams {
   photo: MediaInput;
 }
 
+export interface SetMyBalanceVisibilityParams {
+  /** Show the bot's drops balance in its profile and chat card. */
+  show_drops_balance: boolean;
+}
+
 export interface GetChatParams {
   chat_id: string;
 }
@@ -459,4 +511,4 @@ export interface SetMyCommandsParams {
   commands: BotCommand[];
 }
 
-export type BotUpdateType = "message" | "edited_message" | "message_deleted" | "my_chat_member" | "callback_query" | "inline_query" | "chosen_inline_result" | "message_reaction";
+export type BotUpdateType = "message" | "edited_message" | "message_deleted" | "my_chat_member" | "callback_query" | "inline_query" | "chosen_inline_result" | "message_reaction" | "drops_payment";

@@ -24,6 +24,7 @@ import (
 type DropsHandler struct {
 	db        *sql.DB
 	achEngine *achievements.Engine
+	botDrops  *BotDropsService
 }
 
 func NewDropsHandler(db *sql.DB) *DropsHandler {
@@ -34,6 +35,11 @@ func NewDropsHandler(db *sql.DB) *DropsHandler {
 // badges (gem transfers / purchases).
 func (h *DropsHandler) SetAchievementEngine(e *achievements.Engine) {
 	h.achEngine = e
+}
+
+// SetBotDropsService wires the bot payment/payout domain.
+func (h *DropsHandler) SetBotDropsService(s *BotDropsService) {
+	h.botDrops = s
 }
 
 // GetDropsBalance — GET /api/v1/user/drops (protected)
@@ -95,24 +101,30 @@ func (h *DropsHandler) GetDropsHistory(c *gin.Context) {
 		limit = 50
 	}
 
+	// Currency selector: drops is the primary wallet; gems stays available
+	// for the future optional paid layer. Default is drops so every client
+	// that just opens the wallet sees the earnable currency.
+	currency := strings.TrimSpace(c.Query("currency"))
+	if currency == "" {
+		currency = "drops"
+	}
+	if currency != "drops" && currency != "gems" {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("currency must be drops or gems"))
+		return
+	}
+
 	typeFilter := ""
-	queryArgs := []interface{}{userID, limit, offset}
+	queryArgs := []interface{}{userID, limit, offset, currency}
 	if v := c.Query("type"); v != "" {
 		typeFilter = "AND type = ANY(string_to_array($" + fmt.Sprintf("%d", len(queryArgs)+1) + ", ','))"
 		queryArgs = append(queryArgs, v)
-	} else {
-		// The wallet is the paid-gems surface: earned drops (quest rewards,
-		// daily rewards, streak restores) never touch the gems balance and
-		// live in the drops-mode history. Keep them out of this history
-		// unless explicitly requested via ?type=.
-		typeFilter = "AND type NOT IN ('quest_reward', 'daily_reward', 'daily_restore')"
 	}
 
 	rows, err := h.db.Query(`
-		SELECT id, user_id, type, amount, balance_after, reference_id, reference_type,
+		SELECT id, user_id, currency, type, amount, balance_after, reference_id, reference_type,
 		       description, blockchain, tx_hash, created_at
 		FROM drops_transactions
-		WHERE user_id = $1
+		WHERE user_id = $1 AND currency = $4
 		`+typeFilter+`
 		ORDER BY created_at DESC
 		LIMIT $2 OFFSET $3
@@ -126,7 +138,7 @@ func (h *DropsHandler) GetDropsHistory(c *gin.Context) {
 	var transactions []models.DropsTransaction
 	for rows.Next() {
 		var tx models.DropsTransaction
-		if err := rows.Scan(&tx.ID, &tx.UserID, &tx.Type, &tx.Amount, &tx.BalanceAfter,
+		if err := rows.Scan(&tx.ID, &tx.UserID, &tx.Currency, &tx.Type, &tx.Amount, &tx.BalanceAfter,
 			&tx.ReferenceID, &tx.ReferenceType, &tx.Description, &tx.Blockchain, &tx.TxHash, &tx.CreatedAt); err != nil {
 			continue
 		}
@@ -140,7 +152,7 @@ func (h *DropsHandler) GetDropsHistory(c *gin.Context) {
 //
 // GetWalletInfo godoc
 // @Summary      Get wallet info
-// @Description  Get wallet address and paid gems balance for the authenticated user
+// @Description  Get wallet address and currency balances for the authenticated user
 // @Tags         Drops
 // @Produce      json
 // @Success      200 {object} models.APIResponse
@@ -169,8 +181,8 @@ func (h *DropsHandler) GetWalletInfo(c *gin.Context) {
 // TransferDrops — POST /api/v1/drops/transfer (protected)
 //
 // TransferDrops godoc
-// @Summary      Transfer gems
-// @Description  Transfer paid gems to another user
+// @Summary      Transfer drops
+// @Description  Transfer drops to another user
 // @Tags         Drops
 // @Accept       json
 // @Produce      json
@@ -250,8 +262,8 @@ func (h *DropsHandler) TransferDrops(c *gin.Context) {
 
 	senderTxID, senderBalance, err := h.transferInTx(tx, senderID, recipientID, req.Amount, description)
 	if err != nil {
-		if errors.Is(err, errInsufficientGems) {
-			c.JSON(http.StatusBadRequest, models.ErrorResponse("Insufficient gems"))
+		if errors.Is(err, errInsufficientDrops) {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("Insufficient drops"))
 			return
 		}
 		c.JSON(http.StatusInternalServerError, models.ErrorResponse("Transfer failed"))
@@ -264,9 +276,7 @@ func (h *DropsHandler) TransferDrops(c *gin.Context) {
 		return
 	}
 
-	// Spending badge trigger (best-effort; after commit).
-	achievements.EmitAchievement(h.achEngine, senderID, achievements.EventGemsSpent)
-	logsafe.Printf("[Drops] Transfer: %s → %s amount=%d", senderID, recipientID, req.Amount)
+	logsafe.Printf("[Drops] Transfer: %s → %s amount=%d drops", senderID, recipientID, req.Amount)
 	c.JSON(http.StatusOK, models.SuccessResponse(models.TransferResult{
 		TransactionID: senderTxID,
 		Amount:        req.Amount,
@@ -275,10 +285,10 @@ func (h *DropsHandler) TransferDrops(c *gin.Context) {
 	}))
 }
 
-// errInsufficientGems marks the one client-class failure inside the transfer
+// errInsufficientDrops marks the one client-class failure inside the transfer
 // transaction so TransferDrops can map it onto 400 while every other failure
 // stays a 500.
-var errInsufficientGems = errors.New("insufficient gems")
+var errInsufficientDrops = errors.New("insufficient drops")
 
 // transferInTx performs the atomic transfer on an open transaction: rows are
 // locked in deterministic (ID-sorted) order to avoid deadlocks, the balance
@@ -294,53 +304,53 @@ func (h *DropsHandler) transferInTx(tx *sql.Tx, senderID, recipientID string, am
 	}
 
 	// Lock both rows in deterministic order
-	var minGems, maxGems int
-	err = tx.QueryRow("SELECT COALESCE(gems, 0) FROM users WHERE id = $1 FOR UPDATE", minID).Scan(&minGems)
+	var minDrops, maxDrops int
+	err = tx.QueryRow("SELECT COALESCE(drops, 0) FROM users WHERE id = $1 FOR UPDATE", minID).Scan(&minDrops)
 	if err != nil {
 		return "", 0, err
 	}
-	err = tx.QueryRow("SELECT COALESCE(gems, 0) FROM users WHERE id = $1 FOR UPDATE", maxID).Scan(&maxGems)
+	err = tx.QueryRow("SELECT COALESCE(drops, 0) FROM users WHERE id = $1 FOR UPDATE", maxID).Scan(&maxDrops)
 	if err != nil {
 		return "", 0, err
 	}
 
-	// Map gems to sender
-	var senderGems int
+	// Map drops to sender
+	var senderDrops int
 	if minID == senderID {
-		senderGems = minGems
+		senderDrops = minDrops
 	} else {
-		senderGems = maxGems
+		senderDrops = maxDrops
 	}
 
 	// Check balance
-	if senderGems < amount {
-		return "", 0, errInsufficientGems
+	if senderDrops < amount {
+		return "", 0, errInsufficientDrops
 	}
 
 	// Atomic balance updates
-	_, err = tx.Exec("UPDATE users SET gems = gems - $1 WHERE id = $2", amount, senderID)
+	_, err = tx.Exec("UPDATE users SET drops = drops - $1 WHERE id = $2", amount, senderID)
 	if err != nil {
 		return "", 0, err
 	}
-	_, err = tx.Exec("UPDATE users SET gems = gems + $1 WHERE id = $2", amount, recipientID)
+	_, err = tx.Exec("UPDATE users SET drops = drops + $1 WHERE id = $2", amount, recipientID)
 	if err != nil {
 		return "", 0, err
 	}
 
 	// Read final balances. A failure must abort: balance_after is written to the
 	// ledger, and a zero-value read would record a wrong figure.
-	if err := tx.QueryRow("SELECT COALESCE(gems, 0) FROM users WHERE id = $1", senderID).Scan(&senderBalance); err != nil {
+	if err := tx.QueryRow("SELECT COALESCE(drops, 0) FROM users WHERE id = $1", senderID).Scan(&senderBalance); err != nil {
 		return "", 0, err
 	}
 	var recipientBalance int
-	if err := tx.QueryRow("SELECT COALESCE(gems, 0) FROM users WHERE id = $1", recipientID).Scan(&recipientBalance); err != nil {
+	if err := tx.QueryRow("SELECT COALESCE(drops, 0) FROM users WHERE id = $1", recipientID).Scan(&recipientBalance); err != nil {
 		return "", 0, err
 	}
 
 	// Ledger entries
 	err = tx.QueryRow(`
-		INSERT INTO drops_transactions (user_id, type, amount, balance_after, reference_id, reference_type, description)
-		VALUES ($1, 'transfer_send', $2, $3, $4, 'user', $5)
+		INSERT INTO drops_transactions (user_id, currency, type, amount, balance_after, reference_id, reference_type, description)
+		VALUES ($1, 'drops', 'transfer_send', $2, $3, $4, 'user', $5)
 		RETURNING id
 	`, senderID, -amount, senderBalance, recipientID, description).Scan(&senderTxID)
 	if err != nil {
@@ -349,8 +359,8 @@ func (h *DropsHandler) transferInTx(tx *sql.Tx, senderID, recipientID string, am
 
 	var recipientTxID string
 	err = tx.QueryRow(`
-		INSERT INTO drops_transactions (user_id, type, amount, balance_after, reference_id, reference_type, description)
-		VALUES ($1, 'transfer_receive', $2, $3, $4, 'user', $5)
+		INSERT INTO drops_transactions (user_id, currency, type, amount, balance_after, reference_id, reference_type, description)
+		VALUES ($1, 'drops', 'transfer_receive', $2, $3, $4, 'user', $5)
 		RETURNING id
 	`, recipientID, amount, recipientBalance, senderID, description).Scan(&recipientTxID)
 	if err != nil {

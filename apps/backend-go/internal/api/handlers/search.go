@@ -181,11 +181,7 @@ func (h *SearchHandler) searchViaEngine(ctx context.Context, q, viewerID string,
 	contentFilter := search.AndFilter(search.PublicContentClause(), authorClause, sinceClause)
 	userFilter := search.AndFilter(sinceClause)
 	boardFilter := search.AndFilter(sinceClause)
-	// Wall posts are pinned to publicly visible walls (the index never holds a
-	// private wall); author/since apply the same way.
-	wallFilter := search.AndFilter(search.PublicWallClause(), authorClause, sinceClause)
-
-	queries := make([]search.MultiQuery, 0, 5)
+	queries := make([]search.MultiQuery, 0, 4)
 	if opts.wants("users") {
 		queries = append(queries, search.MultiQuery{
 			IndexKey: search.IndexUsers, Query: q, Filter: userFilter,
@@ -208,12 +204,6 @@ func (h *SearchHandler) searchViaEngine(ctx context.Context, q, viewerID string,
 		queries = append(queries, search.MultiQuery{
 			IndexKey: search.IndexPosts, Query: q, Filter: contentFilter,
 			Sort: opts.sortClause(), Limit: opts.limitFor(defaultPostLimit),
-		})
-	}
-	if opts.wants("wall_posts") {
-		queries = append(queries, search.MultiQuery{
-			IndexKey: search.IndexWallPosts, Query: q, Filter: wallFilter,
-			Sort: opts.sortClause(), Limit: opts.limitFor(defaultWallPostLimit),
 		})
 	}
 
@@ -240,21 +230,12 @@ func (h *SearchHandler) searchViaEngine(ctx context.Context, q, viewerID string,
 	if r, ok := hits[search.IndexPosts]; ok {
 		result.Posts = normalisePosts(r.Hits)
 	}
-	if r, ok := hits[search.IndexWallPosts]; ok {
-		result.WallPosts = normaliseWallPosts(r.Hits)
-	}
 
 	// Private profiles are deliberately absent from the index. The owner and
 	// mutual friends still find them, mirroring the SQL surface's L1 rule.
 	if opts.wants("users") && viewerID != "" {
 		result.Users = mergeByID(result.Users,
 			h.privateProfileUsers(ctx, q, viewerID, opts.limitFor(defaultUserLimit)))
-	}
-	// Private/hidden walls are not indexed either; add the wall posts the viewer
-	// may see (their own wall, friends' visible walls) from PostgreSQL.
-	if opts.wants("wall_posts") && viewerID != "" {
-		result.WallPosts = mergeByID(result.WallPosts,
-			h.wallPostsSQL(ctx, q, viewerID, opts.limitFor(defaultWallPostLimit)))
 	}
 	return result
 }
@@ -329,9 +310,6 @@ func (h *SearchHandler) searchViaSQL(ctx context.Context, q string, viewerID int
 		 ORDER BY ts_rank(p.search_vector, plainto_tsquery('russian', $1)) DESC
 		 LIMIT 30`, q)
 
-	// ── Wall posts ────────────────────────────────────────────────────
-	result.WallPosts = h.wallPostsSQL(ctx, q, viewerID, defaultWallPostLimit)
-
 	return result
 }
 
@@ -353,28 +331,6 @@ func (h *SearchHandler) privateProfileUsers(ctx context.Context, q, viewerID str
 		         OR (f.user1_id = $2::uuid AND f.user2_id = u.id)
 		  ))
 		ORDER BY u.username
-		LIMIT $3`
-	return h.searchTable(ctx, query, q, viewerID, limit)
-}
-
-// wallPostsSQL returns wall posts matching q that viewerID may see: posts on
-// publicly visible walls plus the viewer's own / friends' visible walls. The
-// engine index only holds public-wall posts, so this covers the private-wall
-// case — both for the SQL fallback and, on the engine path, for an
-// authenticated viewer.
-func (h *SearchHandler) wallPostsSQL(ctx context.Context, q string, viewerID interface{}, limit int) []map[string]interface{} {
-	query := `
-		SELECT p.id, p.public_id, p.title, p.content, p.created_at, p.updated_at,
-		       p.author_id, a.username AS author_username,
-		       p.user_id AS wall_user_id, w.username AS wall_username
-		FROM profile_wall_posts p
-		LEFT JOIN privacy_settings ps ON ps.user_id = p.user_id
-		JOIN users a ON a.id = p.author_id
-		JOIN users w ON w.id = p.user_id
-		WHERE (COALESCE(p.title, '') ILIKE '%' || $1 || '%'
-		       OR COALESCE(p.content, '') ILIKE '%' || $1 || '%')
-		  AND ` + privacy.WallVisibilityClause("p.user_id", "ps", "$2::uuid") + `
-		ORDER BY p.created_at DESC
 		LIMIT $3`
 	return h.searchTable(ctx, query, q, viewerID, limit)
 }
@@ -545,25 +501,6 @@ func normalisePosts(hits []map[string]interface{}) []map[string]interface{} {
 	return out
 }
 
-func normaliseWallPosts(hits []map[string]interface{}) []map[string]interface{} {
-	out := make([]map[string]interface{}, 0, len(hits))
-	for _, h := range hits {
-		out = append(out, map[string]interface{}{
-			"id":              h["id"],
-			"public_id":       h["public_id"],
-			"title":           h["title"],
-			"content":         h["content"],
-			"created_at":      unixToRFC3339(h["created_at"]),
-			"updated_at":      unixToRFC3339(h["updated_at"]),
-			"author_id":       h["author_id"],
-			"author_username": h["author_username"],
-			"wall_user_id":    h["wall_user_id"],
-			"wall_username":   h["wall_username"],
-		})
-	}
-	return out
-}
-
 func unixToRFC3339(v interface{}) interface{} {
 	switch n := v.(type) {
 	case float64:
@@ -698,7 +635,7 @@ func (h *SearchHandler) applySearchPrivacy(result *SearchResult, viewerID, q str
 	})
 	anon := privacy.AnonymousFrom(visMap, viewerID)
 	// Wall posts follow the author's content search switch and blocks; the
-	// wall-owner visibility itself is enforced in wallPostsSQL/PublicWallClause.
+	// wall-owner visibility is enforced in PublicWallClause.
 	wallHidden := make(map[string]bool, len(visMap))
 	for id, vis := range visMap {
 		if !vis.Config.SearchContent || vis.Blocked {

@@ -1,5 +1,6 @@
 import { memo, useCallback, useState, type CSSProperties } from "react";
 import { ExternalLink } from "lucide-react";
+import { openBotDropsPayment } from "@/utils/botDropsPayment";
 import { MessengerRichText } from "./MessengerRichText";
 import {
   isSafeRichUrl,
@@ -139,6 +140,20 @@ function RichButtonView({
         onClick={(event) => {
           event.stopPropagation();
           if (messageId && button.callback_data) onBotCallback?.(messageId, button.callback_data);
+        }}
+      >
+        {button.text}
+      </button>
+    );
+  }
+  if (kind === "payment") {
+    return (
+      <button
+        type="button"
+        className={className}
+        onClick={(event) => {
+          event.stopPropagation();
+          if (button.drops_payment_id) openBotDropsPayment(button.drops_payment_id);
         }}
       >
         {button.text}

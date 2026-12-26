@@ -1,4 +1,3 @@
-import { registerAchievementsRouteData } from "./achievementsData";
 import { registerBoardRouteData } from "./boardData";
 import { registerGomoSubRouteData } from "./gomosubData";
 import { registerProfileRouteData } from "./profileData";
@@ -12,7 +11,6 @@ import { registerThreadRouteData } from "./threadData";
 registerProfileRouteData();
 registerBoardRouteData();
 registerThreadRouteData();
-registerAchievementsRouteData();
 registerGomoSubRouteData();
 
 export {};

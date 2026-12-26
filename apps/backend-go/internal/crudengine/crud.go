@@ -339,10 +339,11 @@ func (h *Engine) enforcePostOwnership(c *gin.Context, tableName string, data map
 // enforceWallWriteScope appends the ownership predicate to the WHERE clause of
 // wall-related writes so a client can only modify its own content. The
 // ownership kind per table comes from the registry (TableMeta.WriteOwner):
-// OwnSingle scopes `user_id = caller`, OwnWallPost scopes
-// `author_id = caller OR user_id = caller`.
+// OwnSingle scopes `user_id = caller`; OwnWallPost scopes wall edits to the
+// author (`author_id = caller`), wall deletes to the author OR the wall owner,
+// and the hidden flag on a wall post to the wall owner alone.
 // Returns false (response already written) when unauthenticated.
-func enforceWallWriteScope(c *gin.Context, tableName string, clauses []string, args []interface{}, argIndex int) ([]string, []interface{}, int, bool) {
+func enforceWallWriteScope(c *gin.Context, tableName string, data map[string]interface{}, clauses []string, args []interface{}, argIndex int) ([]string, []interface{}, int, bool) {
 	meta := GenericTableByName(tableName)
 	if meta == nil {
 		return clauses, args, argIndex, true
@@ -354,8 +355,21 @@ func enforceWallWriteScope(c *gin.Context, tableName string, clauses []string, a
 			c.JSON(http.StatusUnauthorized, models.ErrorResponse("Not authenticated"))
 			return clauses, args, argIndex, false
 		}
-		// The author or the wall owner may edit/delete a post.
-		clauses = append(clauses, "(author_id = $"+strconv.Itoa(argIndex)+" OR user_id = $"+strconv.Itoa(argIndex)+")")
+		hideOnly := false
+		if len(data) == 1 {
+			_, hideOnly = data["is_hidden"]
+		}
+		switch {
+		case c.Request.Method == http.MethodDelete:
+			// The author or the wall owner may delete a post.
+			clauses = append(clauses, "(author_id = $"+strconv.Itoa(argIndex)+" OR user_id = $"+strconv.Itoa(argIndex)+")")
+		case hideOnly:
+			// Only the wall owner may hide a post from their wall.
+			clauses = append(clauses, "user_id = $"+strconv.Itoa(argIndex))
+		default:
+			// Only the author may edit the post's content.
+			clauses = append(clauses, "author_id = $"+strconv.Itoa(argIndex))
+		}
 		args = append(args, userID)
 		argIndex++
 	case OwnSingle:
@@ -639,7 +653,7 @@ func (h *Engine) handlePut(c *gin.Context, tableName string) {
 
 	// K1: wall updates are scoped to the author or the wall owner.
 	var ok bool
-	clauses, args, argIndex, ok = enforceWallWriteScope(c, tableName, clauses, args, argIndex)
+	clauses, args, argIndex, ok = enforceWallWriteScope(c, tableName, data, clauses, args, argIndex)
 	if !ok {
 		return
 	}
@@ -771,7 +785,7 @@ func (h *Engine) handleDelete(c *gin.Context, tableName string) {
 
 	// K1: wall deletes are scoped to the author or the wall owner.
 	var ok bool
-	clauses, args, argIndex, ok = enforceWallWriteScope(c, tableName, clauses, args, argIndex)
+	clauses, args, argIndex, ok = enforceWallWriteScope(c, tableName, nil, clauses, args, argIndex)
 	if !ok {
 		return
 	}

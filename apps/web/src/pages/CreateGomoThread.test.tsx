@@ -23,6 +23,10 @@ vi.mock("@/integrations/api/client", () => ({
   apiClient: { getToken: vi.fn(() => "token-abc"), getCSRFToken: vi.fn(() => "csrf-xyz"), rawRequest: vi.fn() },
 }));
 vi.mock("@/integrations/api/queryCache", () => ({ invalidateByPrefix: mockInvalidate }));
+vi.mock("@/hooks/useTagsCatalog", () => ({
+  useTagsCatalog: () => ({ tags: [], aliases: [], blocked: [] }),
+  invalidateTagsCatalog: vi.fn(),
+}));
 vi.mock("sonner", () => ({ toast: mockToast }));
 vi.mock("@/utils/mediaUpload", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/utils/mediaUpload")>();
@@ -150,10 +154,10 @@ describe("CreateGomoThread (composer)", () => {
     setupFetchRoutes();
   });
 
-  it("renders the composer with header, title, editor and tag chips", async () => {
+  it("renders the composer with header, editor, tag chips and no title field", async () => {
     render(<Component />);
     await waitFor(() => expect(screen.getByText(/g\/test/)).toBeTruthy());
-    expect(screen.getByPlaceholderText("Заголовок")).toBeTruthy();
+    expect(screen.queryByPlaceholderText("Заголовок")).toBeNull();
     expect(screen.getByPlaceholderText("Текст записи…")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Опубликовать" })).toBeTruthy();
     expect(screen.getByText("#anime")).toBeTruthy();
@@ -168,7 +172,6 @@ describe("CreateGomoThread (composer)", () => {
     const publish = screen.getByRole("button", { name: "Опубликовать" });
     expect((publish as HTMLButtonElement).disabled).toBe(true);
 
-    await user.type(screen.getByPlaceholderText("Заголовок"), "Hello world");
     await user.type(screen.getByPlaceholderText("Текст записи…"), "Body text here");
     await waitFor(() => expect((publish as HTMLButtonElement).disabled).toBe(false));
 
@@ -178,7 +181,7 @@ describe("CreateGomoThread (composer)", () => {
       const createCall = mockFetch.mock.calls.find(([url]) => String(url).startsWith("/api/rpc/create_thread"));
       expect(createCall).toBeTruthy();
       const body = JSON.parse((createCall![1] as RequestInit).body as string);
-      expect(body.title).toBe("Hello world");
+      expect(body.title).toBeUndefined();
       expect(body.content).toBe("Body text here");
       expect(body.board_id).toBe("board-1");
     });
@@ -193,11 +196,15 @@ describe("CreateGomoThread (composer)", () => {
   it("restores an autosaved draft and marks it as such", async () => {
     localStorage.setItem(
       "gomo6:composer-draft:board-1",
-      JSON.stringify({ title: "Draft title", content: "Draft body", contentJson: { type: "doc" }, attachments: [] })
+      JSON.stringify({
+        contentJson: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Draft body" }] }] },
+        attachments: [],
+        tags: [],
+      })
     );
     render(<Component />);
     await waitFor(() => expect(screen.getByText(/g\/test/)).toBeTruthy());
-    expect((screen.getByPlaceholderText("Заголовок") as HTMLInputElement).value).toBe("Draft title");
+    expect((screen.getByTestId("composer-editor") as HTMLTextAreaElement).value).toBe("Draft body");
     expect(screen.getByText("черновик")).toBeTruthy();
   });
 
@@ -207,7 +214,7 @@ describe("CreateGomoThread (composer)", () => {
     // Direct visit (no history to go back to): the X falls back to the board.
     const first = render(<Component />);
     await waitFor(() => expect(screen.getByText(/g\/test/)).toBeTruthy());
-    await user.click(screen.getByRole("button", { name: "Закрыть" }));
+    await user.keyboard("{Escape}");
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/g/test", { replace: true }));
     first.unmount();
 
@@ -216,7 +223,7 @@ describe("CreateGomoThread (composer)", () => {
     window.history.pushState({}, "", "/g/test/create");
     render(<Component />);
     await waitFor(() => expect(screen.getByText(/g\/test/)).toBeTruthy());
-    await user.click(screen.getByRole("button", { name: "Закрыть" }));
+    await user.keyboard("{Escape}");
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(-1));
   });
 });

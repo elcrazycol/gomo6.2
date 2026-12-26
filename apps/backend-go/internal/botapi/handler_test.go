@@ -868,3 +868,16 @@ func TestSendRichMessageBlocksAndStringPayload(t *testing.T) {
 		t.Fatalf("invalid canonical content: %q", bridge.richContent)
 	}
 }
+
+func TestRawJSONParamParsesMultipartJSONString(t *testing.T) {
+	raw := rawJSONParam(map[string]any{
+		"reply_markup": `{"inline_keyboard":[[{"text":"Pay","drops_payment_id":"55555555-5555-5555-5555-555555555555"}]]}`,
+	}, "reply_markup")
+	if len(raw) == 0 || raw[0] != '{' {
+		t.Fatalf("expected JSON object from multipart string, got %q", string(raw))
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		t.Fatalf("unmarshal parsed raw: %v", err)
+	}
+}

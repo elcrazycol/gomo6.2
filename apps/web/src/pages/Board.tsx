@@ -28,9 +28,10 @@ import { getCurrentUserMeta } from "@/utils/currentUserMeta";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ThreadFeedSkeleton } from "@/components/skeletons/ContentSkeletons";
 import { renderPreviewContent } from "@/utils/emojiUtils.tsx";
-import { renderTags } from "@/components/ThreadCard";
+
 import { VoteButtons } from "@/components/VoteButtons";
 import { GomoThreadCard } from "@/components/GomoThreadCard";
+import { threadTitle } from "@/utils/threadDisplay";
 import { PostStream } from "@/components/post/PostCardChrome";
 import { Lightbox, type LightboxItem } from "@/components/Lightbox";
 import { ChannelChat } from "@/components/ChannelChat";
@@ -2038,26 +2039,15 @@ const Board = () => {
                       </div>
                       <div className="h-px bg-border/35" />
 
-                      <NavigationLink
-                        to={`${pathPrefix}/${slug}${channelSlug ? `/c/${channelSlug}` : ""}/thread/${entityParam(thread)}`}
-                        className="block group/title"
-                      >
-                        <h3 className="font-bold text-lg sm:text-[1.35rem] leading-tight break-words group-hover/title:text-primary transition-colors">
-                          {thread.title}
-                        </h3>
-                      </NavigationLink>
-
-                      {Array.isArray(thread.tags?.gomosub_tags) && thread.tags.gomosub_tags.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5">
-                          {thread.tags.gomosub_tags.map((tag: string) => (
-                            <span
-                              key={`${thread.id}-g-${tag}`}
-                              className="inline-block px-2 py-0.5 text-xs bg-primary/10 text-primary rounded-full border border-primary/20"
-                            >
-                              #{tag}
-                            </span>
-                          ))}
-                        </div>
+                      {threadTitle(thread) && (
+                        <NavigationLink
+                          to={`${pathPrefix}/${slug}${channelSlug ? `/c/${channelSlug}` : ""}/thread/${entityParam(thread)}`}
+                          className="block group/title"
+                        >
+                          <h3 className="font-bold text-lg sm:text-[1.35rem] leading-tight break-words group-hover/title:text-primary transition-colors">
+                            {threadTitle(thread)}
+                          </h3>
+                        </NavigationLink>
                       )}
 
                       <div className="relative">
@@ -2143,15 +2133,12 @@ const Board = () => {
                         </span>
                       </div>
 
-                      {/* Thread Title */}
-                      <h3 className="font-bold text-lg break-words">
-                        {thread.title}
-                      </h3>
-
-                      {/* Tags */}
-                      <div>
-                        {renderTags(thread.tags as Record<string, string>, 'mobile')}
-                      </div>
+                      {/* Legacy title (new posts are title-less) */}
+                      {threadTitle(thread) && (
+                        <h3 className="font-bold text-lg break-words">
+                          {threadTitle(thread)}
+                        </h3>
+                      )}
 
                       {/* Thread Content Preview */}
                       <div className="text-sm text-muted-foreground line-clamp-3 break-words">
@@ -2206,9 +2193,11 @@ const Board = () => {
                       {/* Thread Content */}
                       <div className="flex-1 min-w-0">
                         <div className="flex items-start justify-between mb-2">
-                          <h3 className="font-bold text-lg break-words pr-4 transition-transform duration-200 group-hover:translate-x-0.5">
-                            {thread.title}
-                          </h3>
+                          {threadTitle(thread) && (
+                            <h3 className="font-bold text-lg break-words pr-4 transition-transform duration-200 group-hover:translate-x-0.5">
+                              {threadTitle(thread)}
+                            </h3>
+                          )}
                           <div className="flex items-center gap-2 flex-shrink-0">
                             <span className="text-sm text-muted-foreground">
                               {thread.post_count > 0
@@ -2232,9 +2221,6 @@ const Board = () => {
                           <span className="text-sm text-muted-foreground">
                             {formatShortRelativeTime(safeDate(thread.created_at))}
                           </span>
-                          <div className="flex-1">
-                            {renderTags(thread.tags as Record<string, string>, 'inline')}
-                          </div>
                         </div>
 
                         <p className="text-sm text-muted-foreground line-clamp-2 break-words">

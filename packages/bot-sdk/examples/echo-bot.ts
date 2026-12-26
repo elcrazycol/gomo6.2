@@ -6,6 +6,7 @@
  *   GOMO6_BOT_TOKEN=gomo6_bot_... npx tsx examples/echo-bot.ts
  */
 import { Bot, type MessageEntity } from "../src/index.js";
+import { setupBlackjack } from "./blackjack.js";
 
 const baseUrl = process.env.GOMO6_BASE_URL ?? "http://localhost:8080";
 const bot = new Bot({
@@ -14,6 +15,8 @@ const bot = new Bot({
 });
 
 bot.on("error", (err) => console.error("[demo-bot]", (err as Error).message));
+
+const blackjack = setupBlackjack(bot);
 
 // ── Catalog lookups (public endpoints, optional) ────────────────────────────
 let stickerId: string | null = null;
@@ -99,10 +102,11 @@ async function sendWelcome(chatId: string, replyTo?: string) {
     "- **🖼 Галерея** — несколько изображений одним блоком",
     "- **🎛 Кнопки** — все стили и действия кнопок в теле",
     "- **🎬 Альбом** — медиа-группа из трёх фото",
+    "- **🃏 Блэкджек** — игра в 21 на дропсы с живой картинкой стола",
     "",
     "> Нажми кнопку **клавиатуры бота** слева от эмодзи в строке ввода — она откроет кнопки вместо системной клавиатуры.",
     "",
-    "Можно просто написать текст — верну эхом. Отправь стикер — пришлю его обратно. Ещё есть команды /help, /rich, /tasks, /table, /gallery, /html, /buttons, /album, /photo, /sticker, /emoji, /entities, /time, /hide.",
+    "Можно просто написать текст — верну эхом. Отправь стикер — пришлю его обратно. Ещё есть команды /help, /rich, /tasks, /table, /gallery, /html, /buttons, /album, /blackjack, /photo, /sticker, /emoji, /entities, /time, /hide.",
   ].join("\n");
   await bot.sendRichMessage({
     chat_id: chatId,
@@ -126,6 +130,7 @@ async function sendHelp(chatId: string, replyTo?: string) {
     "| `/html` | Rich-пост из HTML |",
     "| `/buttons` | Все стили кнопок в теле |",
     "| `/album` | Альбом из трёх фото |",
+    "| `/blackjack` | Игра в 21 на дропсы (ставка → оплата → карты) |",
     "| `/photo` | Фото с HTML-подписью |",
     "| `/sticker` | Стикер из каталога |",
     "| `/emoji` | Кастомный эмодзи через entities |",
@@ -529,6 +534,20 @@ bot.command("entity", async (ctx) => {
 bot.command("time", async (ctx) => {
   await sendTime(ctx.chatId, ctx.messageId);
 });
+bot.command("blackjack", async (ctx) => {
+  try {
+    await blackjack.startBet(ctx.chatId, ctx.from.id, ctx.messageId);
+  } catch (err) {
+    await ctx.reply("Не удалось начать игру: " + (err as Error).message);
+  }
+});
+bot.command("bj", async (ctx) => {
+  try {
+    await blackjack.startBet(ctx.chatId, ctx.from.id, ctx.messageId);
+  } catch (err) {
+    await ctx.reply("Не удалось начать игру: " + (err as Error).message);
+  }
+});
 bot.command("hide", async (ctx) => {
   await sendHideKeyboard(ctx.chatId, ctx.messageId);
 });
@@ -537,7 +556,10 @@ bot.command("echo", async (ctx) => {
 });
 
 // Reply-keyboard buttons send their label as a normal message.
-const BUTTON_ACTIONS: Record<string, (chatId: string, replyTo?: string) => Promise<void>> = {
+const BUTTON_ACTIONS: Record<string, (chatId: string, replyTo?: string, userId?: string) => Promise<void>> = {
+  "🃏 Блэкджек": async (chatId, replyTo, userId) => {
+    await blackjack.startBet(chatId, userId || "", replyTo);
+  },
   "🎨 Rich-пост": sendRichPost,
   "✅ Задачи": sendTasks,
   "📊 Таблица": sendTablePost,
@@ -553,7 +575,7 @@ bot.on("message", async (ctx) => {
   const action = BUTTON_ACTIONS[ctx.text.trim()];
   if (action) {
     try {
-      await action(ctx.chatId, ctx.messageId);
+      await action(ctx.chatId, ctx.messageId, ctx.from.id);
     } catch (err) {
       await ctx.reply("Ошибка демо-команды: " + (err as Error).message);
     }
@@ -576,6 +598,17 @@ bot.on("message", async (ctx) => {
 
 bot.on("callback_query", async (ctx) => {
   const data = ctx.data || "";
+  try {
+    if (await blackjack.handleCallback(ctx)) return;
+  } catch (err) {
+    console.error("[blackjack] callback error:", (err as Error).message);
+    try {
+      await ctx.answer("Ошибка игры: " + (err as Error).message, { show_alert: true });
+    } catch {
+      /* already answered */
+    }
+    return;
+  }
   if (data === "link") {
     await ctx.answer("Открываем example.com", { url: "https://example.com" });
     return;
@@ -707,6 +740,15 @@ bot.on("my_chat_member", async (ctx) => {
     } catch (err) {
       console.log("[demo-bot] welcome failed:", (err as Error).message);
     }
+  }
+});
+
+// Drops payment updates (paid/declined/expired/cancelled) drive blackjack.
+bot.on("update", async (update) => {
+  try {
+    await blackjack.handleUpdate(update);
+  } catch (err) {
+    console.error("[blackjack] update error:", (err as Error).message);
   }
 });
 

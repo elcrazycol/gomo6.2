@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { wsService } from "@/services/websocket";
 import { dispatchProfileCacheInvalidate } from "@/utils/profileCustomization";
+import { invalidateProfileSummary } from "@/utils/profileSummaryLoader";
 
 /**
  * Bridges the server's "profile_updated" broadcast into the local
@@ -16,18 +17,29 @@ import { dispatchProfileCacheInvalidate } from "@/utils/profileCustomization";
  * query keys invalidated in AppLayout, and every mounted useProfileCustomization.
  */
 export function useProfileRealtimeInvalidation(): void {
-  useEffect(
-    () =>
-      wsService.on("profile_updated", (message) => {
-        // The server puts the changed user's id in the payload. Passing it
-        // through scopes the invalidation to that profile, so a single client's
-        // edit no longer forces every other client to refetch every cached
-        // profile/badge it has mounted.
-        const changedUserId = (message?.data as { user_id?: string } | undefined)?.user_id;
-        dispatchProfileCacheInvalidate(changedUserId);
-      }),
-    [],
-  );
+  useEffect(() => {
+    const offProfile = wsService.on("profile_updated", (message) => {
+      // The server puts the changed user's id in the payload. Passing it
+      // through scopes the invalidation to that profile, so a single client's
+      // edit no longer forces every other client to refetch every cached
+      // profile/badge it has mounted.
+      const changedUserId = (message?.data as { user_id?: string } | undefined)?.user_id;
+      dispatchProfileCacheInvalidate(changedUserId);
+    });
+    const offProgress = wsService.on("progress_updated", (message) => {
+      // Pass XP/level changes immediately: the level circle left of the
+      // nickname lives in the profile summary, so drop that user's entry (all
+      // mounted badges refetch and repaint with the new level) without nuking
+      // unrelated caches.
+      const changedUserId = (message?.data as { user_id?: string } | undefined)?.user_id;
+      if (changedUserId) invalidateProfileSummary(changedUserId);
+      else dispatchProfileCacheInvalidate();
+    });
+    return () => {
+      offProfile();
+      offProgress();
+    };
+  }, []);
 
   // Realtime has to actually be alive to deliver those events, and a dead socket
   // is silent: nothing retries once `disconnect()` has run (auth:expired) or once

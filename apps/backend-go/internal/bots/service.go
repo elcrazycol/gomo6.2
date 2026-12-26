@@ -33,10 +33,10 @@ const (
 
 // DefaultAllowedUpdates is the Phase 1 update set. An empty allowed_updates
 // stored for a bot means "all supported types".
-var DefaultAllowedUpdates = []string{"message", "edited_message", "message_deleted", "my_chat_member", "callback_query", "inline_query", "chosen_inline_result", "message_reaction"}
+var DefaultAllowedUpdates = []string{"message", "edited_message", "message_deleted", "my_chat_member", "callback_query", "inline_query", "chosen_inline_result", "message_reaction", "drops_payment"}
 
 var supportedUpdateTypes = map[string]bool{
-	"message": true, "edited_message": true, "message_deleted": true, "my_chat_member": true, "callback_query": true, "inline_query": true, "chosen_inline_result": true, "message_reaction": true,
+	"message": true, "edited_message": true, "message_deleted": true, "my_chat_member": true, "callback_query": true, "inline_query": true, "chosen_inline_result": true, "message_reaction": true, "drops_payment": true,
 }
 
 // Bot is the subset of a bot row the Bot API and update router need.
@@ -516,6 +516,50 @@ func (s *Service) EnqueueMessageEvent(ctx context.Context, ev MessageEvent) erro
 	return nil
 }
 
+// EnqueueUpdate appends an arbitrary bot update (e.g. drops_payment) to the
+// bot's update queue and delivers it via webhook when configured.
+func (s *Service) EnqueueUpdate(ctx context.Context, botID, updateType string, payload map[string]any) error {
+	if s == nil || s.db == nil || botID == "" || updateType == "" {
+		return nil
+	}
+	var botUserID, botUsername, webhookURL, webhookSecret string
+	var allowedRaw []byte
+	var isActive bool
+	err := s.db.QueryRowContext(ctx, `
+		SELECT user_id::text, username, COALESCE(webhook_url, ''), COALESCE(webhook_secret, ''), COALESCE(allowed_updates, '[]'::jsonb), is_active
+		FROM bots WHERE id = $1
+	`, botID).Scan(&botUserID, &botUsername, &webhookURL, &webhookSecret, &allowedRaw, &isActive)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && !isActive) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !allowsUpdate(parseAllowedUpdates(allowedRaw), updateType) {
+		return nil
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	var updateID int64
+	if err := s.db.QueryRowContext(ctx, `
+		INSERT INTO bot_updates (bot_id, update_type, payload, expires_at)
+		VALUES ($1, $2, $3::jsonb, NOW() + ($4 * INTERVAL '1 second'))
+		RETURNING id
+	`, botID, updateType, string(body), int64(UpdateRetention.Seconds())).Scan(&updateID); err != nil {
+		return err
+	}
+	update := map[string]any{"update_id": updateID}
+	for k, v := range payload {
+		update[k] = v
+	}
+	if webhookURL != "" {
+		go s.deliverWebhook(context.Background(), botID, botUserID, botUsername, webhookURL, webhookSecret, update)
+	}
+	return nil
+}
+
 // GetUpdates implements long polling. An offset > 0 confirms everything below
 // it (deletes confirmed rows and advances last_update_id).
 func (s *Service) GetUpdates(ctx context.Context, botID string, offset int64, limit int, timeout time.Duration) ([]map[string]any, error) {
@@ -608,6 +652,7 @@ type inlineButton struct {
 	URL                          string  `json:"url,omitempty"`
 	SwitchInlineQuery            *string `json:"switch_inline_query,omitempty"`
 	SwitchInlineQueryCurrentChat *string `json:"switch_inline_query_current_chat,omitempty"`
+	DropsPaymentID               string  `json:"drops_payment_id,omitempty"`
 }
 
 type inlineKeyboard struct {
@@ -677,11 +722,19 @@ func ValidateReplyMarkup(raw json.RawMessage) (json.RawMessage, error) {
 				if btn.SwitchInlineQueryCurrentChat != nil {
 					actions++
 				}
+				if btn.DropsPaymentID != "" {
+					actions++
+				}
 				if actions != 1 {
-					return nil, errors.New("button must have exactly one of callback_data, url, switch_inline_query or switch_inline_query_current_chat")
+					return nil, errors.New("button must have exactly one of callback_data, url, switch_inline_query, switch_inline_query_current_chat or drops_payment_id")
 				}
 				if len(btn.CallbackData) > 64 {
 					return nil, errors.New("callback_data must be at most 64 bytes")
+				}
+				if btn.DropsPaymentID != "" {
+					if _, err := uuid.Parse(btn.DropsPaymentID); err != nil {
+						return nil, errors.New("drops_payment_id must be a UUID")
+					}
 				}
 				if btn.SwitchInlineQuery != nil && len([]rune(*btn.SwitchInlineQuery)) > 256 {
 					return nil, errors.New("switch_inline_query must be at most 256 characters")

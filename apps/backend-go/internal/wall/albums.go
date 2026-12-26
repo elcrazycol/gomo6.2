@@ -189,7 +189,7 @@ SELECT p.id, p.user_id, p.author_id, p.title, p.content, p.content_json, p.image
 FROM profile_album_posts ap
 JOIN profile_wall_posts p ON p.id = ap.post_id
 LEFT JOIN users u ON u.id = p.author_id
-WHERE ap.album_id = $1 {cursor}
+WHERE ap.album_id = $1 AND (p.is_hidden = false OR p.user_id = {viewer}) {cursor}
 ORDER BY ap.added_at DESC, ap.post_id DESC
 LIMIT {limit}`
 	args := []interface{}{albumID}

@@ -244,6 +244,7 @@ FROM profile_wall_post_comments c
 LEFT JOIN users u ON u.id = c.user_id
 INNER JOIN profile_wall_posts wp ON wp.id = c.post_id
 LEFT JOIN privacy_settings ps ON ps.user_id = wp.user_id
+WHERE (wp.is_hidden = false OR wp.user_id = {viewer})
 `
 	s.finishSelectQuery(c, query, "c", 1, "wp.user_id", "ps")
 }
@@ -338,6 +339,11 @@ func (s *Service) runSelectQuery(c *gin.Context, baseQuery, tableAlias string, a
 	}
 	clauses = append(clauses, privacy.WallVisibilityClause(ownerColumn, privacyAlias, viewerArg))
 
+	// Guestbook moderation: hidden posts disappear for everyone except the wall
+	// owner, who keeps seeing them (dimmed) and can restore them.
+	if tableAlias == "p" {
+		clauses = append(clauses, "(p.is_hidden = false OR p.user_id = "+viewerArg+")")
+	}
 	if opts.extraWhere != "" {
 		clauses = append(clauses, opts.extraWhere)
 	}
@@ -461,7 +467,7 @@ SELECT p.id, p.public_id, p.user_id, p.author_id, p.title, p.content, p.content_
 FROM profile_wall_posts p
 LEFT JOIN users u ON u.id = p.author_id
 LEFT JOIN users ow ON ow.id = p.user_id
-WHERE p.id = $1`
+WHERE p.id = $1 AND (p.is_hidden = false OR p.user_id = {viewer})`
 	query := strings.ReplaceAll(q, "{viewer}", viewerArg(viewerID, 2))
 	var row map[string]interface{}
 	var err error

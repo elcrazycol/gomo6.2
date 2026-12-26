@@ -353,6 +353,13 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	giftAdminHandler := gifts.NewGiftAdminHandler(db)
 	dropsHandler := drops.NewDropsHandler(db)
 	dropsHandler.SetAchievementEngine(achEngine)
+	botDropsService := drops.NewBotDropsService(db)
+	botDropsService.SetPaymentNotifier(func(ctx context.Context, botID string, payment drops.BotPayment) {
+		if err := botsService.EnqueueUpdate(ctx, botID, "drops_payment", map[string]any{"drops_payment": payment}); err != nil {
+			logsafe.Printf("[bot-drops] payment update %s failed for bot %s: %v", payment.ID, botID, err)
+		}
+	})
+	dropsHandler.SetBotDropsService(botDropsService)
 	friendsHandler := handlers.NewFriendsHandler(db)
 	friendsHandler.SetRedis(redis)
 	friendsHandler.SetWebSocketHub(wsHub)
@@ -910,6 +917,9 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			protected.GET("/drops/wallet", dropsHandler.GetWalletInfo)
 			protected.POST("/drops/transfer", dropsHandler.TransferDrops)
 			protected.GET("/drops/users/search", dropsHandler.SearchUsers)
+			protected.GET("/drops/bot-payments/:id", dropsHandler.GetBotPayment)
+			protected.POST("/drops/bot-payments/:id/confirm", dropsHandler.ConfirmBotPayment)
+			protected.POST("/drops/bot-payments/:id/decline", dropsHandler.DeclineBotPayment)
 
 			// Admin gift management
 			protected.GET("/admin/gifts", giftAdminHandler.ListGifts)
@@ -1426,6 +1436,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 
 	// Bot API v1 (token auth: Authorization: Bearer gomo6_bot_...)
 	botAPIHandler := botapi.NewHandler(botsService, messengerHandler)
+	botAPIHandler.SetDropsService(botDropsService)
 	botAPI := api.Group("/bot")
 	botAPI.Use(middleware.BotAuthMiddleware(db, redis))
 	{
@@ -1566,7 +1577,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	// flat and a restart stops it cleanly; per-user recompute is idempotent, so
 	// an interrupted pass converges on the next run or lazily via live events.
 	if redis != nil {
-		backfillKey := "achievements:backfill:v5"
+		backfillKey := "achievements:backfill:v6"
 		claimed, err := redis.SetNX(context.Background(), backfillKey, "1", 0).Result()
 		if err == nil && claimed {
 			go func() {

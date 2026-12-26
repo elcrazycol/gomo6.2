@@ -1,4 +1,4 @@
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, beforeEach, vi, beforeAll } from "vitest";
 
@@ -177,13 +177,30 @@ describe("FeedThreadCard", () => {
     expect(screen.getByLabelText("в /test-board/")).toBeInTheDocument();
   });
 
-  it("renders tag pills from thread tags", async () => {
+  it("renders a title-less post without an empty heading", async () => {
+    renderCard(createMockThread({ title: "", content: "Просто текст поста" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Просто текст поста")).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("heading")).not.toBeInTheDocument();
+  });
+
+  it("keeps tags hidden on the card and shows them via the post menu dialog", async () => {
     renderCard(createMockThread({ tags: { content: "games", format: "question" } }));
 
     await waitFor(() => {
-      expect(screen.getByText("Игры")).toBeInTheDocument();
+      expect(screen.getByText("Test Thread Title")).toBeInTheDocument();
     });
-    expect(screen.getByText("Вопрос")).toBeInTheDocument();
+    expect(screen.queryByText("Игры")).not.toBeInTheDocument();
+    expect(screen.queryByText("Вопрос")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByTitle("Меню записи"));
+    await userEvent.click(await screen.findByTitle("Показать теги записи"));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Теги записи")).toBeInTheDocument();
+    expect(within(dialog).getByText("Игры")).toBeInTheDocument();
+    expect(within(dialog).getByText("Вопрос")).toBeInTheDocument();
   });
 
   // The feed card is deliberately minimal: the whole card opens the thread, so

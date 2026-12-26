@@ -89,6 +89,10 @@ export type {
   InlineQueryResult,
   InlineQueryResultArticle,
   AnswerInlineQueryParams,
+  BotDropsPayment,
+  BotDropsPayout,
+  CreateDropsPaymentParams,
+  TransferDropsParams,
 } from "./types/bot.js";
 export type {
   BotConfig,

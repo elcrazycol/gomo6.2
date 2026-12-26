@@ -12,6 +12,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { DropsBalance } from "@/components/DropsBalance";
 import { UserInlineBadges, UserLevelBadge } from "@/components/UserInlineBadges";
+import { CurrencyIcon } from "@/components/CurrencyIcon";
+import { useProfileSummary } from "@/hooks/useProfileSummary";
 import { UserAvatar } from "@/components/UserAvatar";
 import { storageUrl, giftImageUrl } from "@/utils/storage";
 import { GESTURE_OWNING_SELECTOR } from "@/utils/overlaySwipeGesture";
@@ -130,6 +132,9 @@ export function UserInfoPanel({
   const [media, setMedia] = useState<SharedAttachment[]>([]);
   const [files, setFiles] = useState<SharedAttachment[]>([]);
   const [mediaLoading, setMediaLoading] = useState(false);
+  const profileSummary = useProfileSummary(open && !isNotes && !isGroup ? userId : undefined);
+  const dropsBalance =
+    typeof profileSummary?.drops_balance === "number" ? profileSummary.drops_balance : null;
 
   useEffect(() => {
     setMuted(isMuted);
@@ -559,6 +564,19 @@ export function UserInfoPanel({
                     </Link>
                   )}
                   <p className="user-info-presence">{formatPresence(isOnline ?? null, lastSeenAt ?? null, presenceHidden)}</p>
+                  {dropsBalance !== null && (
+                    <div
+                      className="user-info-balance"
+                      title="Баланс дропсов"
+                      aria-label={`Баланс: ${dropsBalance} ${formatDropsLabel(dropsBalance)}`}
+                    >
+                      <CurrencyIcon kind="drops" className="h-3.5 w-3.5" />
+                      <span className="user-info-balance-value">
+                        {dropsBalance.toLocaleString("ru-RU")}
+                      </span>
+                      <span>{formatDropsLabel(dropsBalance)}</span>
+                    </div>
+                  )}
                 </div>
               )}
 

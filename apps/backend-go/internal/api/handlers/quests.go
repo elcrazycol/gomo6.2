@@ -99,7 +99,6 @@ func (h *QuestsHandler) GetProgress(c *gin.Context) {
 			return
 		}
 	}
-	isOwner := viewerID != "" && viewerID == targetID
 
 	var rows *sql.Rows
 	var qerr error
@@ -115,7 +114,7 @@ SELECT a.group_key, COALESCE(a.title, a.name, ''), COALESCE(a.category, ''),
 FROM achievements a
 LEFT JOIN user_achievements ua ON ua.achievement_id = a.id AND ua.user_id = $1
 WHERE a.origin = 'code' AND COALESCE(a.kind, 'milestone') = 'milestone'
-  AND COALESCE(a.profile_badge, FALSE) = FALSE
+  AND COALESCE(a.profile_badge, FALSE) = TRUE
 ORDER BY a.sort_order, a.group_key`, targetID)
 	if qerr != nil {
 		httpx.ServerError(c, "handler error", qerr)
@@ -145,28 +144,26 @@ ORDER BY a.sort_order, a.group_key`, targetID)
 		}
 		_ = json.Unmarshal(claimedJSON, &claimedObjs)
 		claimedSet := map[int]bool{}
-		claimedRewards := map[int][]achievements.Reward{}
 		for _, co := range claimedObjs {
 			claimedSet[co.Level] = true
-			// Effective grant: what was claimed plus every reconcile top-up.
-			claimedRewards[co.Level] = append(append([]achievements.Reward{}, co.Rewards...), co.Topup...)
 		}
 		qp.Levels = make([]QuestProgressLevel, 0, len(levels))
 		for _, lvl := range levels {
+			rewards := lvl.Rewards
+			if rewards == nil {
+				rewards = []achievements.Reward{}
+			}
 			pl := QuestProgressLevel{
 				Level: lvl.Level, Threshold: lvl.Threshold,
 				NameKey: lvl.NameKey, DescriptionKey: lvl.DescriptionKey,
-				Rewards:   lvl.Rewards,
+				Rewards:   rewards,
 				Completed: qp.CurrentLevel >= lvl.Level,
 				Claimed:   claimedSet[lvl.Level],
 			}
-			pl.CanClaim = isOwner && pl.Completed && !pl.Claimed && len(lvl.Rewards) > 0
-			if pl.CanClaim {
-				unclaimed++
-			}
-			if isOwner && pl.Completed && pl.Claimed && recalcOwes(claimedRewards[lvl.Level], lvl.Rewards) {
-				recalcAvailable = true
-			}
+			// Legacy one-time quest rewards are frozen (clawed back and no
+			// longer claimable); progress stays visible read-only until the
+			// quests -> profile badges migration.
+			pl.CanClaim = false
 			qp.Levels = append(qp.Levels, pl)
 		}
 		// Track comes from the catalog definition, not the mirror row.
@@ -185,42 +182,9 @@ ORDER BY a.sort_order, a.group_key`, targetID)
 	_ = h.db.QueryRow("SELECT COALESCE(drops, 0) FROM users WHERE id = $1", targetID).Scan(&drops)
 
 	payload := gin.H{"user_id": targetID, "drops": drops, "unclaimed_count": unclaimed,
-		"recalc_available": recalcAvailable, "catalog_updated_at": h.catalogUpdatedAt(), "quests": quests}
-	if isOwner {
-		payload["chests"] = h.openChests(targetID)
-	}
+		"recalc_available":   recalcAvailable,
+		"catalog_updated_at": h.catalogUpdatedAt(), "quests": quests}
 	c.JSON(http.StatusOK, models.SuccessResponse(payload))
-}
-
-// recalcOwes reports whether a claimed level is owed a rework top-up.
-func recalcOwes(already, current []achievements.Reward) bool {
-	sumCoins := func(rs []achievements.Reward) map[achievements.RewardKind]int {
-		out := map[achievements.RewardKind]int{}
-		for _, r := range rs {
-			switch r.Kind {
-			case achievements.RewardDrops, achievements.RewardGems:
-				out[r.Kind] += r.Amount
-			}
-		}
-		return out
-	}
-	countChests := func(rs []achievements.Reward) int {
-		n := 0
-		for _, r := range rs {
-			switch r.Kind {
-			case achievements.RewardChest:
-				n++
-			}
-		}
-		return n
-	}
-	have, want := sumCoins(already), sumCoins(current)
-	for _, k := range []achievements.RewardKind{achievements.RewardDrops, achievements.RewardGems} {
-		if want[k] > have[k] {
-			return true
-		}
-	}
-	return countChests(current) > countChests(already)
 }
 
 // catalogUpdatedAt is the newest code-catalog mirror write — the frontend
@@ -230,62 +194,10 @@ func recalcOwes(already, current []achievements.Reward) bool {
 func (h *QuestsHandler) catalogUpdatedAt() string {
 	var ts string
 	if err := h.db.QueryRow(
-		"SELECT COALESCE(MAX(updated_at)::text, '') FROM achievements WHERE origin = 'code' AND COALESCE(profile_badge, FALSE) = FALSE").Scan(&ts); err != nil {
+		"SELECT COALESCE(MAX(updated_at)::text, '') FROM achievements WHERE origin = 'code' AND COALESCE(profile_badge, FALSE) = TRUE").Scan(&ts); err != nil {
 		return ""
 	}
 	return ts
-}
-
-func (h *QuestsHandler) openChests(userID string) []QuestChest {
-	rows, err := h.db.Query(`
-SELECT c.id::text, a.group_key, c.level, c.mechanic,
-       c.created_at::text, c.opened_at::text, c.session::text
-FROM quest_chests c
-JOIN achievements a ON a.id = c.achievement_id
-WHERE c.user_id = $1 AND c.opened_at IS NULL
-ORDER BY c.created_at DESC LIMIT 50`, userID)
-	if err != nil {
-		return []QuestChest{}
-	}
-	defer rows.Close()
-	out := []QuestChest{}
-	for rows.Next() {
-		var ch QuestChest
-		var opened, session sql.NullString
-		if err := rows.Scan(&ch.ID, &ch.QuestKey, &ch.Level, &ch.Mechanic, &ch.CreatedAt, &opened, &session); err != nil {
-			continue
-		}
-		if opened.Valid {
-			ch.OpenedAt = &opened.String
-		}
-		if snap := parseChestSession(session); snap != nil {
-			ch.StateRarity = snap.Rarity
-			ch.StateAttempts = &snap.Attempts
-		}
-		out = append(out, ch)
-	}
-	return out
-}
-
-// chestSessionSnap is the client-facing slice of a persisted tap session.
-type chestSessionSnap struct {
-	Rarity   string
-	Attempts int
-}
-
-// parseChestSession extracts rarity + attempts from a session JSON snapshot.
-func parseChestSession(session sql.NullString) *chestSessionSnap {
-	if !session.Valid || session.String == "" {
-		return nil
-	}
-	var st struct {
-		Rarity       string `json:"rarity"`
-		AttemptsLeft int    `json:"attempts_left"`
-	}
-	if err := json.Unmarshal([]byte(session.String), &st); err != nil || st.Rarity == "" {
-		return nil
-	}
-	return &chestSessionSnap{Rarity: st.Rarity, Attempts: st.AttemptsLeft}
 }
 
 // ClaimRequest is the body of POST /quests/claim.
@@ -314,23 +226,10 @@ func (h *QuestsHandler) Claim(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse("quest_key and level are required"))
 		return
 	}
-	if h.engine == nil {
-		c.JSON(http.StatusServiceUnavailable, models.ErrorResponse("Quests unavailable"))
-		return
-	}
-	granted, err := h.engine.ClaimLevel(c.Request.Context(), claims.UserID, req.QuestKey, req.Level)
-	switch err {
-	case nil:
-		c.JSON(http.StatusOK, models.SuccessResponse(gin.H{"granted": granted}))
-	case achievements.ErrQuestUnknown, achievements.ErrQuestLevelUnknown, achievements.ErrQuestNoReward:
-		c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
-	case achievements.ErrQuestNotCompleted:
-		c.JSON(http.StatusUnprocessableEntity, models.ErrorResponse(err.Error()))
-	case achievements.ErrQuestClaimed:
-		c.JSON(http.StatusConflict, models.ErrorResponse(err.Error()))
-	default:
-		httpx.ServerError(c, "claim failed", err)
-	}
+	// Legacy one-time quest rewards are frozen: the clawback removed the
+	// quest-minted drops/gems, and the catalog is kept read-only until the
+	// quests -> profile badges migration lands.
+	c.JSON(http.StatusGone, models.ErrorResponse(achievements.ErrQuestsFrozen.Error()))
 }
 
 // Reconcile godoc
@@ -346,19 +245,7 @@ func (h *QuestsHandler) Reconcile(c *gin.Context) {
 	if claims == nil {
 		return
 	}
-	if h.engine == nil {
-		c.JSON(http.StatusServiceUnavailable, models.ErrorResponse("Quests unavailable"))
-		return
-	}
-	topped, err := h.engine.ReconcileUser(c.Request.Context(), claims.UserID)
-	if err != nil {
-		httpx.ServerError(c, "reconcile failed", err)
-		return
-	}
-	if topped == nil {
-		topped = []achievements.ToppedUpLevel{}
-	}
-	c.JSON(http.StatusOK, models.SuccessResponse(gin.H{"topped_up": topped}))
+	c.JSON(http.StatusGone, models.ErrorResponse(achievements.ErrQuestsFrozen.Error()))
 }
 
 // OpenChest godoc
@@ -375,19 +262,5 @@ func (h *QuestsHandler) OpenChest(c *gin.Context) {
 	if claims == nil {
 		return
 	}
-	if h.engine == nil {
-		c.JSON(http.StatusServiceUnavailable, models.ErrorResponse("Quests unavailable"))
-		return
-	}
-	res, err := h.engine.OpenChest(c.Request.Context(), claims.UserID, c.Param("id"))
-	switch err {
-	case nil:
-		c.JSON(http.StatusOK, models.SuccessResponse(res))
-	case achievements.ErrChestUnknown:
-		c.JSON(http.StatusNotFound, models.ErrorResponse(err.Error()))
-	case achievements.ErrChestOpened:
-		c.JSON(http.StatusConflict, models.ErrorResponse(err.Error()))
-	default:
-		httpx.ServerError(c, "open failed", err)
-	}
+	c.JSON(http.StatusGone, models.ErrorResponse(achievements.ErrQuestsFrozen.Error()))
 }

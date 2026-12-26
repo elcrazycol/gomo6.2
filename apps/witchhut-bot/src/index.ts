@@ -38,6 +38,7 @@ interface BotInfo {
   short_description: string;
   avatar_url: string;
   is_active: boolean;
+  show_drops_balance: boolean;
   commands: Array<{ command: string; description: string; takes_args?: boolean }>;
 }
 
@@ -103,6 +104,7 @@ function cardText(info: BotInfo): string {
     `Короткое описание: ${short}`,
     `Команды: ${cmds}`,
     `Аватар: ${info.avatar_url ? "есть" : "нет"}`,
+    `Баланс в профиле: ${info.show_drops_balance ? "показывается" : "скрыт"}`,
     `${info.id}`,
   ].join("\n");
 }
@@ -121,6 +123,12 @@ function cardKeyboard(info: BotInfo): InlineKeyboardMarkup {
       [
         { text: "Команды", callback_data: botButton(info.id, "commands") },
         { text: "Новый токен", callback_data: botButton(info.id, "token") },
+      ],
+      [
+        {
+          text: info.show_drops_balance ? "Скрыть баланс в профиле" : "Показать баланс в профиле",
+          callback_data: botButton(info.id, "balance"),
+        },
       ],
       [
         { text: info.is_active ? "Выключить" : "Включить", callback_data: botButton(info.id, "toggle") },
@@ -462,6 +470,21 @@ bot.on("callback_query", async (ctx) => {
     if (action === "toggle") {
       const result = await api<{ is_active: boolean }>(`/bots/${botId}/toggle`, { method: "POST", body: { user_id: userId } });
       await showCard(ctx, userId, botId, result.is_active ? "Бот включён" : "Бот выключен");
+      return;
+    }
+    if (action === "balance") {
+      const info = await getBot(userId, botId);
+      const next = !info.show_drops_balance;
+      await api(`/bots/${botId}`, {
+        method: "PUT",
+        body: { user_id: userId, show_drops_balance: next },
+      });
+      await showCard(
+        ctx,
+        userId,
+        botId,
+        next ? "Баланс показывается в профиле" : "Баланс скрыт из профиля",
+      );
       return;
     }
     if (action === "token") {

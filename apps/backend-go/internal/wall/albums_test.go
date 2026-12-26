@@ -256,7 +256,7 @@ func TestHandleAlbumPostsGet_KeysetCursorPage(t *testing.T) {
 		"id", "user_id", "author_id", "title", "content", "content_json", "image_url", "attachments",
 		"repost_of_post_id", "created_at", "updated_at", "is_pinned", "pinned_order", "added_at", "author",
 	}
-	mock.ExpectQuery(`(?s).*WHERE ap\.album_id = \$1 AND \(ap\.added_at, ap\.post_id\) < \(\$3::timestamptz, \$4::uuid\).*ORDER BY ap\.added_at DESC.*LIMIT 3`).
+	mock.ExpectQuery(`(?s).*WHERE ap\.album_id = \$1 AND \(p\.is_hidden = false OR p\.user_id = \$2\) AND \(ap\.added_at, ap\.post_id\) < \(\$3::timestamptz, \$4::uuid\).*ORDER BY ap\.added_at DESC.*LIMIT 3`).
 		WithArgs("album-1", "viewer", time.Date(2025, 1, 2, 0, 0, 0, 0, time.UTC), "post2").
 		WillReturnRows(sqlmock.NewRows(columns).
 			AddRow("post1", "u1", "u1", "Post 1", "C", nil, nil, nil, nil, "2025-01-01T00:00:00Z", "2025-01-01T00:00:00Z", false, nil, time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC), `{}`).

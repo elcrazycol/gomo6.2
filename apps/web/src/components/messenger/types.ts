@@ -30,6 +30,7 @@ export type BotInlineButton = {
   url?: string;
   switch_inline_query?: string;
   switch_inline_query_current_chat?: string;
+  drops_payment_id?: string;
 };
 
 export type BotReplyButton = {

@@ -258,6 +258,7 @@ SDK: `bot.handleWebhookRequest(request)` (Fetch API `Request` → `Response`) с
 | `getMyShortDescription` / `setMyShortDescription` | Короткое описание (до 120 символов) |
 | `getChatMenuButton` / `setChatMenuButton` | `{type: "default" \| "commands", text?}` |
 | `setMyProfilePhoto` / `removeMyProfilePhoto` | Аватар: multipart `photo`, URL или `file_id` |
+| `getMyBalanceVisibility` / `setMyBalanceVisibility` | Показ баланса бота в профиле и карточке чата: `{ show_drops_balance: boolean }` (по умолчанию выключен) |
 
 ### Callback и inline
 
@@ -265,6 +266,39 @@ SDK: `bot.handleWebhookRequest(request)` (Fetch API `Request` → `Response`) с
 |---|---|
 | `answerCallbackQuery` | `callback_query_id`, `text?`, `show_alert?`, `url?` |
 | `answerInlineQuery` | `inline_query_id`, `results[]`, `cache_time?`, `is_personal?`, `next_offset?` |
+
+### Дропсы (кошелёк бота)
+
+У бота есть кошелёк в дропсах (аккаунт `bots.user_id`). Бот не печатает дропсы:
+он получает их только через подтверждённые пользователем запросы и может
+выплачивать обратно.
+
+| Метод | Параметры / описание |
+|---|---|
+| `getDropsBalance` | Баланс кошелька бота: `{ drops, currency }` |
+| `createDropsPayment` | `chat_id`, `amount`, `description?`, `payload?`, `idempotency_key?`, `expires_in?` (по умолчанию 600 сек) → pending-запрос |
+| `getDropsPayment` | `payment_id` → статус запроса (`pending`, `paid`, `declined`, `expired`, `cancelled`) |
+| `cancelDropsPayment` | `payment_id` — отменить pending-запрос |
+| `transferDrops` | `chat_id`, `amount`, `description?`, `idempotency_key` (обязателен) — выплата пользователю из баланса бота |
+
+Чтобы пользователь оплатил запрос, отправьте сообщение с inline-кнопкой:
+
+```json
+{
+  "inline_keyboard": [[{
+    "text": "Играть за 50 дропсов",
+    "drops_payment_id": "uuid-созданного-запроса"
+  }]]
+}
+```
+
+При нажатии откроется шторка подтверждения; списание произойдёт только после
+явного согласия пользователя. После оплаты/отказа/истечения боту приходит
+обновление `drops_payment` (если оно разрешено в `allowed_updates`; пустой
+список = все типы). Выплата `transferDrops` идемпотентна по `idempotency_key`:
+повторный вызов с тем же ключом возвращает исходную операцию без второго
+списания. Выплачивать можно только участнику личного чата с ботом и не больше
+баланса бота.
 
 ## 5. Отправка сообщений и форматирование
 

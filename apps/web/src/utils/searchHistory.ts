@@ -166,7 +166,10 @@ export function filterRecentSearchItems(
   query: string,
   category: SearchCategory = "all",
 ): RecentSearchEntity[] {
-  const byCategory = items.filter((item) => matchesSearchCategory(item.kind, category));
+  // Wall posts stay inside profile walls and are never search results.
+  const byCategory = items.filter(
+    (item) => item.kind !== "wall_post" && matchesSearchCategory(item.kind, category),
+  );
   const cleaned = query.trim().toLowerCase().replace(/^@+/, "");
   if (!cleaned) return byCategory;
   const tokens = cleaned.split(/\s+/).filter(Boolean);
@@ -225,10 +228,11 @@ export function recentFromThread(thread: SearchThread): Omit<RecentSearchEntity,
   const boardLabel = thread.board_name || (thread.board_slug ? (isGomo ? `g/${thread.board_slug}` : `/${thread.board_slug}`) : "");
   const snippet = (thread.content || "").replace(/\s+/g, " ").trim();
   const subtitle = [boardLabel, snippet].filter(Boolean).join(" · ") || "Запись";
+  const title = thread.title?.trim() || snippet.slice(0, 90) || "Запись";
   return {
     kind: "thread",
     id: thread.id,
-    title: thread.title || "Запись",
+    title,
     subtitle,
     handle: thread.board_slug || null,
     isGomosub: isGomo,

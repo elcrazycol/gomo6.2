@@ -1,18 +1,13 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useTranslation } from "react-i18next";
-import { Forward } from "lucide-react";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
-import { toast } from "sonner";
 
 import { ProcessedContent } from "@/components/ProcessedContent";
 import { WallAttachments } from "@/components/WallAttachments";
 import { MediaAttachmentsProvider } from "@/components/editor/media/mediaViewContext";
 import { docHasMediaNodes, getDocCover } from "@/components/editor/media/mediaSchema";
 import { isFeatureEnabled } from "@/lib/featureFlags";
-import { ActionButton } from "@/components/WallActionButton";
 import { VoteButtons } from "@/components/VoteButtons";
-import { ShareSheet } from "@/components/share/ShareSheet";
 import { FavoriteButton } from "@/components/FavoriteButton";
 import {
   PostCardShell,
@@ -27,7 +22,6 @@ import { PostCover } from "@/components/wall/PostCover";
 import { usePostViewTracking } from "@/hooks/usePostViewTracking";
 import { PostActionsMenu } from "@/components/PostActionsMenu";
 import { VotePairIcon } from "@/components/votes/VotePairIcon";
-import { submitNotInterested } from "@/services/feedFeedback";
 import { queueFeedClick } from "@/services/feedEvents";
 import {
   type WallPost,
@@ -59,7 +53,6 @@ export const FeedWallPostCard = ({
 }: FeedWallPostCardProps) => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { t } = useTranslation();
   const attachments = useMemo(() => normalizeAttachments(post), [post]);
   const hasMediaNodes = useMemo(() => docHasMediaNodes(post.content_json), [post.content_json]);
   const inlineMedia = isFeatureEnabled("wallInlineMedia") && hasMediaNodes;
@@ -76,21 +69,6 @@ export const FeedWallPostCard = ({
   // own page.
   const teaserMode = needsPostTeaser(post.content_json, post.content);
 
-  const [shareOpen, setShareOpen] = useState(false);
-
-  const handleNotInterested = useCallback(async () => {
-    const ok = await submitNotInterested("wall_post", post.id);
-    if (!ok) {
-      toast.error("Не удалось скрыть запись");
-      return;
-    }
-    toast.success("Скрыто из рекомендаций");
-    window.dispatchEvent(
-      new CustomEvent("feed:not-interested", {
-        detail: { item_type: "wall_post", item_id: post.id },
-      }),
-    );
-  }, [post.id]);
 
   const handleOpenPost = useCallback(() => {
     // The post opens as an overlay over the feed; stop any inline clip that is
@@ -123,7 +101,6 @@ export const FeedWallPostCard = ({
             <PostActionsMenu
               subtle
               triggerTitle="Меню поста"
-              onNotInterested={() => void handleNotInterested()}
             >
               <DropdownMenuItem
                 onClick={() => navigate(`/votes/wall/${post.id}`)}
@@ -181,13 +158,6 @@ export const FeedWallPostCard = ({
       </MediaAttachmentsProvider>
 
       <PostCardActions>
-        <ActionButton
-          minimal
-          icon={<Forward className="h-4 w-4" />}
-          label={t("share.title")}
-          disabled={!currentUserId}
-          onClick={() => setShareOpen(true)}
-        />
         {currentUserId && <FavoriteButton itemType="wall_post" itemId={post.id} />}
         <div className="ml-auto">
           <VoteButtons
@@ -202,15 +172,6 @@ export const FeedWallPostCard = ({
         </div>
       </PostCardActions>
     </PostCardShell>
-    {/* Rendered outside the Card so clicks inside the sheet can never bubble
-        into the card's navigate-on-click handler. */}
-    <ShareSheet
-      open={shareOpen}
-      onOpenChange={setShareOpen}
-      target={{ type: "wall", id: post.id }}
-      url={`${window.location.origin}${postPath}`}
-      title={post.content || post.title || "Запись со стены"}
-    />
     </>
   );
 };

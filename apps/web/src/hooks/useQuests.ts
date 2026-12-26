@@ -65,6 +65,8 @@ export interface ToppedUpLevel {
 
 export interface UseQuestsResult {
   quests: Quest[];
+  /** Legacy one-time quest rewards are frozen; progress is read-only. */
+  frozen: boolean;
   chests: QuestChest[];
   drops: number;
   unclaimedCount: number;
@@ -90,6 +92,7 @@ interface ProgressResponse {
   user_id: string;
   drops: number;
   unclaimed_count: number;
+  frozen?: boolean;
   recalc_available?: boolean;
   catalog_updated_at?: string;
   quests: Quest[];
@@ -119,6 +122,7 @@ export function useQuests(userId: string | undefined): UseQuestsResult {
   const [quests, setQuests] = useState<Quest[]>([]);
   const [chests, setChests] = useState<QuestChest[]>([]);
   const [drops, setDrops] = useState(0);
+  const [frozen, setFrozen] = useState(false);
   const [recalcAvailable, setRecalcAvailable] = useState(false);
   const [catalogUpdatedAt, setCatalogUpdatedAt] = useState("");
   const [loading, setLoading] = useState(Boolean(userId));
@@ -143,6 +147,7 @@ export function useQuests(userId: string | undefined): UseQuestsResult {
       setQuests(data.quests ?? []);
       setChests(data.chests ?? []);
       setDrops(data.drops ?? 0);
+      setFrozen(Boolean(data.frozen));
       setRecalcAvailable(Boolean(data.recalc_available));
       setCatalogUpdatedAt(data.catalog_updated_at ?? "");
     } finally {
@@ -294,6 +299,7 @@ export function useQuests(userId: string | undefined): UseQuestsResult {
 
   return {
     quests,
+    frozen,
     chests,
     drops,
     unclaimedCount,

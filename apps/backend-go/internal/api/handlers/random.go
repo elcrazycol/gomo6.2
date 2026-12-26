@@ -257,6 +257,7 @@ func (h *RandomHandler) randomWallPosts(n int) []randomItem {
 		LEFT JOIN privacy_settings ps ON ps.user_id = p.user_id
 		WHERE NOT COALESCE(ps.private_profile, false)
 		  AND NOT COALESCE(ps.private_hide_wall, false)
+		  AND NOT COALESCE(p.is_hidden, false)
 		  AND u.username NOT LIKE '\_\_%'
 		ORDER BY random()
 		LIMIT $1`, n)
@@ -348,6 +349,7 @@ func (h *RandomHandler) randomWallComments(n int) []randomItem {
 		LEFT JOIN privacy_settings ps ON ps.user_id = p.user_id
 		WHERE NOT COALESCE(ps.private_profile, false)
 		  AND NOT COALESCE(ps.private_hide_wall, false)
+		  AND NOT COALESCE(p.is_hidden, false)
 		  AND NOT COALESCE(c.is_deleted, false)
 		  AND COALESCE(c.content, '') <> ''
 		  AND u.username NOT LIKE '\_\_%'

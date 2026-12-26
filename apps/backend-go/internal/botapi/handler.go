@@ -17,6 +17,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/gomo6/backend/internal/bots"
+	"github.com/gomo6/backend/internal/drops"
 	"github.com/gomo6/backend/internal/messenger"
 	"github.com/gomo6/backend/internal/richmsg"
 )
@@ -46,10 +47,79 @@ type MessengerBridge interface {
 type Handler struct {
 	bots      *bots.Service
 	messenger MessengerBridge
+	drops     *drops.BotDropsService
 }
 
 func NewHandler(botsService *bots.Service, bridge MessengerBridge) *Handler {
 	return &Handler{bots: botsService, messenger: bridge}
+}
+
+// SetDropsService wires the bot wallet/payments service.
+func (h *Handler) SetDropsService(s *drops.BotDropsService) { h.drops = s }
+
+func writeDropsError(c *gin.Context, err error) {
+	var de *drops.BotDropsError
+	if errors.As(err, &de) {
+		writeError(c, de.Status, de.Message)
+		return
+	}
+	log.Printf("[botapi] drops internal error: %v", err)
+	writeError(c, http.StatusInternalServerError, "Internal server error")
+}
+
+// validateDropsPaymentMarkup rejects inline buttons that reference a payment
+// from another bot/chat before the message is stored.
+func (h *Handler) validateDropsPaymentMarkup(ctx context.Context, bc botCtx, chatID string, markup json.RawMessage) error {
+	if len(markup) == 0 || string(markup) == "null" || h.drops == nil {
+		return nil
+	}
+	var kb struct {
+		InlineKeyboard [][]struct {
+			DropsPaymentID string `json:"drops_payment_id"`
+		} `json:"inline_keyboard"`
+	}
+	if err := json.Unmarshal(markup, &kb); err != nil {
+		return nil
+	}
+	for _, row := range kb.InlineKeyboard {
+		for _, btn := range row {
+			if btn.DropsPaymentID != "" {
+				if err := h.drops.PaymentBelongsToChat(ctx, bc.ID, chatID, btn.DropsPaymentID); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// validateRichPaymentButtons validates drops_payment_id buttons embedded in a
+// compiled rich-message document.
+func (h *Handler) validateRichPaymentButtons(ctx context.Context, bc botCtx, chatID, content string) error {
+	if h.drops == nil || content == "" {
+		return nil
+	}
+	var doc struct {
+		Blocks []struct {
+			Type    string `json:"type"`
+			Buttons []struct {
+				DropsPaymentID string `json:"drops_payment_id"`
+			} `json:"buttons"`
+		} `json:"blocks"`
+	}
+	if err := json.Unmarshal([]byte(content), &doc); err != nil {
+		return nil
+	}
+	for _, b := range doc.Blocks {
+		for _, btn := range b.Buttons {
+			if btn.DropsPaymentID != "" {
+				if err := h.drops.PaymentBelongsToChat(ctx, bc.ID, chatID, btn.DropsPaymentID); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
 
 type botCtx struct {
@@ -228,6 +298,15 @@ func rawJSONParam(p map[string]any, key string) json.RawMessage {
 	if !ok || v == nil {
 		return nil
 	}
+	// Multipart form fields arrive as strings containing JSON (the SDK
+	// JSON.stringify()s objects into form fields). Parse those directly so
+	// reply_markup/entities/media work over multipart, not only JSON bodies.
+	if s, ok := v.(string); ok {
+		trimmed := strings.TrimSpace(s)
+		if trimmed != "" && json.Valid([]byte(trimmed)) {
+			return json.RawMessage(trimmed)
+		}
+	}
 	raw, err := json.Marshal(v)
 	if err != nil {
 		return nil
@@ -352,6 +431,10 @@ func handleMediaMethod(c *gin.Context, h *Handler, bc botCtx, params map[string]
 	replyMarkup, err := bots.ValidateReplyMarkup(rawJSONParam(params, "reply_markup"))
 	if err != nil {
 		writeError(c, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := h.validateDropsPaymentMarkup(c.Request.Context(), bc, chatID, replyMarkup); err != nil {
+		writeDropsError(c, err)
 		return
 	}
 	msg, err := h.messenger.BotSendMedia(c.Request.Context(), bc.UserID, bc.Username, chatID, mediaInput, caption, replyTo, strParam(params, "client_id"), replyMarkup)
@@ -541,6 +624,107 @@ func (h *Handler) Handle(c *gin.Context) {
 			"description": bc.Description,
 		})
 
+	case "getDropsBalance":
+		if h.drops == nil {
+			writeError(c, http.StatusServiceUnavailable, "Drops unavailable")
+			return
+		}
+		balance, err := h.drops.BotBalance(ctx, bc.UserID)
+		if err != nil {
+			writeDropsError(c, err)
+			return
+		}
+		writeOK(c, gin.H{"drops": balance, "currency": "drops"})
+
+	case "createDropsPayment":
+		if h.drops == nil {
+			writeError(c, http.StatusServiceUnavailable, "Drops unavailable")
+			return
+		}
+		chatID := strParam(params, "chat_id")
+		if chatID == "" {
+			writeError(c, http.StatusBadRequest, "chat_id is required")
+			return
+		}
+		amount, present, err := intParam(params, "amount")
+		if err != nil || !present {
+			writeError(c, http.StatusBadRequest, "amount is required and must be an integer")
+			return
+		}
+		expiresIn := 0
+		if n, present, err := intParam(params, "expires_in"); err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		} else if present {
+			expiresIn = int(n)
+		}
+		payload := rawJSONParam(params, "payload")
+		if len(payload) == 0 {
+			payload = json.RawMessage(`{}`)
+		}
+		payment, err := h.drops.CreatePayment(ctx, bc.ID, bc.UserID, bc.Username, chatID, int(amount), strParam(params, "description"), payload, strParam(params, "idempotency_key"), expiresIn)
+		if err != nil {
+			writeDropsError(c, err)
+			return
+		}
+		writeOK(c, payment)
+
+	case "getDropsPayment":
+		if h.drops == nil {
+			writeError(c, http.StatusServiceUnavailable, "Drops unavailable")
+			return
+		}
+		paymentID := strParam(params, "payment_id")
+		if paymentID == "" {
+			writeError(c, http.StatusBadRequest, "payment_id is required")
+			return
+		}
+		payment, err := h.drops.GetPaymentForBot(ctx, bc.ID, paymentID)
+		if err != nil {
+			writeDropsError(c, err)
+			return
+		}
+		writeOK(c, payment)
+
+	case "cancelDropsPayment":
+		if h.drops == nil {
+			writeError(c, http.StatusServiceUnavailable, "Drops unavailable")
+			return
+		}
+		paymentID := strParam(params, "payment_id")
+		if paymentID == "" {
+			writeError(c, http.StatusBadRequest, "payment_id is required")
+			return
+		}
+		payment, err := h.drops.CancelPayment(ctx, bc.ID, paymentID)
+		if err != nil {
+			writeDropsError(c, err)
+			return
+		}
+		writeOK(c, payment)
+
+	case "transferDrops":
+		if h.drops == nil {
+			writeError(c, http.StatusServiceUnavailable, "Drops unavailable")
+			return
+		}
+		chatID := strParam(params, "chat_id")
+		if chatID == "" {
+			writeError(c, http.StatusBadRequest, "chat_id is required")
+			return
+		}
+		amount, present, err := intParam(params, "amount")
+		if err != nil || !present {
+			writeError(c, http.StatusBadRequest, "amount is required and must be an integer")
+			return
+		}
+		payout, err := h.drops.Payout(ctx, bc.ID, bc.UserID, bc.Username, chatID, int(amount), strParam(params, "description"), strParam(params, "idempotency_key"))
+		if err != nil {
+			writeDropsError(c, err)
+			return
+		}
+		writeOK(c, payout)
+
 	case "getUpdates":
 		if bc.WebhookURL != "" {
 			writeError(c, http.StatusConflict, "webhook is active; deleteWebhook before using getUpdates")
@@ -643,6 +827,10 @@ func (h *Handler) Handle(c *gin.Context) {
 			writeError(c, http.StatusBadRequest, err.Error())
 			return
 		}
+		if err := h.validateDropsPaymentMarkup(ctx, bc, chatID, replyMarkup); err != nil {
+			writeDropsError(c, err)
+			return
+		}
 		msg, err := h.messenger.BotSendSticker(ctx, bc.UserID, bc.Username, chatID, sticker, replyTo, strParam(params, "client_id"), replyMarkup)
 		if err != nil {
 			writeBridgeError(c, err)
@@ -668,6 +856,10 @@ func (h *Handler) Handle(c *gin.Context) {
 		replyMarkup, err := bots.ValidateReplyMarkup(rawJSONParam(params, "reply_markup"))
 		if err != nil {
 			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err := h.validateDropsPaymentMarkup(ctx, bc, chatID, replyMarkup); err != nil {
+			writeDropsError(c, err)
 			return
 		}
 		msg, err := h.messenger.BotSendMediaGroup(ctx, bc.UserID, bc.Username, chatID, items, replyTo, strParam(params, "client_id"), replyMarkup)
@@ -699,6 +891,10 @@ func (h *Handler) Handle(c *gin.Context) {
 			writeError(c, http.StatusBadRequest, err.Error())
 			return
 		}
+		if err := h.validateRichPaymentButtons(ctx, bc, chatID, canonical); err != nil {
+			writeDropsError(c, err)
+			return
+		}
 		var replyTo *string
 		if reply := strParam(params, "reply_to_message_id"); reply != "" {
 			replyTo = &reply
@@ -706,6 +902,10 @@ func (h *Handler) Handle(c *gin.Context) {
 		replyMarkup, err := bots.ValidateReplyMarkup(rawJSONParam(params, "reply_markup"))
 		if err != nil {
 			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err := h.validateDropsPaymentMarkup(ctx, bc, chatID, replyMarkup); err != nil {
+			writeDropsError(c, err)
 			return
 		}
 		msg, err := h.messenger.BotSendRichMessage(ctx, bc.UserID, bc.Username, chatID, canonical, replyTo, strParam(params, "client_id"), replyMarkup)
@@ -734,6 +934,10 @@ func (h *Handler) Handle(c *gin.Context) {
 		replyMarkup, err := bots.ValidateReplyMarkup(rawJSONParam(params, "reply_markup"))
 		if err != nil {
 			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err := h.validateDropsPaymentMarkup(ctx, bc, chatID, replyMarkup); err != nil {
+			writeDropsError(c, err)
 			return
 		}
 		msg, err := h.messenger.BotSendMessage(ctx, bc.UserID, bc.Username, chatID, text, replyTo, clientID, replyMarkup)
@@ -774,6 +978,10 @@ func (h *Handler) Handle(c *gin.Context) {
 		var replyMarkup json.RawMessage
 		if markupSet {
 			replyMarkup = markup
+			if err := h.validateDropsPaymentMarkup(ctx, bc, chatID, replyMarkup); err != nil {
+				writeDropsError(c, err)
+				return
+			}
 		}
 		msg, err := h.messenger.BotCopyMessage(ctx, bc.UserID, bc.Username, chatID, fromChatID, messageID, false, replyMarkup)
 		if err != nil {
@@ -799,6 +1007,12 @@ func (h *Handler) Handle(c *gin.Context) {
 			writeError(c, http.StatusBadRequest, err.Error())
 			return
 		}
+		if markupSet {
+			if err := h.validateDropsPaymentMarkup(ctx, bc, chatID, markup); err != nil {
+				writeDropsError(c, err)
+				return
+			}
+		}
 		msg, err := h.messenger.BotEditMessage(ctx, bc.UserID, bc.Username, chatID, messageID, text, markup, markupSet)
 		if err != nil {
 			writeBridgeError(c, err)
@@ -817,6 +1031,10 @@ func (h *Handler) Handle(c *gin.Context) {
 		markup, _, err := inlineMarkupParam(params, "reply_markup")
 		if err != nil {
 			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err := h.validateDropsPaymentMarkup(ctx, bc, chatID, markup); err != nil {
+			writeDropsError(c, err)
 			return
 		}
 		msg, err := h.messenger.BotEditMessageReplyMarkup(ctx, bc.UserID, bc.Username, chatID, messageID, markup)
@@ -853,6 +1071,12 @@ func (h *Handler) Handle(c *gin.Context) {
 			writeError(c, http.StatusBadRequest, err.Error())
 			return
 		}
+		if markupSet {
+			if err := h.validateDropsPaymentMarkup(ctx, bc, chatID, markup); err != nil {
+				writeDropsError(c, err)
+				return
+			}
+		}
 		msg, err := h.messenger.BotEditMessageCaption(ctx, bc.UserID, bc.Username, chatID, messageID, caption, markup, markupSet)
 		if err != nil {
 			writeBridgeError(c, err)
@@ -876,6 +1100,12 @@ func (h *Handler) Handle(c *gin.Context) {
 		if err != nil {
 			writeError(c, http.StatusBadRequest, err.Error())
 			return
+		}
+		if markupSet {
+			if err := h.validateDropsPaymentMarkup(ctx, bc, chatID, markup); err != nil {
+				writeDropsError(c, err)
+				return
+			}
 		}
 		msg, err := h.messenger.BotEditMessageMedia(ctx, bc.UserID, bc.Username, chatID, messageID, mediaInput, caption, markup, markupSet)
 		if err != nil {
@@ -1042,6 +1272,26 @@ func (h *Handler) Handle(c *gin.Context) {
 
 	case "setMyShortDescription":
 		if err := h.bots.SetMyShortDescription(ctx, bc.ID, strParam(params, "short_description")); err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeOK(c, true)
+
+	case "getMyBalanceVisibility":
+		show, err := h.bots.GetShowDropsBalance(ctx, bc.ID)
+		if err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeOK(c, gin.H{"show_drops_balance": show})
+
+	case "setMyBalanceVisibility":
+		if _, ok := params["show_drops_balance"]; !ok {
+			writeError(c, http.StatusBadRequest, "show_drops_balance is required")
+			return
+		}
+		show := boolParam(params, "show_drops_balance")
+		if err := h.bots.SetShowDropsBalance(ctx, bc.ID, show); err != nil {
 			writeError(c, http.StatusBadRequest, err.Error())
 			return
 		}

@@ -4,7 +4,7 @@ import { Toaster as Sonner, toast } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "@/integrations/api/queryClient";
-import { BrowserRouter, Routes, Route, Outlet, Navigate, useLocation, useNavigationType, type Location } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Outlet, Navigate, useLocation, useNavigationType, useParams, type Location } from "react-router-dom";
 import { AppLayout } from "@/components/AppLayout";
 import { LazyPage } from "@/components/LazyPage";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -21,6 +21,7 @@ import { StoryComposer } from "@/components/stories/StoryComposer";
 import { StoryViewer } from "@/components/stories/StoryViewer";
 import { ThemeSync } from "@/components/ThemeSync";
 import { QuestUnlockOverlay } from "@/components/QuestUnlockOverlay";
+import { BotDropsPaymentDialog } from "@/components/BotDropsPaymentDialog";
 import { applyTheme, getStoredPrefs, syncSharedAppearanceCookies, watchSystemMode } from "@/theme";
 import { MotionGate } from "@/hooks/MotionGate";
 // Registers the per-route data preloaders (intent prefetch).
@@ -136,7 +137,6 @@ const Wallet = lazyWithRetry(() => import("./pages/Wallet"));
 const Notify = lazyWithRetry(() => import("./pages/Notify"));
 const NotificationLikes = lazyWithRetry(() => import("./pages/NotificationLikes"));
 const OAuthConsent = lazyWithRetry(() => import("./pages/OAuthConsent"));
-const Achievements = lazyWithRetry(() => import("./pages/Achievements"));
 const DailyQuests = lazyWithRetry(() => import("./pages/DailyQuests"));
 const ActivityPass = lazyWithRetry(() => import("./pages/ActivityPass"));
 const NotFound = lazyWithRetry(() => import("./pages/NotFound"));
@@ -153,6 +153,12 @@ const LegacySettingsRedirect = () => {
   const location = useLocation();
   const section = location.pathname.replace(/^\/settings-v2/, "");
   return <Navigate to={`/settings${section}${location.search}`} replace />;
+};
+
+/** Old badge-catalog URLs simply land on the profile, where badges live. */
+const LegacyAchievementsRedirect = () => {
+  const { userId } = useParams();
+  return <Navigate to={`/profile/${userId ?? ""}`} replace />;
 };
 
 const App = () => {
@@ -251,6 +257,7 @@ const App = () => {
                 <BrowserRouter>
                   <ThemeSync />
                   <QuestUnlockOverlay />
+                  <BotDropsPaymentDialog />
                   <AppRoutes />
                   {/* Stories: both live at the router root so the viewer can
                       deep-link to the messenger on reply; dialogs portal to body. */}
@@ -408,7 +415,7 @@ function AppRoutes() {
           {/* Static first: /achievements/daily must not be read as a userId. */}
           <Route path="achievements/daily" element={<LazyPage component={DailyQuests} />} />
           <Route path="pass" element={<AuthGuard><LazyPage component={ActivityPass} /></AuthGuard>} />
-          <Route path="achievements/:userId" element={<LazyPage component={Achievements} />} />
+          <Route path="achievements/:userId" element={<LegacyAchievementsRedirect />} />
           <Route path="profile/:userId/wall/:postId" element={<LazyPage component={WallPost} />} />
           <Route path="profile/:userId/subscribers" element={<LazyPage component={ProfileSocialSubscribers} />} />
           <Route path="profile/:userId/subscriptions" element={<LazyPage component={ProfileSocialSubscriptions} />} />

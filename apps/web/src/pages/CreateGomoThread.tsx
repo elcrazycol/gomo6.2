@@ -7,14 +7,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "@/integrations/api/compat";
 import { invalidateByPrefix } from "@/integrations/api/queryCache";
-import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import type { MediaAttachment } from "@/components/editor/media/mediaSchema";
-import { countMediaNodes } from "@/components/editor/media/mediaSchema";
 import { Loader2 } from "lucide-react";
 import { RichComposer, type RichComposerPayload } from "@/components/composer/RichComposer";
+import { TopicTagsField } from "@/components/composer/TopicTagsField";
 import { entityParam } from "@/utils/entityUrl";
+import type { SelectedTag } from "@/utils/tags";
 
 type GomoBoard = {
   id: string;
@@ -25,9 +25,9 @@ type GomoBoard = {
 };
 
 interface Draft {
-  title: string;
   contentJson: unknown;
   attachments: MediaAttachment[];
+  tags?: SelectedTag[];
 }
 
 const DRAFT_PREFIX = "gomo6:composer-draft:";
@@ -40,10 +40,9 @@ const CreateGomoThread = () => {
   const [loadingBoard, setLoadingBoard] = useState(true);
   const [board, setBoard] = useState<GomoBoard | null>(null);
   const [channelId, setChannelId] = useState<string | null>(null);
-  const [title, setTitle] = useState("");
   const [contentJson, setContentJson] = useState<unknown>(null);
-  const [hasMedia, setHasMedia] = useState(false);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [topicTags, setTopicTags] = useState<SelectedTag[]>([]);
   const [restoredDraft, setRestoredDraft] = useState<Draft | null>(null);
 
   const draftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -94,15 +93,14 @@ const CreateGomoThread = () => {
       try {
         const raw = localStorage.getItem(draftKey(data.id));
         if (raw) {
-          const draft = JSON.parse(raw) as Draft;
-          if (draft?.title || draft?.contentJson || draft?.attachments?.length) {
-            setTitle(draft.title || "");
+          const draft = JSON.parse(raw) as Draft & { title?: string };
+          if (draft?.contentJson || draft?.attachments?.length || draft?.tags?.length) {
             setContentJson(draft.contentJson ?? null);
-            setHasMedia(countMediaNodes(draft.contentJson) > 0);
+            if (Array.isArray(draft.tags)) setTopicTags(draft.tags);
             setRestoredDraft({
-              title: draft.title || "",
               contentJson: draft.contentJson ?? null,
               attachments: draft.attachments || [],
+              tags: Array.isArray(draft.tags) ? draft.tags : [],
             });
           }
         }
@@ -121,7 +119,7 @@ const CreateGomoThread = () => {
     if (!board) return;
     if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
     draftTimerRef.current = setTimeout(() => {
-      const draft: Draft = { title, contentJson, attachments: [] };
+      const draft: Draft = { contentJson, attachments: [], tags: topicTags };
       try {
         localStorage.setItem(draftKey(board.id), JSON.stringify(draft));
       } catch {
@@ -131,7 +129,7 @@ const CreateGomoThread = () => {
     return () => {
       if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
     };
-  }, [board, title, contentJson]);
+  }, [board, contentJson, topicTags]);
 
   const toggleTag = (tag: string) => {
     setSelectedTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
@@ -151,12 +149,7 @@ const CreateGomoThread = () => {
   const handlePublish = useCallback(
     async ({ json, text, attachments }: RichComposerPayload) => {
       if (!board) return;
-      if (!title.trim() && attachments.length === 0) {
-        toast.error("Введите заголовок или прикрепите фото");
-        return;
-      }
-      // The body may be media-only — a bare photo posts needs neither
-      // title nor text.
+      // A post is its body: text or media (a bare photo needs no caption).
       if (!text.trim() && attachments.length === 0) {
         toast.error("Добавьте текст или медиафайл");
         return;
@@ -165,11 +158,11 @@ const CreateGomoThread = () => {
       const imageAttachments = attachments.filter((att) => att.type === "image");
       const payload: Record<string, unknown> = {
         board_id: board.id,
-        title: title.trim(),
         content: text.trim(),
         content_json: json,
         image_urls: imageAttachments.map((a) => a.url),
         attachments: attachments.length ? attachments : null,
+        tags: topicTags.map((tag) => tag.name),
         ...(channelId ? { channel_id: channelId } : {}),
       };
 
@@ -217,7 +210,7 @@ const CreateGomoThread = () => {
         toast.error("Ошибка при публикации записи");
       }
     },
-    [board, channelId, channelSlug, navigate, title],
+    [board, channelId, channelSlug, navigate, topicTags],
   );
 
   if (loadingBoard) {
@@ -247,32 +240,16 @@ const CreateGomoThread = () => {
       headerMeta={restoredDraft ? "черновик" : undefined}
       initialContentJson={restoredDraft?.contentJson ?? null}
       initialAttachments={restoredDraft?.attachments ?? []}
-      publishDisabled={!title.trim() && !hasMedia}
-      onChange={({ json }) => {
-        setContentJson(json);
-        setHasMedia(countMediaNodes(json) > 0);
-      }}
+      autoFocusEditor
+      onChange={({ json }) => setContentJson(json)}
+      belowEditor={
+        <TopicTagsField value={topicTags} onChange={setTopicTags} testId="gomosub-topic-tags-field" />
+      }
       onPublish={handlePublish}
       onClose={handleClose}
     >
-      <div className="px-4 pt-2.5 shrink-0">
-        <Input
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          maxLength={140}
-          placeholder="Заголовок"
-          autoFocus
-          className="border-0 bg-transparent px-0 text-lg sm:text-xl font-semibold focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:border-0 shadow-none"
-        />
-        {title.length > 0 && (
-          <div className={`text-right text-[11px] pr-1 -mt-0.5 ${title.length > 130 ? "text-destructive" : "text-muted-foreground"}`}>
-            {title.length}/140
-          </div>
-        )}
-      </div>
-
       {board.gomosub_tags && board.gomosub_tags.length > 0 && (
-        <div className="px-4 pb-1.5 flex items-center gap-1.5 overflow-x-auto shrink-0 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+        <div className="px-4 pt-2.5 flex items-center gap-1.5 overflow-x-auto shrink-0 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
           {board.gomosub_tags.map((tag) => {
             const active = selectedTags.includes(tag);
             return (

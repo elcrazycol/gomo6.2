@@ -230,6 +230,17 @@ func TestValidateReplyMarkup(t *testing.T) {
 	if out, err := ValidateReplyMarkup([]byte(`{"remove_keyboard":true}`)); err != nil || string(out) != `{"remove_keyboard":true}` {
 		t.Fatalf("remove keyboard: %q %v", out, err)
 	}
+	// Drops payment button: a valid UUID is accepted; a malformed id or a
+	// second action is rejected.
+	if _, err := ValidateReplyMarkup([]byte(`{"inline_keyboard":[[{"text":"Играть 50","drops_payment_id":"55555555-5555-5555-5555-555555555555"}]]}`)); err != nil {
+		t.Fatalf("valid drops payment button: %v", err)
+	}
+	if _, err := ValidateReplyMarkup([]byte(`{"inline_keyboard":[[{"text":"bad","drops_payment_id":"not-a-uuid"}]]}`)); err == nil {
+		t.Fatal("expected drops_payment_id UUID validation")
+	}
+	if _, err := ValidateReplyMarkup([]byte(`{"inline_keyboard":[[{"text":"bad","callback_data":"x","drops_payment_id":"55555555-5555-5555-5555-555555555555"}]]}`)); err == nil {
+		t.Fatal("expected drops_payment_id+callback_data rejection")
+	}
 }
 
 func TestBuildMessageObjectIncludesReplyMarkup(t *testing.T) {

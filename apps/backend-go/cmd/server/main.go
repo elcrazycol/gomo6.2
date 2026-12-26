@@ -16,6 +16,7 @@ import (
 	"github.com/gomo6/backend/internal/bg"
 	"github.com/gomo6/backend/internal/config"
 	"github.com/gomo6/backend/internal/database"
+	"github.com/gomo6/backend/internal/drops"
 	"github.com/gomo6/backend/internal/integrations"
 	"github.com/gomo6/backend/internal/metrics"
 	"github.com/gomo6/backend/internal/middleware"
@@ -162,6 +163,19 @@ func main() {
 		log.Fatal("Failed to initialize database:", err)
 	}
 	defer db.Close()
+
+	// One-off wallet cleanup BEFORE routes become reachable: revoke drops
+	// minted by the retired one-time quests and freeze all legacy gems (the
+	// paid layer had no payment provider, so every gem came from those same
+	// quests). Idempotent through wallet_clawbacks; failing here aborts boot so
+	// quest-minted balances can never be transferred or spent.
+	clawbackCtx, clawbackCancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	reports, err := drops.RunLegacyClawbacks(clawbackCtx, db)
+	clawbackCancel()
+	if err != nil {
+		log.Fatal("Wallet clawback failed:", err)
+	}
+	drops.LogClawbackReports(reports)
 
 	// Initialize Redis
 	redisClient := database.InitRedis()

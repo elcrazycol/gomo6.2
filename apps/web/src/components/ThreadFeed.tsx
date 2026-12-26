@@ -76,6 +76,10 @@ interface FeedItem {
   views_count: number;
 }
 
+/** Wall posts are guestbook entries and never appear in the recommendation feed. */
+const onlyThreads = (items: FeedItem[]): FeedItem[] =>
+  items.filter((item) => item.item_type === "thread");
+
 interface ThreadFeedProps {
   currentUserId: string | null;
   currentUsername: string;
@@ -149,7 +153,13 @@ export const ThreadFeed = ({
   animateEntrance = true,
 }: ThreadFeedProps) => {
   const prefersReducedMotion = useReducedMotion();
-  const [cachedPage] = useState(() => readFeedPageCache<FeedItem>(currentUserId, limit));
+  const [cachedPage] = useState(() => {
+    const cached = readFeedPageCache<FeedItem>(currentUserId, limit);
+    if (!cached) return null;
+    const threads = onlyThreads(cached.items);
+    if (threads.length === 0) return null;
+    return { ...cached, items: threads };
+  });
   const [items, setItems] = useState<FeedItem[]>(() => cachedPage?.items ?? []);
   const [loading, setLoading] = useState(true);
   const [initialPageReady, setInitialPageReady] = useState(Boolean(cachedPage));
@@ -252,7 +262,7 @@ export const ThreadFeed = ({
       const { data } = await apiClient.rawRequest<FeedItem[]>(`/api/v1/feed?limit=${limit + 1}`, {
         signal: controller.signal,
       });
-      let feedItems = (Array.isArray(data) ? data : []) as FeedItem[];
+      let feedItems = onlyThreads((Array.isArray(data) ? data : []) as FeedItem[]);
 
       const hasMoreData = feedItems.length > limit;
       if (hasMoreData) {
@@ -316,7 +326,7 @@ export const ThreadFeed = ({
       const { data } = await apiClient.rawRequest<FeedItem[]>(
         `/api/v1/feed?limit=${limit + 1}&before=${encodeURIComponent(cursor)}`,
       );
-      let feedItems = (Array.isArray(data) ? data : []) as FeedItem[];
+      let feedItems = onlyThreads((Array.isArray(data) ? data : []) as FeedItem[]);
 
       const hasMoreData = feedItems.length > limit;
       if (hasMoreData) {
@@ -459,7 +469,7 @@ export const ThreadFeed = ({
             <p className="mx-auto mt-1.5 max-w-sm text-sm leading-6 text-muted-foreground">
               {currentUserId
                 ? "Ставь оценки и заходи в g-сабы — рекомендации подстроятся под тебя"
-                : "Здесь появятся свежие записи из разделов и со стен"}
+                : "Здесь появятся свежие записи из разделов и сообществ"}
             </p>
           </div>
         ) : (

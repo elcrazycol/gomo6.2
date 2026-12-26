@@ -57,17 +57,17 @@ func (h *WitchHutHandler) loadOwnedBot(c *gin.Context, userID, botID string) (ma
 		return nil, sql.ErrNoRows
 	}
 	var id, ownerID, botUserID, username, displayName, description, shortDescription, avatarURL string
-	var isActive bool
+	var isActive, showDropsBalance bool
 	var createdAt, updatedAt time.Time
 	var commandsRaw []byte
 	err := h.db.QueryRow(`
 		SELECT b.id::text, b.owner_id::text, b.user_id::text, b.username,
 		       COALESCE(b.display_name, ''), COALESCE(b.description, ''),
 		       COALESCE(b.short_description, ''), COALESCE(u.avatar_url, ''),
-		       b.is_active, b.created_at, b.updated_at, COALESCE(b.commands, '[]'::jsonb)
+		       b.is_active, b.show_drops_balance, b.created_at, b.updated_at, COALESCE(b.commands, '[]'::jsonb)
 		FROM bots b JOIN users u ON u.id = b.user_id
 		WHERE b.id = $1 AND b.owner_id = $2
-	`, botID, userID).Scan(&id, &ownerID, &botUserID, &username, &displayName, &description, &shortDescription, &avatarURL, &isActive, &createdAt, &updatedAt, &commandsRaw)
+	`, botID, userID).Scan(&id, &ownerID, &botUserID, &username, &displayName, &description, &shortDescription, &avatarURL, &isActive, &showDropsBalance, &createdAt, &updatedAt, &commandsRaw)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +80,8 @@ func (h *WitchHutHandler) loadOwnedBot(c *gin.Context, userID, botID string) (ma
 		"id": id, "owner_id": ownerID, "user_id": botUserID, "username": username,
 		"display_name": displayName, "description": description,
 		"short_description": shortDescription, "avatar_url": avatarURL,
-		"is_active": isActive, "created_at": createdAt, "updated_at": updatedAt,
+		"is_active": isActive, "show_drops_balance": showDropsBalance,
+		"created_at": createdAt, "updated_at": updatedAt,
 		"commands": commands,
 	}, nil
 }
@@ -95,7 +96,7 @@ func (h *WitchHutHandler) ListBots(c *gin.Context) {
 		SELECT b.id::text, b.owner_id::text, b.user_id::text, b.username,
 		       COALESCE(b.display_name, ''), COALESCE(b.description, ''),
 		       COALESCE(b.short_description, ''), COALESCE(u.avatar_url, ''),
-		       b.is_active, b.created_at, b.updated_at, COALESCE(b.commands, '[]'::jsonb)
+		       b.is_active, b.show_drops_balance, b.created_at, b.updated_at, COALESCE(b.commands, '[]'::jsonb)
 		FROM bots b JOIN users u ON u.id = b.user_id
 		WHERE b.owner_id = $1
 		ORDER BY b.created_at DESC
@@ -108,10 +109,10 @@ func (h *WitchHutHandler) ListBots(c *gin.Context) {
 	out := []map[string]any{}
 	for rows.Next() {
 		var id, ownerID, botUserID, username, displayName, description, shortDescription, avatarURL string
-		var isActive bool
+		var isActive, showDropsBalance bool
 		var createdAt, updatedAt time.Time
 		var commandsRaw []byte
-		if err := rows.Scan(&id, &ownerID, &botUserID, &username, &displayName, &description, &shortDescription, &avatarURL, &isActive, &createdAt, &updatedAt, &commandsRaw); err != nil {
+		if err := rows.Scan(&id, &ownerID, &botUserID, &username, &displayName, &description, &shortDescription, &avatarURL, &isActive, &showDropsBalance, &createdAt, &updatedAt, &commandsRaw); err != nil {
 			httpx.ServerError(c, "scan bots", err)
 			return
 		}
@@ -124,7 +125,8 @@ func (h *WitchHutHandler) ListBots(c *gin.Context) {
 			"id": id, "owner_id": ownerID, "user_id": botUserID, "username": username,
 			"display_name": displayName, "description": description,
 			"short_description": shortDescription, "avatar_url": avatarURL,
-			"is_active": isActive, "created_at": createdAt, "updated_at": updatedAt,
+			"is_active": isActive, "show_drops_balance": showDropsBalance,
+			"created_at": createdAt, "updated_at": updatedAt,
 			"commands": commands,
 		})
 	}
@@ -251,6 +253,7 @@ func (h *WitchHutHandler) UpdateBot(c *gin.Context) {
 		DisplayName      *string `json:"display_name"`
 		Description      *string `json:"description"`
 		ShortDescription *string `json:"short_description"`
+		ShowDropsBalance *bool   `json:"show_drops_balance"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil || !witchUUIDRe.MatchString(req.UserID) {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid request"))
@@ -303,6 +306,12 @@ func (h *WitchHutHandler) UpdateBot(c *gin.Context) {
 		}
 		if _, err := h.db.Exec(`UPDATE bots SET short_description = $2, updated_at = NOW() WHERE id = $1`, botID, short); err != nil {
 			httpx.ServerError(c, "update bot short description", err)
+			return
+		}
+	}
+	if req.ShowDropsBalance != nil {
+		if err := h.bots.SetShowDropsBalance(c.Request.Context(), botID, *req.ShowDropsBalance); err != nil {
+			httpx.ServerError(c, "update bot balance visibility", err)
 			return
 		}
 	}

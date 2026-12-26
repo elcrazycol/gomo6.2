@@ -97,6 +97,30 @@ describe("MobileMenu", () => {
     await waitFor(() => expect(screen.queryByTestId("pass-attention-dot")).toBeNull());
   });
 
+  it("counts only completed daily quests in the Pass badge, not unclaimed pass levels", async () => {
+    mockFetch.mockImplementation((url: string) => {
+      if (String(url).includes("/pass/attention")) {
+        const payload = { success: true, data: { daily_ready: 2, pass_ready: 3, total: 5 } };
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => payload,
+          text: async () => JSON.stringify(payload),
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, data: [] }),
+      });
+    });
+    renderMenu({ id: "user-1" } as MenuUser);
+    fireEvent.click(screen.getByTestId("mobile-menu-trigger"));
+
+    await waitFor(() => expect(screen.getByLabelText("2 к получению")).toBeInTheDocument());
+    expect(screen.queryByLabelText("5 к получению")).not.toBeInTheDocument();
+  });
+
   it("shows the hamburger dot when a daily quest is waiting to be claimed", async () => {
     mockFetch.mockImplementation((url: string) => {
       if (String(url).includes("/pass/attention")) {

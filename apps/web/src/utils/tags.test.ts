@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { extractHashtags, normalizeTag, parseTopicTags } from "./tags";
+import { extractHashtags, normalizeTag, parseTopicTags, postTagViews } from "./tags";
 import { buildTagSuggestions } from "@/components/editor/tagSuggestions";
 
 const catalog = {
@@ -38,6 +38,29 @@ describe("tag utils", () => {
       }),
     ).toHaveLength(2);
     expect(parseTopicTags(null)).toEqual([]);
+  });
+});
+
+describe("postTagViews", () => {
+  it("collects topic, gomosub and legacy tags for the post menu dialog", () => {
+    const views = postTagViews({
+      content: "games",
+      format: "question",
+      flag: "night",
+      gomosub_tags: ["anime"],
+      topic_tags: [
+        { slug: "meme", name: "meme", status: "trusted" },
+        { slug: "мой-тег", name: "мой тег", status: "pending" },
+      ],
+    });
+    expect(views).toEqual([
+      { slug: "meme", label: "#meme", trusted: true, hint: undefined },
+      { slug: undefined, label: "#мой тег", trusted: false, hint: "На проверке" },
+      { label: "#anime", trusted: false },
+      { label: "Игры", trusted: false },
+      { label: "Вопрос", trusted: false },
+      { label: "Ночной", trusted: false },
+    ]);
   });
 });
 

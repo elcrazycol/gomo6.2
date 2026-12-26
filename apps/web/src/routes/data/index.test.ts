@@ -15,7 +15,6 @@ describe("route data registration", () => {
     expect(ids("/thread/7")).toContain("thread");
     expect(ids("/g/test/thread/7")).toContain("thread");
     expect(ids("/g/test/c/general/thread/7")).toContain("thread");
-    expect(ids("/achievements/42")).toContain("achievements");
     expect(ids("/gomosubs")).toContain("gomosubs");
     expect(ids("/g")).toContain("gomosubs");
   });

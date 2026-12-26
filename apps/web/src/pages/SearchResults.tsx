@@ -15,7 +15,6 @@ import {
   recentFromPost,
   recentFromThread,
   recentFromUser,
-  recentFromWallPost,
   recordSearchVisit,
   removeRecentSearchItem,
   useRecentSearchItems,
@@ -34,7 +33,6 @@ const CATEGORY_TABS: ReadonlyArray<{ value: SearchCategory; label: string }> = [
   { value: "boards", label: "Доски и G-сабы" },
   { value: "threads", label: "Записи" },
   { value: "posts", label: "Посты" },
-  { value: "wall_posts", label: "Стена" },
 ] as const;
 
 const SINCE_OPTIONS = [
@@ -110,7 +108,7 @@ const SearchResults = () => {
       };
       const data = await searchGlobal(
         currentQuery,
-        { users: 24, boards: 24, threads: 60, posts: 30, wall_posts: 30 },
+        { users: 24, boards: 24, threads: 60, posts: 30 },
         filters,
       );
       if (cancelled) return;
@@ -128,17 +126,12 @@ const SearchResults = () => {
   const boardItems = useMemo(() => results.boards.map(recentFromBoard), [results.boards]);
   const threadItems = useMemo(() => results.threads.map(recentFromThread), [results.threads]);
   const postItems = useMemo(() => results.posts.map(recentFromPost), [results.posts]);
-  const wallPostItems = useMemo(
-    () => results.wall_posts.map(recentFromWallPost),
-    [results.wall_posts],
-  );
 
   const total =
     userItems.length +
     boardItems.length +
     threadItems.length +
-    postItems.length +
-    wallPostItems.length;
+    postItems.length;
 
   const countsByCategory: Record<SearchCategory, number> = {
     all: total,
@@ -146,7 +139,7 @@ const SearchResults = () => {
     boards: boardItems.length,
     threads: threadItems.length,
     posts: postItems.length,
-    wall_posts: wallPostItems.length,
+    wall_posts: 0,
   };
 
   const updateParam = (key: string, value: string) => {
@@ -186,11 +179,10 @@ const SearchResults = () => {
       { id: "boards" as const, title: "Доски и G-сабы", items: boardItems },
       { id: "threads" as const, title: "Записи", items: threadItems },
       { id: "posts" as const, title: "Посты", items: postItems },
-      { id: "wall_posts" as const, title: "Записи на стене", items: wallPostItems },
     ];
     if (activeCategory === "all") return all.filter((s) => s.items.length > 0);
     return all.filter((s) => s.id === activeCategory && s.items.length > 0);
-  }, [activeCategory, userItems, boardItems, threadItems, postItems, wallPostItems]);
+  }, [activeCategory, userItems, boardItems, threadItems, postItems]);
 
   return (
     <div className="max-w-3xl mx-auto p-3 sm:p-6 space-y-4">

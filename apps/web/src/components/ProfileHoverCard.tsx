@@ -10,7 +10,7 @@ import { UserInlineBadges, UserLevelBadge } from "./UserInlineBadges";
 import { processProfileBio } from "@/utils/profileBio";
 import { storageUrl } from "@/utils/storage";
 import { useUserRealtimeStatus } from "@/hooks/useRealtimeStatus";
-import { formatGemsLabel } from "@/utils/formatGemsLabel";
+import { formatDropsLabel } from "@/utils/formatDropsLabel";
 import { profileUrl } from "@/utils/entityUrl";
 import { PresenceIndicator } from "@/components/profile/PresenceDot";
 import {
@@ -106,7 +106,7 @@ export const ProfileHoverCard = ({ userId, children, disabled = false, showDrops
         headers: { Authorization: `Bearer ${token}` },
       });
       const json = await res.json();
-      if (json.success) return json.data as { gems: number };
+      if (json.success) return json.data as { drops: number };
       return null;
     },
     enabled: showCard && showDrops && !!userId,
@@ -392,8 +392,8 @@ export const ProfileHoverCard = ({ userId, children, disabled = false, showDrops
                   }}
                   className="flex items-center gap-1 mt-1 text-sm text-blue-400 hover:text-blue-300 transition-colors cursor-pointer"
                 >
-                  <CurrencyIcon kind="gems" className="w-4 h-4" />
-                  <span>{dropsData.gems} {formatGemsLabel(dropsData.gems)}</span>
+                  <CurrencyIcon kind="drops" className="w-4 h-4" />
+                  <span>{dropsData.drops} {formatDropsLabel(dropsData.drops)}</span>
                 </button>
               )}
               {placeholders?.use_custom && placeholders?.custom_placeholder ? (

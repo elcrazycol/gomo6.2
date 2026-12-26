@@ -528,15 +528,11 @@ func (h *RPCHandler) CreateThreadRPC(c *gin.Context) {
 		return
 	}
 
-	// A thread always needs *something* — text or media. The title is
-	// optional when media is attached (a meme needs no headline).
+	// A post always needs *something* — text or media. There is no separate
+	// title requirement: new posts are title-less (title stays "" for compat).
 	hasMedia := len(req.ImageURLs) > 0 || len(req.Attachments) > 0
 	if req.Content == "" && !hasMedia {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse("content (or media) is required"))
-		return
-	}
-	if req.Title == "" && !hasMedia {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse("title is required (or attach media)"))
 		return
 	}
 

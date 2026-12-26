@@ -72,6 +72,8 @@ export interface ProfileSummary {
   pass_level_count?: number;
   pass_level_xp?: number;
   pass_level_span?: number;
+  /** Drops wallet balance; present only when privacy allows this viewer. */
+  drops_balance?: number | null;
 }
 
 interface CacheEntry {
@@ -89,7 +91,11 @@ const FLUSH_DELAY_MS = 0; // next macrotask: collects every effect of one commit
 
 const cache = new Map<string, CacheEntry>();
 const queue = new Set<string>();
-const waiters = new Map<string, Array<(value: ProfileSummary | null) => void>>();
+interface WaiterEntry {
+  generation: number;
+  resolvers: Array<(value: ProfileSummary | null) => void>;
+}
+const waiters = new Map<string, WaiterEntry>();
 const listeners = new Set<() => void>();
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let generation = 0;
@@ -132,13 +138,13 @@ const chunk = <T,>(items: T[], size: number): T[][] => {
   return result;
 };
 
-const resolveWaiters = (ids: string[]) => {
+const resolveWaiters = (ids: string[], currentGeneration: number) => {
   for (const id of ids) {
-    const list = waiters.get(id);
-    if (!list) continue;
+    const entry = waiters.get(id);
+    if (!entry || entry.generation !== currentGeneration) continue;
     waiters.delete(id);
     const value = readEntry(id) ?? null;
-    for (const resolve of list) resolve(value);
+    for (const resolve of entry.resolvers) resolve(value);
   }
 };
 
@@ -202,7 +208,7 @@ const flush = async () => {
     try {
       const res = await fetch(
         `/api/v1/profiles/summary?ids=${encodeURIComponent(batch.join(","))}`,
-        { headers: { Accept: "application/json" } },
+        { headers: { Accept: "application/json" }, cache: "no-store" },
       );
       if (res.ok) {
         const payload = await res.json();
@@ -239,7 +245,7 @@ const flush = async () => {
       }
     }
 
-    resolveWaiters(batch);
+    resolveWaiters(batch, currentGeneration);
   }
 
   notify();
@@ -265,12 +271,12 @@ export const requestProfileSummary = (userId: string): Promise<ProfileSummary | 
   if (cached !== undefined) return Promise.resolve(cached);
 
   const pending = waiters.get(key);
-  if (pending) {
-    return new Promise((resolve) => pending.push(resolve));
+  if (pending && pending.generation === generation) {
+    return new Promise((resolve) => pending.resolvers.push(resolve));
   }
 
   const promise = new Promise<ProfileSummary | null>((resolve) => {
-    waiters.set(key, [resolve]);
+    waiters.set(key, { generation, resolvers: [resolve] });
     queue.add(key);
     scheduleFlush();
   });
@@ -303,8 +309,20 @@ const invalidateKeys = (changed?: string): void => {
         cache.delete(key);
       }
     }
+    queue.delete(target);
+    const pending = waiters.get(target);
+    if (pending) {
+      waiters.delete(target);
+      for (const resolve of pending.resolvers) resolve(null);
+    }
   } else {
     cache.clear();
+    queue.clear();
+    const pending = Array.from(waiters.values());
+    waiters.clear();
+    for (const entry of pending) {
+      for (const resolve of entry.resolvers) resolve(null);
+    }
   }
   notify();
 };

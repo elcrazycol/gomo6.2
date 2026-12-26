@@ -16,16 +16,14 @@ import { MobileBottomNav } from "@/components/MobileBottomNav";
 import { TopLoadingBar } from "@/components/TopLoadingBar";
 import { HeaderUsername } from "@/components/HeaderUsername";
 import { HeaderIconButton, HeaderIconLink } from "@/components/HeaderIconButton";
-import { UnreadBadge } from "@/components/UnreadBadge";
 import { InkBar } from "@/components/ui/ink-bar";
-import { useUnclaimedCount } from "@/hooks/useUnclaimedRewards";
 import { usePassAttention } from "@/hooks/usePassAttention";
 import { Footer } from "@/components/Footer";
 import { CookieBanner } from "@/components/CookieBanner";
 import { GuestSignupBanner } from "@/components/GuestSignupBanner";
 import { Gomo6Mark } from "@/components/Gomo6Mark";
 import { HeaderStoriesCompact } from "@/components/stories/HeaderStoriesCompact";
-import { Gavel, Settings, SkipBack, SkipForward, Play, Pause, Volume2, X, Search, ScrollText, Ticket } from "lucide-react";
+import { Gavel, Settings, SkipBack, SkipForward, Play, Pause, Volume2, X, Search, Ticket } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { searchGlobal, type GlobalSearchResult, type SearchUser } from "@/utils/globalSearch";
 import { TelegramSearchPanel } from "@/components/search/TelegramSearchPanel";
@@ -120,7 +118,6 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
   const { t } = useTranslation();
   const { user } = useAuth(); // Use cached auth hook instead of local state
   // Claimable quest rewards for the header badge (0 for guests — no fetch).
-  const unclaimedCount = useUnclaimedCount(user?.id);
   const passAttention = usePassAttention(user?.id);
   const { loadProfile } = useProfileCache();
   const [isModerator, setIsModerator] = useState(false);
@@ -1715,21 +1712,6 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
               </div>
             )}
             {user && <NotificationBell userId={user.id} />}
-            {/* Quests moved into the side menu on phones; desktop has no side
-                menu, so keep a header entry there. */}
-            {user && (
-              <div className="hidden lg:block">
-                <HeaderIconLink
-                  to={`/achievements/${user.id}`}
-                  label={t('nav.quests')}
-                  title={t('nav.quests')}
-                  active={location.pathname.startsWith("/achievements")}
-                  badge={<UnreadBadge count={unclaimedCount} />}
-                >
-                  <ScrollText className="h-4 w-4" />
-                </HeaderIconLink>
-              </div>
-            )}
             {user && (
               <div className="hidden lg:block">
                 <HeaderIconLink
@@ -1738,7 +1720,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
                   title={t('nav.pass')}
                   active={location.pathname.startsWith("/pass")}
                   badge={
-                    passAttention.total > 0 ? (
+                    passAttention.daily_ready > 0 ? (
                       <span
                         aria-hidden="true"
                         data-testid="pass-attention-dot"

@@ -166,3 +166,28 @@ func TestFlairVisibility_ConfigSemantics(t *testing.T) {
 		t.Fatal("expected Validate to reject invalid flair_visibility")
 	}
 }
+
+func TestDropsVisibilityDefaultsClosed(t *testing.T) {
+	if DefaultConfig().DropsVisibility != AudienceNobody {
+		t.Fatalf("default drops_visibility must be nobody, got %q", DefaultConfig().DropsVisibility)
+	}
+	if PublicPreset().DropsVisibility != AudienceNobody {
+		t.Fatal("public preset must keep the drops balance closed by default")
+	}
+	if got := ParseConfig("custom", false, []byte(`{}`)).DropsVisibility; got != AudienceNobody {
+		t.Fatalf("legacy rows without drops_visibility must stay closed, got %q", got)
+	}
+	cfg := ParseConfig("custom", false, []byte(`{"drops_visibility":"everyone"}`))
+	if cfg.DropsVisibility != AudienceEveryone {
+		t.Fatalf("explicit drops_visibility must win, got %q", cfg.DropsVisibility)
+	}
+	friends := ParseConfig("custom", false, []byte(`{"drops_visibility":"friends"}`))
+	if !friends.HasFriendsAudience() {
+		t.Fatal("friends-only drops visibility must request the friendship lookup")
+	}
+	value := Config{}
+	value.Normalize()
+	if value.DropsVisibility != AudienceNobody {
+		t.Fatalf("empty drops_visibility must normalize to nobody, got %q", value.DropsVisibility)
+	}
+}

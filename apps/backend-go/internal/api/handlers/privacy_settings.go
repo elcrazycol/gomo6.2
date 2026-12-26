@@ -129,6 +129,11 @@ func (h *PrivacySettingsHandler) Put(c *gin.Context) {
 		}
 		cfg = *body.Settings
 		cfg.Preset = privacy.PresetCustom
+		// Older clients do not send the new drops-balance toggle; it defaults
+		// to "nobody" (closed) rather than failing validation or turning public.
+		if cfg.DropsVisibility == "" {
+			cfg.DropsVisibility = privacy.AudienceNobody
+		}
 		// Validate the client payload before Normalize silently repairs it, so
 		// a malformed audience is a 400 instead of a quiet "everyone".
 		if err := cfg.Validate(); err != nil {

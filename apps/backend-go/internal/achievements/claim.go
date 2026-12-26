@@ -21,6 +21,9 @@ var (
 	ErrQuestClaimed      = errors.New("achievements: quest level already claimed")
 	ErrChestUnknown      = errors.New("achievements: unknown chest")
 	ErrChestOpened       = errors.New("achievements: chest already opened")
+	// ErrQuestsFrozen is returned by the legacy one-time quest reward surface:
+	// the catalog is kept read-only until quests are migrated to profile badges.
+	ErrQuestsFrozen = errors.New("achievements: one-time quests are frozen")
 )
 
 // GrantedReward is a reward the claim actually credited, with the chest row

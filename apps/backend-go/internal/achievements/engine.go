@@ -64,44 +64,21 @@ type Event struct {
 	TargetID   string
 }
 
-// eventCounters maps an event to the counter quests it re-reconciles.
-// Entry creation splits by target: a wall post feeds the wall first-step,
-// anything else (thread, legacy empty target) feeds the thread first-step;
-// both feed the combined entries ladder.
+// eventCounters maps an event to the derived profile badges it re-reconciles.
+// Entry creation is split in counterKeys because threads and wall posts feed
+// different badge ladders.
 var eventCounters = map[EventType][]string{
-	EventCommentCreated:     {"qs_first_comment", "comments", "b_comments_1000", "b_night_watch", "b_media_100"},
-	EventLikeGiven:          {"qs_like_given", "likes_given", "b_likes_given_1000"},
-	EventLikeReceived:       {"likes_received", "b_likes_received_1000"},
-	EventSubJoined:          {"qs_sub_join", "subs_joined", "b_subs_joined_20"},
-	EventSubCreated:         {"sub_created", "b_sub_created"},
-	EventGiftSent:           {"gifts_sent", "b_gifts_sent", "b_spend_gems", "b_anon_gift"},
-	EventGiftReceived:       {"gifts_received", "b_gifts_received"},
-	EventDailyVisit:         {"visits_total", "visit_streak", "tenure_days", "b_tenure", "b_streak_30", "b_grass"},
-	EventFollowAdded:        {"qs_follow", "follows"},
-	EventFriendAdded:        {"friends_mutual", "b_friends_10"},
-	EventAvatarUpdated:      {"qs_avatar", "b_avatar_history", "b_profile_styled"},
-	EventBioUpdated:         {"qs_bio", "b_profile_styled"},
-	EventProfileStyled:      {"qs_style", "b_profile_styled", "b_featured"},
-	EventChestOpened:        {"b_chests"},
-	EventGiftUpgraded:       {"b_gift_upgrade", "b_spend_gems"},
-	EventPollVoted:          {"b_polls"},
-	EventEmojiCreated:       {"b_emoji_creator"},
-	EventSocialGraphChanged: {"b_friends_10", "b_followers_100"},
-	EventBadgeGranted:       {"b_badge_count"},
-	EventGemsSpent:          {"b_spend_gems"},
-}
-
-// firstStepsEvents marks the events that can complete an onboarding quest —
-// after any of them the meta quest (qs_complete) is re-evaluated.
-var firstStepsEvents = map[EventType]bool{
-	EventEntryCreated:   true,
-	EventCommentCreated: true,
-	EventLikeGiven:      true,
-	EventSubJoined:      true,
-	EventFollowAdded:    true,
-	EventAvatarUpdated:  true,
-	EventBioUpdated:     true,
-	EventProfileStyled:  true,
+	EventCommentCreated: {"b_comments", "b_night_watch", "b_media_100"},
+	EventSubCreated:     {"b_sub_created"},
+	EventGiftSent:       {"b_spend_drops", "b_anon_gift"},
+	EventDailyVisit:     {"b_tenure", "b_grass"},
+	EventAvatarUpdated:  {"b_avatar_history", "b_profile_styled"},
+	EventBioUpdated:     {"b_profile_styled"},
+	EventProfileStyled:  {"b_profile_styled", "b_featured"},
+	EventGiftUpgraded:   {"b_gift_upgrade", "b_spend_drops"},
+	EventEmojiCreated:   {"b_emoji_creator"},
+	EventBadgeGranted:   {"b_badge_count"},
+	EventGemsSpent:      {"b_spend_drops"},
 }
 
 // ──────────────── Engine ────────────────
@@ -209,20 +186,17 @@ func (e *Engine) HandleEvent(ev Event) {
 		}
 		e.handleCounter(ev.UserID, key)
 	}
-	if firstStepsEvents[ev.Type] {
-		e.handleDerived(ev.UserID, "qs_complete")
-	}
 }
 
-// counterKeys resolves an event to the counter quests it reconciles. Entry
-// creation splits by target so the first thread and the first wall post are
-// separate onboarding quests while both feed the combined entries ladder.
+// counterKeys resolves an event to the badges it reconciles. Entry creation
+// splits by target: threads feed the site-entries ladder (and the first-thread
+// badge), wall posts feed the wall-posts ladder.
 func counterKeys(ev Event) []string {
 	if ev.Type == EventEntryCreated {
 		if ev.TargetType == "wall_post" {
-			return []string{"qs_first_wall", "entries", "media_uploads", "b_wall_posts_500", "b_media_100", "b_night_watch"}
+			return []string{"b_wall_posts", "b_media_100", "b_night_watch"}
 		}
-		return []string{"qs_first_thread", "entries", "media_uploads", "b_first_thread", "b_threads_100", "b_media_100", "b_night_watch"}
+		return []string{"b_first_thread", "b_entries", "b_media_100", "b_night_watch"}
 	}
 	return eventCounters[ev.Type]
 }

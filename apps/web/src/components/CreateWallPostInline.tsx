@@ -28,6 +28,8 @@ const POST_SELECT = `
 
 interface CreateWallPostInlineProps {
   profileUserId: string;
+  /** Public username of the wall owner, for the destination hint. */
+  profileUsername?: string;
   currentUserId: string;
   editingPost?: WallPost;
   onPostCreated?: (post: WallPost) => void;
@@ -51,6 +53,7 @@ const deriveTitle = (content: string): string => {
 
 export const CreateWallPostInline = ({
   profileUserId,
+  profileUsername,
   currentUserId,
   editingPost,
   onPostCreated,
@@ -114,11 +117,14 @@ export const CreateWallPostInline = ({
     [currentUserId, editingPost, isEditing, onBeforeCreate, onPostCreated, onPostUpdated, profileUserId],
   );
 
+  const wallLabel = profileUsername ? `@${profileUsername}` : "профиля";
   return (
     <RichComposer
       testId="wall-post-composer-inline"
       bucket="wall"
-      headerLabel={isEditing ? "Редактирование записи" : "Новая запись на стене"}
+      headerLabel={
+        isEditing ? "Редактирование записи на стене" : `Написать на стене ${wallLabel}`
+      }
       draftKey={isEditing ? undefined : draftKey}
       // Remount when switching which post is edited (same mounted instance).
       key={editingPost?.id ?? "new"}
@@ -126,7 +132,8 @@ export const CreateWallPostInline = ({
       initialContentJson={initialContentJson}
       initialLegacyContent={editingPost?.content ?? ""}
       initialAttachments={initialAttachments}
-      publishLabel={isEditing ? "Сохранить" : "Опубликовать"}
+      autoFocusEditor
+      publishLabel={isEditing ? "Сохранить" : "Оставить на стене"}
       resetOnPublish={!isEditing}
       onPublish={handlePublish}
       onClose={onCancel}
