@@ -346,6 +346,24 @@ export function ProfileAlbumView({
     }
   };
 
+  const handleSetHidden = async (postId: string, hidden: boolean) => {
+    if (!currentUserId) return;
+    try {
+      const { error } = await api
+        .from("profile_wall_posts")
+        .update({ is_hidden: hidden })
+        .eq("id", postId)
+        .eq("user_id", currentUserId);
+      if (error) throw error;
+      toast.success(hidden ? "Запись скрыта со стены" : "Запись снова на стене");
+      await loadPosts();
+      onAlbumPostsChanged();
+    } catch (error) {
+      console.error("Error toggling wall post visibility:", error);
+      toast.error(hidden ? "Ошибка скрытия записи" : "Ошибка возврата записи");
+    }
+  };
+
   const handleTogglePin = async (postId: string) => {
     if (!currentUserId) {
       toast.error(t("profile.threadsLoadError"));
@@ -484,6 +502,7 @@ export function ProfileAlbumView({
               onCancelEditing={() => setEditingPost(null)}
               onPostUpdated={handlePostUpdated}
               onDeletePost={handleDeletePost}
+              onSetHidden={handleSetHidden}
               onTogglePin={handleTogglePin}
               onRefreshPosts={loadPosts}
               forceCommentsOpen={false}

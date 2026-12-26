@@ -701,12 +701,11 @@ func TestUpdateThread_RejectsExternalMedia(t *testing.T) {
 	}
 }
 
-func TestUpdateThread_RejectsEmptyTitleWithoutMedia(t *testing.T) {
+func TestUpdateThread_TitleOptional(t *testing.T) {
 	handler, mock := setupThreadsHandler(t)
 
 	claims := &auth.Claims{UserID: "u1", Username: "testuser"}
 	body := map[string]interface{}{
-		"title":   "   ",
 		"content": "Body",
 	}
 	threadID := "550e8400-e29b-41d4-a716-446655440000"
@@ -716,10 +715,21 @@ func TestUpdateThread_RejectsEmptyTitleWithoutMedia(t *testing.T) {
 		WithArgs(threadID).
 		WillReturnRows(updateThreadStoredRow())
 
+	mock.ExpectBegin()
+	updateRow := updateThreadResultRows().AddRow(
+		threadID, "b1", "u1", "Thread Title", "Body", nil,
+		nil, "[]", 5, "localhost:8080",
+		time.Now(), time.Now(), false,
+	)
+	mock.ExpectQuery(`UPDATE threads SET title = \$1, content = \$2, content_json = \$3,.*updated_at = NOW\(\).*WHERE id = \$7.*RETURNING`).
+		WithArgs("Thread Title", "Body", nil, nil, nil, nil, threadID).
+		WillReturnRows(updateRow)
+	mock.ExpectCommit()
+
 	handler.UpdateThread(c)
 
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d. Body: %s", w.Code, w.Body.String())
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 for title-less edit, got %d. Body: %s", w.Code, w.Body.String())
 	}
 }
 

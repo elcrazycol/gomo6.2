@@ -20,6 +20,9 @@ export interface WallPost {
   updated_at: string;
   is_pinned?: boolean;
   pinned_order?: number | null;
+  /** Wall-owner moderation flag: hidden entries stay visible only to the wall
+   * owner (dimmed) and can be restored from the post menu. */
+  is_hidden?: boolean;
   original_post?: WallPost | null;
   author: {
     username: string;

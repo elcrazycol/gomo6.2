@@ -592,7 +592,7 @@ describe("ProfileWall", () => {
 
     // The private notice explains why the wall is hidden.
     expect(screen.getByText("Приватный профиль")).toBeInTheDocument();
-    expect(screen.getByText("Это приватный профиль — стена скрыта от не-друзей.")).toBeInTheDocument();
+    expect(screen.getByText("Это приватный профиль — гостевая стена скрыта от не-друзей.")).toBeInTheDocument();
     // The misleading empty state must not appear.
     expect(screen.queryByText("На стене пока тихо")).not.toBeInTheDocument();
     expect(screen.queryByText("Нажмите `+`, чтобы оставить первую запись.")).not.toBeInTheDocument();
@@ -617,7 +617,7 @@ describe("ProfileWall", () => {
     );
 
     expect(screen.getByText("Стена скрыта")).toBeInTheDocument();
-    expect(screen.getByText("Владелец скрыл стену — она доступна только друзьям.")).toBeInTheDocument();
+    expect(screen.getByText("Владелец скрыл стену — записи на ней доступны только друзьям.")).toBeInTheDocument();
     expect(screen.queryByText("На стене пока тихо")).not.toBeInTheDocument();
   });
 
@@ -1381,7 +1381,7 @@ describe("ProfileWall", () => {
 
   // ─── WallPostCard: share sheet ──────────────────────────────────────────────
 
-  it("opens the share sheet when clicking the share button", async () => {
+  it("does not offer sharing from the wall — the entry stays on the wall", async () => {
     setupApiMocks({ posts: [createMockPost()] });
 
     render(
@@ -1397,15 +1397,41 @@ describe("ProfileWall", () => {
     await waitFor(() => {
       expect(screen.getByText("Hello wall!")).toBeInTheDocument();
     });
+    expect(screen.queryByRole("button", { name: /share|оделиться/i })).not.toBeInTheDocument();
     expect(screen.queryByTestId("share-sheet")).not.toBeInTheDocument();
+  });
 
-    // Share ActionButton is icon-only (no visible label) — find it by its
-    // accessible name.
-    const shareButton = screen.getByRole("button", { name: /share|оделиться/i });
-    await userEvent.click(shareButton);
+  it("lets the wall owner hide a guest entry and restore it from the same spot", async () => {
+    setupApiMocks({ posts: [createMockPost({ id: "guest-1", author_id: "guest-author", user_id: "profile-user-1", content: "Гостевая запись" })] });
+
+    render(
+      <ProfileWallComponent
+        profileUserId="profile-user-1"
+        currentUserId="profile-user-1"
+        currentUsername="owner"
+        canPost={true}
+        showWall={true}
+      />
+    );
 
     await waitFor(() => {
-      expect(screen.getByTestId("share-sheet")).toBeInTheDocument();
+      expect(screen.getByText("Гостевая запись")).toBeInTheDocument();
+    });
+    await userEvent.click(screen.getByTitle("Меню поста"));
+    await userEvent.click(await screen.findByTitle("Скрыть со стены"));
+
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalledWith("Запись скрыта со стены");
+      expect(screen.getByTestId("wall-post-hidden-icon")).toBeInTheDocument();
+      expect(screen.getByText("Гостевая запись")).toBeInTheDocument();
+    });
+
+    await userEvent.click(screen.getByTitle("Меню поста"));
+    await userEvent.click(await screen.findByTitle("Показать на стене"));
+
+    await waitFor(() => {
+      expect(toast.success).toHaveBeenCalledWith("Запись снова на стене");
+      expect(screen.queryByTestId("wall-post-hidden-icon")).not.toBeInTheDocument();
     });
   });
 
@@ -1969,7 +1995,7 @@ describe("ProfileWall", () => {
 
   // ─── WallPostCard: no management menu for other users in the list ───────────
 
-  it("shows a not-interested-only three-dots menu to non-author non-owner users in the wall list", async () => {
+  it("shows no management menu to non-author non-owner users in the wall list", async () => {
     setupApiMocks({
       posts: [createMockPost()], // author_id: "author-1", user_id: "profile-user-1"
     });
@@ -1988,15 +2014,9 @@ describe("ProfileWall", () => {
       expect(screen.getByText("Hello wall!")).toBeInTheDocument();
     });
 
-    // A signed-in stranger gets the menu for «Не интересно» only; reporting,
-    // pinning, editing and deleting live on the opened post / for the owner.
-    const menu = screen.getByTitle("Меню поста");
-    await userEvent.click(menu);
-    await waitFor(() => {
-      expect(screen.getByText("Не интересно")).toBeInTheDocument();
-    });
-    expect(screen.queryByTitle("Пожаловаться")).not.toBeInTheDocument();
-    expect(screen.queryByTitle("Редактировать")).not.toBeInTheDocument();
+    // Wall entries are not feed posts: strangers get no menu in the list;
+    // reporting lives on the opened entry, management for author/owner.
+    expect(screen.queryByTitle("Меню поста")).not.toBeInTheDocument();
   });
 
   // ─── ProfileWall: infinite scroll pagination ────────────────────────────────

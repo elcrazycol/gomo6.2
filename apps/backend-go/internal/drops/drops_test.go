@@ -62,7 +62,7 @@ func TestGetDropsHistory_Success(t *testing.T) {
 	handler, mock := setupDropsHandler(t)
 	claims := &auth.Claims{UserID: "user-123"}
 
-	rows := sqlmock.NewRows([]string{"id", "user_id", "type", "amount", "balance_after", "reference_id", "reference_type",
+	rows := sqlmock.NewRows([]string{"id", "user_id", "currency", "type", "amount", "balance_after", "reference_id", "reference_type",
 		"description", "blockchain", "tx_hash", "created_at"})
 	mock.ExpectQuery("SELECT (.+) FROM drops_transactions").WillReturnRows(rows)
 
@@ -74,17 +74,16 @@ func TestGetDropsHistory_Success(t *testing.T) {
 	}
 }
 
-// TestGetDropsHistory_ExcludesEarnedDropsByDefault guards the currency
-// split: the wallet is the paid-gems surface, so earned drops (quest rewards,
-// daily rewards, streak restores — which never touch the gems balance) must
-// not leak into the default history.
-func TestGetDropsHistory_ExcludesEarnedDropsByDefault(t *testing.T) {
+// TestGetDropsHistory_DefaultsToDropsCurrency: drops are the primary wallet,
+// so opening the history with no query string returns drops rows only.
+func TestGetDropsHistory_DefaultsToDropsCurrency(t *testing.T) {
 	handler, mock := setupDropsHandler(t)
 	claims := &auth.Claims{UserID: "user-123"}
 
-	rows := sqlmock.NewRows([]string{"id", "user_id", "type", "amount", "balance_after", "reference_id", "reference_type",
+	rows := sqlmock.NewRows([]string{"id", "user_id", "currency", "type", "amount", "balance_after", "reference_id", "reference_type",
 		"description", "blockchain", "tx_hash", "created_at"})
-	mock.ExpectQuery(`FROM drops_transactions\s+WHERE user_id = \$1\s+AND type NOT IN \('quest_reward', 'daily_reward', 'daily_restore'\)`).
+	mock.ExpectQuery(`FROM drops_transactions\s+WHERE user_id = \$1 AND currency = \$4`).
+		WithArgs("user-123", 20, 0, "drops").
 		WillReturnRows(rows)
 
 	c, w := testutil.NewGETContextWithClaims("/api/v1/drops/history", nil, claims)
@@ -98,16 +97,26 @@ func TestGetDropsHistory_ExcludesEarnedDropsByDefault(t *testing.T) {
 	}
 }
 
+func TestGetDropsHistory_RejectsUnknownCurrency(t *testing.T) {
+	handler, _ := setupDropsHandler(t)
+	claims := &auth.Claims{UserID: "user-123"}
+	c, w := testutil.NewGETContextWithClaims("/api/v1/drops/history", map[string]string{"currency": "gold"}, claims)
+	handler.GetDropsHistory(c)
+	if w.Code != 400 {
+		t.Fatalf("expected 400, got %d", w.Code)
+	}
+}
+
 // TestGetDropsHistory_ExplicitTypeFilterKeepsQuestRewards: an explicit
 // ?type= filter still reaches quest rows (only the default view excludes).
 func TestGetDropsHistory_ExplicitTypeFilterKeepsQuestRewards(t *testing.T) {
 	handler, mock := setupDropsHandler(t)
 	claims := &auth.Claims{UserID: "user-123"}
 
-	rows := sqlmock.NewRows([]string{"id", "user_id", "type", "amount", "balance_after", "reference_id", "reference_type",
+	rows := sqlmock.NewRows([]string{"id", "user_id", "currency", "type", "amount", "balance_after", "reference_id", "reference_type",
 		"description", "blockchain", "tx_hash", "created_at"})
-	mock.ExpectQuery(`FROM drops_transactions\s+WHERE user_id = \$1\s+AND type = ANY`).
-		WithArgs("user-123", 20, 0, "quest_reward").
+	mock.ExpectQuery(`FROM drops_transactions\s+WHERE user_id = \$1 AND currency = \$4\s+AND type = ANY`).
+		WithArgs("user-123", 20, 0, "drops", "quest_reward").
 		WillReturnRows(rows)
 
 	c, w := testutil.NewGETContextWithClaims("/api/v1/drops/history", map[string]string{"type": "quest_reward"}, claims)

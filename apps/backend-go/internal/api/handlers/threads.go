@@ -920,10 +920,6 @@ func (h *ThreadsHandler) UpdateThread(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse("content (or media) is required"))
 		return
 	}
-	if title == "" && !hasMedia {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse("title is required (or attach media)"))
-		return
-	}
 
 	var cj interface{}
 	if len(contentJSON) > 0 {

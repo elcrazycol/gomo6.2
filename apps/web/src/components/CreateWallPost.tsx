@@ -703,7 +703,7 @@ export const CreateWallPost = ({
           </button>
           <div className="flex-1 min-w-0 text-center px-1">
             <span className="text-sm font-semibold truncate">
-              {isEditing ? "Редактирование записи" : "Новая запись на стене"}
+              {isEditing ? "Редактирование записи на стене" : "Написать на стене"}
             </span>
             {!isEditing && restoredDraft && (
               <span className="ml-2 text-[11px] text-muted-foreground/70 whitespace-nowrap">черновик</span>
@@ -760,7 +760,7 @@ export const CreateWallPost = ({
               }}
               onSubmit={handleSubmit}
               autoFocus
-              placeholder="Что у вас нового? Напишите красиво, добавьте теги, эмодзи и вложения."
+              placeholder="Напишите что-нибудь на стене профиля…"
               minHeightClassName="min-h-[160px]"
               maxHeightClassName="max-h-full"
             />

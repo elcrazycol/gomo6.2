@@ -609,6 +609,7 @@ var genericTables = []TableMeta{
 			"image_url":         true,
 			"attachments":       true,
 			"repost_of_post_id": true,
+			"is_hidden":         true,
 		},
 		// OwnWallPost: the author is always the caller; the wall owner may be
 		// another user, but only when their privacy settings allow it and the

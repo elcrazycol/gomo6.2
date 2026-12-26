@@ -246,7 +246,7 @@ export default function DailyQuests({ embedded = false, onClaimed }: { embedded?
         <ContentEnter>
           <header>
             <Link
-              to={`/achievements/${user?.id ?? "me"}`}
+              to="/pass?tab=daily"
               className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
             >
               <ArrowLeft className="h-4 w-4" />

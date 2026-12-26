@@ -27,6 +27,7 @@ interface PrivacyConfig {
   bio_visibility: Audience;
   flair_visibility: Audience;
   counters_visibility: Audience;
+  drops_visibility: Audience;
   join_date_visibility: Audience;
   public_id_visibility: Audience;
   badges_visibility: Audience;
@@ -99,6 +100,7 @@ const FIELDS: FieldDef[] = [
   { key: "flair_visibility", group: "profile" },
   { key: "bio_visibility", group: "profile" },
   { key: "counters_visibility", group: "profile" },
+  { key: "drops_visibility", group: "profile" },
   { key: "join_date_visibility", group: "profile" },
   { key: "public_id_visibility", group: "profile" },
   { key: "badges_visibility", group: "profile" },
@@ -196,6 +198,9 @@ const COPY = {
     counters_visibility: "Счётчики",
     counters_visibility_question: "Кто видит счётчики",
     counters_visibility_hint: "Посты, треды, лайки, просмотры, гамма, подписчики, подписки, друзья.",
+    drops_visibility: "Баланс в профиле",
+    drops_visibility_question: "Кто видит баланс дропсов",
+    drops_visibility_hint: "Показывать баланс дропсов в профиле и в карточке чата. По умолчанию — никто.",
     join_date_visibility: "Дата регистрации",
     join_date_visibility_question: "Кто видит дату регистрации",
     join_date_visibility_hint: "Когда создан аккаунт.",
@@ -330,6 +335,9 @@ const COPY = {
     counters_visibility: "Counters",
     counters_visibility_question: "Who can see my counters",
     counters_visibility_hint: "Posts, threads, likes, views, aura, subscribers, subscriptions, friends.",
+    drops_visibility: "Drops balance in profile",
+    drops_visibility_question: "Who can see my drops balance",
+    drops_visibility_hint: "Show the drops balance in the profile and the chat card. Defaults to nobody.",
     join_date_visibility: "Join date",
     join_date_visibility_question: "Who can see my join date",
     join_date_visibility_hint: "When the account was created.",

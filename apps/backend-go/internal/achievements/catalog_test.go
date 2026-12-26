@@ -10,66 +10,93 @@ func TestDefaultCatalog_Valid(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Default() error: %v", err)
 	}
-	if cat.Len() != 24+len(ProfileBadges()) {
-		t.Errorf("expected %d groups, got %d", 24+len(ProfileBadges()), cat.Len())
+	if cat.Len() != len(ProfileBadges()) {
+		t.Errorf("expected %d groups, got %d", len(ProfileBadges()), cat.Len())
+	}
+	if cat.Len() != 21 {
+		t.Errorf("expected 21 badge groups, got %d", cat.Len())
 	}
 
-	var onboarding, main, badges int
 	seen := map[string]struct{}{}
+	awards, milestones := 0, 0
 	for _, g := range cat.Groups() {
 		if _, dup := seen[g.Key]; dup {
 			t.Errorf("duplicate group key %q", g.Key)
 		}
 		seen[g.Key] = struct{}{}
-		if !g.IsCode() {
-			t.Errorf("group %s: catalog entries must be origin=code", g.Key)
+		if !g.IsCode() || !g.ProfileBadge {
+			t.Errorf("group %s: catalog entries must be code profile badges", g.Key)
 		}
-		if g.ProfileBadge {
-			badges++
-			if g.IsAward() && g.DescriptionKey == "" {
+		for _, lvl := range g.Levels {
+			if lvl.HasClaimable() {
+				t.Errorf("badge %s level %d: badges must not carry rewards", g.Key, lvl.Level)
+			}
+			if len(lvl.Perks) > 0 {
+				t.Errorf("badge %s level %d: perks must be empty", g.Key, lvl.Level)
+			}
+			if len(g.Perks) > 0 {
+				t.Errorf("badge %s: group perks must be empty", g.Key)
+			}
+		}
+		if g.IsAward() {
+			awards++
+			if g.DescriptionKey == "" {
 				t.Errorf("badge %s: manual award needs a description key", g.Key)
 			}
-			if !g.IsAward() && len(g.Levels) == 0 {
-				t.Errorf("badge %s: milestone badge needs levels", g.Key)
+			if len(g.Levels) != 0 {
+				t.Errorf("badge %s: award must not have levels", g.Key)
 			}
 			continue
 		}
-		if g.IsAward() {
-			t.Errorf("group %s: quest catalog must not contain awards", g.Key)
-		}
-		if g.IsOnboarding() {
-			onboarding++
-		} else {
-			main++
-		}
-		for _, lvl := range g.Levels {
-			if !lvl.HasClaimable() {
-				t.Errorf("group %s level %d: quest levels must carry rewards", g.Key, lvl.Level)
-			}
+		milestones++
+		if len(g.Levels) == 0 {
+			t.Errorf("badge %s: milestone badge needs levels", g.Key)
 		}
 	}
-	if onboarding != 10 {
-		t.Errorf("expected 10 onboarding groups (9 steps + meta), got %d", onboarding)
-	}
-	if main != 14 {
-		t.Errorf("expected 14 main-ladder groups, got %d", main)
-	}
-	if badges != len(ProfileBadges()) || badges < 30 {
-		t.Errorf("expected >= 30 profile badge groups, got %d", badges)
+	if awards != 4 || milestones != 17 {
+		t.Errorf("expected 17 milestones + 4 awards, got %d + %d", milestones, awards)
 	}
 }
 
-func TestDefaultCatalog_MetaQuest(t *testing.T) {
+func TestDefaultCatalog_FinalBadgeSet(t *testing.T) {
 	cat, _ := Default()
-	g, ok := cat.Get("qs_complete")
-	if !ok {
-		t.Fatal("qs_complete group missing")
+
+	expectThresholds := func(key string, want []int) {
+		t.Helper()
+		g, ok := cat.Get(key)
+		if !ok {
+			t.Fatalf("%s missing", key)
+		}
+		var got []int
+		for _, lvl := range g.Levels {
+			got = append(got, lvl.Threshold)
+		}
+		if len(got) != len(want) {
+			t.Fatalf("%s thresholds = %v, want %v", key, got, want)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("%s thresholds = %v, want %v", key, got, want)
+			}
+		}
 	}
-	if g.Stat != StatDerived {
-		t.Errorf("qs_complete must be derived, got stat=%q", g.Stat)
-	}
-	if len(g.Levels) != 1 || g.Levels[0].Threshold != 9 {
-		t.Errorf("qs_complete must have one level with threshold 9, got %+v", g.Levels)
+	expectThresholds("b_tenure", []int{30, 180, 365, 730, 1095})
+	expectThresholds("b_spend_drops", []int{500, 2500, 10000, 50000})
+	expectThresholds("b_emoji_creator", []int{10, 50, 100, 300})
+	expectThresholds("b_badge_count", []int{10, 25, 50, 100, 200})
+	expectThresholds("b_entries", []int{50, 150, 300, 500, 1000})
+	expectThresholds("b_comments", []int{15, 50, 150, 300, 500})
+	expectThresholds("b_wall_posts", []int{50, 150, 300, 500, 1000})
+
+	for _, removed := range []string{
+		"b_gifts_sent", "b_gifts_received", "b_spend_gems", "b_chests", "b_polls",
+		"b_threads_100", "b_comments_1000", "b_likes_given_1000", "b_likes_received_1000",
+		"b_wall_posts_500", "b_friends_10", "b_followers_100", "b_subs_joined_20",
+		"b_streak_30", "qs_complete",
+	} {
+		if _, ok := cat.Get(removed); ok {
+			t.Errorf("removed group %s still present", removed)
+		}
 	}
 }
 

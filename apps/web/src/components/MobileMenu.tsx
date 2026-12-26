@@ -22,7 +22,6 @@ import {
   MessageCircle,
   UsersRound,
   Hash,
-  ScrollText,
   Ticket,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -32,10 +31,9 @@ import { storageUrl } from "@/utils/storage";
 import { CurrencyIcon } from "@/components/CurrencyIcon";
 import { useProfileCache } from "@/contexts/ProfileCacheContext";
 import { useQuery } from "@tanstack/react-query";
-import { formatGemsLabel } from "@/utils/formatGemsLabel";
+import { formatDropsLabel } from "@/utils/formatDropsLabel";
 import { MrRandom } from "@/components/MrRandom";
 import { useMessengerStore } from "@/stores/messengerStore";
-import { useUnclaimedCount } from "@/hooks/useUnclaimedRewards";
 import { usePassAttention } from "@/hooks/usePassAttention";
 import { cn } from "@/lib/utils";
 import type { NavigationStyle } from "@/lib/navigationStyle";
@@ -86,7 +84,6 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
   const isModern = navigationStyle === "modern";
 
   const unreadCount = useMessengerStore(unreadCountSelector);
-  const unclaimedCount = useUnclaimedCount(user?.id);
   const passAttention = usePassAttention(user?.id);
   const scrollIdleTimerRef = useRef<number | null>(null);
 
@@ -252,7 +249,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
         headers: { Authorization: `Bearer ${token}` },
       });
       const json = await res.json();
-      if (json.success) return json.data as { gems: number };
+      if (json.success) return json.data as { drops: number };
       return null;
     },
     enabled: open && !!user?.id,
@@ -563,19 +560,12 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
     { key: "favorites", label: t('nav.favorites'), icon: Bookmark, active: explicitView === "favorites", to: "/favorites" },
     ...(user
       ? [{
-          key: "quests",
-          label: t('nav.quests'),
-          icon: ScrollText,
-          active: location.pathname.startsWith("/achievements"),
-          to: `/achievements/${user.id}`,
-          badge: unclaimedCount,
-        }, {
           key: "pass",
           label: t('nav.pass'),
           icon: Ticket,
           active: location.pathname.startsWith("/pass"),
           to: "/pass",
-          badge: passAttention.total,
+          badge: passAttention.daily_ready,
         }]
       : []),
   ] as const;
@@ -619,7 +609,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
         <span className="min-w-0 flex-1 truncate">{label}</span>
         {!!badge && badge > 0 && (
           <span
-            aria-label={`${badge} непрочитанных`}
+            aria-label={key === "pass" ? `${badge} к получению` : `${badge} непрочитанных`}
             className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-foreground/10 px-1.5 text-[11px] font-medium tabular-nums leading-none text-foreground/90"
           >
             {badge > 99 ? "99+" : badge}
@@ -802,34 +792,12 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                   >
                     <Ticket className="h-4 w-4 shrink-0 text-muted-foreground/40" />
                     <span className="min-w-0 flex-1 truncate text-left">{t('nav.pass')}</span>
-                    {passAttention.total > 0 && (
+                    {passAttention.daily_ready > 0 && (
                       <span
-                        aria-label={`${passAttention.total} к получению`}
+                        aria-label={`${passAttention.daily_ready} к получению`}
                         className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-primary/15 px-1.5 text-[11px] font-medium tabular-nums leading-none text-primary"
                       >
-                        {passAttention.total > 99 ? "99+" : passAttention.total}
-                      </span>
-                    )}
-                  </button>
-                )}
-
-                {user && (
-                  <button
-                    type="button"
-                    aria-current={location.pathname.startsWith("/achievements") ? "page" : undefined}
-                    onClick={() => go(`/achievements/${user.id}`)}
-                    className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-sm transition-colors ${
-                      location.pathname.startsWith("/achievements") ? ROW_ACTIVE : ROW_IDLE
-                    }`}
-                  >
-                    <ScrollText className="h-4 w-4 shrink-0 text-muted-foreground/40" />
-                    <span className="min-w-0 flex-1 truncate text-left">{t('nav.quests')}</span>
-                    {unclaimedCount > 0 && (
-                      <span
-                        aria-label={`${unclaimedCount} наград к получению`}
-                        className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-primary/15 px-1.5 text-[11px] font-medium tabular-nums leading-none text-primary"
-                      >
-                        {unclaimedCount > 99 ? "99+" : unclaimedCount}
+                        {passAttention.daily_ready > 99 ? "99+" : passAttention.daily_ready}
                       </span>
                     )}
                   </button>
@@ -905,11 +873,11 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                     className="group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-normal text-foreground/85 transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
                   >
                     <span className="grid shrink-0 place-items-center text-muted-foreground/75 transition-colors group-hover:text-foreground">
-                      <CurrencyIcon kind="gems" className="h-[18px] w-[18px]" />
+                      <CurrencyIcon kind="drops" className="h-[18px] w-[18px]" />
                     </span>
-                    <span className="min-w-0 flex-1 truncate">{t('nav.gems')}</span>
+                    <span className="min-w-0 flex-1 truncate">{t('nav.drops')}</span>
                     <span className="text-xs tabular-nums text-muted-foreground">
-                      {dropsData.gems} {formatGemsLabel(dropsData.gems)}
+                      {dropsData.drops} {formatDropsLabel(dropsData.drops)}
                     </span>
                   </button>
                 )}
@@ -946,13 +914,13 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                   </Button>
                 </NavigationLink>
 
-                {/* Gems */}
+                {/* Drops */}
                 {dropsData && (
                   <NavigationLink to="/wallet" onClick={() => closeMenu()} className="block">
                     <Button variant="ghost" className="w-full justify-start relative group hover:translate-x-0.5 transition-transform duration-200 !hover:bg-primary/10 !hover:text-primary">
-                      <CurrencyIcon kind="gems" className="w-4 h-4 mr-2" />
-                      {t('nav.gems')}
-                      <span className="ml-auto text-sm text-muted-foreground">{dropsData.gems} {formatGemsLabel(dropsData.gems)}</span>
+                      <CurrencyIcon kind="drops" className="w-4 h-4 mr-2" />
+                      {t('nav.drops')}
+                      <span className="ml-auto text-sm text-muted-foreground">{dropsData.drops} {formatDropsLabel(dropsData.drops)}</span>
                     </Button>
                   </NavigationLink>
                 )}

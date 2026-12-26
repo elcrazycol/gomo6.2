@@ -33,7 +33,6 @@ export const ROUTE_CHUNKS: RouteChunk[] = [
   { match: "/auth", load: () => import("@/pages/Auth") },
   { match: "/oauth/consent", load: () => import("@/pages/OAuthConsent") },
   { match: "/messages", load: () => import("@/pages/Messages") },
-  { match: "/achievements/:userId", load: () => import("@/pages/Achievements") },
   { match: "/profile/:userId/wall/:postId", load: () => import("@/pages/WallPost") },
   { match: "/profile/:userId", load: () => import("@/pages/Profile") },
   { match: "/moderation", load: () => import("@/pages/ModerationDashboard") },

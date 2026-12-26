@@ -23,6 +23,11 @@ vi.mock("@/utils/profileCustomization", () => ({
   dispatchProfileCacheInvalidate: (...args: unknown[]) => mockDispatch(...args),
 }));
 
+const mockInvalidateProfileSummary = vi.fn();
+vi.mock("@/utils/profileSummaryLoader", () => ({
+  invalidateProfileSummary: (...args: unknown[]) => mockInvalidateProfileSummary(...args),
+}));
+
 beforeEach(() => {
   vi.clearAllMocks();
   mockOn.mockReturnValue(() => {});
@@ -61,7 +66,21 @@ describe("useProfileRealtimeInvalidation", () => {
     const { unmount } = renderHook(() => useProfileRealtimeInvalidation());
     unmount();
 
-    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    // One subscription per realtime event (profile_updated + progress_updated).
+    expect(unsubscribe).toHaveBeenCalledTimes(2);
+  });
+
+  it("invalidates the profile summary when the pass level changes", () => {
+    renderHook(() => useProfileRealtimeInvalidation());
+
+    const call = mockOn.mock.calls.find(([type]) => type === "progress_updated");
+    expect(call).toBeTruthy();
+    const handler = call![1] as (msg: unknown) => void;
+    handler({ type: "progress_updated", data: { user_id: "user-1" } });
+
+    // Level circle left of the nickname lives in the profile summary.
+    expect(mockInvalidateProfileSummary).toHaveBeenCalledWith("user-1");
+    expect(mockDispatch).not.toHaveBeenCalled();
   });
 
   it("repairs a dead socket and resyncs caches when the tab comes back", () => {

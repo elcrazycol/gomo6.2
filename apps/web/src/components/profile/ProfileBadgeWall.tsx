@@ -1,7 +1,5 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
-import { Trophy as TrophyIcon } from "lucide-react";
 import {
   badgeRef,
   pickFeaturedBadge,
@@ -124,17 +122,6 @@ export function ProfileBadgeWall({
           })}
         </div>
 
-        <div className="flex justify-center pt-1">
-          <Link
-            to={`/achievements/${userId}`}
-            className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-primary group/link"
-          >
-            <TrophyIcon className="h-4 w-4 transition-colors group-hover/link:text-amber-400" />
-            {t("achievements.goToQuests")}
-            <span className="text-xs text-muted-foreground/50">({badges.length})</span>
-            <span className="ml-1 transition-transform group-hover/link:translate-x-0.5">→</span>
-          </Link>
-        </div>
       </section>
 
       <BadgeTooltipPortal tooltip={tooltip} />

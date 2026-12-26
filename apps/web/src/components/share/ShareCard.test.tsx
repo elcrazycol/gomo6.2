@@ -87,9 +87,9 @@ describe("ShareCard", () => {
 
     expect(await screen.findByText("Заголовок записи")).toBeInTheDocument();
     expect(screen.getByText(/Текст записи для карточки/)).toBeInTheDocument();
-    // The meta line shows the handle, trusted topic tags and the date — pending
-    // grey tags and raw board labels stay out of it.
-    expect(screen.getByText("@author · #Игры · 2д")).toBeInTheDocument();
+    // The meta line shows only the handle and the date — tags stay hidden on
+    // the post itself and live behind its three-dot menu.
+    expect(screen.getByText("@author · 2д")).toBeInTheDocument();
     expect(screen.queryByText(/\/games/)).not.toBeInTheDocument();
     expect(screen.getByRole("button")).toBeInTheDocument();
   });

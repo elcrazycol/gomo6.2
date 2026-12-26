@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -188,4 +189,65 @@ func HTTPStatusForBotError(err error) int {
 		return http.StatusOK
 	}
 	return http.StatusBadRequest
+}
+
+// GetShowDropsBalance returns whether the bot's drops balance is shown in its
+// public profile and messenger chat card.
+func (s *Service) GetShowDropsBalance(ctx context.Context, botID string) (bool, error) {
+	var show bool
+	err := s.db.QueryRowContext(ctx, `SELECT show_drops_balance FROM bots WHERE id = $1`, botID).Scan(&show)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, errors.New("bot not found")
+	}
+	if err != nil {
+		return false, err
+	}
+	return show, nil
+}
+
+// SetShowDropsBalance toggles the bot's public balance visibility. The flag
+// lives on bots.show_drops_balance and is mirrored into the bot user's privacy
+// settings (drops_visibility everyone/nobody) so every profile/messenger read
+// path applies the same privacy gate. Publishes profile_updated so open
+// profiles and chat cards refetch immediately.
+func (s *Service) SetShowDropsBalance(ctx context.Context, botID string, show bool) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var userID string
+	err = tx.QueryRowContext(ctx, `
+UPDATE bots SET show_drops_balance = $2, updated_at = NOW()
+WHERE id = $1
+RETURNING user_id::text`, botID, show).Scan(&userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errors.New("bot not found")
+	}
+	if err != nil {
+		return err
+	}
+	audience := "nobody"
+	if show {
+		audience = "everyone"
+	}
+	if _, err := tx.ExecContext(ctx, `
+INSERT INTO privacy_settings (user_id, preset, visibility, updated_at)
+VALUES ($1, 'custom', jsonb_build_object('drops_visibility', $2::text), NOW())
+ON CONFLICT (user_id) DO UPDATE SET
+	preset = 'custom',
+	visibility = COALESCE(privacy_settings.visibility, '{}'::jsonb) || jsonb_build_object('drops_visibility', $2::text),
+	updated_at = NOW()`, userID, audience); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if s.hub != nil {
+		if err := s.hub.PublishProfileUpdated(userID); err != nil {
+			log.Printf("[bots] publish profile_updated for %s: %v", userID, err)
+		}
+	}
+	return nil
 }

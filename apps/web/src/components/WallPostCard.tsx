@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { useLocation, useNavigate } from "react-router-dom";
-import { useTranslation } from "react-i18next";
 import { api } from "@/integrations/api/compat";
 import { toast } from "sonner";
 import {
-  Edit3, Eye, LayoutGrid, Loader2, MessageCircle, Pin, PinOff,
-  Repeat2, Share2, Trash2,
+  Edit3, Eye, EyeOff, Loader2, MessageCircle, Pin, PinOff,
+  Repeat2, Trash2,
 } from "lucide-react";
 
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
@@ -24,7 +23,6 @@ import { GomoRichEditor } from "@/components/GomoRichEditor";
 import { ActionButton } from "@/components/WallActionButton";
 import { VoteButtons } from "@/components/VoteButtons";
 import { PostReactions } from "@/components/PostReactions";
-import { ShareSheet } from "@/components/share/ShareSheet";
 import { FavoriteButton } from "@/components/FavoriteButton";
 import { WallAttachments } from "@/components/WallAttachments";
 import { EmbeddedWallPost } from "@/components/WallEmbeddedPost";
@@ -42,14 +40,12 @@ import {
 } from "@/components/post/PostCardChrome";
 import {
   type WallPost,
-  normalizeAttachments, getWallPostPath,
+  normalizeAttachments,
 } from "@/utils/wallNormalizers";
 import { EMPTY_EDITOR_STATE } from "@/utils/contentConverter";
 import { pauseAllInlineMedia } from "@/utils/mediaPlayback";
 import { needsPostTeaser } from "@/utils/postTeaser";
-import { COMMENTS_TARGET_FRACTION, shouldScrollToComments, smoothScrollToElement } from "@/utils/smoothScroll";
 import { usePostViewTracking } from "@/hooks/usePostViewTracking";
-import { submitNotInterested } from "@/services/feedFeedback";
 
 interface WallPostCardProps {
   post: WallPost;
@@ -62,6 +58,7 @@ interface WallPostCardProps {
   onCancelEditing: () => void;
   onPostUpdated: (post: WallPost) => void;
   onDeletePost: (postId: string) => void;
+  onSetHidden: (postId: string, hidden: boolean) => void;
   onTogglePin: (postId: string) => void;
   onRefreshPosts: () => Promise<void>;
   onImageClick: (items: LightboxItem[], index: number) => void;
@@ -82,6 +79,7 @@ export const WallPostCard = ({
   isEditing,
   onStartEditing,
   onDeletePost,
+  onSetHidden,
   onTogglePin,
   onRefreshPosts,
   onImageClick,
@@ -92,7 +90,6 @@ export const WallPostCard = ({
 }: WallPostCardProps) => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { t } = useTranslation();
   const attachments = useMemo(() => normalizeAttachments(post), [post]);
   // Inline media is the new presentation; when the document has no media nodes
   // (every legacy post) the attachments fall back to the bottom gallery.
@@ -108,14 +105,6 @@ export const WallPostCard = ({
   // Reports the post as viewed once the card becomes visible in the viewport
   // (server dedupes per unique visitor — see usePostViewTracking).
   const viewTrackingRef = usePostViewTracking(post.id);
-  const handleNotInterested = useCallback(async () => {
-    const ok = await submitNotInterested("wall_post", post.id);
-    if (!ok) {
-      toast.error("Не удалось скрыть запись");
-      return;
-    }
-    toast.success("Скрыто из рекомендаций");
-  }, [post.id]);
   const canManage = currentUserId === post.author_id || currentUserId === post.user_id;
   const [commentsCount, setCommentsCount] = useState(post.comments_count ?? 0);
   const [commentsOpen, setCommentsOpen] = useState(forceCommentsOpen);
@@ -132,7 +121,6 @@ export const WallPostCard = ({
   const [repostRecordId, setRepostRecordId] = useState<string | null>(post.my_repost_record_id ?? null);
   const [repostedWallPostId, setRepostedWallPostId] = useState<string | null>(post.my_reposted_wall_post_id ?? null);
   const [isReposting, setIsReposting] = useState(false);
-  const [shareDialogOpen, setShareDialogOpen] = useState(false);
   const [repostComposerOpen, setRepostComposerOpen] = useState(false);
   const [repostText, setRepostText] = useState("");
   const [repostJson, setRepostJson] = useState<unknown>(EMPTY_EDITOR_STATE);
@@ -188,13 +176,6 @@ export const WallPostCard = ({
     setRepostResetKey((prev) => prev + 1);
     setRepostComposerOpen(true);
   };
-
-  const handleSharePost = () => {
-    setShareDialogOpen(true);
-  };
-
-  const sharePath = getWallPostPath({ id: post.user_id, public_id: post.user_public_id }, post);
-  const shareUrl = `${window.location.origin}${sharePath}`;
 
   const handleSubmitRepost = async () => {
     if (!currentUserId || isReposting) return;
@@ -270,6 +251,7 @@ export const WallPostCard = ({
 
   const shellClassName = [
     post.is_pinned ? "border-primary/30 bg-primary/[0.03]" : "",
+    post.is_hidden ? "opacity-55 saturate-50" : "",
     postHref && !isEditing ? "cursor-pointer" : "",
   ]
     .filter(Boolean)
@@ -303,13 +285,14 @@ export const WallPostCard = ({
               </span>
             ) : undefined
           }
+          hiddenByOwner={Boolean(post.is_hidden)}
           trailing={
             /* The three-dots menu: on the standalone post page it carries the
                report item for everyone plus the owner's management items. In
                wall lists only the owner/author sees their management items
                (pin/edit/delete) — reporting happens on the opened post, so
                visitors in list context get no menu at all. */
-            (standalone || canManage || Boolean(currentUserId)) ? (
+            (standalone || canManage) ? (
               <PostActionsMenu
                 targetType="wall_post"
                 targetId={standalone ? post.id : undefined}
@@ -317,7 +300,6 @@ export const WallPostCard = ({
                 reportTargetLabel="на запись"
                 subtle={!standalone}
                 triggerTitle="Меню поста"
-                onNotInterested={currentUserId ? () => void handleNotInterested() : undefined}
               >
                 <DropdownMenuItem
                   onClick={() => navigate(`/votes/wall/${post.id}`)}
@@ -345,6 +327,25 @@ export const WallPostCard = ({
                   >
                     <Edit3 className="h-4 w-4 mr-3" />
                     Редактировать
+                  </DropdownMenuItem>
+                )}
+                {currentUserId === post.user_id && (
+                  <DropdownMenuItem
+                    onClick={() => onSetHidden(post.id, !post.is_hidden)}
+                    className="cursor-pointer hover:bg-primary/15 hover:text-primary focus:bg-primary/15 focus:text-primary transition-colors px-3 py-2"
+                    title={post.is_hidden ? "Показать на стене" : "Скрыть со стены"}
+                  >
+                    {post.is_hidden ? (
+                      <>
+                        <Eye className="h-4 w-4 mr-3" />
+                        Показать на стене
+                      </>
+                    ) : (
+                      <>
+                        <EyeOff className="h-4 w-4 mr-3" />
+                        Скрыть со стены
+                      </>
+                    )}
                   </DropdownMenuItem>
                 )}
                 {canManage && (
@@ -419,7 +420,6 @@ export const WallPostCard = ({
         <PostCardActions>
           <ActionButton minimal icon={<MessageCircle className="h-4 w-4" />} label="Комментировать" count={commentsCount} active={commentsOpen} loading={commentsOpen && !commentsReady} onClick={handleToggleComments} />
           <ActionButton minimal icon={<Repeat2 className="h-4 w-4" />} label={isReposted ? "Убрать" : "Репост"} count={repostsCount} active={isReposted} disabled={!currentUserId} loading={isReposting} onClick={handleRepostToggle} />
-          <ActionButton minimal icon={<Share2 className="h-4 w-4" />} label={t("share.title")} onClick={handleSharePost} />
           {currentUserId && <FavoriteButton itemType="wall_post" itemId={post.id} />}
           <div className="ml-auto">
             {(() => {
@@ -533,15 +533,6 @@ export const WallPostCard = ({
         </DialogContent>
       </Dialog>
 
-    {/* Rendered outside the Card so clicks inside the sheet can never bubble
-        into the card's click handlers. */}
-    <ShareSheet
-      open={shareDialogOpen}
-      onOpenChange={setShareDialogOpen}
-      target={{ type: "wall", id: post.id }}
-      url={shareUrl}
-      title={post.content || post.title || "Запись на стене"}
-    />
     </>
   );
 };

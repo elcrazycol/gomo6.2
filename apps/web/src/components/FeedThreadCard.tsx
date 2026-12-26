@@ -22,8 +22,9 @@ import {
   PostCardActions,
   PostSourceChip,
 } from "@/components/post/PostCardChrome";
-import { renderTags } from "@/components/ThreadCard";
 import { PostActionsMenu } from "@/components/PostActionsMenu";
+import { postTagViews } from "@/utils/tags";
+import { threadDisplayLabel, threadTitle } from "@/utils/threadDisplay";
 import { VotePairIcon } from "@/components/votes/VotePairIcon";
 import { useContentViewTracking } from "@/hooks/usePostViewTracking";
 import { submitNotInterested } from "@/services/feedFeedback";
@@ -134,6 +135,7 @@ export const FeedThreadCard = ({
     : `${boardPrefix}/${boardSlug}/thread/${entityParam(thread)}`;
 
   const [shareOpen, setShareOpen] = useState(false);
+  const tagViews = useMemo(() => postTagViews(thread.tags), [thread.tags]);
 
   const handleNotInterested = useCallback(async () => {
     const ok = await submitNotInterested("thread", thread.id);
@@ -181,31 +183,33 @@ export const FeedThreadCard = ({
           createdAt={thread.created_at}
           chips={sourceChip}
           trailing={
-            currentUserId ? (
+            currentUserId || tagViews.length > 0 ? (
               <PostActionsMenu
                 subtle
                 triggerTitle="Меню записи"
-                onNotInterested={() => void handleNotInterested()}
+                tags={tagViews}
+                onNotInterested={currentUserId ? () => void handleNotInterested() : undefined}
               >
-                <DropdownMenuItem
-                  onClick={() => navigate(`/votes/thread/${thread.id}`)}
-                  className="cursor-pointer px-3 py-2 hover:bg-primary/15 hover:text-primary focus:bg-primary/15 focus:text-primary"
-                  title="Голоса"
-                >
-                  <VotePairIcon className="mr-3 h-4 w-4" />
-                  Голоса
-                </DropdownMenuItem>
+                {currentUserId && (
+                  <DropdownMenuItem
+                    onClick={() => navigate(`/votes/thread/${thread.id}`)}
+                    className="cursor-pointer px-3 py-2 hover:bg-primary/15 hover:text-primary focus:bg-primary/15 focus:text-primary"
+                    title="Голоса"
+                  >
+                    <VotePairIcon className="mr-3 h-4 w-4" />
+                    Голоса
+                  </DropdownMenuItem>
+                )}
               </PostActionsMenu>
             ) : undefined
           }
         />
 
-        <h3 className="break-words text-[17px] font-semibold leading-[1.35] tracking-[-0.01em] [text-wrap:balance] sm:text-[19px]">
-          {thread.title}
-        </h3>
-
-        {thread.tags && Object.keys(thread.tags).length > 0 &&
-          renderTags(thread.tags as Record<string, string>, "inline")}
+        {threadTitle(thread) && (
+          <h3 className="break-words text-[17px] font-semibold leading-[1.35] tracking-[-0.01em] [text-wrap:balance] sm:text-[19px]">
+            {threadTitle(thread)}
+          </h3>
+        )}
       </PostCardHeading>
 
       <MediaAttachmentsProvider
@@ -273,7 +277,7 @@ export const FeedThreadCard = ({
       onOpenChange={setShareOpen}
       target={{ type: "thread", id: thread.id }}
       url={`${window.location.origin}${threadPath}`}
-      title={thread.title || thread.content || "Запись"}
+      title={threadDisplayLabel(thread, "Запись", 80)}
     />
     </>
   );

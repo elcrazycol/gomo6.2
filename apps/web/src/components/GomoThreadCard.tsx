@@ -14,6 +14,7 @@ import { PostCover } from "@/components/wall/PostCover";
 import { ActionButton } from "@/components/WallActionButton";
 import { ShareSheet } from "@/components/share/ShareSheet";
 import { FavoriteButton } from "@/components/FavoriteButton";
+import { PostActionsMenu } from "@/components/PostActionsMenu";
 import {
   PostCardShell,
   PostCardHeader,
@@ -22,6 +23,8 @@ import {
   PostSourceChip,
 } from "@/components/post/PostCardChrome";
 import { buildThreadAttachments } from "@/utils/threadAttachments";
+import { postTagViews } from "@/utils/tags";
+import { threadDisplayLabel, threadTitle } from "@/utils/threadDisplay";
 import type { LightboxItem } from "@/components/Lightbox";
 import { entityParam } from "@/utils/entityUrl";
 
@@ -111,9 +114,7 @@ export const GomoThreadCard = ({
   );
 
   const threadPath = `${boardPath}/thread/${entityParam(thread)}`;
-  const gomosubTags = Array.isArray(thread.tags?.gomosub_tags)
-    ? (thread.tags?.gomosub_tags as string[])
-    : [];
+  const tagViews = useMemo(() => postTagViews(thread.tags), [thread.tags]);
 
   const [shareOpen, setShareOpen] = useState(false);
 
@@ -151,26 +152,19 @@ export const GomoThreadCard = ({
                 />
               )
             }
+            trailing={
+              tagViews.length > 0 ? (
+                <PostActionsMenu subtle triggerTitle="Меню записи" tags={tagViews} />
+              ) : undefined
+            }
           />
 
+          {threadTitle(thread) && (
             <NavigationLink to={threadPath} className="block group/title" onClick={(e) => e.stopPropagation()}>
-            <h3 className="break-words text-[17px] font-semibold leading-[1.35] tracking-[-0.01em] [text-wrap:balance] transition-colors group-hover/title:text-primary sm:text-[19px]">
-              {thread.title}
-            </h3>
-          </NavigationLink>
-
-          {/* Sub tags */}
-          {gomosubTags.length > 0 && (
-            <div className="flex flex-wrap gap-1">
-              {gomosubTags.map((tag) => (
-                <span
-                  key={`${thread.id}-g-${tag}`}
-                  className="inline-flex items-center rounded-[6px] bg-foreground/[0.055] px-1.5 py-1 text-[11.5px] font-medium leading-none text-muted-foreground"
-                >
-                  #{tag}
-                </span>
-              ))}
-            </div>
+              <h3 className="break-words text-[17px] font-semibold leading-[1.35] tracking-[-0.01em] [text-wrap:balance] transition-colors group-hover/title:text-primary sm:text-[19px]">
+                {threadTitle(thread)}
+              </h3>
+            </NavigationLink>
           )}
         </PostCardHeading>
 
@@ -274,7 +268,7 @@ export const GomoThreadCard = ({
         onOpenChange={setShareOpen}
         target={{ type: "thread", id: thread.id }}
         url={`${window.location.origin}${threadPath}`}
-        title={thread.title || thread.content || "Запись"}
+        title={threadDisplayLabel(thread, "Запись", 80)}
       />
     </>
   );

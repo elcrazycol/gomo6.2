@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from "react";
-import { BadgeCheck, Ban, EyeOff, Flag, MoreVertical, ShieldCheck } from "lucide-react";
+import { BadgeCheck, Ban, EyeOff, Flag, MoreVertical, ShieldCheck, Tags } from "lucide-react";
 
 import {
   DropdownMenu,
@@ -11,7 +11,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ReportDialog } from "@/components/moderation/ReportDialog";
+import { PostTagsDialog } from "@/components/PostTagsDialog";
 import { useIsReported } from "@/components/moderation/reportState";
+import type { PostTagView } from "@/utils/tags";
 
 interface PostActionsMenuProps {
   /**
@@ -39,6 +41,8 @@ interface PostActionsMenuProps {
   onToggleBlock?: () => void;
   /** «Не интересно» — feed feedback item when the viewer can hide posts. */
   onNotInterested?: () => void;
+  /** Tags of the post, shown behind the «Показать теги записи» item. */
+  tags?: PostTagView[];
   /** Tiny, near-invisible trigger with no hover bubble (feed cards). */
   subtle?: boolean;
 }
@@ -64,13 +68,17 @@ export const PostActionsMenu = ({
   blockedByMe = false,
   onToggleBlock,
   onNotInterested,
+  tags,
   subtle = false,
 }: PostActionsMenuProps) => {
   const [reportOpen, setReportOpen] = useState(false);
+  const [tagsOpen, setTagsOpen] = useState(false);
   const canReport = Boolean(targetType && targetId);
   const alreadyReported = useIsReported(targetType ?? "", targetId ?? "");
+  const hasTags = Boolean(tags && tags.length > 0);
+  const hasLeading = Boolean(children || onToggleBlock || hasTags);
 
-  if (!canReport && !children && !onToggleBlock && !onNotInterested) return null;
+  if (!canReport && !children && !onToggleBlock && !onNotInterested && !hasTags) return null;
 
   return (
     <>
@@ -92,6 +100,16 @@ export const PostActionsMenu = ({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align={align}>
+          {hasTags && (
+            <DropdownMenuItem
+              onClick={() => setTagsOpen(true)}
+              className="cursor-pointer px-3 py-2 hover:bg-primary/15 hover:text-primary focus:bg-primary/15 focus:text-primary"
+              title="Показать теги записи"
+            >
+              <Tags className="mr-3 h-4 w-4" />
+              Показать теги записи
+            </DropdownMenuItem>
+          )}
           {onToggleBlock && (
             <DropdownMenuItem
               onClick={onToggleBlock}
@@ -107,7 +125,7 @@ export const PostActionsMenu = ({
             </DropdownMenuItem>
           )}
           {children}
-          {(children || onToggleBlock) && (onNotInterested || canReport) && <DropdownMenuSeparator />}
+          {hasLeading && (onNotInterested || canReport) && <DropdownMenuSeparator />}
           {onNotInterested && (
             <DropdownMenuItem
               onClick={onNotInterested}
@@ -149,6 +167,10 @@ export const PostActionsMenu = ({
           targetId={targetId!}
           targetLabel={reportTargetLabel}
         />
+      )}
+
+      {hasTags && (
+        <PostTagsDialog open={tagsOpen} onOpenChange={setTagsOpen} tags={tags!} />
       )}
     </>
   );

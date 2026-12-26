@@ -42,6 +42,13 @@ const basePost = (overrides: Partial<WallPost> = {}): WallPost =>
 
 const noop = () => {};
 
+// jsdom has no layout engine: ProseMirror's scrollToSelection calls
+// Range.getClientRects() after an autofocused editor mutates its DOM.
+if (!Range.prototype.getClientRects) {
+  Range.prototype.getClientRects = (() => []) as unknown as typeof Range.prototype.getClientRects;
+  Range.prototype.getBoundingClientRect = (() => new DOMRect(0, 0, 0, 0)) as unknown as typeof Range.prototype.getBoundingClientRect;
+}
+
 describe("CreateWallPostInline", () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -56,7 +63,7 @@ describe("CreateWallPostInline", () => {
       <CreateWallPostInline profileUserId="owner-1" currentUserId="author-1" onCancel={noop} onPostCreated={noop} />,
     );
     expect(screen.getByTestId("wall-post-composer-inline")).toBeInTheDocument();
-    expect(screen.getByText("Новая запись на стене")).toBeInTheDocument();
+    expect(screen.getByText("Написать на стене профиля")).toBeInTheDocument();
   });
 
   it("converts legacy attachments into media blocks when editing", async () => {
@@ -89,7 +96,7 @@ describe("CreateWallPostInline", () => {
     render(
       <CreateWallPostInline profileUserId="owner-1" currentUserId="author-1" onCancel={noop} onPostCreated={noop} />,
     );
-    const publish = screen.getByRole("button", { name: /опубликовать/i });
+    const publish = screen.getByRole("button", { name: /оставить на стене/i });
     expect(publish).toBeDisabled();
   });
 });

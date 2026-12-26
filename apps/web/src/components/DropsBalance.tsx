@@ -22,7 +22,7 @@ export function DropsBalance({ className = "" }: DropsBalanceProps) {
         });
         const data = await res.json();
         if (data.success) {
-          setDrops(data.data.gems);
+          setDrops(data.data.drops ?? 0);
         }
       } catch {
         // silent
@@ -41,7 +41,7 @@ export function DropsBalance({ className = "" }: DropsBalanceProps) {
       to="/wallet"
       className={`flex items-center gap-1.5 hover:opacity-80 transition-opacity ${className}`}
     >
-      <CurrencyIcon kind="gems" className="w-4 h-4" />
+      <CurrencyIcon kind="drops" className="w-4 h-4" />
       <span className="text-sm font-medium">{drops}</span>
     </Link>
   );

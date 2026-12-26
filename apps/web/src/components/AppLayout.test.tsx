@@ -243,12 +243,11 @@ describe("AppLayout", () => {
       expect(screen.queryByRole("button", { name: "Войти" })).not.toBeInTheDocument();
     });
 
-    it("shows the unclaimed quest count on the quests entry", async () => {
+    it("has no badge-catalog entry in the header", () => {
       mockAuth.user = { id: "user-1" };
       mockAuth.isAuthenticated = true;
-      mockUnclaimedCount.value = 4;
       renderLayout();
-      expect(screen.getByRole("link", { name: "Квесты" })).toHaveTextContent("4");
+      expect(screen.queryByRole("link", { name: "Бейджи" })).not.toBeInTheDocument();
     });
 
     it("loads profile for authenticated user (moderator state)", async () => {

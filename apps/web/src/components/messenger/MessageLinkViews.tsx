@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Users, MessageSquare, ArrowRight } from "lucide-react";
 import { api } from "@/integrations/api/compat";
 import { storageUrl } from "@/utils/storage";
+import { threadDisplayLabel } from "@/utils/threadDisplay";
 import type { LinkSegment } from "./MessageLinks";
 
 // ─── Invite preview ──────────────────────────────────────────────────────────
@@ -51,7 +52,8 @@ function InvitePreview({ slug, code }: { slug: string; code: string }) {
 
 interface ThreadData {
   id: string;
-  title: string;
+  title: string | null;
+  content: string | null;
   post_count: number;
   boards: { name: string; slug: string; is_gomosub: boolean } | null;
 }
@@ -62,7 +64,7 @@ function ThreadPreview({ slug, threadId }: { slug: string; threadId: string }) {
     queryFn: async (): Promise<ThreadData | null> => {
       const { data: rows } = await api
         .from("threads")
-        .select("id, title, post_count, boards(name, slug, is_gomosub)")
+        .select("id, title, content, post_count, boards(name, slug, is_gomosub)")
         .eq("id", threadId)
         .limit(1);
       return rows?.[0] ?? null;
@@ -89,7 +91,7 @@ function ThreadPreview({ slug, threadId }: { slug: string; threadId: string }) {
         {board && <span>{isGomo ? "g/" : "/"}{board.slug}</span>}
       </div>
       <Link to={threadPath} className="msg-link-panel-title hover:underline">
-        {data.title}
+        {threadDisplayLabel(data, "Запись", 70)}
       </Link>
       <div className="msg-link-panel-meta">
         {data.post_count} {data.post_count === 1 ? "сообщение" : data.post_count < 5 ? "сообщения" : "сообщений"}

@@ -5,6 +5,12 @@
 // capped at 32 characters. Keeping both sides identical means what the
 // composer treats as "the same tag" is exactly what the server resolves.
 
+import {
+  getAtmosphereTagLabel,
+  getContentTagLabel,
+  getFormatTagLabel,
+} from "@/constants/tags";
+
 export interface TopicTag {
   id?: string;
   slug: string;
@@ -39,6 +45,9 @@ export interface SelectedTag {
   trusted: boolean;
 }
 
+export const MAX_TOPIC_TAGS = 5;
+
+
 export const EMPTY_TAGS_CATALOG: TagsCatalog = { tags: [], aliases: [], blocked: [] };
 
 export const normalizeTag = (raw: string): string => {
@@ -70,6 +79,26 @@ export const displayTag = (raw: string): string => {
   return Array.from(s).slice(0, 40).join("").trim();
 };
 
+/** Resolve raw free-text into a selected tag (trusted / alias target / grey). */
+export const resolveSelectedTag = (
+  raw: string,
+  catalog: TagsCatalog,
+): SelectedTag | null => {
+  const slug = normalizeTag(raw);
+  if (!slug) return null;
+  if (catalog.blocked.includes(slug)) return null;
+
+  const alias = catalog.aliases.find(
+    (a) => a.slug === slug || normalizeTag(a.name) === slug,
+  );
+  const targetSlug = alias?.target_slug ?? slug;
+  const trusted = catalog.tags.find((t) => t.slug === targetSlug);
+  if (trusted) return { slug: trusted.slug, name: trusted.name, trusted: true };
+  if (alias) return { slug: alias.target_slug, name: alias.target_name, trusted: true };
+
+  return { slug, name: displayTag(raw), trusted: false };
+};
+
 /** Extract topic tags out of the legacy threads.tags JSONB object. */
 export const parseTopicTags = (tags: unknown): TopicTag[] => {
   if (!tags || typeof tags !== "object") return [];
@@ -99,6 +128,56 @@ export const parseTopicTags = (tags: unknown): TopicTag[] => {
   return out;
 };
 
+
+/** One tag as shown in the post's «Показать теги записи» dialog. */
+export interface PostTagView {
+  /** Trusted tags link to their /tag/<slug> feed; other tags are plain. */
+  slug?: string;
+  label: string;
+  trusted: boolean;
+  hint?: string;
+}
+
+/**
+ * Collect every tag attached to a post for the «Показать теги записи» dialog:
+ * author-selected topic tags, g-sub tags and the legacy content/format/
+ * atmosphere labels (which are no longer rendered on the card itself).
+ */
+export const postTagViews = (tags: unknown): PostTagView[] => {
+  const out: PostTagView[] = [];
+  const obj =
+    tags && typeof tags === "object" ? (tags as Record<string, unknown>) : null;
+
+  for (const tag of parseTopicTags(tags)) {
+    const trusted = tag.status === "trusted";
+    out.push({
+      slug: trusted ? tag.slug : undefined,
+      label: `#${tag.name}`,
+      trusted,
+      hint: trusted ? undefined : "На проверке",
+    });
+  }
+
+  if (obj && Array.isArray(obj.gomosub_tags)) {
+    for (const item of obj.gomosub_tags) {
+      if (typeof item !== "string" || !item.trim()) continue;
+      out.push({ label: `#${displayTag(item)}`, trusted: false });
+    }
+  }
+
+  const pushLegacy = (raw: unknown, label: (value: string) => string) => {
+    if (typeof raw !== "string" || !raw) return;
+    out.push({ label: label(raw), trusted: false });
+  };
+  if (obj) {
+    pushLegacy(obj.content, getContentTagLabel);
+    pushLegacy(obj.format, getFormatTagLabel);
+    pushLegacy(obj.atmosphere, getAtmosphereTagLabel);
+    if (obj.flag === "night") out.push({ label: "Ночной", trusted: false });
+  }
+
+  return out;
+};
 
 /**
  * Pull `#hashtags` out of plain post text for the backend `tags` payload.

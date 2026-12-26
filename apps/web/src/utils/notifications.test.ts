@@ -174,7 +174,7 @@ describe("notificationTitle", () => {
   });
 
   it("links milestones to the quests page and awards to the profile", () => {
-    expect(notificationLink({ ...base, type: "achievement_unlock" })).toBe("/achievements/me");
+    expect(notificationLink({ ...base, type: "achievement_unlock" })).toBe("/profile/me");
     expect(notificationLink({ ...base, type: "award_granted" })).toBe("/profile/me");
     expect(notificationLink({ ...base, type: "award_revoked" })).toBe("/profile/me");
   });

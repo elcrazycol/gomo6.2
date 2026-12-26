@@ -244,7 +244,7 @@ describe("ThreadCard", () => {
     ["content", "anime", "Аниме"],
     ["format", "discussion", "Обсуждение"],
     ["atmosphere", "serious", "Серьёзно"],
-  ])("renders %s tag (%s → %s)", async (_key, _val, label) => {
+  ])("keeps %s tag (%s → %s) hidden on the card, behind the menu", async (_key, _val, label) => {
     render(
       <ThreadCardComponent
         thread={createMockThread({ tags: { [_key]: _val } })}
@@ -254,12 +254,12 @@ describe("ThreadCard", () => {
     );
 
     await waitFor(() => {
-      // Tags render twice: desktop + mobile
-      expect(screen.getAllByText(label as string).length).toBeGreaterThanOrEqual(1);
+      expect(screen.getByTitle("Меню записи")).toBeInTheDocument();
     });
+    expect(screen.queryByText(label as string)).not.toBeInTheDocument();
   });
 
-  it("renders night flag tag", async () => {
+  it("keeps the night flag tag hidden on the card", async () => {
     render(
       <ThreadCardComponent
         thread={createMockThread({ tags: { flag: "night" } })}
@@ -269,8 +269,9 @@ describe("ThreadCard", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getAllByText("Ночной").length).toBeGreaterThanOrEqual(1);
+      expect(screen.getByTitle("Меню записи")).toBeInTheDocument();
     });
+    expect(screen.queryByText("Ночной")).not.toBeInTheDocument();
   });
 
   it.each([
@@ -494,7 +495,7 @@ describe("ThreadCard", () => {
 
   // ─── Multiple tags ──────────────────────────────────────────────────────────
 
-  it("renders multiple tags simultaneously", async () => {
+  it("keeps multiple tags hidden on the card", async () => {
     render(
       <ThreadCardComponent
         thread={createMockThread({
@@ -506,12 +507,12 @@ describe("ThreadCard", () => {
     );
 
     await waitFor(() => {
-      // Tags render twice (desktop + mobile), use getAllByText
-      expect(screen.getAllByText("Игры").length).toBeGreaterThanOrEqual(1);
-      expect(screen.getAllByText("Вопрос").length).toBeGreaterThanOrEqual(1);
-      expect(screen.getAllByText("Ирония").length).toBeGreaterThanOrEqual(1);
-      expect(screen.getAllByText("Ночной").length).toBeGreaterThanOrEqual(1);
+      expect(screen.getByTitle("Меню записи")).toBeInTheDocument();
     });
+    expect(screen.queryByText("Игры")).not.toBeInTheDocument();
+    expect(screen.queryByText("Вопрос")).not.toBeInTheDocument();
+    expect(screen.queryByText("Ирония")).not.toBeInTheDocument();
+    expect(screen.queryByText("Ночной")).not.toBeInTheDocument();
   });
 
   // ─── Error handling ─────────────────────────────────────────────────────────

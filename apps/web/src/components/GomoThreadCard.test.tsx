@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { describe, it, expect, beforeEach, vi, beforeAll } from "vitest";
@@ -137,10 +137,17 @@ describe("GomoThreadCard", () => {
     expect(screen.getByText("зайдите в запись чтобы посмотреть")).toBeInTheDocument();
   });
 
-  it("renders gomosub tags", () => {
+  it("hides gomosub tags on the card and shows them via the post menu dialog", async () => {
+    const user = userEvent.setup();
     renderCard(baseThread({ tags: { gomosub_tags: ["anime", "games"] } }));
-    expect(screen.getByText("#anime")).toBeInTheDocument();
-    expect(screen.getByText("#games")).toBeInTheDocument();
+    expect(screen.queryByText("#anime")).not.toBeInTheDocument();
+    expect(screen.queryByText("#games")).not.toBeInTheDocument();
+
+    await user.click(screen.getByTitle("Меню записи"));
+    await user.click(await screen.findByTitle("Показать теги записи"));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("#anime")).toBeInTheDocument();
+    expect(within(dialog).getByText("#games")).toBeInTheDocument();
   });
 
   it("passes attachments to the gallery grid", () => {

@@ -128,11 +128,21 @@ func DataCacheMiddleware(redisClient *redis.Client, ttl time.Duration) gin.Handl
 			return
 		}
 
+		// Profile summaries carry the live Activity Pass level shown left of the
+		// nickname. A cached summary would keep a freshly reached level stale for
+		// the whole TTL even after the client invalidates and refetches on the
+		// progress_updated hint, so this endpoint stays live.
+		if strings.HasPrefix(c.Request.URL.Path, "/api/v1/profiles/summary") {
+			c.Next()
+			return
+		}
+
 		// Skip caching for drops endpoints — must reflect immediate balance changes and be per-user
 		path := c.Request.URL.Path
 		if strings.HasPrefix(path, "/api/v1/drops/wallet") ||
 			strings.HasPrefix(path, "/api/v1/drops/history") ||
 			strings.HasPrefix(path, "/api/v1/drops/users/search") ||
+			strings.HasPrefix(path, "/api/v1/drops/bot-payments") ||
 			strings.HasPrefix(path, "/api/v1/user/drops") {
 			c.Next()
 			return

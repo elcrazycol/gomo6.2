@@ -55,10 +55,9 @@ export function isWallNotification(type: string): boolean {
 export function notificationLink(notif: Notification, threadSlug?: string): string {
   const { type } = notif;
 
-  // Milestones live on the quests page; hand-granted awards live on the
-  // recipient's profile awards tab (the profile's default tab).
+  // Badges live on the recipient's profile wall (like hand-granted awards).
   if (type === "achievement_unlock") {
-    return notif.user_id ? `/achievements/${notif.user_id}` : "#";
+    return notif.user_id ? `/profile/${notif.user_id}` : "#";
   }
   if (type === "award_granted" || type === "award_revoked" || type === "badge_granted") {
     return notif.user_id ? profileUrl({ id: notif.user_id }) : "#";

@@ -678,13 +678,34 @@ func TestEnginePost_Likes_ForcesOwner(t *testing.T) {
 func TestEnginePut_WallPosts_OwnershipScope(t *testing.T) {
 	h, mock := setupEngine(t)
 
-	mock.ExpectQuery(`(?s).*UPDATE profile_wall_posts SET .* WHERE .*author_id = \$[0-9]+ OR user_id = \$[0-9]+.*RETURNING \*`).
+	mock.ExpectQuery(`(?s).*UPDATE profile_wall_posts SET .* WHERE .*author_id = \$[0-9]+.*RETURNING \*`).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "user_id", "author_id", "content"}).
 			AddRow("post1", "u1", "u1", "updated"))
 
 	c, w := newRequestContext("PUT", "/api/v1/profile_wall_posts?id=eq.post1", map[string]string{
 		"content": "updated",
 	}, &auth.Claims{UserID: "u1"})
+	h.HandleTableRequest(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestEnginePut_WallPosts_HideScopedToWallOwner(t *testing.T) {
+	h, mock := setupEngine(t)
+
+	mock.ExpectQuery(`(?s).*UPDATE profile_wall_posts SET is_hidden = \$1 WHERE user_id = \$2 AND id = \$3 RETURNING \*`).
+		WithArgs(true, "owner-1", "post1").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "user_id", "author_id", "is_hidden"}).
+			AddRow("post1", "owner-1", "guest-1", true))
+	mock.ExpectQuery(`(?s).*SELECT p\.id.*FROM profile_wall_posts p.*WHERE p\.id = \$1 AND \(p\.is_hidden = false OR p\.user_id = \$2\)`).
+		WithArgs("post1", "owner-1").
+		WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+	c, w := newRequestContext("PUT", "/api/v1/profile_wall_posts?id=eq.post1", map[string]interface{}{
+		"is_hidden": true,
+	}, &auth.Claims{UserID: "owner-1"})
 	h.HandleTableRequest(c)
 
 	if w.Code != http.StatusOK {

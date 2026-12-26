@@ -19,6 +19,7 @@ const settings = {
   bio_visibility: "everyone",
   flair_visibility: "everyone",
   counters_visibility: "everyone",
+  drops_visibility: "nobody",
   join_date_visibility: "everyone",
   public_id_visibility: "everyone",
   badges_visibility: "everyone",

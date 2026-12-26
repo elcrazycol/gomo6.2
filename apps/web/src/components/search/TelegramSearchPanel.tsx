@@ -17,7 +17,6 @@ import {
   recentFromPost,
   recentFromThread,
   recentFromUser,
-  recentFromWallPost,
   recordSearchVisit,
   removeRecentSearchItem,
   useRecentSearchItems,
@@ -58,7 +57,6 @@ export const SEARCH_CATEGORIES: ReadonlyArray<{
   { id: "boards", labelKey: "nav.boardsAndSubs", fallback: "Доски и G-сабы" },
   { id: "threads", labelKey: "nav.threads", fallback: "Записи" },
   { id: "posts", labelKey: "nav.posts", fallback: "Посты" },
-  { id: "wall_posts", labelKey: "nav.wallPosts", fallback: "Записи на стене" },
 ];
 
 type NormalisedItem = Omit<RecentSearchEntity, "key" | "visitedAt">;
@@ -121,10 +119,6 @@ export function TelegramSearchPanel({
   const boardItems = useMemo(() => results.boards.map(recentFromBoard), [results.boards]);
   const threadItems = useMemo(() => results.threads.map(recentFromThread), [results.threads]);
   const postItems = useMemo(() => results.posts.map(recentFromPost), [results.posts]);
-  const wallPostItems = useMemo(
-    () => results.wall_posts.map(recentFromWallPost),
-    [results.wall_posts],
-  );
 
   const trimmedQuery = query.trim();
   const hasSearchQuery = trimmedQuery.length >= 2;
@@ -156,14 +150,13 @@ export function TelegramSearchPanel({
       { id: "boards", title: t("nav.boardsAndSubs"), items: boardItems, previewCap: 4 },
       { id: "threads", title: t("nav.threads"), items: threadItems, previewCap: 4 },
       { id: "posts", title: t("nav.posts"), items: postItems, previewCap: 4 },
-      { id: "wall_posts", title: t("nav.wallPosts"), items: wallPostItems, previewCap: 4 },
     ];
 
     if (activeCategory === "all") {
       return allSections.filter((s) => s.items.length > 0);
     }
     return allSections.filter((s) => s.id === activeCategory && s.items.length > 0);
-  }, [activeCategory, userItems, boardItems, threadItems, postItems, wallPostItems, t]);
+  }, [activeCategory, userItems, boardItems, threadItems, postItems, t]);
 
   const totalCategoryHits = useMemo(
     () => sections.reduce((acc, section) => acc + section.items.length, 0),
@@ -174,13 +167,12 @@ export function TelegramSearchPanel({
     userItems.length +
     boardItems.length +
     threadItems.length +
-    postItems.length +
-    wallPostItems.length;
+    postItems.length;
 
   // Keep href → item lookup warm for touch pointerup navigation.
   const hrefMap = new Map<string, NormalisedItem>();
   for (const r of recentItems) hrefMap.set(r.href, r);
-  for (const s of [userItems, boardItems, threadItems, postItems, wallPostItems]) {
+  for (const s of [userItems, boardItems, threadItems, postItems]) {
     for (const item of s) hrefMap.set(item.href, item);
   }
   itemByHrefRef.current = hrefMap;
@@ -242,7 +234,7 @@ export function TelegramSearchPanel({
     boards: boardItems.length,
     threads: threadItems.length,
     posts: postItems.length,
-    wall_posts: wallPostItems.length,
+    wall_posts: 0,
   };
 
   return (

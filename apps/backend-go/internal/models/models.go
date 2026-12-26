@@ -529,6 +529,7 @@ type SendGiftRequest struct {
 type DropsTransaction struct {
 	ID            string    `json:"id" db:"id"`
 	UserID        string    `json:"user_id" db:"user_id"`
+	Currency      string    `json:"currency" db:"currency"`
 	Type          string    `json:"type" db:"type"`
 	Amount        int       `json:"amount" db:"amount"`
 	BalanceAfter  int       `json:"balance_after" db:"balance_after"`

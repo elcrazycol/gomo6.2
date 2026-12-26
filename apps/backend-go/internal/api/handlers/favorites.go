@@ -81,7 +81,7 @@ SELECT * FROM (
   JOIN profile_wall_posts p ON p.id = f.item_id
   LEFT JOIN users u ON u.id = p.author_id
   LEFT JOIN users ow ON ow.id = p.user_id
-  WHERE f.user_id = $1 AND f.item_type = 'wall_post'
+  WHERE f.user_id = $1 AND f.item_type = 'wall_post' AND NOT p.is_hidden
 ) fav
 ORDER BY saved_at DESC
 LIMIT $2 OFFSET $3`

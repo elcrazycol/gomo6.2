@@ -29,11 +29,12 @@ async function fetchPassAttention(): Promise<PassAttention> {
 }
 
 /**
- * How many things are waiting in the Pass section: completed daily quests +
- * reached-but-unclaimed pass rewards. Drives the small dot on the menu/Pass
- * entry and the numeric badge on the «Пропуск» menu row. Served
- * stale-while-revalidate (30s TTL) and dropped on achievement unlocks / after
- * claims (refreshPassAttention).
+ * Pass section attention: completed daily quests waiting to be claimed
+ * (`daily_ready`) plus reached-but-unclaimed pass rewards (`pass_ready`). The
+ * visible badge counts completed daily quests only — pass rewards are handled
+ * on the Pass tab and must not keep a number pinned next to «Пропуск» forever.
+ * Served with a short TTL and dropped on progress hints / after claims
+ * (refreshPassAttention).
  */
 export function usePassAttention(userId: string | undefined): PassAttention {
   const { data } = useCachedQuery<PassAttention>(

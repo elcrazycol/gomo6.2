@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { toast } from "sonner";
+import { MemoryRouter } from "react-router-dom";
 
 import { PostActionsMenu } from "./PostActionsMenu";
 import { resetReportedTargets } from "./moderation/reportState";
@@ -48,6 +49,27 @@ describe("PostActionsMenu", () => {
       expect(screen.getByTitle("Редактировать")).toBeInTheDocument();
       expect(screen.getByTitle("Пожаловаться")).toBeInTheDocument();
     });
+  });
+
+  it("opens the post tags dialog from the menu", async () => {
+    render(
+      <MemoryRouter>
+        <PostActionsMenu
+          tags={[
+            { slug: "games", label: "#Игры", trusted: true },
+            { label: "#мой-тег", trusted: false, hint: "На проверке" },
+          ]}
+        />
+      </MemoryRouter>,
+    );
+    await userEvent.click(screen.getByTitle("Меню"));
+    await userEvent.click(await screen.findByTitle("Показать теги записи"));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Теги записи")).toBeInTheDocument();
+    expect(within(dialog).getByText("#Игры")).toBeInTheDocument();
+    expect(within(dialog).getByText("#мой-тег")).toBeInTheDocument();
+    expect(within(dialog).getByText(/на проверке/i)).toBeInTheDocument();
   });
 
   it("renders no trigger when there is nothing to show", () => {

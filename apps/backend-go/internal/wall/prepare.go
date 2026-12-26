@@ -31,6 +31,15 @@ func (s *Service) PreparePostBody(c *gin.Context, tableName, method string, data
 			c.JSON(http.StatusUnauthorized, models.ErrorResponse("Not authenticated"))
 			return false
 		}
+		// Wall-owner moderation: a hidden-only update may touch is_hidden and
+		// nothing else; it is scoped to the wall owner in enforceWallWriteScope.
+		if _, hasHidden := data["is_hidden"]; hasHidden {
+			if len(data) == 1 {
+				return true
+			}
+			// is_hidden can never ride along with a normal author edit.
+			delete(data, "is_hidden")
+		}
 		data["author_id"] = userID
 		if wall, ok := data["user_id"].(string); ok && wall != "" && wall != userID {
 			delete(data, "user_id")

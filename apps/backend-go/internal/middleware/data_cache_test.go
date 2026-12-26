@@ -443,3 +443,31 @@ func TestDataCache_SkipPresenceReads(t *testing.T) {
 		t.Fatalf("presence reads must not write cache keys, got %v", keys)
 	}
 }
+
+// TestDataCache_SkipProfileSummary verifies that profile summaries bypass the
+// response cache: they carry the live Activity Pass level shown left of the
+// nickname, so a cached copy kept a freshly reached level stale.
+func TestDataCache_SkipProfileSummary(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	mr := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	defer rdb.Close()
+
+	path := "/api/v1/profiles/summary?ids=550e8400-e29b-41d4-a716-446655440000"
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = httptest.NewRequest("GET", path, nil)
+
+	DataCacheMiddleware(rdb, DefaultDataCacheTTL)(c)
+	testDummyHandler(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+	if xc := w.Header().Get("X-Cache"); xc != "" {
+		t.Errorf("profile summary must bypass data cache, got X-Cache=%q", xc)
+	}
+	if keys := mr.Keys(); len(keys) != 0 {
+		t.Fatalf("profile summary must not write cache keys, got %v", keys)
+	}
+}

@@ -10,6 +10,9 @@ import { Lightbox, type LightboxItem } from "@/components/Lightbox";
 import { ActionButton } from "@/components/WallActionButton";
 import { ShareSheet } from "@/components/share/ShareSheet";
 import { FavoriteButton } from "@/components/FavoriteButton";
+import { PostActionsMenu } from "@/components/PostActionsMenu";
+import { postTagViews } from "@/utils/tags";
+import { threadDisplayLabel, threadTitle } from "@/utils/threadDisplay";
 import {
   PostCardShell,
   PostCardHeader,
@@ -95,105 +98,6 @@ interface ThreadCardProps {
   } | null;
 }
 
-const TAG_PILL_CLASS =
-  "inline-flex items-center rounded-[6px] bg-foreground/[0.055] px-1.5 py-1 text-[11.5px] font-medium " +
-  "leading-none text-muted-foreground transition-colors hover:bg-foreground/[0.1] hover:text-foreground";
-
-const EPHEMERAL_PILL_CLASS =
-  "inline-flex items-center rounded-[6px] bg-warning/15 px-1.5 py-1 text-[11.5px] font-medium " +
-  "leading-none text-warning transition-colors hover:bg-warning/25";
-
-/**
- * A post's format labels.
- *
- * They used to be four differently coloured bordered pills (blue content,
- * green format, purple atmosphere), which made every post look like a bag of
- * stickers. Now they share one quiet surface and the text carries the meaning;
- * only the ephemeral flag keeps a tint, because it changes how the post behaves.
- */
-export const renderTags = (tags: Record<string, string>, layout: 'inline' | 'block' | 'mobile' | 'board' = 'block', thread?: Record<string, unknown>) => {
-  const containerClass = layout === 'inline'
-    ? "flex flex-wrap gap-1"
-    : layout === 'mobile'
-    ? "flex flex-wrap gap-1 text-xs"
-    : "flex flex-wrap gap-1 mt-1";
-
-  return (
-    <div className={containerClass}>
-      {thread?.ephemeral_type && (
-        <button
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            window.location.href = `/b?flag=ephemeral`;
-          }}
-          className={EPHEMERAL_PILL_CLASS}
-        >
-          Временный
-        </button>
-      )}
-
-      {tags?.content && (
-        <button
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            window.location.href = `/b?content=${tags.content}`;
-          }}
-          className={TAG_PILL_CLASS}
-        >
-          {tags.content === 'anime' && 'Аниме'}
-          {tags.content === 'games' && 'Игры'}
-          {tags.content === 'music' && 'Музыка'}
-          {tags.content === 'movies' && 'Фильмы'}
-          {tags.content === 'comics' && 'Комиксы'}
-          {tags.content === 'humor' && 'Юмор'}
-          {tags.content === 'literature' && 'Литература'}
-          {tags.content === 'stories' && 'Истории'}
-        </button>
-      )}
-
-      {tags?.format && (
-        <button
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            window.location.href = `/b?format=${tags.format}`;
-          }}
-          className={TAG_PILL_CLASS}
-        >
-          {tags.format === 'shitpost' && 'Щитпост'}
-          {tags.format === 'discussion' && 'Обсуждение'}
-          {tags.format === 'question' && 'Вопрос'}
-          {tags.format === 'confession' && 'Признание'}
-          {tags.format === 'story' && 'Рассказ'}
-          {tags.format === 'guide' && 'Гайд'}
-        </button>
-      )}
-
-      {tags?.atmosphere && (
-        <button
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            window.location.href = `/b?atmosphere=${tags.atmosphere}`;
-          }}
-          className={TAG_PILL_CLASS}
-        >
-          {tags.atmosphere === 'serious' && 'Серьёзно'}
-          {tags.atmosphere === 'irony' && 'Ирония'}
-          {tags.atmosphere === 'vent' && 'Выплеск'}
-          {tags.atmosphere === 'doom' && 'Тьма'}
-        </button>
-      )}
-
-      {tags?.flag === 'night' && (
-        <span className={TAG_PILL_CLASS}>Ночной</span>
-      )}
-    </div>
-  );
-};
-
 /**
  * Thread card for board/profile listings, in the same design language as the
  * feed wall card: compact header (avatar + author + source chip + short time),
@@ -255,6 +159,8 @@ const ThreadCard = ({
     />
   ) : null;
 
+  const tagViews = useMemo(() => postTagViews(thread.tags), [thread.tags]);
+
   return (
     <>
     <PostCardShell onOpen={() => navigate(threadPath)}>
@@ -270,22 +176,26 @@ const ThreadCard = ({
           createdAt={thread.created_at}
           hideTimestampOnCompactMobile={hideTimestampOnCompactMobile}
           chips={sourceChip}
+          trailing={
+            tagViews.length > 0 ? (
+              <PostActionsMenu subtle triggerTitle="Меню записи" tags={tagViews} />
+            ) : undefined
+          }
         />
 
-        <h3 className="break-words text-[17px] font-semibold leading-[1.35] tracking-[-0.01em] [text-wrap:balance] sm:text-[19px]">
-          {thread.title}
-          {thread.ephemeral_type && (
-            <span className="ml-2 inline-flex translate-y-[-1px] items-center rounded-[6px] bg-warning/15 px-1.5 py-1 align-middle text-[11px] font-medium leading-none text-warning">
-              {thread.ephemeral_type === 'time'
-                ? `${thread.ephemeral_value}ч`
-                : `${thread.ephemeral_value}сообщ.`
-              }
-            </span>
-          )}
-        </h3>
-
-        {thread.tags && Object.keys(thread.tags).length > 0 &&
-          renderTags(thread.tags as Record<string, string>, 'inline', thread)}
+        {(threadTitle(thread) || thread.ephemeral_type) && (
+          <h3 className="break-words text-[17px] font-semibold leading-[1.35] tracking-[-0.01em] [text-wrap:balance] sm:text-[19px]">
+            {threadTitle(thread)}
+            {thread.ephemeral_type && (
+              <span className="ml-2 inline-flex translate-y-[-1px] items-center rounded-[6px] bg-warning/15 px-1.5 py-1 align-middle text-[11px] font-medium leading-none text-warning">
+                {thread.ephemeral_type === 'time'
+                  ? `${thread.ephemeral_value}ч`
+                  : `${thread.ephemeral_value}сообщ.`
+                }
+              </span>
+            )}
+          </h3>
+        )}
       </PostCardHeading>
 
       <MediaAttachmentsProvider
@@ -430,7 +340,7 @@ const ThreadCard = ({
       onOpenChange={setShareOpen}
       target={{ type: "thread", id: thread.id }}
       url={`${window.location.origin}${threadPath}`}
-      title={thread.title || thread.content || "Запись"}
+      title={threadDisplayLabel(thread, "Запись", 80)}
     />
     </>
   );

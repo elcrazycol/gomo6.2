@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label";
 import { ArrowRight, Loader2, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/integrations/api/compat";
-import { formatGemsLabel } from "@/utils/formatGemsLabel";
+import { formatDropsLabel } from "@/utils/formatDropsLabel";
 
 interface TransferDialogProps {
   open: boolean;
@@ -98,11 +98,11 @@ export function TransferDialog({ open, onOpenChange, currentBalance, onSuccess }
 
   const handleSend = async () => {
     if (amount < 1) {
-      toast.error("Минимум 1 гем");
+      toast.error("Минимум 1 дропс");
       return;
     }
     if (amount > currentBalance) {
-      toast.error("Недостаточно гемов");
+      toast.error("Недостаточно дропсов");
       return;
     }
 
@@ -139,7 +139,7 @@ export function TransferDialog({ open, onOpenChange, currentBalance, onSuccess }
       const data = await res.json();
 
       if (data.success) {
-        toast.success(`Отправлено ${amount} ${formatGemsLabel(amount)} @${data.data.recipient_username}`);
+        toast.success(`Отправлено ${amount} ${formatDropsLabel(amount)} @${data.data.recipient_username}`);
         handleClose(false);
         onSuccess();
       } else {
@@ -158,7 +158,7 @@ export function TransferDialog({ open, onOpenChange, currentBalance, onSuccess }
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <ArrowRight className="w-5 h-5 text-blue-400" />
-            Отправить гемы
+            Отправить дропсы
           </DialogTitle>
         </DialogHeader>
 
@@ -282,7 +282,7 @@ export function TransferDialog({ open, onOpenChange, currentBalance, onSuccess }
               ))}
             </div>
             <p className="text-xs text-muted-foreground mt-1.5 text-center">
-              Баланс: {currentBalance} {currentBalance === 1 ? "дропс" : currentBalance < 5 ? "дропса" : "дропсов"}
+              Баланс: {currentBalance} {formatDropsLabel(currentBalance)}
             </p>
           </div>
 
@@ -313,7 +313,7 @@ export function TransferDialog({ open, onOpenChange, currentBalance, onSuccess }
             ) : (
               <>
                 <ArrowRight className="w-4 h-4 mr-2" />
-                Отправить {amount} {amount === 1 ? "дропс" : amount < 5 ? "дропса" : "дропсов"}
+                Отправить {amount} {formatDropsLabel(amount)}
               </>
             )}
           </Button>

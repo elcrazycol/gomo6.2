@@ -1,10 +1,16 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { UserInlineBadges } from "./UserInlineBadges";
+import { UserInlineBadges, UserLevelBadge } from "./UserInlineBadges";
 
 const mockGetCached = vi.fn();
 const mockRequest = vi.fn();
-const mockSubscribe = vi.fn(() => () => {});
+let summaryListener: (() => void) | null = null;
+const mockSubscribe = vi.fn((listener: () => void) => {
+  summaryListener = listener;
+  return () => {
+    if (summaryListener === listener) summaryListener = null;
+  };
+});
 
 vi.mock("@/utils/profileSummaryLoader", () => ({
   getCachedProfileSummary: (...args: unknown[]) => mockGetCached(...args),
@@ -35,6 +41,7 @@ vi.mock("@/components/profile/BadgeFace", () => ({
 describe("UserInlineBadges", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    summaryListener = null;
     mockRequest.mockResolvedValue(null);
   });
 
@@ -105,5 +112,32 @@ describe("UserInlineBadges", () => {
 
     expect(screen.queryByTestId("featured-badge")).not.toBeInTheDocument();
     expect(screen.getByTestId("admin-badge")).toBeInTheDocument();
+  });
+});
+
+describe("UserLevelBadge", () => {
+  it("refetches the summary and repaints the new level after invalidation", async () => {
+    mockGetCached.mockReturnValue({ id: "u1", username: "alice", is_admin: false, pass_level: 6 });
+    mockRequest.mockResolvedValueOnce({
+      id: "u1",
+      username: "alice",
+      is_admin: false,
+      pass_level: 7,
+      pass_level_xp: 10,
+      pass_level_span: 250,
+    });
+
+    render(<UserLevelBadge userId="u1" />);
+    await waitFor(() => expect(screen.getByTestId("pass-level-badge")).toHaveTextContent("6"));
+
+    // Invalidation drops the cache entry; the badge stays painted and asks for
+    // a fresh summary instead of going blank or waiting for the 5-minute TTL.
+    mockGetCached.mockReturnValue(null);
+    act(() => {
+      summaryListener?.();
+    });
+
+    await waitFor(() => expect(screen.getByTestId("pass-level-badge")).toHaveTextContent("7"));
+    expect(mockRequest).toHaveBeenCalledWith("u1");
   });
 });

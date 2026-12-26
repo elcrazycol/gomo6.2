@@ -10,7 +10,7 @@ import { messengerPlainPreview } from "@/components/messenger/messengerRichTextU
 import type { ShareTarget } from "./share";
 import { entityParam } from "@/utils/entityUrl";
 import { wallPostUrl } from "@/utils/entityUrl";
-import { parseTopicTags } from "@/utils/tags";
+
 
 // ─── Entity shapes (mirror what the feed/wall pages select) ─────────────────
 
@@ -158,12 +158,8 @@ export const ShareCard = ({ target }: ShareCardProps) => {
     const board = thread?.boards;
     const hasBoard = Boolean(thread && board?.slug);
 
-    // Trail after the handle: the thread's trusted topic tags (sections were
-    // retired) and when. Wall posts carry no tags, so they show only the date.
-    const tags = thread ? parseTopicTags(thread.tags) : [];
-    const sectionLabel = tags.length > 0
-      ? tags.filter((t) => t.status === "trusted").map((t) => `#${t.name}`).join(" ") || null
-      : null;
+    // Trail after the handle: only the posting time. Tags stay hidden on the
+    // post itself and are reachable solely through its three-dot menu.
     const createdIso = (thread?.created_at ?? wall?.created_at) ?? null;
 
     const url = thread
@@ -172,7 +168,7 @@ export const ShareCard = ({ target }: ShareCardProps) => {
         : `/thread/${entityParam(thread)}`
       : wallPostUrl({ id: wall!.user_id, public_id: wall!.user_public_id }, wall!);
 
-    return { author, title, snippet, image, url, sectionLabel, createdIso };
+    return { author, title, snippet, image, url, createdIso };
   }, [data]);
 
   if (!card) {
@@ -200,10 +196,9 @@ export const ShareCard = ({ target }: ShareCardProps) => {
   // how the feed's post header renders it.
   const handle = card.author?.username ? `@${card.author.username}` : "";
   const avatarUrl = storageUrl("post-images", card.author?.avatar_url ?? null);
-  // "@user · Раздел · Подраздел · 2ч" — the author, where it was posted and when.
+  // "@user · 2ч" — the author and when.
   const metaLine = [
     card.author ? (card.author.is_anonymous ? t("common.anonymous") : handle) : "",
-    card.sectionLabel,
     card.createdIso ? formatShortRelativeTime(card.createdIso) : null,
   ]
     .filter(Boolean)

@@ -48,6 +48,9 @@ type ProfileVisibility struct {
 	Config Config
 	// IsFriend reports whether viewer and target are mutual friends.
 	IsFriend bool
+	// ShowDropsBalance reports whether the drops balance may be displayed to
+	// this viewer (owner always sees their own; others follow drops_visibility).
+	ShowDropsBalance bool
 	// StaffView is true when the viewer holds a moderation role and at least
 	// one target is anonymous or hides its profile from everyone. Staff must
 	// still identify anonymous authors (moderation), so the redaction and the
@@ -187,7 +190,7 @@ func ResolveProfileVisibilityBatch(db *sql.DB, viewerID string, targetIDs []stri
 		blockedByMe := row.BlockedByMe
 		if viewerID != "" && viewerID == id {
 			// The owner always sees everything, even on a private profile.
-			visibility[id] = ProfileVisibility{Config: cfg, IsFriend: true, BlockedByMe: blockedByMe}
+			visibility[id] = ProfileVisibility{Config: cfg, IsFriend: true, BlockedByMe: blockedByMe, ShowDropsBalance: true}
 			continue
 		}
 		isFriend := friends[id]
@@ -212,6 +215,7 @@ func ResolveProfileVisibilityBatch(db *sql.DB, viewerID string, targetIDs []stri
 		v.HideAvatar = !Allows(cfg.AvatarVisibility, false, isFriend, isGuest)
 		v.HideStats = !Allows(cfg.CountersVisibility, false, isFriend, isGuest)
 		v.HidePresence = !Allows(cfg.OnlineVisibility, false, isFriend, isGuest)
+		v.ShowDropsBalance = Allows(cfg.DropsVisibility, false, isFriend, isGuest)
 		visibility[id] = v
 	}
 

@@ -30,8 +30,13 @@ const loadContentSummary = async (kind: VoteKind, id: string): Promise<ContentSu
         id: String(data.id ?? id),
         public_id: typeof data.public_id === "number" ? data.public_id : null,
       });
+      const contentSnippet =
+        typeof data.content === "string" ? data.content.replace(/\s+/g, " ").trim().slice(0, 80) : "";
       return {
-        title: typeof data.title === "string" && data.title.trim() ? data.title : "Запись",
+        title:
+          typeof data.title === "string" && data.title.trim()
+            ? data.title
+            : contentSnippet || "Запись",
         href: `/thread/${param}`,
       };
     }

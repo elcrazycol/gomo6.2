@@ -1,45 +1,49 @@
-// Full topic editor for an existing thread. It reuses the exact RichComposer
+// Full post editor for an existing thread. It reuses the exact RichComposer
 // machine the create page uses (inline media, spoilers, link cards, YouTube,
-// emoji, hashtag autocomplete, drag & drop, image editor) and adds the same
-// editable title field, so editing never falls back to a stripped-down text box.
+// emoji, drag & drop, image editor) plus the dedicated topic-tags row, so
+// editing never falls back to a stripped-down text box.
 
 import { useCallback, useMemo, useState } from "react";
-import { toast } from "sonner";
-import { Input } from "@/components/ui/input";
 import { RichComposer, type RichComposerPayload } from "@/components/composer/RichComposer";
+import { TopicTagsField } from "@/components/composer/TopicTagsField";
 import {
   appendAttachmentsAsMedia,
-  countMediaNodes,
   ensureAttachmentIds,
   type MediaAttachment,
 } from "@/components/editor/media/mediaSchema";
 import { EMPTY_EDITOR_STATE, normalizeContent } from "@/utils/contentConverter";
-import { extractHashtags } from "@/utils/tags";
+import type { SelectedTag, TopicTag } from "@/utils/tags";
 
 export interface EditThreadPayload extends RichComposerPayload {
-  title: string;
   tags: string[];
 }
 
 interface EditThreadComposerProps {
-  initialTitle: string;
   initialContentJson?: unknown;
   initialLegacyContent?: string;
   initialAttachments?: MediaAttachment[];
+  initialTags?: TopicTag[];
   /** Performs the update; resolve true when the parent closes the editor. */
   onSubmit: (payload: EditThreadPayload) => Promise<boolean>;
   onClose: () => void;
 }
 
+const toSelectedTags = (tags: TopicTag[] | undefined): SelectedTag[] =>
+  (tags ?? []).map((tag) => ({
+    slug: tag.slug,
+    name: tag.name,
+    trusted: tag.status === "trusted",
+  }));
+
 export const EditThreadComposer = ({
-  initialTitle,
   initialContentJson,
   initialLegacyContent,
   initialAttachments = [],
+  initialTags,
   onSubmit,
   onClose,
 }: EditThreadComposerProps) => {
-  const [title, setTitle] = useState(initialTitle);
+  const [selectedTags, setSelectedTags] = useState<SelectedTag[]>(() => toSelectedTags(initialTags));
   const mediaAttachments = useMemo(
     () => ensureAttachmentIds(initialAttachments),
     [initialAttachments],
@@ -48,26 +52,19 @@ export const EditThreadComposer = ({
     const base = normalizeContent(initialContentJson, initialLegacyContent) ?? EMPTY_EDITOR_STATE;
     return appendAttachmentsAsMedia(base, mediaAttachments);
   }, [initialContentJson, initialLegacyContent, mediaAttachments]);
-  const [hasMedia, setHasMedia] = useState(() => countMediaNodes(initialDocument) > 0);
 
   const handlePublish = useCallback(
     async (payload: RichComposerPayload) => {
-      if (!title.trim() && payload.attachments.length === 0) {
-        toast.error("Введите заголовок или прикрепите фото");
-        return;
-      }
       if (!payload.text.trim() && payload.attachments.length === 0) {
-        toast.error("Добавьте текст или медиафайл");
         return;
       }
       const ok = await onSubmit({
         ...payload,
-        title: title.trim(),
-        tags: extractHashtags(payload.text),
+        tags: selectedTags.map((tag) => tag.name),
       });
       if (ok) onClose();
     },
-    [onClose, onSubmit, title],
+    [onClose, onSubmit, selectedTags],
   );
 
   return (
@@ -78,31 +75,14 @@ export const EditThreadComposer = ({
       placeholder="Текст записи…"
       publishLabel="Сохранить"
       escapeDisabled={false}
-      enableTagSuggestions
       initialContentJson={initialDocument}
       initialAttachments={mediaAttachments}
-      publishDisabled={!title.trim() && !hasMedia}
-      onChange={({ json }) => setHasMedia(countMediaNodes(json) > 0)}
+      autoFocusEditor
+      belowEditor={
+        <TopicTagsField value={selectedTags} onChange={setSelectedTags} testId="edit-topic-tags-field" />
+      }
       onPublish={handlePublish}
       onClose={onClose}
-    >
-      <div className="shrink-0 px-4 pt-2.5">
-        <div>
-          <Input
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            maxLength={200}
-            placeholder="Заголовок темы"
-            autoFocus
-            className="border-0 bg-transparent px-0 text-lg font-semibold shadow-none focus-visible:border-0 focus-visible:ring-0 focus-visible:ring-offset-0 sm:text-xl"
-          />
-          {title.length > 0 && (
-            <div className={`-mt-0.5 pr-1 text-right text-[11px] ${title.length > 190 ? "text-destructive" : "text-muted-foreground"}`}>
-              {title.length}/200
-            </div>
-          )}
-        </div>
-      </div>
-    </RichComposer>
+    />
   );
 };

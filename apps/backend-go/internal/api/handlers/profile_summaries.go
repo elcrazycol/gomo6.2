@@ -54,6 +54,9 @@ type ProfileSummary struct {
 	PassLevelCount int `json:"pass_level_count,omitempty"`
 	PassLevelXP    int `json:"pass_level_xp,omitempty"`
 	PassLevelSpan  int `json:"pass_level_span,omitempty"`
+	// DropsBalance is the drops wallet balance, present only when the owner's
+	// drops_visibility allows the viewer (or the bot/owner enabled it).
+	DropsBalance *int `json:"drops_balance"`
 }
 
 // GetProfileSummaries returns the public display data for up to 100 users in
@@ -123,6 +126,7 @@ func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
 
 	rows, err := h.db.Query(`
 		SELECT u.id::text, u.public_id, u.username, u.display_name, u.avatar_url, u.nickname_emoji_id,
+		       COALESCE(u.drops, 0) AS drops,
 		       EXISTS(SELECT 1 FROM bots b WHERE b.user_id = u.id AND b.is_active = true) AS is_bot
 		FROM users u
 		WHERE u.id = ANY($1::uuid[]) OR u.public_id = ANY($2::bigint[])
@@ -139,10 +143,15 @@ func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
 	for rows.Next() {
 		var s ProfileSummary
 		var publicID sql.NullInt64
+		var drops sql.NullInt64
 		var displayName, avatarURL, nicknameEmojiID sql.NullString
-		if err := rows.Scan(&s.ID, &publicID, &s.Username, &displayName, &avatarURL, &nicknameEmojiID, &s.IsBot); err != nil {
+		if err := rows.Scan(&s.ID, &publicID, &s.Username, &displayName, &avatarURL, &nicknameEmojiID, &drops, &s.IsBot); err != nil {
 			httpx.ServerError(c, "handler error", err)
 			return
+		}
+		if drops.Valid {
+			v := int(drops.Int64)
+			s.DropsBalance = &v
 		}
 		if publicID.Valid {
 			v := publicID.Int64
@@ -209,6 +218,17 @@ func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
 		if vis.Blocked || !vis.AllowsFor(vis.Config.ProfileVisibility, viewerID, summaries[i].ID) {
 			summaries[i].IsAdmin = false
 			summaries[i].Roles = nil
+		}
+	}
+
+	// Drops balance is private by default: only expose it to viewers allowed by
+	// the owner's drops_visibility (or a bot's profile toggle). Blocked and
+	// anonymous profiles never leak it.
+	for i := range summaries {
+		id := summaries[i].ID
+		vis := visibility[id]
+		if vis.Blocked || vis.AnonymousFor(viewerID, id) || !vis.ShowDropsBalance {
+			summaries[i].DropsBalance = nil
 		}
 	}
 

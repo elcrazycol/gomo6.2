@@ -455,10 +455,11 @@ WHERE t.` + col + ` = $1 AND b.slug = $2`
 	if author == "" {
 		author = username
 	}
+	fallbackTitle := firstLineExcerpt(content.String)
 	meta := &ogMeta{
-		Title:        firstNonEmpty(title.String, "Обсуждение на gomo6"),
+		Title:        firstNonEmpty(title.String, fallbackTitle, "Обсуждение на gomo6"),
 		Description:  content.String,
-		ImageAlt:     firstNonEmpty(title.String, "Обсуждение"),
+		ImageAlt:     firstNonEmpty(title.String, fallbackTitle, "Обсуждение"),
 		Type:         "article",
 		SiteName:     "gomo6",
 		AuthorName:   author,
@@ -704,6 +705,17 @@ func splitPath(path string) []string {
 		return nil
 	}
 	return strings.Split(path, "/")
+}
+
+// firstLineExcerpt returns the first non-empty line of a post body, used as
+// the link-preview title for title-less posts.
+func firstLineExcerpt(s string) string {
+	for _, line := range strings.Split(s, "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
 }
 
 func firstNonEmpty(vals ...string) string {

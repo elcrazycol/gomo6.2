@@ -493,6 +493,7 @@ export function ProfileTabs({
           {activeTab === "wall" && wallTabVisible && (
             <ProfileWall
               profileUserId={userId}
+              ownerUsername={profile.username}
               currentUserId={currentUser?.id || null}
               currentUsername={currentUsername}
               canPost={currentUser?.id === userId || allowWallPostsFromOthers}

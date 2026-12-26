@@ -1535,55 +1535,81 @@ func TestCreateThreadRPC_Unauthenticated(t *testing.T) {
 	}
 }
 
-func TestCreateThreadRPC_WhitespaceFields(t *testing.T) {
+func TestCreateThreadRPC_WhitespaceContentRejected(t *testing.T) {
 	h, mock := setupRPCHandler(t)
 	claims := &auth.Claims{UserID: "u1", Username: "testuser", Domain: "localhost:8080"}
 
-	boardID := "550e8400-e29b-41d4-a716-446655440000"
-
 	tests := []struct {
 		name    string
-		title   string
 		content string
 	}{
-		{"title has spaces only", "   ", "Content"},
-		{"title has newlines only", "\n\n\n", "Content"},
-		{"content has spaces only", "Title", "   "},
-		{"content has newlines only", "Title", "\n\n\n"},
-		{"both whitespace only", " \n ", "\t\t"},
+		{"content has spaces only", "   "},
+		{"content has newlines only", "\n\n\n"},
+		{"both whitespace only", " \n "},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c, w := testutil.NewRPCPostContext(map[string]interface{}{
-				"board_id": boardID,
-				"title":    tt.title,
-				"content":  tt.content,
+				"title":   "Title",
+				"content": tt.content,
 			}, claims)
 			h.CreateThreadRPC(c)
 			_ = mock
 
 			if w.Code != http.StatusBadRequest {
-				t.Fatalf("expected 400 for title=%q content=%q, got %d: %s", tt.title, tt.content, w.Code, w.Body.String())
+				t.Fatalf("expected 400 for content=%q, got %d: %s", tt.content, w.Code, w.Body.String())
 			}
 		})
 	}
 }
 
-func TestCreateThreadRPC_MissingFields(t *testing.T) {
+// New posts are title-less: omitting the title (or sending it blank) is valid
+// as long as there is text or media.
+func TestCreateThreadRPC_TitleOptional(t *testing.T) {
+	claims := &auth.Claims{UserID: "u1", Username: "testuser", Domain: "localhost:8080"}
+
+	for _, body := range []map[string]interface{}{
+		{"content": "Body"},
+		{"title": "", "content": "Body"},
+		{"title": "   ", "content": "Body"},
+	} {
+		h, mock := setupRPCHandlerWithSyncStats(t)
+		now := time.Now()
+		mock.ExpectBegin()
+		mock.ExpectQuery(`(?s).*INSERT INTO threads.*RETURNING.*`).
+			WithArgs(nil, nil, "u1", "", "Body",
+				nil, nil, sqlmock.AnyArg(), sqlmock.AnyArg(), "localhost:8080").
+			WillReturnRows(sqlmock.NewRows([]string{
+				"id", "board_id", "channel_id", "user_id", "title", "content", "content_json",
+				"image_url", "image_urls", "attachments", "post_count", "server_domain",
+				"created_at", "updated_at", "is_remote",
+			}).AddRow(
+				"thread-notitle", nil, nil, "u1", "", "Body", nil,
+				nil, nil, nil, 0, "localhost:8080",
+				now, now, false,
+			))
+		mock.ExpectCommit()
+
+		c, w := testutil.NewRPCPostContext(body, claims)
+		h.CreateThreadRPC(c)
+
+		if w.Code != http.StatusCreated {
+			t.Fatalf("expected 201 for body %v, got %d: %s", body, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestCreateThreadRPC_MissingContentRejected(t *testing.T) {
 	h, mock := setupRPCHandler(t)
 	claims := &auth.Claims{UserID: "u1", Username: "testuser", Domain: "localhost:8080"}
 
-	// A missing/empty board_id is now a valid global topic (no section needed),
-	// so only the truly missing title/content cases stay 400.
 	tests := []struct {
 		name string
 		body map[string]interface{}
 	}{
-		{"missing title", map[string]interface{}{"board_id": "550e8400-e29b-41d4-a716-446655440000", "content": "C"}},
-		{"missing content", map[string]interface{}{"board_id": "550e8400-e29b-41d4-a716-446655440000", "title": "T"}},
-		{"empty title", map[string]interface{}{"board_id": "550e8400-e29b-41d4-a716-446655440000", "title": "", "content": "C"}},
-		{"empty content", map[string]interface{}{"board_id": "550e8400-e29b-41d4-a716-446655440000", "title": "T", "content": ""}},
+		{"missing content", map[string]interface{}{"title": "T"}},
+		{"empty content", map[string]interface{}{"title": "T", "content": ""}},
 	}
 
 	for _, tt := range tests {

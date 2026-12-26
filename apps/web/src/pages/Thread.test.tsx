@@ -98,13 +98,12 @@ vi.mock("@/components/ui/dropdown-menu", async (importOriginal) => {
   };
 });
 vi.mock("@/components/EditThreadComposer", () => ({
-  EditThreadComposer: ({ initialTitle, onSubmit, onClose }: any) => (
-    <div data-testid="edit-thread-composer" data-title={initialTitle}>
+  EditThreadComposer: ({ onSubmit, onClose }: any) => (
+    <div data-testid="edit-thread-composer">
       <button
         type="button"
         onClick={async () => {
           const ok = await onSubmit({
-            title: "Edited title",
             json: { type: "doc", content: [] },
             text: "Edited body #meme",
             attachments: [],
@@ -354,7 +353,7 @@ describe("Thread", () => {
     expect(screen.getByText("Test Thread")).toBeInTheDocument();
   });
 
-  it("opens the full editor and saves title, body, media and tags", async () => {
+  it("opens the full editor and saves body, media and tags without a title", async () => {
     useThread.mockReturnValue({
       data: mockThread({ user_id: "user-1", title: "Old title" }),
       isLoading: false,
@@ -371,8 +370,7 @@ describe("Thread", () => {
     const editItem = await screen.findByRole("button", { name: "Изменить запись" });
     await clickAndSettle(editItem);
 
-    const composer = await screen.findByTestId("edit-thread-composer");
-    expect(composer).toHaveAttribute("data-title", "Old title");
+    await screen.findByTestId("edit-thread-composer");
     await clickAndSettle(screen.getByRole("button", { name: "Submit edit" }));
 
     const putCall = mockFetch.mock.calls.find(
@@ -381,13 +379,13 @@ describe("Thread", () => {
     expect(putCall).toBeTruthy();
     const body = JSON.parse(String((putCall![1] as RequestInit).body));
     expect(body).toMatchObject({
-      title: "Edited title",
       content: "Edited body #meme",
       content_json: { type: "doc", content: [] },
       image_urls: [],
       attachments: null,
       tags: ["meme"],
     });
+    expect(body.title).toBeUndefined();
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Пост изменен"));
     await waitFor(() => expect(screen.queryByTestId("edit-thread-composer")).not.toBeInTheDocument());
   });

@@ -241,7 +241,7 @@ describe("CreateWallPost", () => {
     setupApiMocks();
     render(<Component {...defaultProps} />);
 
-    expect(screen.getByText("Новая запись на стене")).toBeInTheDocument();
+    expect(screen.getByText("Написать на стене")).toBeInTheDocument();
     expect(screen.getByLabelText("Закрыть")).toBeInTheDocument();
     expect(screen.getByText("Опубликовать")).toBeInTheDocument();
 
@@ -272,7 +272,7 @@ describe("CreateWallPost", () => {
       />
     );
 
-    expect(screen.getByText("Редактирование записи")).toBeInTheDocument();
+    expect(screen.getByText("Редактирование записи на стене")).toBeInTheDocument();
     expect(screen.getByText("Сохранить")).toBeInTheDocument();
 
     const textarea = screen.getByTestId("rich-editor-textarea");

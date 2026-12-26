@@ -76,6 +76,8 @@ const sortWallPosts = (list: WallPost[]): WallPost[] =>
 
 interface ProfileWallProps {
   profileUserId: string;
+  /** Public username of the wall owner (shown in the guestbook composer hint). */
+  ownerUsername?: string;
   currentUserId: string | null;
   currentUsername: string;
   canPost: boolean;
@@ -109,6 +111,7 @@ interface ProfileWallProps {
 
 export const ProfileWall = ({
   profileUserId,
+  ownerUsername,
   currentUserId,
   currentUsername,
   canPost,
@@ -502,6 +505,10 @@ export const ProfileWall = ({
             ? JSON.parse(message.data)
             : message.data;
           if (!postData.id) return;
+          if (postData.is_hidden === true && currentUserId !== profileUserId) {
+            setPosts(prevPosts => prevPosts.filter(post => String(post.id) !== String(postData.id)));
+            return;
+          }
           setPosts(prevPosts =>
             prevPosts.map(post =>
               String(post.id) === String(postData.id)
@@ -566,6 +573,25 @@ export const ProfileWall = ({
     } catch (error) {
       console.error("Error deleting post:", error);
       toast.error("Ошибка удаления поста");
+    }
+  };
+
+  const handleSetHidden = async (postId: string, hidden: boolean) => {
+    if (!currentUserId) return;
+    try {
+      const { error } = await api
+        .from("profile_wall_posts")
+        .update({ is_hidden: hidden })
+        .eq("id", postId)
+        .eq("user_id", currentUserId);
+      if (error) throw error;
+      setPosts((prev) =>
+        prev.map((post) => (post.id === postId ? { ...post, is_hidden: hidden } : post)),
+      );
+      toast.success(hidden ? "Запись скрыта со стены" : "Запись снова на стене");
+    } catch (error) {
+      console.error("Error toggling wall post visibility:", error);
+      toast.error(hidden ? "Ошибка скрытия записи" : "Ошибка возврата записи");
     }
   };
 
@@ -648,8 +674,8 @@ export const ProfileWall = ({
         </p>
         <p className="mt-2 text-sm text-muted-foreground">
           {privateProfile
-            ? "Это приватный профиль — стена скрыта от не-друзей."
-            : "Владелец скрыл стену — она доступна только друзьям."}
+            ? "Это приватный профиль — гостевая стена скрыта от не-друзей."
+            : "Владелец скрыл стену — записи на ней доступны только друзьям."}
         </p>
       </div>
     );
@@ -667,6 +693,7 @@ export const ProfileWall = ({
         {canPost && !standalone && !focusedPostId && showCreateForm && currentUserId && (
           <WallComposer
             profileUserId={profileUserId}
+            profileUsername={ownerUsername}
             currentUserId={currentUserId}
             onPostCreated={handlePostCreatedWithTimestamp}
             onBeforeCreate={handleBeforeCreate}
@@ -679,7 +706,11 @@ export const ProfileWall = ({
             <p className="text-lg font-medium">
               {focusedPostId ? "Запись на стене не найдена" : "На стене пока тихо"}
             </p>
-            {!focusedPostId && canPost && <p className="mt-2 text-sm text-muted-foreground">Нажмите `+`, чтобы оставить первую запись.</p>}
+            {!focusedPostId && canPost && (
+              <p className="mx-auto mt-2 max-w-sm px-4 text-sm text-muted-foreground">
+                Напишите что-нибудь владельцу стены — запись останется только здесь и не попадёт в ленту и поиск.
+              </p>
+            )}
           </div>
         ) : (
           <div>
@@ -704,6 +735,7 @@ export const ProfileWall = ({
                 onCancelEditing={() => setEditingPost(null)}
                 onPostUpdated={handlePostUpdated}
                 onDeletePost={handleDeletePost}
+                onSetHidden={handleSetHidden}
                 onTogglePin={handleTogglePin}
                 onRefreshPosts={loadPosts}
                 forceCommentsOpen={Boolean(focusedPostId)}
@@ -740,6 +772,7 @@ export const ProfileWall = ({
       {activeEditingPost && currentUserId && (
         <WallComposer
           profileUserId={profileUserId}
+          profileUsername={ownerUsername}
           currentUserId={currentUserId}
           editingPost={activeEditingPost}
           onPostUpdated={handlePostUpdated}

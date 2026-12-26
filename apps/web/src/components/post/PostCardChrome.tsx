@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { Link } from "react-router-dom";
-import { Eye, Pin } from "lucide-react";
+import { Eye, EyeOff, Pin } from "lucide-react";
 
 import { Card, CardContent } from "@/components/ui/card";
 import { UserAvatar } from "@/components/UserAvatar";
@@ -230,6 +230,8 @@ interface PostCardHeaderProps {
   chips?: ReactNode;
   /** Pinned marker rendered as a small pin left of the timestamp. */
   pinned?: boolean;
+  /** Wall-owner moderation marker: hidden entry visible only to the owner. */
+  hiddenByOwner?: boolean;
   /** Shown as tiny `Nv` next to the timestamp (opened post pages only). */
   viewsCount?: number | null;
   /** Trailing slot at the far right of the identity line (management menu, …). */
@@ -256,6 +258,7 @@ export const PostCardHeader = ({
   hideTimestampOnCompactMobile = false,
   chips,
   pinned = false,
+  hiddenByOwner = false,
   viewsCount,
   trailing,
 }: PostCardHeaderProps) => {
@@ -337,6 +340,16 @@ export const PostCardHeader = ({
                 className="inline-flex shrink-0 self-center text-muted-foreground/80"
               >
                 <Pin className="h-3 w-3" aria-hidden="true" />
+              </span>
+            )}
+            {hiddenByOwner && (
+              <span
+                data-testid="wall-post-hidden-icon"
+                title="Скрыта с вашей стены — видна только вам"
+                aria-label="Скрыта с вашей стены"
+                className="inline-flex shrink-0 self-center text-muted-foreground/70"
+              >
+                <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
               </span>
             )}
             {timeNode}

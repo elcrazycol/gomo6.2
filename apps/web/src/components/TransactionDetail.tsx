@@ -5,7 +5,7 @@ import { ArrowUpRight, ArrowDownLeft, Gift, Coins, Copy, Check } from "lucide-re
 import { toast } from "sonner";
 import { useProfileCache } from "@/contexts/ProfileCacheContext";
 import { CurrencyIcon, type CurrencyKind } from "@/components/CurrencyIcon";
-import { formatTxAmountLabel } from "./TransactionItem";
+import { formatTxAmountLabel, txCurrency } from "./TransactionItem";
 import { getIntlLanguage } from "@/i18n/dateLocale";
 import type { TransactionItemData } from "./TransactionItem";
 
@@ -33,6 +33,12 @@ const TYPE_CONFIG: Record<string, TxDetailTypeConfig> = {
   quest_reward_gems: { currency: "gems", color: "text-rose-400", label: "Награда за квест", bg: "bg-rose-500/10" },
   daily_reward: { currency: "drops", color: "text-amber-400", label: "Награда за дейлик", bg: "bg-amber-500/10" },
   daily_restore: { currency: "drops", color: "text-muted-foreground", label: "Восстановление серии", bg: "bg-muted" },
+  pass_reward: { currency: "drops", color: "text-amber-400", label: "Награда за пропуск", bg: "bg-amber-500/10" },
+  pass_chest_reward: { currency: "drops", color: "text-amber-400", label: "Сундук пропуска", bg: "bg-amber-500/10" },
+  quest_clawback: { currency: "drops", color: "text-muted-foreground", label: "Списание наград за квесты", bg: "bg-muted" },
+  gem_clawback: { currency: "gems", color: "text-muted-foreground", label: "Списание гемов", bg: "bg-muted" },
+  bot_payment: { currency: "drops", color: "text-amber-400", label: "Оплата боту", bg: "bg-amber-500/10" },
+  bot_payout: { currency: "drops", color: "text-emerald-400", label: "Выплата от бота", bg: "bg-emerald-500/10" },
 };
 
 function formatFullDate(dateStr: string): string {
@@ -90,6 +96,8 @@ export function TransactionDetail({ open, onOpenChange, transaction }: Transacti
   const config: TxDetailTypeConfig = TYPE_CONFIG[transaction.type] || { icon: Coins, color: "text-muted-foreground", label: transaction.type, bg: "bg-muted" };
   const Icon = config.icon;
   const isPositive = transaction.amount > 0;
+  const currency = txCurrency(transaction);
+  const showCurrencyIcon = Boolean(config.currency) || transaction.currency != null;
 
   const handleCopyHash = async () => {
     if (!transaction.tx_hash) return;
@@ -105,8 +113,8 @@ export function TransactionDetail({ open, onOpenChange, transaction }: Transacti
         <DialogHeader>
           <div className="flex items-center gap-3">
             <div className={`w-11 h-11 rounded-full flex items-center justify-center flex-shrink-0 ${config.bg}`}>
-              {config.currency ? (
-                <CurrencyIcon kind={config.currency} className="w-5 h-5" />
+              {showCurrencyIcon ? (
+                <CurrencyIcon kind={currency} className="w-5 h-5" />
               ) : (
                 Icon && <Icon className={`w-5 h-5 ${config.color}`} />
               )}
@@ -124,7 +132,7 @@ export function TransactionDetail({ open, onOpenChange, transaction }: Transacti
             {isPositive ? "+" : ""}{transaction.amount}
           </p>
           <p className="text-sm text-muted-foreground mt-1">
-            {formatTxAmountLabel(transaction.type, transaction.amount)}
+            {formatTxAmountLabel(transaction.type, transaction.amount, transaction.currency)}
           </p>
         </div>
 

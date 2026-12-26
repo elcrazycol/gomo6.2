@@ -12,12 +12,8 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import {
-  getCachedProfileSummary,
-  requestProfileSummary,
-  subscribeProfileSummaries,
-  type ProfileSummary,
-} from "@/utils/profileSummaryLoader";
+import type { ProfileSummary } from "@/utils/profileSummaryLoader";
+import { useProfileSummary } from "@/hooks/useProfileSummary";
 import { featuredBadgeToTrophy, trophyName, type Trophy } from "@/utils/trophies";
 
 /**
@@ -156,38 +152,8 @@ export const INLINE_USER_BADGES: InlineUserBadgeDefinition[] = [
   },
 ];
 
-const useProfileSummaryForBadges = (userId: string): ProfileSummary | null => {
-  const [summary, setSummary] = useState<ProfileSummary | null>(() =>
-    userId ? getCachedProfileSummary(userId) : null,
-  );
-
-  useEffect(() => {
-    if (!userId) {
-      setSummary(null);
-      return;
-    }
-    let alive = true;
-    const sync = () => {
-      if (!alive) return;
-      setSummary(getCachedProfileSummary(userId));
-    };
-    sync();
-    if (!getCachedProfileSummary(userId)) {
-      void requestProfileSummary(userId)
-        .then((value) => {
-          if (alive) setSummary(value);
-        })
-        .catch(() => {});
-    }
-    const unsubscribe = subscribeProfileSummaries(sync);
-    return () => {
-      alive = false;
-      unsubscribe();
-    };
-  }, [userId]);
-
-  return summary;
-};
+const useProfileSummaryForBadges = (userId: string): ProfileSummary | null =>
+  useProfileSummary(userId);
 
 /**
  * Activity Pass level circle shown LEFT of the nickname everywhere. Styled in

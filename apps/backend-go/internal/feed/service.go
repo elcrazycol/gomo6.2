@@ -183,28 +183,6 @@ func (s *Service) loadViewerProfile(ctx context.Context, viewerID string, now ti
 		rows.Close()
 	}
 
-	// Wall-post votes.
-	if rows, err := s.db.QueryContext(ctx, `
-		SELECT p.author_id::text, pv.value, pv.updated_at
-		FROM profile_wall_post_votes pv JOIN profile_wall_posts p ON p.id = pv.post_id
-		WHERE pv.user_id = $1 ORDER BY pv.updated_at DESC LIMIT 300`, viewerID); err == nil {
-		for rows.Next() {
-			var authorID string
-			var value int
-			var at time.Time
-			if rows.Scan(&authorID, &value, &at) != nil {
-				continue
-			}
-			switch value {
-			case 1:
-				addAuthor(authorID, 1.5, at, 30*24)
-			case -1:
-				addAuthor(authorID, -3.0, at, 14*24)
-			}
-		}
-		rows.Close()
-	}
-
 	// Comments on threads.
 	if rows, err := s.db.QueryContext(ctx, `
 		SELECT t.user_id::text, p.thread_id::text, p.created_at
@@ -218,21 +196,6 @@ func (s *Service) loadViewerProfile(ctx context.Context, viewerID string, now ti
 			}
 			addAuthor(authorID, 2.5, at, 30*24)
 			threadInterest[threadID] += decay(1.2, at, now, 30*24)
-		}
-		rows.Close()
-	}
-
-	// Comments on wall posts.
-	if rows, err := s.db.QueryContext(ctx, `
-		SELECT p.author_id::text, c.created_at
-		FROM profile_wall_post_comments c JOIN profile_wall_posts p ON p.id = c.post_id
-		WHERE c.user_id = $1 ORDER BY c.created_at DESC LIMIT 200`, viewerID); err == nil {
-		for rows.Next() {
-			var authorID string
-			var at time.Time
-			if rows.Scan(&authorID, &at) == nil {
-				addAuthor(authorID, 2.5, at, 30*24)
-			}
 		}
 		rows.Close()
 	}
@@ -261,10 +224,9 @@ func (s *Service) loadViewerProfile(ctx context.Context, viewerID string, now ti
 		}
 	}
 	if rows, err := s.db.QueryContext(ctx, `
-		SELECT h.item_type, COALESCE(t.user_id::text, p.author_id::text, ''), h.item_id::text, h.viewed_at
+		SELECT h.item_type, COALESCE(t.user_id::text, ''), h.item_id::text, h.viewed_at
 		FROM content_view_history h
-		LEFT JOIN threads t ON h.item_type = 'thread' AND t.id = h.item_id
-		LEFT JOIN profile_wall_posts p ON h.item_type = 'wall_post' AND p.id = h.item_id
+		JOIN threads t ON h.item_type = 'thread' AND t.id = h.item_id
 		WHERE h.user_id = $1 ORDER BY h.viewed_at DESC LIMIT 500`, viewerID); err == nil {
 		for rows.Next() {
 			var itemType, authorID, itemID string
@@ -284,10 +246,9 @@ func (s *Service) loadViewerProfile(ctx context.Context, viewerID string, now ti
 	// Favorites.
 	if rows, err := s.db.QueryContext(ctx, `
 		SELECT cf.item_type, cf.item_id::text, cf.created_at,
-		       COALESCE(t.user_id::text, p.author_id::text, '')
+		       COALESCE(t.user_id::text, '')
 		FROM content_favorites cf
-		LEFT JOIN threads t ON cf.item_type = 'thread' AND t.id = cf.item_id
-		LEFT JOIN profile_wall_posts p ON cf.item_type = 'wall_post' AND p.id = cf.item_id
+		JOIN threads t ON cf.item_type = 'thread' AND t.id = cf.item_id
 		WHERE cf.user_id = $1 ORDER BY cf.created_at DESC LIMIT 200`, viewerID); err == nil {
 		for rows.Next() {
 			var itemType, itemID, authorID string
@@ -394,14 +355,8 @@ const threadVisibilitySQL = `(t.board_id IS NULL
     OR b.owner_id::text = $1
     OR EXISTS (SELECT 1 FROM gomosub_memberships gm WHERE gm.board_id = t.board_id AND gm.user_id::text = $1))`
 
-// v2 privacy: shared WallVisibilityClause (owner / wall_visibility audience /
-// blocks). $1 is the viewer id as text (empty for guests).
-var wallVisibilitySQL = privacy.WallVisibilityClause("p.user_id", "ps", "NULLIF($1, '')::uuid")
-
 const candidateColsThread = `t.id::text, COALESCE(t.user_id::text, ''), ''::text, COALESCE(t.board_id::text, ''),
     t.created_at, t.views_count, t.likes_count, t.upvotes_count, t.downvotes_count, t.post_count, 0`
-const candidateColsWall = `p.id::text, COALESCE(p.author_id::text, ''), COALESCE(p.user_id::text, ''), ''::text,
-    p.created_at, p.views_count, p.likes_count, p.upvotes_count, p.downvotes_count, p.comments_count, p.reposts_count`
 
 func scanCandidateRows(rows *sql.Rows) ([]Candidate, error) {
 	defer rows.Close()
@@ -448,18 +403,7 @@ func (s *Service) loadCandidates(ctx context.Context, viewerID string, profile *
 		add("thread", list)
 	}
 
-	// 2. Freshest global wall posts.
-	if list, err := queryThreads(`
-		SELECT `+candidateColsWall+`
-		FROM profile_wall_posts p LEFT JOIN privacy_settings ps ON ps.user_id = p.user_id
-		WHERE `+wallVisibilitySQL+`
-		ORDER BY p.created_at DESC, p.id DESC LIMIT $2`, viewerID, candidateFreshLimit); err != nil {
-		return nil, err
-	} else {
-		add("wall_post", list)
-	}
-
-	// 3. Trending threads/walls (legacy base_score index).
+	// 2. Trending threads (legacy base_score index).
 	if list, err := queryThreads(`
 		SELECT `+candidateColsThread+`
 		FROM threads t LEFT JOIN boards b ON b.id = t.board_id
@@ -469,17 +413,7 @@ func (s *Service) loadCandidates(ctx context.Context, viewerID string, profile *
 	} else {
 		add("thread", list)
 	}
-	if list, err := queryThreads(`
-		SELECT `+candidateColsWall+`
-		FROM profile_wall_posts p LEFT JOIN privacy_settings ps ON ps.user_id = p.user_id
-		WHERE `+wallVisibilitySQL+`
-		ORDER BY p.base_score DESC, p.id DESC LIMIT $2`, viewerID, candidateTrendingLimit); err != nil {
-		return nil, err
-	} else {
-		add("wall_post", list)
-	}
-
-	// 4. Personal author/board pool (strong positive affinity authors).
+	// 3. Personal author/board pool (strong positive affinity authors).
 	if viewerID != "" {
 		authors := topPositiveKeys(profile.AuthorAffinity, 200)
 		if len(authors) > 0 {
@@ -499,21 +433,10 @@ func (s *Service) loadCandidates(ctx context.Context, viewerID string, profile *
 			} else {
 				add("thread", list)
 			}
-			if list, err := queryThreads(`
-				SELECT `+candidateColsWall+`
-				FROM profile_wall_posts p LEFT JOIN privacy_settings ps ON ps.user_id = p.user_id
-				WHERE (p.author_id::text = ANY($2::text[]) OR p.user_id::text = ANY($2::text[]))
-				  AND `+wallVisibilitySQL+`
-				ORDER BY p.created_at DESC, p.id DESC LIMIT $3`,
-				viewerID, pq.Array(authors), candidatePersonalLimit); err != nil {
-				return nil, err
-			} else {
-				add("wall_post", list)
-			}
 		}
 	}
 
-	// 5. Topic-matched threads (trusted tag affinity).
+	// 4. Topic-matched threads (trusted tag affinity).
 	if viewerID != "" && len(profile.TagAffinity) > 0 {
 		tags := topPositiveKeys(profile.TagAffinity, 20)
 		if len(tags) > 0 {

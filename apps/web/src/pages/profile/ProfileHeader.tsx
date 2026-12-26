@@ -14,6 +14,9 @@ import { PresenceDot } from "@/components/profile/PresenceDot";
 import { ProfileSocialLinks } from "@/components/profile/ProfileSocialLinks";
 import { badgeRef, type Trophy } from "@/utils/trophies";
 import { UserInlineBadges, UserLevelBadge } from "@/components/UserInlineBadges";
+import { CurrencyIcon } from "@/components/CurrencyIcon";
+import { useProfileSummary } from "@/hooks/useProfileSummary";
+import { formatDropsLabel } from "@/utils/formatDropsLabel";
 import { UserAvatar } from "@/components/UserAvatar";
 import { StoryRing } from "@/components/stories/StoryRing";
 import { useQrDesign } from "@/components/profile/qr/ProfileQrButton";
@@ -136,6 +139,9 @@ export function ProfileHeader({
 }: ProfileHeaderProps) {
   const { t } = useTranslation();
   const reduceMotion = useReducedMotion();
+  const profileSummary = useProfileSummary(profile.id);
+  const dropsBalance =
+    typeof profileSummary?.drops_balance === "number" ? profileSummary.drops_balance : null;
   const nicknameEmojiButtonRef = useRef<HTMLDivElement>(null);
   const profileOnline = isOnlineProp ?? profile.is_online ?? false;
   const profileLastSeen = lastSeenProp ?? profile.last_seen ?? profile.last_seen_at ?? null;
@@ -477,6 +483,21 @@ export function ProfileHeader({
     </div>
   );
 
+  const dropsBalanceRow =
+    dropsBalance !== null ? (
+      <div
+        className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-surface/60 px-2.5 py-0.5 text-[12px] text-muted-foreground"
+        title="Баланс дропсов"
+        aria-label={`Баланс: ${dropsBalance} ${formatDropsLabel(dropsBalance)}`}
+      >
+        <CurrencyIcon kind="drops" className="h-3.5 w-3.5" />
+        <span className="font-semibold tabular-nums text-foreground">
+          {dropsBalance.toLocaleString("ru-RU")}
+        </span>
+        <span>{formatDropsLabel(dropsBalance)}</span>
+      </div>
+    ) : null;
+
   const activeFlair = normalizeFlairText(
     isEditing && isOwnProfile && flairDraft !== undefined ? flairDraft : profile.flair,
   );
@@ -508,6 +529,7 @@ export function ProfileHeader({
                 </div>
               </div>
               {usernameRow}
+              {dropsBalanceRow}
               {flairElement}
               <ProfileSocialLinks profile={profile} showAura={showAura} className="mt-2" />
             </motion.div>
@@ -528,6 +550,9 @@ export function ProfileHeader({
             <div className="mt-0.5 flex justify-center">
               {usernameRow}
             </div>
+            {dropsBalanceRow && (
+              <div className="mt-0.5 flex justify-center">{dropsBalanceRow}</div>
+            )}
             {flairElement}
             <ProfileSocialLinks profile={profile} showAura={showAura} centered className="mt-2" />
             {profileActionsElement}

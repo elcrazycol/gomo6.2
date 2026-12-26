@@ -35,24 +35,24 @@ const PROGRESS = {
   unclaimed_count: 1,
   quests: [
     {
-      group_key: "qs_avatar",
-      title_key: "achievements.qs_avatar.title",
-      category: "profile",
-      track: "first_steps",
-      icon: "smile",
-      sort_order: 1,
+      group_key: "b_first_thread",
+      title_key: "achievements.b_first_thread.title",
+      category: "content",
+      track: "main",
+      icon: "message-square",
+      sort_order: 140,
       current_level: 1,
       progress_current: 1,
       levels: [
         {
           level: 1,
           threshold: 1,
-          name_key: "achievements.qs_avatar.1.name",
-          description_key: "achievements.qs_avatar.1.description",
-          rewards: [{ kind: "drops", amount: 20 }],
+          name_key: "achievements.b_first_thread.1.name",
+          description_key: "achievements.b_first_thread.1.description",
+          rewards: [],
           completed: true,
           claimed: false,
-          can_claim: true,
+          can_claim: false,
         },
       ],
     },
@@ -80,30 +80,27 @@ beforeEach(() => {
 function emitUnlock() {
   act(() => {
     for (const h of handlers) {
-      h({ data: { id: "n1", type: "achievement_unlock", params: { group_key: "qs_avatar", level: 1 } } });
+      h({ data: { id: "n1", type: "achievement_unlock", params: { group_key: "b_first_thread", level: 1 } } });
     }
   });
 }
 
 describe("QuestUnlockOverlay", () => {
-  it("shows a centered card with the quest name and reward", async () => {
+  it("shows a centered card with the badge name", async () => {
     render(<QuestUnlockOverlay />);
     emitUnlock();
 
-    expect(await screen.findByText("Лицо")).toBeInTheDocument();
-    expect(screen.getByText("Квест выполнен")).toBeInTheDocument();
-    expect(screen.getByText("20")).toBeInTheDocument();
+    expect(await screen.findByText("Первая кровь")).toBeInTheDocument();
+    expect(screen.getByText("Бейдж получен")).toBeInTheDocument();
   });
 
-  it("navigates to the quest page on button click", async () => {
+  it("navigates to the profile on button click", async () => {
     render(<QuestUnlockOverlay />);
     emitUnlock();
 
-    const btn = await screen.findByText("Забрать награду");
+    const btn = await screen.findByText("Открыть профиль");
     fireEvent.click(btn);
-    expect(mockNavigate).toHaveBeenCalledWith("/achievements/u1", {
-      state: { focusQuest: "qs_avatar" },
-    });
+    expect(mockNavigate).toHaveBeenCalledWith("/profile/u1");
   });
 
   it("docks bottom-center instead of covering the screen", async () => {
@@ -121,6 +118,6 @@ describe("QuestUnlockOverlay", () => {
     act(() => {
       for (const h of handlers) h({ data: { id: "n2", type: "like" } });
     });
-    expect(screen.queryByText("Квест выполнен")).not.toBeInTheDocument();
+    expect(screen.queryByText("Бейдж получен")).not.toBeInTheDocument();
   });
 });

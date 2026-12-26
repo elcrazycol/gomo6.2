@@ -85,7 +85,7 @@ const publishPayload = () => {
   return JSON.parse((call![1] as RequestInit).body as string);
 };
 
-describe("CreateThread (global topic, inline hashtags)", () => {
+describe("CreateThread (global topic, dedicated tag field)", () => {
   beforeAll(async () => {
     const mod = await import("./CreateThread");
     Component = mod.default;
@@ -103,25 +103,30 @@ describe("CreateThread (global topic, inline hashtags)", () => {
     });
   });
 
-  it("opens the composer straight away without a separate tag picker/hint", async () => {
+  it("opens the composer with a quiet tag field under the editor", async () => {
     render(<Component />);
-    await waitFor(() => expect(screen.getByPlaceholderText("Заголовок темы")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("topic-composer")).toBeTruthy());
     expect(screen.getByTestId("topic-composer")).toBeTruthy();
     expect(screen.queryByText("Выберите раздел")).toBeNull();
-    expect(screen.queryByLabelText("Добавить тег")).toBeNull();
-    expect(screen.queryByText(/До 5 тегов/)).toBeNull();
+    expect(screen.getByLabelText("Добавить тег")).toBeTruthy();
+    expect(screen.getByTestId("topic-tags-field")).toBeTruthy();
+    expect(screen.queryByPlaceholderText("Заголовок темы")).toBeNull();
   });
 
-  it("extracts #hashtags from the post body and publishes them as tags", async () => {
+  it("publishes tags typed in the dedicated field, not #hashtags from the body", async () => {
     const user = userEvent.setup();
     render(<Component />);
-    await waitFor(() => expect(screen.getByPlaceholderText("Заголовок темы")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("topic-composer")).toBeTruthy());
 
-    await user.type(screen.getByPlaceholderText("Заголовок темы"), "Моя тема");
     await user.type(
       screen.getByTestId("composer-editor"),
-      "смотри #meme и #Мой_тег, ещё #meme{Enter}",
+      "смотри #meme и #Мой_тег, ещё #meme",
     );
+    const tagInput = screen.getByLabelText("Добавить тег");
+    await user.type(tagInput, "meme{Enter}");
+    await user.type(tagInput, "Мой_тег{Enter}");
+    expect(screen.getByText("#meme")).toBeTruthy();
+
     const publish = screen.getByRole("button", { name: "Опубликовать" });
     await waitFor(() => expect((publish as HTMLButtonElement).disabled).toBe(false));
     await user.click(publish);
@@ -130,22 +135,36 @@ describe("CreateThread (global topic, inline hashtags)", () => {
       const body = publishPayload();
       expect(body.section_id).toBeUndefined();
       expect(body.tags).toEqual(["meme", "Мой_тег"]);
-      expect(body.title).toBe("Моя тема");
+      expect(body.title).toBeUndefined();
       expect(body.content).toBe("смотри #meme и #Мой_тег, ещё #meme");
     });
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/thread/topic-1", { replace: true }));
   });
 
-  it("publishes with no tags when the body has no hashtags", async () => {
+  it("publishes with no tags when only hashtags are written in the body", async () => {
     const user = userEvent.setup();
     render(<Component />);
-    await waitFor(() => expect(screen.getByPlaceholderText("Заголовок темы")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("topic-composer")).toBeTruthy());
 
-    await user.type(screen.getByPlaceholderText("Заголовок темы"), "Тема");
-    await user.type(screen.getByTestId("composer-editor"), "Просто текст");
+    await user.type(screen.getByTestId("composer-editor"), "Просто текст #meme");
     await user.click(screen.getByRole("button", { name: "Опубликовать" }));
 
     await waitFor(() => expect(publishPayload().tags).toEqual([]));
+  });
+
+  it("adds comma-separated tags and lets the author remove a chip", async () => {
+    const user = userEvent.setup();
+    render(<Component />);
+    await waitFor(() => expect(screen.getByTestId("topic-composer")).toBeTruthy());
+
+    const tagInput = screen.getByLabelText("Добавить тег");
+    await user.type(tagInput, "meme,art,");
+    expect(screen.getByText("#meme")).toBeTruthy();
+    expect(screen.getByText("#art")).toBeTruthy();
+
+    await user.click(screen.getByRole("button", { name: "Убрать тег meme" }));
+    expect(screen.queryByText("#meme")).toBeNull();
+    expect(screen.getByText("#art")).toBeTruthy();
   });
 
   it("closes back in-app and falls back to the feed on a direct visit", async () => {
@@ -153,7 +172,7 @@ describe("CreateThread (global topic, inline hashtags)", () => {
 
     const first = render(<Component />);
     await waitFor(() => expect(screen.getByTestId("topic-composer")).toBeTruthy());
-    await user.click(screen.getByRole("button", { name: "Закрыть" }));
+    await user.keyboard("{Escape}");
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("/feed", { replace: true }));
     first.unmount();
 
@@ -161,7 +180,7 @@ describe("CreateThread (global topic, inline hashtags)", () => {
     window.history.pushState({}, "", "/create");
     render(<Component />);
     await waitFor(() => expect(screen.getByTestId("topic-composer")).toBeTruthy());
-    await user.click(screen.getByRole("button", { name: "Закрыть" }));
+    await user.keyboard("{Escape}");
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(-1));
   });
 });

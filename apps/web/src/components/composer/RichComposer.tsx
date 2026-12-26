@@ -25,7 +25,7 @@ import {
 } from "@/lib/mobileKeyboard";
 import { apiClient } from "@/integrations/api/client";
 import { Popover, PopoverPanel } from "@/components/ui/popover";
-import { InkBar, InkButton, glassGhostButtonClass } from "@/components/ui/ink-bar";
+import { InkBar, InkButton } from "@/components/ui/ink-bar";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { toast } from "sonner";
@@ -34,7 +34,7 @@ import { GomoRichEditor, Toolbar, type GomoRichEditorHandle } from "@/components
 import { PublishButton } from "@/components/PublishButton";
 import { usePublishButtonStyle } from "@/lib/publishButtonStyle";
 import { Lightbox, type LightboxItem } from "@/components/Lightbox";
-import { Expand, Loader2, Minimize2, Paperclip, Smile, X } from "lucide-react";
+import { Loader2, Paperclip, Smile } from "lucide-react";
 
 import { uploadAttachments, uploadEditedDataUrl } from "@/utils/mediaUpload";
 import { storageUrl } from "@/utils/storage";
@@ -77,8 +77,8 @@ import {
   type MediaKind,
 } from "@/components/editor/media/mediaSchema";
 
-/** The sheet is flicked away rather than slid: closing from the X or Escape
-    should feel like the same downward swipe that dismisses it. */
+/** The sheet is flicked away rather than slid: closing with Escape should feel
+    like the same downward swipe that dismisses it. */
 const DISMISS_VELOCITY = 1000;
 /** Soft, overshoot-free entrance curve for the full-height composer sheet. */
 const SHEET_ENTER_EASE: [number, number, number, number] = [0.32, 0.72, 0, 1];
@@ -582,8 +582,12 @@ interface RichComposerProps {
   headerMeta?: React.ReactNode;
   /** Extra header content, right of the fullscreen button. */
   headerRight?: React.ReactNode;
-  /** Extra content between the header and the editor (title input, tags…). */
+  /** Extra content between the header and the editor (e.g. the title input). */
   children?: React.ReactNode;
+  /** Extra content between the editor and the action bar (e.g. topic tags). */
+  belowEditor?: React.ReactNode;
+  /** Focus the body editor as soon as the composer opens (title-less posts). */
+  autoFocusEditor?: boolean;
   placeholder?: string;
   /** Plain-text cap; omit for no limit. */
   maxLength?: number;
@@ -644,6 +648,8 @@ export const RichComposer = ({
   headerMeta,
   headerRight,
   children,
+  belowEditor,
+  autoFocusEditor = false,
   placeholder = "Что нового? Пишите, двигайте фото и видео прямо в тексте…",
   maxLength,
   maxMedia = MAX_MEDIA_NODES,
@@ -1389,9 +1395,9 @@ export const RichComposer = ({
         )}
 
         {/* Header — doubles as the sheet's drag handle on phones. The grip is
-            decorative; the whole header (except its buttons) starts the drag. */}
+            decorative; the whole header starts the drag. */}
         <div
-          className="relative flex shrink-0 touch-none items-center gap-1 border-b border-border/60 px-2 pb-2 pt-0 md:touch-auto md:pt-2"
+          className="relative flex shrink-0 touch-none items-center gap-1 border-b border-border/60 px-2 pb-2 pt-2.5 md:touch-auto md:py-2"
           onPointerDown={(event) => {
             if (isDesktop) return;
             if ((event.target as HTMLElement).closest("button")) return;
@@ -1402,37 +1408,14 @@ export const RichComposer = ({
             aria-hidden="true"
             className="pointer-events-none absolute left-1/2 top-1 h-1 w-10 -translate-x-1/2 rounded-full bg-foreground/20 md:hidden"
           />
-          {/* Left balancer (mobile only): mirrors the close button, which
-              sits on the right on phones, so the label stays centered.
-              On desktop the button is back on the left. */}
-          <span aria-hidden="true" className="order-1 h-9 w-9 shrink-0 md:hidden" />
-          <button
-            type="button"
-            onClick={() => close(DISMISS_VELOCITY)}
-            aria-label="Закрыть"
-            title="Закрыть"
-            className={`${glassGhostButtonClass} active:scale-95 order-3 md:order-1`}
-          >
-            <X className="h-5 w-5" />
-          </button>
-          <div className="order-2 min-w-0 flex-1 truncate px-1 text-center">
-            <span className="text-sm font-semibold">{headerLabel}</span>
+          <div className="flex min-h-9 min-w-0 flex-1 items-center justify-center gap-2 overflow-hidden whitespace-nowrap px-1 text-center">
+            <span className="min-w-0 truncate text-sm font-semibold">{headerLabel}</span>
             {restoredDraft && (
-              <span className="ml-2 whitespace-nowrap text-[11px] text-muted-foreground/70">черновик</span>
+              <span className="shrink-0 whitespace-nowrap text-[11px] text-muted-foreground/70">черновик</span>
             )}
-            {headerMeta && <span className="ml-2 whitespace-nowrap text-[11px] text-muted-foreground/70">{headerMeta}</span>}
+            {headerMeta && <span className="shrink-0 whitespace-nowrap text-[11px] text-muted-foreground/70">{headerMeta}</span>}
           </div>
           {headerRight}
-          {isDesktop && (
-            <button
-              type="button"
-              title={fullscreen ? "Свернуть" : "На весь экран"}
-              onClick={() => setFullscreen((prev) => !prev)}
-              className={`${glassGhostButtonClass} order-3`}
-            >
-              {fullscreen ? <Minimize2 className="h-4 w-4" /> : <Expand className="h-4 w-4" />}
-            </button>
-          )}
         </div>
 
         {/* Extra fields (title, topic placement…) */}
@@ -1454,7 +1437,7 @@ export const RichComposer = ({
             (nothing to scroll): without it the gesture falls through and the
             background page moves under the sheet. */}
         <div
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-2"
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-2 pt-2"
           onClick={(event) => {
             const target = event.target as HTMLElement;
             if (
@@ -1487,6 +1470,7 @@ export const RichComposer = ({
                 contentJson={contentJson}
                 legacyContent={initialLegacyContent ?? ""}
                 extraExtensions={editorExtensions}
+                autoFocus={autoFocusEditor}
                 enableTagSuggestions={enableTagSuggestions}
                 enableMediaDrop
                 onFilesDropped={(files, pos) => uploadFiles(files, pos)}
@@ -1500,6 +1484,14 @@ export const RichComposer = ({
             </MediaEditorProvider>
           </MediaAttachmentsProvider>
         </div>
+
+        {/* Extra row between the editor and the action bar — separated by a
+            hairline so the main body still reads as the primary surface. */}
+        {belowEditor && (
+          <div className="shrink-0 border-t border-border/60 px-4">
+            {belowEditor}
+          </div>
+        )}
 
         {/* Toolbar — pinned above the keyboard: it is a fixed row, not part
             of the scroller, so the keyboard lift never re-lays it out. */}
