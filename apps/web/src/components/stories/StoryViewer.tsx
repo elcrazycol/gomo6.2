@@ -611,12 +611,35 @@ function StoryViewerInner({ viewer }: { viewer: StoryViewerState }) {
           />
         )}
         {story.kind === "text" ? (
-          <div
-            className="flex h-full w-full items-center justify-center px-8 text-center text-2xl font-semibold sm:text-3xl"
-            style={{ background: storyPresetBackground(story.text_style?.preset) }}
-          >
-            <p className="max-w-lg whitespace-pre-wrap break-words">{story.text}</p>
-          </div>
+          story.text_style?.template === "wrapped" ? (
+            <div
+              data-testid="story-wrapped-card"
+              className="flex h-full w-full flex-col items-center justify-center px-7 py-10 text-center text-white"
+              style={{ background: storyPresetBackground(story.text_style?.preset) }}
+            >
+              <span className="text-[10px] font-bold uppercase tracking-[0.34em] text-white/70">
+                gomo6
+              </span>
+              <span className="mt-1 text-4xl font-black leading-none tracking-tight drop-shadow-sm">
+                Wrapped
+              </span>
+              {story.text_style?.year != null && (
+                <span className="mt-1.5 text-base font-semibold text-white/85">
+                  {story.text_style.year}
+                </span>
+              )}
+              <p className="mt-6 max-w-md whitespace-pre-wrap break-words text-left text-[14px] font-medium leading-relaxed text-white/95">
+                {story.text}
+              </p>
+            </div>
+          ) : (
+            <div
+              className="flex h-full w-full items-center justify-center px-8 text-center text-2xl font-semibold sm:text-3xl"
+              style={{ background: storyPresetBackground(story.text_style?.preset) }}
+            >
+              <p className="max-w-lg whitespace-pre-wrap break-words">{story.text}</p>
+            </div>
+          )
         ) : isVideo ? (
           // eslint-disable-next-line jsx-a11y/media-has-caption -- user stories carry no caption track
           <video

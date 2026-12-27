@@ -23,7 +23,7 @@ import { CookieBanner } from "@/components/CookieBanner";
 import { GuestSignupBanner } from "@/components/GuestSignupBanner";
 import { Gomo6Mark } from "@/components/Gomo6Mark";
 import { HeaderStoriesCompact } from "@/components/stories/HeaderStoriesCompact";
-import { Gavel, Settings, SkipBack, SkipForward, Play, Pause, Volume2, X, Search, Ticket } from "lucide-react";
+import { Gavel, Settings, SkipBack, SkipForward, Play, Pause, Volume2, X, Search, Ticket, Sparkles } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { searchGlobal, type GlobalSearchResult, type SearchUser } from "@/utils/globalSearch";
 import { TelegramSearchPanel } from "@/components/search/TelegramSearchPanel";
@@ -1728,6 +1728,18 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
               </div>
             )}
             {user && <NotificationBell userId={user.id} />}
+            {user && (
+              <div className="hidden lg:block">
+                <HeaderIconLink
+                  to="/wrapped"
+                  label={t('wrapped.title')}
+                  title={t('wrapped.title')}
+                  active={location.pathname.startsWith("/wrapped")}
+                >
+                  <Sparkles className="h-4 w-4" />
+                </HeaderIconLink>
+              </div>
+            )}
             {user && (
               <div className="hidden lg:block">
                 <HeaderIconLink

@@ -796,6 +796,12 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			protected.POST("/feed/feedback", feedHandler.SubmitFeedback)
 			protected.POST("/profiles/:id/view", feedHandler.RecordProfileView)
 
+			// Gomo Wrapped: owner-only annual summary for the interactive
+			// slides + optional story publication. No target id is accepted —
+			// the handler always aggregates the authenticated caller's own
+			// content, so private profiles/hidden data can never leak.
+			protected.GET("/wrapped", profilesHandler.GetMyWrapped)
+
 			// Quests: full-session opens (credited at once) + idempotent claims, self only.
 			protected.POST("/quests/claim", questsHandler.Claim)
 			protected.POST("/quests/reconcile", questsHandler.Reconcile)

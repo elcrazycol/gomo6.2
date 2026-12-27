@@ -16,6 +16,10 @@ export type StoryReaction = (typeof STORY_REACTIONS)[number];
 export type StoryTextStyle = {
   preset?: string;
   align?: "left" | "center" | "right";
+  /** Special layout rendered by StoryViewer (e.g. the Gomo Wrapped card). */
+  template?: "wrapped";
+  /** Year label for the wrapped template. */
+  year?: number;
 };
 
 export interface StoryAuthor {

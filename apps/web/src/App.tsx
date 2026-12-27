@@ -132,6 +132,7 @@ const GomoSubSettings = lazyWithRetry(() => import("./pages/GomoSubSettings"));
 const GomoSubJoin = lazyWithRetry(() => import("./pages/GomoSubJoin"));
 const SearchResults = lazyWithRetry(() => import("./pages/SearchResults"));
 const Stats = lazyWithRetry(() => import("./pages/Stats"));
+const Wrapped = lazyWithRetry(() => import("./pages/Wrapped"));
 const Votes = lazyWithRetry(() => import("./pages/Votes"));
 const Wallet = lazyWithRetry(() => import("./pages/Wallet"));
 const Notify = lazyWithRetry(() => import("./pages/Notify"));
@@ -461,6 +462,7 @@ function AppRoutes() {
           <Route path="settings/:section" element={<AuthGuard><LazyPage component={Settings} /></AuthGuard>} />
           <Route path="settings" element={<AuthGuard><LazyPage component={Settings} /></AuthGuard>} />
           <Route path="stats" element={<AuthGuard><LazyPage component={Stats} /></AuthGuard>} />
+          <Route path="wrapped" element={<AuthGuard><LazyPage component={Wrapped} /></AuthGuard>} />
           <Route path="votes/:kind/:id" element={<LazyPage component={Votes} />} />
           <Route path="wallet" element={<AuthGuard><LazyPage component={Wallet} /></AuthGuard>} />
           <Route path="notify" element={<AuthGuard><LazyPage component={Notify} /></AuthGuard>} />

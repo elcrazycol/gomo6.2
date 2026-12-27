@@ -23,6 +23,7 @@ import {
   UsersRound,
   Hash,
   Ticket,
+  Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
 import { HeaderUsername } from "@/components/HeaderUsername";
@@ -560,6 +561,15 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
     { key: "favorites", label: t('nav.favorites'), icon: Bookmark, active: explicitView === "favorites", to: "/favorites" },
     ...(user
       ? [{
+          key: "wrapped",
+          label: t('wrapped.title'),
+          icon: Sparkles,
+          active: location.pathname.startsWith("/wrapped"),
+          to: "/wrapped",
+        }]
+      : []),
+    ...(user
+      ? [{
           key: "pass",
           label: t('nav.pass'),
           icon: Ticket,
@@ -780,6 +790,20 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                     {label}
                   </button>
                 ))}
+
+                {user && (
+                  <button
+                    type="button"
+                    aria-current={location.pathname.startsWith("/wrapped") ? "page" : undefined}
+                    onClick={() => go("/wrapped")}
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-sm transition-colors ${
+                      location.pathname.startsWith("/wrapped") ? ROW_ACTIVE : ROW_IDLE
+                    }`}
+                  >
+                    <Sparkles className="h-4 w-4 shrink-0 text-muted-foreground/40" />
+                    <span className="min-w-0 flex-1 truncate text-left">{t('wrapped.title')}</span>
+                  </button>
+                )}
 
                 {user && (
                   <button
