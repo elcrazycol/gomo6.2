@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, ChevronDown, ImagePlus, Loader2, Plus, X } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ImagePlus, Loader2, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/integrations/api/compat';
 import { uploadFile, removeFile, storageUrl } from '@/utils/storage';
@@ -28,7 +28,7 @@ interface PendingEmoji {
   name: string;
   previewUrl: string;
   source: File;
-  status: 'staged' | 'processing' | 'uploading';
+  status: 'processing' | 'uploading';
   sortOrder: number;
 }
 
@@ -57,7 +57,6 @@ export function EmojiPackEditor({ kind = 'emoji' }: { kind?: PackKind }) {
   const [pending, setPending] = useState<PendingEmoji[]>([]);
   const [editingEmoji, setEditingEmoji] = useState<EmojiData | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
-  const [createdPackId, setCreatedPackId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(createMode);
   const sortOrderRef = useRef(0);
   const pendingRef = useRef<PendingEmoji[]>([]);
@@ -114,8 +113,8 @@ export function EmojiPackEditor({ kind = 'emoji' }: { kind?: PackKind }) {
       void loadPack();
       return;
     }
-    // Create mode: resolve the uploader id up front; keep the editor on one
-    // page and create the pack together with the staged emojis.
+    // Create mode: resolve the uploader id up front; items are added on the
+    // pack's edit page after creation.
     let cancelled = false;
     void (async () => {
       try {
@@ -223,7 +222,8 @@ export function EmojiPackEditor({ kind = 'emoji' }: { kind?: PackKind }) {
   }, [config.itemsTable, kind, refreshData, removePending, updatePending]);
 
   const handleFiles = useCallback((files: File[]) => {
-    if (files.length === 0) return;
+    // Items are added only after the pack exists (on its edit page).
+    if (!id || files.length === 0) return;
     const valid: File[] = [];
     for (const file of files) {
       const validation = validateEmojiFile(file);
@@ -242,14 +242,10 @@ export function EmojiPackEditor({ kind = 'emoji' }: { kind?: PackKind }) {
       name: file.name,
       previewUrl: URL.createObjectURL(file),
       source: file,
-      status: !id ? 'staged' : 'processing',
+      status: 'processing',
       sortOrder: start + index,
     }));
 
-    if (!id) {
-      setPending((prev) => [...prev, ...batch]);
-      return;
-    }
     if (!pack || !userId) return;
     setPending((prev) => [...prev, ...batch]);
     void runUploadQueue(pack.id, userId, batch);
@@ -296,18 +292,9 @@ export function EmojiPackEditor({ kind = 'emoji' }: { kind?: PackKind }) {
       navigate(`${config.basePath}?tab=mine`);
       return;
     }
-    setCreatedPackId(packId);
-    const staged = pendingRef.current.filter((item) => item.status === 'staged');
-    if (staged.length > 0 && userId) {
-      void (async () => {
-        await runUploadQueue(packId, userId, staged);
-        void refreshData();
-        navigate(`${config.basePath}/edit/${packId}`, { replace: true });
-      })();
-      return;
-    }
+    void refreshData();
     navigate(`${config.basePath}/edit/${packId}`, { replace: true });
-  }, [config.basePath, navigate, refreshData, runUploadQueue, userId]);
+  }, [config.basePath, navigate, refreshData]);
 
   if (loading) {
     return (
@@ -319,7 +306,7 @@ export function EmojiPackEditor({ kind = 'emoji' }: { kind?: PackKind }) {
 
   if (!createMode && !pack) return null;
 
-  const uploading = pending.some((item) => item.status !== 'staged');
+  const uploading = pending.length > 0;
   const autoIconUrl = emojis[0]
     ? storageUrl('emojis', emojis[0].image_url)
     : pending[0]?.previewUrl ?? null;
@@ -328,7 +315,7 @@ export function EmojiPackEditor({ kind = 'emoji' }: { kind?: PackKind }) {
     : autoIconUrl;
 
   return (
-    <main className="pack-editor mx-auto w-full max-w-lg px-4 pb-28 pt-3">
+    <main className="pack-editor mx-auto w-full max-w-md px-4 pb-28 pt-3">
       <header className="pack-editor-head">
         <button
           type="button"
@@ -347,11 +334,6 @@ export function EmojiPackEditor({ kind = 'emoji' }: { kind?: PackKind }) {
           />
         )}
         <div className="pack-editor-title-wrap">
-          {createMode && (
-            <p className="pack-editor-eyebrow">
-              {kind === 'sticker' ? 'Стикер-пак' : 'Эмодзи-пак'}
-            </p>
-          )}
           <h1 className="pack-editor-title">{pack?.name || config.newPackTitle}</h1>
           {!createMode && (
             <p className="pack-editor-sub">
@@ -359,37 +341,36 @@ export function EmojiPackEditor({ kind = 'emoji' }: { kind?: PackKind }) {
             </p>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={uploading || Boolean(createdPackId)}
-          title={kind === 'sticker' ? 'Добавить стикеры' : 'Добавить эмодзи'}
-          aria-label={kind === 'sticker' ? 'Добавить стикеры' : 'Добавить эмодзи'}
-          className="pack-add"
-        >
-          {uploading ? <Loader2 className="animate-spin" /> : <Plus aria-hidden="true" />}
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          accept="image/png,image/jpeg,image/webp,image/gif"
-          className="hidden"
-          onChange={(event) => {
-            const files = Array.from(event.target.files ?? []);
-            event.target.value = '';
-            if (files.length > 0) handleFiles(files);
-          }}
-        />
+        {!createMode && (
+          <>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploading}
+              title={kind === 'sticker' ? 'Добавить стикеры' : 'Добавить эмодзи'}
+              aria-label={kind === 'sticker' ? 'Добавить стикеры' : 'Добавить эмодзи'}
+              className="pack-add"
+            >
+              {uploading ? <Loader2 className="animate-spin" /> : <Plus aria-hidden="true" />}
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              className="hidden"
+              onChange={(event) => {
+                const files = Array.from(event.target.files ?? []);
+                event.target.value = '';
+                if (files.length > 0) handleFiles(files);
+              }}
+            />
+          </>
+        )}
       </header>
 
       <section className="pack-editor-panel">
-        {createdPackId ? (
-          <div className="pack-created">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            {kind === 'sticker' ? 'Пак создан — загружаем стикеры…' : 'Пак создан — загружаем эмодзи…'}
-          </div>
-        ) : createMode ? (
+        {createMode ? (
           <EmojiPackForm
             kind={kind}
             initialData={pack ?? undefined}
@@ -436,6 +417,7 @@ export function EmojiPackEditor({ kind = 'emoji' }: { kind?: PackKind }) {
         )}
       </section>
 
+      {!createMode && (
       <section className="pack-items">
         <div className="pack-items-head">
           <h2 className="pack-items-title">{kind === 'sticker' ? 'Стикеры' : 'Эмодзи'}</h2>
@@ -448,19 +430,7 @@ export function EmojiPackEditor({ kind = 'emoji' }: { kind?: PackKind }) {
               <div key={item.id} className="pack-pending-tile" title={item.name}>
                 <img src={item.previewUrl} alt="" draggable={false} />
                 <div className="pack-pending-cover">
-                  {item.status === 'staged' ? (
-                    <button
-                      type="button"
-                      onClick={() => removePending(item.id)}
-                      aria-label={`Убрать ${item.name}`}
-                      title="Убрать"
-                      className="pack-pending-remove"
-                    >
-                      <X aria-hidden="true" />
-                    </button>
-                  ) : (
-                    <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />
-                  )}
+                  <Loader2 className="h-4 w-4 animate-spin text-primary" aria-hidden="true" />
                 </div>
               </div>
             ))}
@@ -482,13 +452,12 @@ export function EmojiPackEditor({ kind = 'emoji' }: { kind?: PackKind }) {
               <ImagePlus />
             </span>
             <p>
-              {createMode
-                ? `Нажмите + вверху, чтобы добавить ${kind === 'sticker' ? 'стикеры' : 'эмодзи'} — они загрузятся после создания пака.`
-                : `Пока пусто — нажмите + вверху, чтобы добавить первый ${config.itemOne}.`}
+              {`Пока пусто — нажмите + вверху, чтобы добавить первый ${config.itemOne}.`}
             </p>
           </div>
         ) : null}
       </section>
+      )}
 
       <EmojiDetailsDialog
         kind={kind}
