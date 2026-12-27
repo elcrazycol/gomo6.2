@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, Flag, Gauge, Loader2, Scale, ScrollText } from "lucide-react";
+import { AlertTriangle, Flag, Gauge, LifeBuoy, Loader2, Scale, ScrollText } from "lucide-react";
 import { toast } from "sonner";
 
 import { apiClient } from "@/integrations/api/client";
 import { useModeratorGate } from "@/hooks/useModeratorGate";
+import { useModerationCounters } from "@/hooks/useModerationCounters";
 import { ModerationShell } from "@/components/moderation/ModerationShell";
 
 interface Stats {
@@ -66,6 +67,7 @@ function StatCard({
  */
 const ModerationDashboard = () => {
   const { isModerator, isAdmin, canReadModeration } = useModeratorGate();
+  const counters = useModerationCounters(canReadModeration);
   const [stats, setStats] = useState<Stats | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -140,6 +142,14 @@ const ModerationDashboard = () => {
               icon={<Scale className="h-3.5 w-3.5" />}
               accent={stats.open_appeals > 0 ? "warn" : "default"}
             />
+            {isModerator && (
+              <StatCard
+                label="Открытых тикетов"
+                value={String(counters?.open_tickets ?? 0)}
+                icon={<LifeBuoy className="h-3.5 w-3.5" />}
+                accent={(counters?.open_tickets ?? 0) > 0 ? "warn" : "default"}
+              />
+            )}
           </div>
         </>
       )}

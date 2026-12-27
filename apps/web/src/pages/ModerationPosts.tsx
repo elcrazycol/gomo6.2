@@ -8,6 +8,7 @@ import { toast } from "sonner";
 
 import { apiClient } from "@/integrations/api/client";
 import { useModeratorGate } from "@/hooks/useModeratorGate";
+import { notifyModerationCountersChanged } from "@/hooks/useModerationCounters";
 import { wsService } from "@/services/websocket";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -161,6 +162,7 @@ const ModerationPosts = () => {
         { method: "POST" },
       );
       toast.success("Жалобы закрыты, контент оставлен");
+      notifyModerationCountersChanged();
       await loadQueue();
     } catch (err) {
       toast.error((err as Error)?.message || "Не удалось закрыть жалобы");
@@ -181,6 +183,7 @@ const ModerationPosts = () => {
       await apiClient.rawRequest(url, { method });
       toast.success("Контент удалён");
       setDeleteTarget(null);
+      notifyModerationCountersChanged();
       await loadQueue();
     } catch (err) {
       toast.error((err as Error)?.message || "Не удалось удалить контент");

@@ -14,10 +14,14 @@ import { toast } from "sonner";
  * last 3 into getCurrentUserMeta(), which batches them into a single call and
  * caches the result for 5 minutes (invalidated on profile-cache:invalidate).
  *
+ * Pass `true` for the ticket-staff gate (`/moderation/tickets`): access is
+ * then decided by ticket roles (moderator/curator/developer/admin) rather than
+ * the helper-inclusive moderation read gate.
+ *
  * Returns the auth user plus cached meta; redirects unauthenticated users to
- * /auth and non-moderators to "/" with a toast.
+ * /auth and non-staff to "/" with a toast.
  */
-export function useModeratorGate() {
+export function useModeratorGate(allowTicketStaff = false) {
   const navigate = useNavigate();
   // Keep the full user object (mobile menu / headers expect the complete
   // OpenAPI User shape); only `.id` is actually consumed by the gate.
@@ -28,6 +32,11 @@ export function useModeratorGate() {
   const [canReadModeration, setCanReadModeration] = useState(false);
   // Admin: may grant/revoke staff roles from the UI.
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isDeveloper, setIsDeveloper] = useState(false);
+  const [isCurator, setIsCurator] = useState(false);
+  const [canAccessBugTickets, setCanAccessBugTickets] = useState(false);
+  const [canAccessAdminTickets, setCanAccessAdminTickets] = useState(false);
+  const [canReopenTickets, setCanReopenTickets] = useState(false);
   const [currentUserUsername, setCurrentUserUsername] = useState("");
   const [currentUserColor, setCurrentUserColor] = useState("");
   // True while mounted. Guards against React StrictMode double-fire (dev) and
@@ -49,9 +58,17 @@ export function useModeratorGate() {
 
     const meta = await getCurrentUserMeta(user.id);
     if (!mountedRef.current) return;
+    const roles = meta.roles ?? [];
 
-    const isMod = meta.roles.some((r) => r === "moderator" || r === "admin");
-    const canRead = isMod || meta.roles.includes("helper");
+    const isMod = roles.some((r) => r === "moderator" || r === "admin");
+    const admin = roles.includes("admin");
+    const developer = roles.includes("developer");
+    const curator = roles.includes("curator");
+    const helper = roles.includes("helper");
+    const canReadBase = isMod || helper;
+    const bugTickets = developer || admin;
+    const adminTickets = isMod || curator || developer || admin;
+    const canRead = allowTicketStaff ? bugTickets || adminTickets : canReadBase;
 
     if (!canRead) {
       toast.error("У вас нет доступа к этой странице");
@@ -60,11 +77,16 @@ export function useModeratorGate() {
     }
 
     setIsModerator(isMod);
-    setIsAdmin(meta.roles.includes("admin"));
+    setIsAdmin(admin);
+    setIsDeveloper(developer);
+    setIsCurator(curator);
+    setCanAccessBugTickets(bugTickets);
+    setCanAccessAdminTickets(adminTickets);
+    setCanReopenTickets(developer || admin);
     setCanReadModeration(canRead);
     setCurrentUserUsername(meta.username);
     setCurrentUserColor(meta.color);
-  }, [navigate]);
+  }, [navigate, allowTicketStaff]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -74,5 +96,18 @@ export function useModeratorGate() {
     };
   }, [checkAuth]);
 
-  return { user, isModerator, isAdmin, canReadModeration, currentUserUsername, currentUserColor };
+  return {
+    user,
+    isModerator,
+    isAdmin,
+    isDeveloper,
+    isCurator,
+    canReadModeration,
+    canAccessBugTickets,
+    canAccessAdminTickets,
+    canViewTickets: canAccessBugTickets || canAccessAdminTickets,
+    canReopenTickets,
+    currentUserUsername,
+    currentUserColor,
+  };
 }

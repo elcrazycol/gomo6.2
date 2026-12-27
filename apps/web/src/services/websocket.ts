@@ -69,6 +69,8 @@ export type WebSocketMessageType =
   | 'session_revoked'
   | 'new_report'
   | 'new_appeal'
+  | 'new_ticket'
+  | 'ticket_updated'
   | 'profile_updated'
   | 'gomosub_member_changed'
   | 'bot_callback_answer'

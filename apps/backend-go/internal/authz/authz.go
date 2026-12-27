@@ -17,14 +17,17 @@ import (
 // Role names stored in user_roles.role.
 //
 // Intended hierarchy (flat in the DB, enforced per-endpoint):
-// helper < moderator < curator < admin.
+// helper < moderator < curator < developer < admin.
 //   - helper: read-only moderation triage.
-//   - moderator: content moderation actions.
+//   - moderator: content moderation actions; handles contact-admin tickets.
 //   - curator: everything a moderator does NOT cover but admin must not
 //     babysit — award catalog management and grants (see IsAwardManager).
+//   - developer: bug-ticket triage (bug reports) plus higher-staff ticket
+//     actions (reopen closed tickets). Grants no admin powers.
 //   - admin: everything, including role grants.
 const (
 	RoleAdmin     = "admin"
+	RoleDeveloper = "developer"
 	RoleModerator = "moderator"
 	// RoleCurator manages the award catalog and grants (above moderator,
 	// below admin). It confers no content-moderation powers.
@@ -42,6 +45,7 @@ const (
 const (
 	isModeratorQuery = `SELECT EXISTS (SELECT 1 FROM user_roles WHERE user_id = $1 AND role IN ('moderator', 'admin'))`
 	isAdminQuery     = `SELECT EXISTS (SELECT 1 FROM user_roles WHERE user_id = $1 AND role = 'admin')`
+	isDeveloperQuery = `SELECT EXISTS (SELECT 1 FROM user_roles WHERE user_id = $1 AND role = 'developer')`
 	// isAwardManagerQuery covers the roles that may manage the award catalog
 	// and hand out awards: curators plus admins. Moderators are deliberately
 	// excluded — awards are a level above content moderation.
@@ -49,8 +53,16 @@ const (
 	// isModerationReadQuery covers every role that may read the moderation
 	// surface: helpers triage by reading, moderators/admins also act.
 	isModerationReadQuery = `SELECT EXISTS (SELECT 1 FROM user_roles WHERE user_id = $1 AND role IN ('helper', 'moderator', 'admin'))`
+	// isAdminTicketStaffQuery covers the roles that may work contact-admin
+	// tickets ("модератор и выше"): moderator, curator, developer, admin.
+	isAdminTicketStaffQuery = `SELECT EXISTS (SELECT 1 FROM user_roles WHERE user_id = $1 AND role IN ('moderator', 'curator', 'developer', 'admin'))`
+	// isBugTicketStaffQuery covers bug tickets only: developer and admin.
+	isBugTicketStaffQuery = `SELECT EXISTS (SELECT 1 FROM user_roles WHERE user_id = $1 AND role IN ('developer', 'admin'))`
+	// isTicketReopenQuery covers the higher staff roles allowed to reopen a
+	// closed ticket: developer and admin.
+	isTicketReopenQuery = `SELECT EXISTS (SELECT 1 FROM user_roles WHERE user_id = $1 AND role IN ('developer', 'admin'))`
 	// isStaffQuery covers every protected account: platform-staff roles
-	// (helper/moderator/curator/admin) and the official service account
+	// (helper/moderator/curator/developer/admin) and the official service account
 	// (users.is_service). Neither group may be edited or sanctioned by regular
 	// moderators; the service account usually has no user_roles row at all.
 	isStaffQuery = `SELECT EXISTS (
@@ -60,15 +72,69 @@ const (
 		    COALESCE(u.is_service, false)
 		    OR EXISTS (
 		      SELECT 1 FROM user_roles r
-		      WHERE r.user_id = u.id AND r.role IN ('helper', 'moderator', 'curator', 'admin')
+		      WHERE r.user_id = u.id AND r.role IN ('helper', 'moderator', 'curator', 'developer', 'admin')
 		    )
 		  )
 	)`
 )
 
+// RoleSet is a resolved snapshot of one user's platform roles.
+type RoleSet struct {
+	Admin     bool
+	Developer bool
+	Curator   bool
+	Moderator bool
+	Helper    bool
+}
+
+// CanModerate reports whether the roles allow content-moderation actions.
+func (r RoleSet) CanModerate() bool { return r.Moderator || r.Admin }
+
+// CanReadModeration reports whether the roles may read the moderation surface
+// (queue, user cards, activity, audit log).
+func (r RoleSet) CanReadModeration() bool { return r.Helper || r.CanModerate() }
+
+// CanAccessAdminTickets reports whether the roles may work contact-admin
+// tickets: moderator and above (moderator, curator, developer, admin).
+func (r RoleSet) CanAccessAdminTickets() bool {
+	return r.Moderator || r.Curator || r.Developer || r.Admin
+}
+
+// CanAccessBugTickets reports whether the roles may work bug tickets:
+// developer or admin only.
+func (r RoleSet) CanAccessBugTickets() bool { return r.Developer || r.Admin }
+
+// CanReopenTickets reports whether the roles may reopen a closed ticket.
+func (r RoleSet) CanReopenTickets() bool { return r.Developer || r.Admin }
+
+// IsStaff reports whether the user carries any staff role.
+func (r RoleSet) IsStaff() bool {
+	return r.Helper || r.Moderator || r.Curator || r.Developer || r.Admin
+}
+
 // IsModerator reports whether userID holds the platform moderator or admin role.
 func IsModerator(ctx context.Context, db *sql.DB, userID string) (bool, error) {
 	return hasRole(ctx, db, userID, isModeratorQuery)
+}
+
+// IsDeveloper reports whether userID holds the platform developer role.
+func IsDeveloper(ctx context.Context, db *sql.DB, userID string) (bool, error) {
+	return hasRole(ctx, db, userID, isDeveloperQuery)
+}
+
+// CanAccessAdminTickets reports whether userID may work contact-admin tickets.
+func CanAccessAdminTickets(ctx context.Context, db *sql.DB, userID string) (bool, error) {
+	return hasRole(ctx, db, userID, isAdminTicketStaffQuery)
+}
+
+// CanAccessBugTickets reports whether userID may work bug tickets.
+func CanAccessBugTickets(ctx context.Context, db *sql.DB, userID string) (bool, error) {
+	return hasRole(ctx, db, userID, isBugTicketStaffQuery)
+}
+
+// CanReopenTickets reports whether userID may reopen closed tickets.
+func CanReopenTickets(ctx context.Context, db *sql.DB, userID string) (bool, error) {
+	return hasRole(ctx, db, userID, isTicketReopenQuery)
 }
 
 // HasModerationReadAccess reports whether userID may read the moderation
@@ -78,7 +144,7 @@ func HasModerationReadAccess(ctx context.Context, db *sql.DB, userID string) (bo
 }
 
 // IsStaff reports whether userID is a protected platform account: a staff
-// role (helper, moderator, curator or admin) or the official service account
+// role (helper, moderator, curator, developer or admin) or the official service account
 // (users.is_service). Used to protect these accounts from moderation sanctions
 // and profile rewrites, and to describe staff membership consistently.
 func IsStaff(ctx context.Context, db *sql.DB, userID string) (bool, error) {
@@ -89,7 +155,7 @@ func IsStaff(ctx context.Context, db *sql.DB, userID string) (bool, error) {
 // pure predicate over the closed role vocabulary — no database access.
 func IsStaffRole(role string) bool {
 	switch role {
-	case RoleHelper, RoleModerator, RoleCurator, RoleAdmin:
+	case RoleHelper, RoleModerator, RoleCurator, RoleDeveloper, RoleAdmin:
 		return true
 	default:
 		return false
@@ -119,6 +185,43 @@ func IsServiceAccount(ctx context.Context, db *sql.DB, userID string) (bool, err
 // IsAwardManager reports whether userID may manage awards (curator or admin).
 func IsAwardManager(ctx context.Context, db *sql.DB, userID string) (bool, error) {
 	return hasRole(ctx, db, userID, isAwardManagerQuery)
+}
+
+// LoadRoles resolves all platform roles for a user in one query. Fails closed
+// (empty RoleSet) on a nil DB, empty id or query error.
+func LoadRoles(ctx context.Context, db *sql.DB, userID string) (RoleSet, error) {
+	var rs RoleSet
+	if db == nil || userID == "" {
+		return rs, nil
+	}
+	rows, err := db.QueryContext(ctx,
+		`SELECT role FROM user_roles WHERE user_id = $1`, userID)
+	if err != nil {
+		return RoleSet{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var role string
+		if err := rows.Scan(&role); err != nil {
+			return RoleSet{}, err
+		}
+		switch role {
+		case RoleAdmin:
+			rs.Admin = true
+		case RoleDeveloper:
+			rs.Developer = true
+		case RoleCurator:
+			rs.Curator = true
+		case RoleModerator:
+			rs.Moderator = true
+		case RoleHelper:
+			rs.Helper = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return RoleSet{}, err
+	}
+	return rs, nil
 }
 
 func hasRole(ctx context.Context, db *sql.DB, userID, query string) (bool, error) {

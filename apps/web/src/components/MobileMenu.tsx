@@ -36,6 +36,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDropsLabel } from "@/utils/formatDropsLabel";
 import { useMessengerStore } from "@/stores/messengerStore";
 import { usePassAttention } from "@/hooks/usePassAttention";
+import { useModerationCounters } from "@/hooks/useModerationCounters";
+import { SupportLinks } from "@/components/SupportLinks";
 import { cn } from "@/lib/utils";
 import type { NavigationStyle } from "@/lib/navigationStyle";
 
@@ -45,6 +47,8 @@ import { profileUrl } from "@/utils/entityUrl";
 interface MobileMenuProps {
   user: UserFromClient | null;
   isModerator: boolean;
+  /** Ticket-only staff (developer/curator): moderation entry opens the ticket queue. */
+  isTicketOnlyStaff?: boolean;
   /** New side-menu navigation (default) or the classic bottom-bar layout. */
   navigationStyle?: NavigationStyle;
 }
@@ -61,7 +65,7 @@ const ROW_IDLE = "text-foreground/80 hover:bg-muted/60 hover:text-foreground";
 const unreadCountSelector = (state: ReturnType<typeof useMessengerStore.getState>) =>
   state.conversations.reduce((total, conversation) => total + conversation.unread_count, 0);
 
-export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: MobileMenuProps) => {
+export const MobileMenu = ({ user, isModerator, isTicketOnlyStaff = false, navigationStyle = "modern" }: MobileMenuProps) => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { getProfile, loadProfile } = useProfileCache();
@@ -110,6 +114,9 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
 
   const unreadCount = useMessengerStore(unreadCountSelector);
   const passAttention = usePassAttention(user?.id);
+  const canAccessModeration = Boolean(user) && (isModerator || isTicketOnlyStaff);
+  const counters = useModerationCounters(canAccessModeration);
+  const moderationTo = isTicketOnlyStaff && !isModerator ? "/moderation/tickets" : "/moderation";
   const scrollIdleTimerRef = useRef<number | null>(null);
 
   // Compare against the same URL the link below builds, so a numeric profile
@@ -670,7 +677,13 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
         <span className="min-w-0 flex-1 truncate">{label}</span>
         {!!badge && badge > 0 && (
           <span
-            aria-label={key === "pass" ? `${badge} к получению` : `${badge} непрочитанных`}
+            aria-label={
+              key === "pass"
+                ? `${badge} к получению`
+                : key === "moderation"
+                  ? `${badge} нерешённых`
+                  : `${badge} непрочитанных`
+            }
             className="grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-foreground/10 px-1.5 text-[11px] font-medium tabular-nums leading-none text-foreground/90"
           >
             {badge > 99 ? "99+" : badge}
@@ -881,6 +894,10 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
               </nav>
             )}
 
+            <div className="px-3 py-2">
+              <SupportLinks />
+            </div>
+
             {/* Подписки */}
             {isModern ? (
               <div className="pt-3">
@@ -954,13 +971,14 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                   </button>
                 )}
 
-                {isModerator &&
+                {canAccessModeration &&
                   renderMenuRow(
                     "moderation",
                     t('nav.moderation'),
                     Hammer,
                     location.pathname.startsWith("/moderation"),
-                    "/moderation",
+                    moderationTo,
+                    { badge: counters?.total },
                   )}
 
                 {user && (
@@ -1003,11 +1021,16 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                     entry is desktop-only), keeping a single row per menu. */}
 
                 {/* Moderation */}
-                {isModerator && (
-                  <NavigationLink to="/moderation" onClick={() => closeMenu()} className="block">
+                {canAccessModeration && (
+                  <NavigationLink to={moderationTo} onClick={() => closeMenu()} className="block">
                     <Button variant="ghost" className="w-full justify-start relative group hover:translate-x-0.5 transition-transform duration-200 !hover:bg-primary/10 !hover:text-primary">
                       <Hammer className="w-4 h-4 mr-2" />
                       {t('nav.moderation')}
+                      {(counters?.total ?? 0) > 0 && (
+                        <span className="ml-auto text-xs font-medium tabular-nums text-primary">
+                          {(counters?.total ?? 0) > 99 ? "99+" : counters?.total}
+                        </span>
+                      )}
                     </Button>
                   </NavigationLink>
                 )}

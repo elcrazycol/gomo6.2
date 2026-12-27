@@ -42,6 +42,7 @@ import (
 	storageHandlers "github.com/gomo6/backend/internal/storage/handlers"
 	"github.com/gomo6/backend/internal/stories"
 	"github.com/gomo6/backend/internal/storyaccess"
+	"github.com/gomo6/backend/internal/tickets"
 	"github.com/gomo6/backend/internal/translations"
 	"github.com/gomo6/backend/internal/wall"
 	"github.com/gomo6/backend/internal/websocket"
@@ -158,6 +159,10 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	// MODERATION_REPORT_RATE_LIMIT_PER_MIN without a rebuild.
 	moderationReportLimiter := middleware.NewAuthRateLimiterWithPrefix("moderation_report", redis,
 		ogEnvLimit("MODERATION_REPORT_RATE_LIMIT_PER_MIN", 10), time.Minute)
+	// Support tickets: per-user budget for creating a ticket / posting a
+	// message, tunable via SUPPORT_TICKET_RATE_LIMIT_PER_MIN.
+	supportTicketLimiter := middleware.NewAuthRateLimiterWithPrefix("support_ticket", redis,
+		ogEnvLimit("SUPPORT_TICKET_RATE_LIMIT_PER_MIN", 20), time.Minute)
 	// Upload limits: per-user request rate + hourly byte quota. Redis-backed so
 	// the budget holds across instances and /storage/v1/upload cannot be used to
 	// exhaust object storage.
@@ -355,6 +360,8 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	channelChatHandler := gomosubchat.NewHandler(db, wsHub)
 	// Content moderation: report filing (any user) + moderator queue/triage.
 	moderationHandler := moderation.NewHandler(db, redis, wsHub)
+	// Support tickets: user bug reports / contact-the-admin threads.
+	ticketsHandler := tickets.NewHandler(db, wsHub)
 	// Sanction notifications ("почему меня забанили") go through the shared
 	// notification service.
 	moderationHandler.SetNotifier(notifService)
@@ -966,6 +973,21 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 				adminSvcWrite.POST("/upload", adminServiceHandler.ServiceUpload)
 				adminSvcWrite.PUT("/profile", adminServiceHandler.ServiceProfile)
 			}
+
+			// Support tickets: any authenticated user opens/reads their own
+			// threads; staff access is role-gated per kind in the handler.
+			protected.POST("/tickets",
+				middleware.AuthRateLimitMiddleware(supportTicketLimiter),
+				ticketsHandler.CreateTicket)
+			protected.GET("/tickets", ticketsHandler.ListMine)
+			protected.GET("/tickets/:id", ticketsHandler.GetTicket)
+			protected.POST("/tickets/:id/messages",
+				middleware.AuthRateLimitMiddleware(supportTicketLimiter),
+				ticketsHandler.AddMessage)
+			protected.POST("/tickets/:id/close", ticketsHandler.CloseTicket)
+			protected.POST("/tickets/:id/reopen", ticketsHandler.ReopenTicket)
+			protected.GET("/moderation/counters", moderationHandler.GetCounters)
+			protected.GET("/moderation/tickets", ticketsHandler.ListStaff)
 
 			// Sanction appeals: any user appeals their own sanction; the queue is
 			// moderator-readable and decisions are moderator-only.

@@ -15,7 +15,7 @@ import (
 
 const cardUserID = "880e8400-e29b-41d4-a716-446655440000"
 
-const staffRe = `(?s)SELECT EXISTS \(\s*SELECT 1 FROM users u\s+WHERE u\.id = \$1.*u\.is_service.*user_roles r.*role IN \('helper', 'moderator', 'curator', 'admin'\)`
+const staffRe = `(?s)SELECT EXISTS \(\s*SELECT 1 FROM users u\s+WHERE u\.id = \$1.*u\.is_service.*user_roles r.*role IN \('helper', 'moderator', 'curator', 'developer', 'admin'\)`
 
 // ──────────────────────────── Sanctions ────────────────────────────
 

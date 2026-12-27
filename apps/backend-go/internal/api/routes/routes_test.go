@@ -521,6 +521,15 @@ var expectedRoutes = []string{
 	"DELETE /api/v1/stories/:id/reaction",
 
 	// Content moderation
+	// Support tickets
+	"POST /api/v1/tickets",
+	"GET /api/v1/tickets",
+	"GET /api/v1/tickets/:id",
+	"POST /api/v1/tickets/:id/messages",
+	"POST /api/v1/tickets/:id/close",
+	"POST /api/v1/tickets/:id/reopen",
+	"GET /api/v1/moderation/counters",
+	"GET /api/v1/moderation/tickets",
 	"POST /api/v1/moderation/reports",
 	"GET /api/v1/moderation/reports",
 	"GET /api/v1/moderation/reports/:id",
