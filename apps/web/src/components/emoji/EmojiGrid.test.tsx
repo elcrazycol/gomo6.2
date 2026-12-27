@@ -166,6 +166,12 @@ describe("EmojiGrid", () => {
     expect(screen.queryByTestId("emoji-preview-overlay")).toBeNull();
   });
 
+  it("renders sticker packs with the large keyboard grid and tile padding", () => {
+    const { container } = render(<EmojiGrid emojis={EMOJIS} variant="sticker" />);
+    expect(container.querySelector(".grid-cols-4")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Кот" }).className).toContain("p-1.5");
+  });
+
   it("applies the columns class and falls back to the generic title", () => {
     const { container } = render(
       <EmojiGrid

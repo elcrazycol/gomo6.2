@@ -65,11 +65,11 @@ func ProfileBadges() []*Group {
 	return []*Group{
 		// ── Tenure: the one classic year ladder ─────────────────────────────
 		milestone("b_tenure", "tenure", "clock", 100, TypeProgressive,
-			lvl(1, 30, "b_tenure.1"),
-			lvl(2, 180, "b_tenure.2"),
-			lvl(3, 365, "b_tenure.3"),
-			lvl(4, 730, "b_tenure.4"),
-			lvl(5, 1095, "b_tenure.5"),
+			lvl(1, 365, "b_tenure.1"),
+			lvl(2, 730, "b_tenure.2"),
+			lvl(3, 1095, "b_tenure.3"),
+			lvl(4, 1460, "b_tenure.4"),
+			lvl(5, 1825, "b_tenure.5"),
 		),
 
 		// ── Economy / spending ──────────────────────────────────────────────

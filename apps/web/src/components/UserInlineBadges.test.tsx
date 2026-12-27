@@ -140,4 +140,19 @@ describe("UserLevelBadge", () => {
     await waitFor(() => expect(screen.getByTestId("pass-level-badge")).toHaveTextContent("7"));
     expect(mockRequest).toHaveBeenCalledWith("u1");
   });
+
+  it("keeps the painted level badge when a refresh resolves null (transient/guest response)", async () => {
+    mockGetCached.mockReturnValue({ id: "u1", username: "alice", is_admin: false, pass_level: 6 });
+    mockRequest.mockResolvedValue(null);
+
+    render(<UserLevelBadge userId="u1" />);
+    await waitFor(() => expect(screen.getByTestId("pass-level-badge")).toHaveTextContent("6"));
+
+    mockGetCached.mockReturnValue(null);
+    act(() => {
+      summaryListener?.();
+    });
+    await waitFor(() => expect(mockRequest).toHaveBeenCalledWith("u1"));
+    expect(screen.getByTestId("pass-level-badge")).toHaveTextContent("6");
+  });
 });

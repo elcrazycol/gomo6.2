@@ -413,13 +413,13 @@ var expectedRoutes = []string{
 	"POST /api/v1/history",
 	"GET /api/v1/history",
 	"DELETE /api/v1/history",
-	"GET /api/v1/random",
 	"POST /api/v1/favorites",
 	"GET /api/v1/favorites",
 	"GET /api/v1/favorites/ids",
 	"DELETE /api/v1/favorites/:itemType/:itemId",
 	"POST /api/v1/feed/feedback",
 	"POST /api/v1/profiles/:id/view",
+	"GET /api/v1/wrapped",
 	"GET /api/v1/sidebar_tabs",
 	"POST /api/v1/sidebar_tabs",
 	"PUT /api/v1/sidebar_tabs/:id",
@@ -551,6 +551,13 @@ var expectedRoutes = []string{
 	"DELETE /api/v1/moderation/users/:id/notes/:noteId",
 	"POST /api/v1/moderation/users/:id/sanctions",
 	"DELETE /api/v1/moderation/users/:id/sanctions/:sanctionId",
+	"PATCH /api/v1/moderation/users/:id/profile",
+	"GET /api/v1/admin/tags",
+	"PATCH /api/v1/admin/tags/:id",
+	"POST /api/v1/admin/tags/:id/alias",
+	"POST /api/v1/admin/tags/:id/unlink",
+	"POST /api/v1/admin/tags/:id/block",
+	"POST /api/v1/admin/tags/:id/unblock",
 
 	"GET /api/v1/follows/followers",
 	"GET /api/v1/follows/following",
@@ -682,6 +689,12 @@ var expectedRoutes = []string{
 	"GET /api/v1/integrations/spotify/status",
 	"GET /api/v1/integrations/spotify/me/state",
 	"DELETE /api/v1/integrations/spotify/disconnect",
+
+	// Wrapped
+
+	// Tag admin
+
+	// Moderation profile patch
 }
 
 func TestSetupRoutes_RegistersAllEndpoints(t *testing.T) {

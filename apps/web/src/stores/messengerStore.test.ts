@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { destroyMessenger, flushReadReceipts, getConversationReadThrough, isMessageDeleted, queueMarkRead, useMessengerStore, __resetConversationCacheForTests, __resetDeletedMessageJournalForTests, __resetRecentMessagesForTests } from "./messengerStore";
+import { destroyMessenger, flushReadReceipts, getConversationReadThrough, isMessageDeleted, queueMarkRead, resetMessengerSession, useMessengerStore, __resetConversationCacheForTests, __resetDeletedMessageJournalForTests, __resetRecentMessagesForTests } from "./messengerStore";
 import { messengerApi } from "@/services/messengerApi";
 import { loadCachedMessages, saveCachedMessages } from "@/utils/messengerCache";
 import { listOutbox, outboxKey, putOutbox, __resetOutboxForTests } from "@/components/messenger/core/outbox";
@@ -13,6 +13,7 @@ vi.mock("@/utils/messengerCache", () => ({
   loadCachedMessages: vi.fn().mockResolvedValue(null),
   saveCachedMessages: vi.fn().mockResolvedValue(undefined),
   deleteCachedMessages: vi.fn().mockResolvedValue(undefined),
+  clearMessengerCache: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("@/services/messengerApi", () => ({
@@ -32,6 +33,7 @@ vi.mock("@/services/messengerApi", () => ({
     getOrCreateConversation: vi.fn(),
     getOrCreateNotes: vi.fn(),
     togglePin: vi.fn(),
+    getPinnedMessages: vi.fn().mockResolvedValue([]),
     toggleReaction: vi.fn(),
     markVoiceListened: vi.fn(),
     updateNotesMeta: vi.fn(),
@@ -44,6 +46,7 @@ vi.mock("@/services/messengerApi", () => ({
     putDeviceKey: vi.fn(),
     deleteDeviceKey: vi.fn(),
     updateEncryptionMode: vi.fn(),
+    forwardMessages: vi.fn().mockResolvedValue([]),
   },
 }));
 
@@ -144,6 +147,60 @@ describe("messengerStore", () => {
       const state = useMessengerStore.getState();
       expect(state.error).toBe("Не удалось загрузить профиль");
       expect(state.isInitialLoading).toBe(false);
+    });
+
+    it("drops the previous owner's chats when another account signs in", async () => {
+      vi.mocked(messengerApi.getMyProfile).mockResolvedValueOnce({ id: "u1", username: "old" });
+      vi.mocked(messengerApi.listConversations).mockResolvedValueOnce([
+        mockConv({ id: "conv-old", other_user_id: "u-old" }),
+      ]);
+      await useMessengerStore.getState().init();
+
+      useMessengerStore.setState({ selectedConversationId: "conv-old", messages: [mockMsg({ id: "old-msg" })] });
+
+      vi.mocked(messengerApi.getMyProfile).mockResolvedValueOnce({ id: "u2", username: "new" });
+      vi.mocked(messengerApi.listConversations).mockResolvedValueOnce([
+        mockConv({ id: "conv-new", other_user_id: "u-new" }),
+      ]);
+      await useMessengerStore.getState().init();
+
+      const state = useMessengerStore.getState();
+      expect(state.me?.id).toBe("u2");
+      expect(state.conversations.map((c) => c.id)).toEqual(["conv-new"]);
+      expect(state.selectedConversationId).toBeNull();
+      expect(state.messages).toEqual([]);
+    });
+  });
+
+  describe("resetMessengerSession", () => {
+    it("wipes in-memory chats and device-local messenger caches on logout", () => {
+      useMessengerStore.setState({
+        me: { id: "u1", username: "alice" },
+        conversations: [mockConv({ id: "conv-1" })],
+        selectedConversationId: "conv-1",
+        messages: [mockMsg({ id: "msg-1" })],
+        receipts: new Map([["conv-1", []]]),
+      });
+      localStorage.setItem("gomo6:draft:conv-1", "secret draft");
+      localStorage.setItem("gomo6:notes-pins:v1", JSON.stringify({ "conv-1": ["m1"] }));
+      localStorage.setItem("gomo6:favorite-notes:v1", "{}");
+      localStorage.setItem("gomo6:messenger:read-through:v1", "{}");
+      sessionStorage.setItem("gomo6:msg-anchor:conv-1", "{}");
+
+      resetMessengerSession();
+
+      const state = useMessengerStore.getState();
+      expect(state.me).toBeNull();
+      expect(state.conversations).toEqual([]);
+      expect(state.selectedConversationId).toBeNull();
+      expect(state.messages).toEqual([]);
+      expect(state.receipts.size).toBe(0);
+      expect(state.isInitialLoading).toBe(true);
+      expect(localStorage.getItem("gomo6:draft:conv-1")).toBeNull();
+      expect(localStorage.getItem("gomo6:notes-pins:v1")).toBeNull();
+      expect(localStorage.getItem("gomo6:favorite-notes:v1")).toBeNull();
+      expect(localStorage.getItem("gomo6:messenger:read-through:v1")).toBeNull();
+      expect(sessionStorage.getItem("gomo6:msg-anchor:conv-1")).toBeNull();
     });
   });
 
@@ -856,6 +913,19 @@ describe("messengerStore", () => {
       expect(msg.is_edited).toBe(true);
     });
 
+    it("updates the conversation preview when the newest message is edited", async () => {
+      useMessengerStore.setState({
+        selectedConversationId: "conv-1",
+        conversations: [mockConv({ id: "conv-1", last_message_preview: "Old" })],
+        messages: [mockMsg({ id: "msg-1", content: "Old" })],
+      });
+      vi.mocked(messengerApi.editMessage).mockResolvedValue({ updated: true });
+
+      await useMessengerStore.getState().editMessage("msg-1", "New content");
+
+      expect(useMessengerStore.getState().conversations[0].last_message_preview).toBe("New content");
+    });
+
     it("sets error on failure", async () => {
       useMessengerStore.setState({ selectedConversationId: "conv-1", messages: [mockMsg()] });
       vi.mocked(messengerApi.editMessage).mockRejectedValue(new Error("fail"));
@@ -891,6 +961,20 @@ describe("messengerStore", () => {
     expect(messengerApi.deleteMessage).not.toHaveBeenCalled();
     expect(useMessengerStore.getState().messages).toHaveLength(0);
     expect(await listOutbox("u1")).toHaveLength(0);
+  });
+
+  it("recomputes the chat preview when a queued message is deleted", async () => {
+    useMessengerStore.setState({
+      me: { id: "u1", username: "test" },
+      selectedConversationId: "conv-1",
+      conversations: [mockConv({ id: "conv-1", last_message_preview: "черновик" })],
+      messages: [mockMsg({ id: "temp_client-2", client_id: "client-2", localStatus: "sending", content: "черновик" })],
+    });
+
+    await useMessengerStore.getState().deleteMessage("temp_client-2");
+
+    expect(useMessengerStore.getState().messages).toHaveLength(0);
+    expect(useMessengerStore.getState().conversations[0].last_message_preview).toBeNull();
   });
 
   describe("deleteMessage", () => {
@@ -1509,6 +1593,25 @@ describe("messengerStore", () => {
       expect(id).toBe("conv-new");
     });
 
+    it("forces a fresh list and ensures a new chat is present despite the list cache TTL", async () => {
+      vi.mocked(messengerApi.listConversations).mockResolvedValueOnce([
+        mockConv({ id: "conv-old", other_user_id: "u-old" }),
+      ]);
+      await useMessengerStore.getState().loadConversations();
+
+      vi.mocked(messengerApi.getOrCreateConversation).mockResolvedValue({ conversation_id: "conv-new" });
+      vi.mocked(messengerApi.listConversations).mockResolvedValueOnce([
+        mockConv({ id: "conv-new", other_user_id: "u2" }),
+        mockConv({ id: "conv-old", other_user_id: "u-old" }),
+      ]);
+
+      const id = await useMessengerStore.getState().createConversation("u2");
+
+      expect(id).toBe("conv-new");
+      expect(messengerApi.listConversations).toHaveBeenCalledTimes(2);
+      expect(useMessengerStore.getState().conversations.some((c) => c.id === "conv-new")).toBe(true);
+    });
+
     it("returns null on failure", async () => {
       vi.mocked(messengerApi.getOrCreateConversation).mockRejectedValue(new Error("fail"));
 
@@ -1541,6 +1644,40 @@ describe("messengerStore", () => {
       expect(useMessengerStore.getState().conversations[0].is_notes).toBe(true);
     });
 
+    it("forces a fresh conversation list after creating the notes chat", async () => {
+      // Prime the 30s list TTL with a snapshot that predates the notes chat.
+      vi.mocked(messengerApi.listConversations).mockResolvedValueOnce([mockConv({ id: "conv-other" })]);
+      await useMessengerStore.getState().loadConversations();
+
+      vi.mocked(messengerApi.getOrCreateNotes).mockResolvedValue({ conversation_id: "notes-1" });
+      vi.mocked(messengerApi.listConversations).mockResolvedValueOnce([
+        mockConv({ id: "conv-other" }),
+        notesConv(),
+      ]);
+
+      const id = await useMessengerStore.getState().ensureNotesConversation();
+
+      expect(id).toBe("notes-1");
+      expect(useMessengerStore.getState().conversations.some((c) => c.id === "notes-1")).toBe(true);
+    });
+
+    it("keeps older notes history reachable (hasMoreMessages true on a full page)", async () => {
+      useMessengerStore.setState({
+        me: { id: "u1", username: "test" },
+        selectedConversationId: "notes-1",
+        conversations: [notesConv()],
+      });
+      vi.mocked(messengerApi.getMessages).mockResolvedValue(
+        Array.from({ length: 50 }, (_, index) =>
+          mockMsg({ id: `note-${index}`, conversation_id: "notes-1", content: "заметка" }),
+        ),
+      );
+
+      await useMessengerStore.getState().loadMessages("notes-1");
+
+      expect(useMessengerStore.getState().hasMoreMessages).toBe(true);
+    });
+
     it("encrypts content before sending and decrypts the echoed ciphertext", async () => {
       useMessengerStore.setState({
         me: { id: "u1", username: "test" },
@@ -1562,6 +1699,99 @@ describe("messengerStore", () => {
       expect(wireContent.includes("секретная")).toBe(false);
       // The store shows the readable plaintext.
       expect(useMessengerStore.getState().messages[0].content).toBe("Моя секретная заметка");
+    });
+
+    it("sends stickers in notes and keeps the sticker snapshot", async () => {
+      useMessengerStore.setState({
+        me: { id: "u1", username: "test" },
+        selectedConversationId: "notes-1",
+        conversations: [notesConv()],
+      });
+      const stickerPayload = {
+        sticker_id: "30000000-0000-0000-0000-000000000001",
+        pack_id: "pack-1",
+        image_url: "u/p/sticker.webp",
+        name: "Кот",
+        is_animated: false,
+      };
+      vi.mocked(messengerApi.sendMessage).mockResolvedValue(
+        mockMsg({ id: "srv-sticker", client_id: "c-sticker", type: "sticker", content: "", payload: stickerPayload }),
+      );
+      vi.mocked(messengerApi.listConversations).mockResolvedValue([]);
+
+      const msgId = await useMessengerStore.getState().sendMessage(
+        "",
+        "c-sticker",
+        undefined,
+        undefined,
+        undefined,
+        { type: "sticker", payload: stickerPayload },
+      );
+
+      expect(msgId).toBe("srv-sticker");
+      expect(vi.mocked(messengerApi.sendMessage).mock.calls[0]![1]).toBe("");
+      expect(vi.mocked(messengerApi.sendMessage).mock.calls[0]![5]).toEqual({
+        type: "sticker",
+        payload: stickerPayload,
+      });
+      expect(useMessengerStore.getState().messages[0]).toMatchObject({
+        type: "sticker",
+        payload: stickerPayload,
+      });
+    });
+
+    it("forwards a decrypted note into a regular chat with forward metadata", async () => {
+      const target = mockConv({ id: "conv-target", is_notes: false, other_user_id: "u2", other_username: "bob" });
+      useMessengerStore.setState({
+        me: { id: "u1", username: "alice" },
+        selectedConversationId: "notes-1",
+        conversations: [notesConv(), target],
+        messages: [
+          mockMsg({
+            id: "note-msg-1",
+            conversation_id: "notes-1",
+            sender_user_id: "u1",
+            content: "секретная мысль",
+            sent_at: "2026-01-02T03:04:05Z",
+          }),
+        ],
+      });
+      vi.mocked(messengerApi.sendMessage).mockImplementation(
+        async (convId, content, clientId, parentId, attachments, options) =>
+          mockMsg({
+            id: "srv-forwarded",
+            conversation_id: convId!,
+            client_id: clientId!,
+            content,
+            type: options?.type,
+            payload: options?.payload,
+            attachments,
+          }),
+      );
+
+      const forwarded = await useMessengerStore.getState().forwardMessages("notes-1", "conv-target", ["note-msg-1"]);
+
+      expect(messengerApi.forwardMessages).not.toHaveBeenCalled();
+      expect(messengerApi.sendMessage).toHaveBeenCalledTimes(1);
+      const call = vi.mocked(messengerApi.sendMessage).mock.calls[0]!;
+      expect(call[0]).toBe("conv-target");
+      expect(call[1]).toBe("секретная мысль");
+      expect(call[5]).toMatchObject({
+        payload: expect.objectContaining({
+          forward_from: expect.objectContaining({ id: "u1", username: "alice" }),
+          forward_from_chat_id: "notes-1",
+          forward_from_message_id: "note-msg-1",
+        }),
+      });
+      expect(forwarded).toHaveLength(1);
+    });
+
+    it("keeps plaintext attachment/sticker previews in notes without showing locked", async () => {
+      vi.mocked(messengerApi.listConversations).mockResolvedValue([
+        { ...notesConv(), last_message_preview: "Стикер" },
+      ]);
+      await useMessengerStore.getState().loadConversations({ force: true });
+      expect(useMessengerStore.getState().conversations[0].last_message_preview).toBe("Стикер");
     });
 
     it("decrypts notes messages on load", async () => {
@@ -1827,6 +2057,21 @@ describe("messengerStore", () => {
 
         expect(messengerApi.deleteMessage).not.toHaveBeenCalled();
         expect(messengerApi.getMessages).not.toHaveBeenCalled();
+      });
+
+      it("removes an unfavorited note from the open chat instead of leaving a tombstone", async () => {
+        useMessengerStore.setState({
+          me: { id: "u1", username: "test" },
+          selectedConversationId: "notes-1",
+          conversations: [notesConv()],
+          messages: [mockMsg({ id: "m-fav-open", conversation_id: "notes-1", content: CONTENT })],
+        });
+        vi.mocked(messengerApi.deleteMessage).mockResolvedValue({ deleted: true });
+
+        await useMessengerStore.getState().deleteFavoriteNote(CONTENT);
+
+        const messages = useMessengerStore.getState().messages;
+        expect(messages.some((m) => m.id === "m-fav-open" || m.is_deleted)).toBe(false);
       });
     });
   });
@@ -2156,6 +2401,28 @@ describe("messengerStore", () => {
       expect(messengerApi.getReceipts).not.toHaveBeenCalled();
     });
 
+    it("does not mark loaded messages read when the read-line target is outside the window", () => {
+      useMessengerStore.setState({
+        me: { id: "u1", username: "test" },
+        selectedConversationId: "conv-1",
+        conversations: [mockConv({ id: "conv-1", other_user_id: "u2", other_last_read_at: null })],
+        messages: [
+          mockMsg({ id: "m1", sender_user_id: "u1", sent_at: "2025-06-01T12:00:00Z" }),
+          mockMsg({ id: "m2", sender_user_id: "u1", sent_at: "2025-06-01T12:01:00Z" }),
+        ],
+      });
+
+      useMessengerStore.getState().applyReadReceiptEvent({
+        conversation_id: "conv-1",
+        user_id: "u2",
+        message_id: "older-not-loaded",
+        read_at: "2025-06-01T12:05:00Z",
+      });
+
+      const receipts = useMessengerStore.getState().receipts.get("conv-1") ?? [];
+      expect(receipts.filter((r) => r.message_id !== "older-not-loaded" && r.read_at != null)).toHaveLength(0);
+    });
+
     it("applyDeliveryReceiptEvent updates other_last_delivered_at in O(1) without network fetch", () => {
       useMessengerStore.setState({
         me: { id: "u1", username: "test" },
@@ -2206,6 +2473,26 @@ describe("messengerStore", () => {
       useMessengerStore.getState().applyConversationUpdatedEvent({ conversation_id: "conv-1" });
 
       expect(messengerApi.listConversations).not.toHaveBeenCalled();
+    });
+
+    it("applyConversationUpdatedEvent reloads pins when pins_changed arrives for the open chat", async () => {
+      vi.mocked(messengerApi.getPinnedMessages).mockResolvedValueOnce([
+        mockMsg({ id: "pinned-1" }),
+      ]);
+      useMessengerStore.setState({
+        me: { id: "u1", username: "test" },
+        selectedConversationId: "conv-1",
+        conversations: [mockConv({ id: "conv-1" })],
+      });
+
+      useMessengerStore.getState().applyConversationUpdatedEvent({
+        conversation_id: "conv-1",
+        pins_changed: true,
+      });
+
+      await vi.waitFor(() =>
+        expect(useMessengerStore.getState().pinnedMessages.map((m) => m.id)).toEqual(["pinned-1"]),
+      );
     });
 
     it("applyConversationUpdatedEvent refetches the list on an encryption mode switch", async () => {
@@ -2340,6 +2627,36 @@ describe("messengerStore", () => {
       expect(wire.startsWith("e2e1:")).toBe(true);
       expect(wire.includes("тайна")).toBe(false);
       expect(useMessengerStore.getState().messages[0].content).toBe("тайна");
+    });
+  });
+
+  describe("syncMessages", () => {
+    it("drains every delta page after a reconnect instead of stopping at 50", async () => {
+      const base = mockMsg({ id: "base", event_id: "100" });
+      const page1 = Array.from({ length: 50 }, (_, index) =>
+        mockMsg({ id: `d1-${index}`, client_id: `d1-${index}`, event_id: String(101 + index), sent_at: "2025-06-01T12:02:00Z" }),
+      );
+      const page2 = [
+        mockMsg({ id: "d2-0", client_id: "d2-0", event_id: "151", sent_at: "2025-06-01T12:03:00Z" }),
+        mockMsg({ id: "d2-1", client_id: "d2-1", event_id: "152", sent_at: "2025-06-01T12:03:01Z" }),
+      ];
+      vi.mocked(messengerApi.getMessages)
+        .mockResolvedValueOnce([base])
+        .mockResolvedValueOnce(page1)
+        .mockResolvedValueOnce(page2);
+
+      useMessengerStore.setState({
+        me: { id: "u1", username: "test" },
+        selectedConversationId: "conv-1",
+        conversations: [mockConv({ id: "conv-1" })],
+      });
+      await useMessengerStore.getState().loadMessages("conv-1");
+      await useMessengerStore.getState().syncMessages("conv-1");
+
+      expect(messengerApi.getMessages).toHaveBeenCalledTimes(3);
+      expect(messengerApi.getMessages).toHaveBeenNthCalledWith(2, "conv-1", undefined, "100");
+      expect(messengerApi.getMessages).toHaveBeenNthCalledWith(3, "conv-1", undefined, "150");
+      expect(useMessengerStore.getState().messages).toHaveLength(53);
     });
   });
 

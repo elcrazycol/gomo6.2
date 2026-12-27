@@ -17,6 +17,7 @@ import (
 	"github.com/gomo6/backend/internal/bots"
 	"github.com/gomo6/backend/internal/httpx"
 	"github.com/gomo6/backend/internal/models"
+	"github.com/gomo6/backend/internal/privacy"
 	"github.com/gomo6/backend/internal/richmsg"
 	"github.com/gomo6/backend/internal/websocket"
 	"github.com/google/uuid"
@@ -486,6 +487,21 @@ func (h *MessengerHandler) BotGetChat(ctx context.Context, botUserID, conversati
 	}
 	if isGroup || isNotes || isService {
 		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "bots can only use private 1:1 chats"}
+	}
+	// Presence follows the human peer's privacy audiences; a bot is not a
+	// special bypass of online_visibility / last_seen_visibility. Fail closed
+	// when the visibility lookup fails.
+	if online.Valid && online.Bool && peerID.Valid && peerID.String != "" {
+		visibility, verr := privacy.ResolveProfileVisibilityBatch(h.db, botUserID, []string{peerID.String})
+		if verr != nil {
+			online.Bool = false
+		} else {
+			vis := visibility[peerID.String]
+			if vis.Blocked || vis.AnonymousFor(botUserID, peerID.String) ||
+				!vis.AllowsFor(vis.Config.OnlineVisibility, botUserID, peerID.String) {
+				online.Bool = false
+			}
+		}
 	}
 	info = BotChatInfo{
 		ID:          conversationID,

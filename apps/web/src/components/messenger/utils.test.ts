@@ -70,33 +70,30 @@ describe("utils", () => {
   });
 
   describe("formatPresence", () => {
-    it("returns 'онлайн' when online", () => {
-      expect(formatPresence(true, null)).toBe("онлайн");
+    it("returns the profile's «В сети» when online", () => {
+      expect(formatPresence(true, null)).toBe("В сети");
     });
 
-    it("returns 'не в сети' when offline with no lastSeen", () => {
-      expect(formatPresence(false, null)).toBe("не в сети");
-      expect(formatPresence(null, null)).toBe("не в сети");
+    it("returns the profile's «Не в сети» when offline with no lastSeen", () => {
+      expect(formatPresence(false, null)).toBe("Не в сети");
+      expect(formatPresence(null, null)).toBe("Не в сети");
     });
 
-    it("returns 'был(а) только что' when offline within the last minute", () => {
+    it("returns «сейчас» when offline within the last minute (same as profile)", () => {
       const justNow = new Date(Date.now() - 30_000).toISOString();
-      expect(formatPresence(false, justNow)).toBe("был(а) только что");
+      expect(formatPresence(false, justNow)).toBe("сейчас");
     });
 
-    it("returns relative 'был(а) в сети N назад' for older offline", () => {
+    it("returns the profile's readable relative ago for older offline", () => {
       const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
-      const result = formatPresence(false, threeDaysAgo);
-      expect(result).toMatch(/^был\(а\) в сети \d+[а-я]+$/);
+      expect(formatPresence(false, threeDaysAgo)).toBe("3 дн назад");
     });
 
     it("keeps the real distance for a genuinely old last-seen", () => {
       // «был(а) давно» is the blocked-peer disguise only: a week- or
       // month-old last-seen must still read as how long ago it was.
       const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-      const result = formatPresence(false, monthAgo);
-      expect(result).toMatch(/^был\(а\) в сети \d+[а-я]+$/);
-      expect(result).not.toContain("давно");
+      expect(formatPresence(false, monthAgo)).toBe("1 мес назад");
     });
 
     it("returns 'был(а) давно' only when presence is hidden by a block", () => {
@@ -109,12 +106,12 @@ describe("utils", () => {
       expect(formatPresence(true, null, true)).toBe("был(а) давно");
     });
 
-    it("returns 'не в сети' for an invalid lastSeen date", () => {
-      expect(formatPresence(false, "not-a-date")).toBe("не в сети");
+    it("returns 'Не в сети' for an invalid lastSeen date", () => {
+      expect(formatPresence(false, "not-a-date")).toBe("Не в сети");
     });
 
     it("online takes precedence over lastSeen", () => {
-      expect(formatPresence(true, "2025-01-01T00:00:00Z")).toBe("онлайн");
+      expect(formatPresence(true, "2025-01-01T00:00:00Z")).toBe("В сети");
     });
   });
 

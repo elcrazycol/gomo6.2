@@ -95,9 +95,22 @@ const Board = lazyWithRetry(() => import("./pages/Board"));
 const Thread = lazyWithRetry(() => import("./pages/Thread"));
 const Profile = lazyWithRetry(() => import("./pages/Profile"));
 const ProfileSocial = lazyWithRetry(() => import("./pages/ProfileSocial"));
-const ProfileSocialSubscribers = () => <ProfileSocial kind="subscribers" />;
-const ProfileSocialSubscriptions = () => <ProfileSocial kind="subscriptions" />;
-const ProfileSocialFriends = () => <ProfileSocial kind="friends" />;
+// Route keys: the route component instance must never carry page state (the
+// loaded row, avatar, customization, drops, member lists) from the previous
+// profile into the next one. Keying by the route param remounts synchronously
+// on navigation, so the previous person's name/avatar never flashes under the
+// new URL.
+const ProfileRoute = () => {
+  const { userId } = useParams();
+  return <Profile key={userId ?? ""} />;
+};
+const ProfileSocialRoute = ({ kind }: { kind: "subscribers" | "subscriptions" | "friends" }) => {
+  const { userId } = useParams();
+  return <ProfileSocial key={`${kind}:${userId ?? ""}`} kind={kind} />;
+};
+const ProfileSocialSubscribers = () => <ProfileSocialRoute kind="subscribers" />;
+const ProfileSocialSubscriptions = () => <ProfileSocialRoute kind="subscriptions" />;
+const ProfileSocialFriends = () => <ProfileSocialRoute kind="friends" />;
 const WallPost = lazyWithRetry(() => import("./pages/WallPost"));
 const ModerationDashboard = lazyWithRetry(() => import("./pages/ModerationDashboard"));
 const ModerationPosts = lazyWithRetry(() => import("./pages/ModerationPosts"));
@@ -132,6 +145,7 @@ const GomoSubSettings = lazyWithRetry(() => import("./pages/GomoSubSettings"));
 const GomoSubJoin = lazyWithRetry(() => import("./pages/GomoSubJoin"));
 const SearchResults = lazyWithRetry(() => import("./pages/SearchResults"));
 const Stats = lazyWithRetry(() => import("./pages/Stats"));
+const Wrapped = lazyWithRetry(() => import("./pages/Wrapped"));
 const Votes = lazyWithRetry(() => import("./pages/Votes"));
 const Wallet = lazyWithRetry(() => import("./pages/Wallet"));
 const Notify = lazyWithRetry(() => import("./pages/Notify"));
@@ -420,7 +434,7 @@ function AppRoutes() {
           <Route path="profile/:userId/subscribers" element={<LazyPage component={ProfileSocialSubscribers} />} />
           <Route path="profile/:userId/subscriptions" element={<LazyPage component={ProfileSocialSubscriptions} />} />
           <Route path="profile/:userId/friends" element={<LazyPage component={ProfileSocialFriends} />} />
-          <Route path="profile/:userId" element={<LazyPage component={Profile} fallback={<ProfileFallback />} />} />
+          <Route path="profile/:userId" element={<LazyPage component={ProfileRoute} fallback={<ProfileFallback />} />} />
           <Route path="moderation" element={<AuthGuard><LazyPage component={ModerationDashboard} /></AuthGuard>} />
           <Route path="moderation/reports" element={<AuthGuard><LazyPage component={ModerationPosts} /></AuthGuard>} />
           <Route path="moderation/reports/:reportId" element={<AuthGuard><LazyPage component={ModerationReport} /></AuthGuard>} />
@@ -461,6 +475,7 @@ function AppRoutes() {
           <Route path="settings/:section" element={<AuthGuard><LazyPage component={Settings} /></AuthGuard>} />
           <Route path="settings" element={<AuthGuard><LazyPage component={Settings} /></AuthGuard>} />
           <Route path="stats" element={<AuthGuard><LazyPage component={Stats} /></AuthGuard>} />
+          <Route path="wrapped" element={<AuthGuard><LazyPage component={Wrapped} /></AuthGuard>} />
           <Route path="votes/:kind/:id" element={<LazyPage component={Votes} />} />
           <Route path="wallet" element={<AuthGuard><LazyPage component={Wallet} /></AuthGuard>} />
           <Route path="notify" element={<AuthGuard><LazyPage component={Notify} /></AuthGuard>} />

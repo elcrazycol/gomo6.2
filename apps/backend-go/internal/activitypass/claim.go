@@ -61,8 +61,11 @@ func (s *Service) Claim(ctx context.Context, userID, seasonID string, level int)
 	defer tx.Rollback()
 
 	var reached int
+	// Lock the progress row so concurrent claim requests for the same user
+	// serialize; together with the pass_claims PK this makes a duplicate grant
+	// impossible even under a burst of taps.
 	err = tx.QueryRowContext(ctx,
-		"SELECT level FROM pass_progress WHERE user_id = $1 AND season_id = $2::uuid",
+		"SELECT level FROM pass_progress WHERE user_id = $1 AND season_id = $2::uuid FOR UPDATE",
 		userID, season.ID).Scan(&reached)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && reached < level) {
 		return nil, ErrLevelNotReached

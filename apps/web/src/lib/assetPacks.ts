@@ -19,7 +19,6 @@ export interface PackKindConfig {
   catalogTitle: string;
   packDetailTitle: string;
   newPackTitle: string;
-  defaultNamePlaceholder: string;
   slugPlaceholder: string;
   slugSuffix: string;
   /** The other catalog, linked in the header. */
@@ -39,7 +38,6 @@ export const PACK_KIND_CONFIG: Record<PackKind, PackKindConfig> = {
     catalogTitle: 'Эмодзи-паки',
     packDetailTitle: 'Пак эмодзи',
     newPackTitle: 'Новый пак',
-    defaultNamePlaceholder: 'Например, Коната',
     slugPlaceholder: 'my-emoji-pack',
     slugSuffix: '/emojis/pack/',
     otherPath: '/stickers',
@@ -56,7 +54,6 @@ export const PACK_KIND_CONFIG: Record<PackKind, PackKindConfig> = {
     catalogTitle: 'Стикер-паки',
     packDetailTitle: 'Пак стикеров',
     newPackTitle: 'Новый стикер-пак',
-    defaultNamePlaceholder: 'Например, Котики',
     slugPlaceholder: 'my-sticker-pack',
     slugSuffix: '/stickers/pack/',
     otherPath: '/emojis',

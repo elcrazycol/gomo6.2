@@ -43,6 +43,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { UserAvatar } from "@/components/UserAvatar";
+import { Gomo6Mark } from "@/components/Gomo6Mark";
 import { useDateLocale } from "@/i18n/dateLocale";
 import { useStoriesStore, type StoryViewerState } from "@/stores/storiesStore";
 import {
@@ -87,6 +88,18 @@ const NAV_LOCK_MS = 180;
 function resolveStory(state: ReturnType<typeof useStoriesStore.getState>, viewer: StoryViewerState) {
   const list = state.byOwner[ownerKey(viewer.ownerType, viewer.ownerId)] ?? [];
   return list.find((story) => story.id === viewer.storyId && isStoryLive(story)) ?? null;
+}
+
+/**
+ * A wrapped story's year is normally a number, but the column is legacy-free
+ * JSON and may contain anything. Never pass an object/array to React (it throws
+ * and takes the whole viewer down) — only render primitive, bounded values.
+ */
+function storyYearLabel(style: Story["text_style"] | undefined): string | null {
+  const year = (style as { year?: unknown } | undefined)?.year;
+  if (typeof year === "number" && Number.isFinite(year)) return String(year);
+  if (typeof year === "string" && year.trim() !== "") return year.trim().slice(0, 16);
+  return null;
 }
 
 /**
@@ -611,12 +624,45 @@ function StoryViewerInner({ viewer }: { viewer: StoryViewerState }) {
           />
         )}
         {story.kind === "text" ? (
-          <div
-            className="flex h-full w-full items-center justify-center px-8 text-center text-2xl font-semibold sm:text-3xl"
-            style={{ background: storyPresetBackground(story.text_style?.preset) }}
-          >
-            <p className="max-w-lg whitespace-pre-wrap break-words">{story.text}</p>
-          </div>
+          story.text_style?.template === "wrapped" ? (
+            <div
+              data-testid="story-wrapped-card"
+              className="flex h-full w-full flex-col justify-between gap-5 bg-background px-5 py-6 text-foreground sm:px-8 sm:py-8"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <Gomo6Mark className="h-5 w-auto shrink-0 text-primary" />
+                  <span className="truncate text-sm font-semibold">{t("wrapped.title")}</span>
+                </div>
+                {storyYearLabel(story.text_style) !== null && (
+                  <span className="shrink-0 rounded-full border border-border bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground">
+                    {storyYearLabel(story.text_style)}
+                  </span>
+                )}
+              </div>
+              <div className="my-auto rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-7">
+                <div className="text-2xl font-bold leading-tight tracking-tight sm:text-4xl">
+                  {t("wrapped.finalTitle")}
+                </div>
+                <p className="mt-4 whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground sm:text-base">
+                  {story.text}
+                </p>
+              </div>
+              <div className="flex items-center text-xs text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5">
+                  <Gomo6Mark className="h-3.5 w-auto text-primary" />
+                  gomo6
+                </span>
+              </div>
+            </div>
+          ) : (
+            <div
+              className="flex h-full w-full items-center justify-center px-8 text-center text-2xl font-semibold sm:text-3xl"
+              style={{ background: storyPresetBackground(story.text_style?.preset) }}
+            >
+              <p className="max-w-lg whitespace-pre-wrap break-words">{story.text}</p>
+            </div>
+          )
         ) : isVideo ? (
           // eslint-disable-next-line jsx-a11y/media-has-caption -- user stories carry no caption track
           <video

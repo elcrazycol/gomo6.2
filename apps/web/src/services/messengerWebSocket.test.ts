@@ -105,19 +105,25 @@ describe("messengerWebSocket", () => {
       expect(mockWsService.on).not.toHaveBeenCalledWith("user_offline", expect.any(Function));
       expect(mockWsService.on).toHaveBeenCalledWith("delivery_receipt", expect.any(Function));
       expect(mockWsService.on).toHaveBeenCalledWith("conversation_updated", expect.any(Function));
+      expect(mockWsService.on).toHaveBeenCalledWith("member_left", expect.any(Function));
       expect(mockWsService.on).toHaveBeenCalledWith("messenger_refresh", expect.any(Function));
     });
 
     it("does not double-register handlers", () => {
       messengerWs.connect();
       messengerWs.connect();
-      expect(mockWsService.on).toHaveBeenCalledTimes(13);
+      expect(mockWsService.on).toHaveBeenCalledTimes(14);
     });
   });
 
-  it("reloads conversations on messenger_refresh and erases hidden chats", async () => {
+  it("reloads conversations on messenger_refresh and erases only chats masked by a peer block", async () => {
     storeMocks.loadConversations.mockResolvedValueOnce([
-      { id: "conv-9", presence_hidden: true, is_group: false, is_notes: false },
+      // Blocked side with history: preview masked while history exists.
+      { id: "conv-9", presence_hidden: true, is_group: false, is_notes: false, blocked_by_me: false, last_message_preview: null, last_message_at: "2025-01-01T00:00:00Z" },
+      // Privacy-hidden peer: presence hidden, but the history/preview is real.
+      { id: "conv-11", presence_hidden: true, is_group: false, is_notes: false, blocked_by_me: false, last_message_preview: "привет", last_message_at: "2025-01-01T00:00:00Z" },
+      // I blocked this peer: my own history is NOT erased by the server.
+      { id: "conv-12", presence_hidden: true, is_group: false, is_notes: false, blocked_by_me: true, last_message_preview: null, last_message_at: "2025-01-01T00:00:00Z" },
       { id: "conv-10", presence_hidden: false, is_group: false, is_notes: false },
     ]);
     messengerWs.connect();
@@ -129,6 +135,8 @@ describe("messengerWebSocket", () => {
       expect(storeMocks.applyPeerBlocked).toHaveBeenCalledWith("conv-9");
     });
     expect(storeMocks.applyPeerBlocked).not.toHaveBeenCalledWith("conv-10");
+    expect(storeMocks.applyPeerBlocked).not.toHaveBeenCalledWith("conv-11");
+    expect(storeMocks.applyPeerBlocked).not.toHaveBeenCalledWith("conv-12");
     // The open chat is reloaded so an unblock restores its history instantly.
     expect(storeMocks.loadMessages).toHaveBeenCalledWith("conv-1");
   });
@@ -266,6 +274,7 @@ describe("messengerWebSocket", () => {
         conversation_id: "conv-1",
         encryption_mode: "e2e",
         preview_changed: false,
+        pins_changed: false,
       });
     });
 
@@ -275,12 +284,30 @@ describe("messengerWebSocket", () => {
         conversation_id: "conv-1",
         encryption_mode: undefined,
         preview_changed: true,
+        pins_changed: false,
       });
     });
 
-    it("handles chat_typing", () => {
-      emitToHandlers("chat_typing", { user_id: "u2", username: "alice", is_typing: true });
-      expect(storeMocks.setTyping).toHaveBeenCalled();
+    it("forwards pins_changed on conversation_updated", () => {
+      emitToHandlers("conversation_updated", { conversation_id: "conv-1", pins_changed: true });
+      expect(storeMocks.applyConversationUpdatedEvent).toHaveBeenCalledWith({
+        conversation_id: "conv-1",
+        encryption_mode: undefined,
+        preview_changed: false,
+        pins_changed: true,
+      });
+    });
+
+    it("handles member_left by reloading conversations", async () => {
+      emitToHandlers("member_left", { conversation_id: "conv-1", user_id: "u2" });
+      await vi.waitFor(() => {
+        expect(storeMocks.loadConversations).toHaveBeenCalledWith({ force: true });
+      });
+    });
+
+    it("handles chat_typing scoped to the conversation", () => {
+      emitToHandlers("chat_typing", { user_id: "u2", username: "alice", is_typing: true, conversation_id: "conv-1" });
+      expect(storeMocks.setTyping).toHaveBeenCalledWith("u2", "alice", true, "conv-1");
     });
 
     it("queues markDelivered (not markRead) for incoming messages", () => {

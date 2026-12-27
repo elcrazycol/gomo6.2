@@ -23,7 +23,7 @@ import { CookieBanner } from "@/components/CookieBanner";
 import { GuestSignupBanner } from "@/components/GuestSignupBanner";
 import { Gomo6Mark } from "@/components/Gomo6Mark";
 import { HeaderStoriesCompact } from "@/components/stories/HeaderStoriesCompact";
-import { Gavel, Settings, SkipBack, SkipForward, Play, Pause, Volume2, X, Search, Ticket } from "lucide-react";
+import { Gavel, Settings, SkipBack, SkipForward, Play, Pause, Volume2, X, Search, Ticket, Newspaper } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { searchGlobal, type GlobalSearchResult, type SearchUser } from "@/utils/globalSearch";
 import { TelegramSearchPanel } from "@/components/search/TelegramSearchPanel";
@@ -34,7 +34,9 @@ import {
   normalizeMessengerQuery,
 } from "@/components/search/MessengerSearchPanel";
 import type { SearchCategory } from "@/utils/searchHistory";
-import { useMessengerStore } from "@/stores/messengerStore";
+import { resetMessengerSession, useMessengerStore } from "@/stores/messengerStore";
+import { refreshProfileSummary } from "@/utils/profileSummaryLoader";
+import { useNotificationStore } from "@/stores/notificationStore";
 import { useAuth } from "@/hooks/useAuth";
 import { useProfileInvalidation } from "@/hooks/useProfileInvalidation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -1190,13 +1192,23 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
       return;
     }
     let alive = true;
-    loadProfile(user.id).then((data) => {
+    loadProfile(user.id).then(async (data) => {
       if (!alive) return;
       // Moderation entry is for every staff role (helper/moderator/admin),
       // not only admins — matches ModerationNavCard and /moderation gates.
-      const roles = data.roles ?? [];
+      let roles = data.roles ?? [];
+      let isAdmin = data.isAdmin;
+      if (!isAdmin && roles.length === 0) {
+        // A summary cached as a guest during the access-cookie refresh cycle
+        // lacks roles entirely. Re-fetch once through the authenticated client
+        // (which refreshes the token) before deciding the hammer is absent.
+        const fresh = await refreshProfileSummary(user.id);
+        if (!alive) return;
+        roles = fresh?.roles ?? [];
+        isAdmin = Boolean(fresh?.is_admin);
+      }
       setIsModerator(
-        data.isAdmin || roles.some((r) => r === "helper" || r === "moderator" || r === "admin"),
+        isAdmin || roles.some((r) => r === "helper" || r === "moderator" || r === "admin"),
       );
     });
     return () => {
@@ -1325,6 +1337,10 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
   // Global auth:expired handler — redirect to login when refresh token fails
   useEffect(() => {
     const handler = () => {
+      // A dead session must leave no previous-account chats, unread badge or
+      // profile caches for the login screen / next account to inherit.
+      resetMessengerSession();
+      useNotificationStore.getState().cleanup();
       queryClient.invalidateQueries({ queryKey: ['auth'] });
       navigate('/auth');
     };
@@ -1712,6 +1728,18 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
               </div>
             )}
             {user && <NotificationBell userId={user.id} />}
+            {user && (
+              <div className="hidden lg:block">
+                <HeaderIconLink
+                  to="/wrapped"
+                  label={t('wrapped.title')}
+                  title={t('wrapped.title')}
+                  active={location.pathname.startsWith("/wrapped")}
+                >
+                  <Newspaper className="h-4 w-4" />
+                </HeaderIconLink>
+              </div>
+            )}
             {user && (
               <div className="hidden lg:block">
                 <HeaderIconLink

@@ -17,6 +17,7 @@ import {
   Package,
   Trophy,
   Megaphone,
+  Tag,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { logout } from "@/lib/oauth";
@@ -28,6 +29,7 @@ const navItems = [
   { label: "Подарки", path: "/gifts", icon: Gift },
   { label: "Официалка", path: "/service", icon: Megaphone },
   { label: "Сундуки", path: "/chests", icon: Package },
+  { label: "Теги", path: "/tags", icon: Tag },
   { label: "Награды", path: "/awards", icon: Trophy },
 ];
 

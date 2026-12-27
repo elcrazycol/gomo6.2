@@ -241,7 +241,11 @@ func normalizeStory(req createStoryRequest, authorID string) (normalizedStory, e
 		if !json.Valid(req.TextStyle) {
 			return out, errInvalidKind
 		}
-		out.style = []byte(req.TextStyle)
+		normalized, err := normalizeTextStyle(req.TextStyle)
+		if err != nil {
+			return out, err
+		}
+		out.style = normalized
 	}
 	return out, nil
 }

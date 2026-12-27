@@ -215,8 +215,9 @@ export const ChatView = memo(function ChatView({
     () => messages.filter((m) => selectedMessageIds.has(m.id) && !m.is_deleted && !m.deleting),
     [messages, selectedMessageIds],
   );
-  const canDeleteSelected = selectedMessages.length > 0
-    && selectedMessages.every((m) => m.sender_user_id === me?.id);
+  // Telegram rule: any member may delete a message (own or peer's) in any
+  // conversation — the server enforces the same boundary.
+  const canDeleteSelected = selectedMessages.length > 0;
 
   const clearSelection = useCallback(() => {
     setSelectedMessageIds(new Set());
@@ -506,6 +507,7 @@ export const ChatView = memo(function ChatView({
     setPreviewCaption("");
     setPreviewCaptionDirty(false);
     setSearchOpen(false);
+    setShowUserInfo(false);
   }, [activeConversationId]);
 
   // A message that disappears (deleted here or on another device) must not stay
@@ -1153,7 +1155,7 @@ export const ChatView = memo(function ChatView({
             onBotCallback={handleBotCallback}
             onBotSwitchInline={handleBotSwitchInline}
             onBotCommand={isBotChat ? handleSendCommand : undefined}
-            onForward={conversation.is_notes || conversation.encryption_mode === "e2e" ? undefined : handleForwardSingle}
+            onForward={conversation.encryption_mode === "e2e" ? undefined : handleForwardSingle}
             onOpenProfile={handleOpenUserProfile}
             quotedMessage={quoted}
             peerReadAt={peerReceipt?.read_at ?? null}
@@ -1238,7 +1240,7 @@ export const ChatView = memo(function ChatView({
           <ChatSelectionBar
             count={selectedMessageIds.size}
             canDelete={canDeleteSelected}
-            canForward={!conversation.is_notes && conversation.encryption_mode !== "e2e"}
+            canForward={conversation.encryption_mode !== "e2e"}
             onClose={clearSelection}
             onCopy={handleCopySelected}
             onForward={() => setForwardMessageIds(selectedMessages.map((message) => message.id))}
@@ -1367,7 +1369,7 @@ export const ChatView = memo(function ChatView({
         isSending={isSending}
         onSend={handleSend}
         onSendVoice={handleSendVoice}
-        onSendSticker={conversation.is_notes ? undefined : handleSendSticker}
+        onSendSticker={handleSendSticker}
         composerRef={composerRef}
         onTyping={onTyping}
         editingMessageId={editingMessageId}
@@ -1445,6 +1447,7 @@ export const ChatView = memo(function ChatView({
         lastSeenAt={conversation.other_last_seen_at}
         presenceHidden={conversation.presence_hidden}
         isMuted={conversation.is_muted}
+        blockedByMe={conversation.blocked_by_me}
         onJumpToMessage={handleJumpToMessage}
         isGroup={conversation.is_group}
         groupName={conversation.group_name}

@@ -5,10 +5,10 @@ const mockRequest = vi.fn();
 vi.mock("@/integrations/api/client", () => ({
   apiClient: { request: (...args: unknown[]) => mockRequest(...args) },
 }));
-vi.mock("@/services/eventManager", () => {
+vi.mock("@/services/websocket", () => {
   const handlers: Record<string, Set<(m: { data?: unknown }) => void>> = {};
   return {
-    eventManager: {
+    wsService: {
       on: (type: string, h: (m: { data?: unknown }) => void) => {
         (handlers[type] ??= new Set()).add(h);
         return () => handlers[type]?.delete(h);
@@ -22,10 +22,10 @@ vi.mock("@/services/eventManager", () => {
 
 import { usePassAttention } from "@/hooks/usePassAttention";
 import { clearQueryCache } from "@/integrations/api/queryCache";
-import { eventManager } from "@/services/eventManager";
+import { wsService } from "@/services/websocket";
 
 function emitProgress(data: unknown) {
-  (eventManager as unknown as { __emit: (type: string, data: unknown) => void }).__emit(
+  (wsService as unknown as { __emit: (type: string, data: unknown) => void }).__emit(
     "progress_updated",
     data,
   );
@@ -61,5 +61,27 @@ describe("usePassAttention", () => {
     });
     await waitFor(() => expect(result.current.total).toBe(1), { timeout: 2000 });
     expect(mockRequest).toHaveBeenCalledTimes(2);
+  });
+
+  it("reconciles the badge after a socket reconnect", async () => {
+    mockRequest.mockResolvedValueOnce({
+      success: true,
+      data: { daily_ready: 0, pass_ready: 0, total: 0 },
+    });
+    const { result } = renderHook(() => usePassAttention("u1"));
+    await waitFor(() => expect(mockRequest).toHaveBeenCalledTimes(1));
+    expect(result.current.total).toBe(0);
+
+    mockRequest.mockResolvedValue({
+      success: true,
+      data: { daily_ready: 2, pass_ready: 0, total: 2 },
+    });
+    act(() => {
+      (wsService as unknown as { __emit: (type: string, data: unknown) => void }).__emit(
+        "connected",
+        {},
+      );
+    });
+    await waitFor(() => expect(result.current.total).toBe(2), { timeout: 2000 });
   });
 });

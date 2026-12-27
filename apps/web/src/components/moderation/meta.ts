@@ -7,6 +7,11 @@ export const TARGET_LABELS: Record<string, string> = {
   post: "Комментарий",
   user: "Пользователь",
   gomosub: "Саб",
+  profile_username: "Юзернейм профиля",
+  profile_avatar: "Аватар профиля",
+  profile_bio: "Описание профиля",
+  profile_flair: "Флейр профиля",
+  tag: "Тег",
 };
 
 export const SANCTION_LABELS: Record<string, string> = {
@@ -43,6 +48,17 @@ export const ACTION_LABELS: Record<string, string> = {
   role_revoked: "Роль снята",
   appeal_accepted: "Апелляция принята",
   appeal_rejected: "Апелляция отклонена",
+  edit_username: "Изменён юзернейм",
+  edit_display_name: "Изменён никнейм",
+  edit_bio: "Изменено описание профиля",
+  edit_flair: "Изменён флейр",
+  edit_avatar: "Изменён аватар",
+  tag_alias: "Тег сделан алиасом",
+  tag_repoint: "Основной тег изменён",
+  tag_unlink: "Алиас снят",
+  tag_rename: "Тег переименован",
+  tag_block: "Тег заблокирован",
+  tag_unblock: "Тег разблокирован",
 };
 
 /** Canonical action values offered in the audit filter (old aliases omitted). */
@@ -61,6 +77,17 @@ export const ACTION_FILTER_VALUES = [
   "role_revoked",
   "appeal_accepted",
   "appeal_rejected",
+  "edit_username",
+  "edit_display_name",
+  "edit_bio",
+  "edit_flair",
+  "edit_avatar",
+  "tag_alias",
+  "tag_repoint",
+  "tag_unlink",
+  "tag_rename",
+  "tag_block",
+  "tag_unblock",
 ];
 
 /** Moderator delete path per target type, when one exists. */

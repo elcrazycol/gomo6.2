@@ -1,6 +1,7 @@
 package messenger
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -144,6 +145,52 @@ func TestSearchMessages_MatchesDecryptedText(t *testing.T) {
 	}
 	if len(data) != 2 {
 		t.Fatalf("expected 2 matches, got %d", len(data))
+	}
+}
+
+func TestSearchMessages_HonorsLimitAboveDefault(t *testing.T) {
+	handler, mock := setupMessengerHandler(t)
+	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
+	c, w := testutil.NewGETContextWithParams(
+		"/api/v1/messenger/conversations/"+testConv1+"/messages/search",
+		map[string]string{"q": "match", "limit": "35"},
+		map[string]string{"id": testConv1},
+	)
+	c.Set("claims", claims)
+	now := time.Now()
+
+	expectConversationAccess(mock, testConv1, testUser1, "", false, false, false, "server")
+	rows := sqlmock.NewRows([]string{
+		"event_id", "id", "conversation_id", "sender_user_id", "sender_username", "parent_message_id",
+		"content", "type", "payload", "enc_v", "enc_alg", "is_edited", "is_deleted",
+		"edited_at", "sent_at", "client_id",
+	})
+	enc, err := crypto.EncryptForConversation(testConv1, "match text")
+	if err != nil {
+		t.Fatalf("encrypt fixture: %v", err)
+	}
+	expectIDs := make([]string, 0, 35)
+	for i := 34; i >= 0; i-- {
+		id := fmt.Sprintf("30000000-0000-0000-0000-%012d", i+1)
+		expectIDs = append(expectIDs, id)
+		rows.AddRow(int64(35-i), id, testConv1, testUser2, "bob", nil, enc, "text", nil, 0, nil, false, false, nil, now.Add(time.Duration(i)*time.Second), fmt.Sprintf("c%d", i))
+	}
+	mock.ExpectQuery(`SELECT m\.event_id.*FROM chat_messages m.*WHERE m\.conversation_id = \$1 AND m\.is_deleted = false.*LIMIT \$2`).
+		WithArgs(testConv1, maxSearchScan).
+		WillReturnRows(rows)
+	expectMessageExtras(mock, pq.Array(expectIDs))
+
+	handler.SearchMessages(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	data, err := stripJSONArray(w.Body.Bytes())
+	if err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(data) != 35 {
+		t.Fatalf("expected 35 matches (limit=35), got %d", len(data))
 	}
 }
 

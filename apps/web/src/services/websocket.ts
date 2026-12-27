@@ -60,6 +60,7 @@ export type WebSocketMessageType =
   | 'read_receipt'
   | 'delivery_receipt'
   | 'conversation_updated'
+  | 'member_left'
   | 'messenger_refresh'
   | 'progress_updated'
   | 'chat_typing'

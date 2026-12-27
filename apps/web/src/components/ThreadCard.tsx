@@ -249,7 +249,7 @@ const ThreadCard = ({
             setGalleryIndex(idx);
           }}
         />
-      ) : legacyImages.length > 0 ? (
+      ) : !inlineMedia && legacyImages.length > 0 ? (
         <div className="relative">
           <div className={`grid grid-cols-2 gap-2 ${!imagesExpanded ? 'max-h-32 overflow-hidden [mask-image:linear-gradient(to_bottom,black_72%,transparent)]' : ''}`}>
             {legacyImages.map((url, index) => (

@@ -89,6 +89,83 @@ func TestQuestsProgress_ReturnsProfileBadges(t *testing.T) {
 	}
 }
 
+func otherUserQuestProgressMock(mock sqlmock.Sqlmock, viewerID, targetID, dropsVisibility string, drops int) {
+	// CanViewUserAchievements: block check + visibility config (achievements
+	// everyone for the fixture).
+	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM user_blocks WHERE blocker_id = \$1 AND blocked_id = \$2\)`).
+		WithArgs(targetID, viewerID).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	mock.ExpectQuery(`SELECT COALESCE\(preset, 'public'\)`).
+		WithArgs(targetID).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"preset", "anonymous_mode", "visibility", "show_online_status",
+			"private_profile", "private_hide_avatar", "private_hide_wall",
+			"private_hide_threads", "private_hide_stats", "private_hide_friends",
+			"private_hide_gifts", "private_hide_achievements",
+		}).AddRow("custom", false, []byte(`{"achievements_visibility":"everyone"}`), true,
+			false, false, false, false, false, false, false, false))
+	mock.ExpectQuery(`SELECT u\.id::text, COALESCE\(ps\.private_profile, false\)`).
+		WithArgs(sqlmock.AnyArg(), viewerID).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"user_id", "private_profile", "private_hide_avatar", "private_hide_stats",
+			"show_online_status", "preset", "anonymous_mode", "visibility", "blocked", "blocked_by_me",
+		}).AddRow(targetID, false, false, false, true, "custom", false,
+			[]byte(`{"drops_visibility":"`+dropsVisibility+`"}`), false, false))
+	mock.ExpectQuery(`FROM achievements a`).WithArgs(targetID).WillReturnRows(questProgressRows())
+	if dropsVisibility == "everyone" {
+		mock.ExpectQuery(`SELECT COALESCE\(drops, 0\) FROM users WHERE id = \$1`).
+			WithArgs(targetID).
+			WillReturnRows(sqlmock.NewRows([]string{"drops"}).AddRow(drops))
+	}
+	mock.ExpectQuery(`SELECT COALESCE\(MAX\(updated_at\)::text, ''\) FROM achievements`).
+		WillReturnRows(sqlmock.NewRows([]string{"ts"}).AddRow("2026-12-27"))
+}
+
+func TestQuestsProgress_OtherUserDropsHonorsVisibility(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		visibility string
+		wantDrops  bool
+	}{
+		{"nobody hides drops", "nobody", false},
+		{"everyone shows drops", "everyone", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			h := NewQuestsHandler(db, nil)
+			otherUserQuestProgressMock(mock, "viewer-1", "target-2", tc.visibility, 77)
+
+			c, rec := testutil.NewGETContextWithClaims(
+				"/api/v1/quests/progress?user_id=target-2", nil,
+				&auth.Claims{UserID: "viewer-1"},
+			)
+			h.GetProgress(c)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+			}
+			var body struct {
+				Data struct {
+					Drops *int `json:"drops"`
+				} `json:"data"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if tc.wantDrops {
+				if body.Data.Drops == nil || *body.Data.Drops != 77 {
+					t.Fatalf("expected drops 77, got %v", body.Data.Drops)
+				}
+			} else if body.Data.Drops != nil {
+				t.Fatalf("drops must be hidden when drops_visibility=nobody, got %d", *body.Data.Drops)
+			}
+		})
+	}
+}
+
 func TestLegacyQuestRewardEndpointsAreFrozen(t *testing.T) {
 	db, _, err := sqlmock.New()
 	if err != nil {

@@ -269,26 +269,49 @@ export const ThreadFeed = ({
         feedItems = feedItems.slice(0, limit);
       }
 
-      // Skip the commit when the fresh page is identical (same rows, same
-      // vote state): a redundant setItems re-renders all twenty cards in
-      // the middle of the entrance and drops its frames. Otherwise the fresh
-      // response replaces a cached page directly — no pending pill, no stale
-      // cached ordering.
+      // Skip the commit when the fresh page is identical (same rows and same
+      // fields): a redundant setItems re-renders all twenty cards in the
+      // middle of the entrance and drops its frames. Compare the whole item,
+      // not just ids/votes: author name/avatar/nickname-emoji and counters
+      // must update when they actually changed, but a no-op background refresh
+      // must leave every painted card untouched.
       const prev = itemsRef.current;
-      const unchanged =
-        prev.length === feedItems.length &&
-        feedItems.every((item, i) => {
-          const p = prev[i];
-          return (
-            p !== undefined &&
-            p.item_id === item.item_id &&
-            Number(p.vote_score ?? 0) === Number(item.vote_score ?? 0) &&
-            Number(p.my_vote ?? 0) === Number(item.my_vote ?? 0)
-          );
+      let nextItems: FeedItem[];
+      if (feedItems.length === 0) {
+        nextItems = [];
+      } else {
+        const prevById = new Map(prev.map((item) => [item.item_id, item] as const));
+        const sameItem = (a: FeedItem, b: FeedItem): boolean => {
+          if (a === b) return true;
+          try {
+            return JSON.stringify(a) === JSON.stringify(b);
+          } catch {
+            return false;
+          }
+        };
+        const firstPageIds = new Set(feedItems.map((item) => item.item_id));
+        const merged: FeedItem[] = feedItems.map((item) => {
+          const existing = prevById.get(item.item_id);
+          return existing && sameItem(existing, item) ? existing : item;
         });
-      if (!unchanged) {
-        itemsRef.current = feedItems;
-        setItems(feedItems);
+        // Preserve already-loaded older pages: a background revalidation (e.g.
+        // somebody edited their profile) must not collapse a scrolled feed
+        // from 60 rows back to the first 20. Only a real multi-page list with
+        // more pages beyond this first page has a tail to preserve — otherwise
+        // the fresh page is the whole list and stale cached rows must drop.
+        if (hasMoreData && prev.length > limit) {
+          for (const existing of prev) {
+            if (!firstPageIds.has(existing.item_id)) merged.push(existing);
+          }
+        }
+        const changed =
+          merged.length !== prev.length ||
+          merged.some((item, index) => item !== prev[index]);
+        nextItems = changed ? merged : prev;
+      }
+      if (nextItems !== prev) {
+        itemsRef.current = nextItems;
+        setItems(nextItems);
       }
       setHasMore(hasMoreData);
       writeFeedPageCache(currentUserId, limit, feedItems, hasMoreData);

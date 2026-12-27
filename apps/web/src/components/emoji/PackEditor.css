@@ -1,0 +1,554 @@
+/* Flat, minimal asset-pack creation/editor (stickers + emoji). */
+
+.pack-editor {
+  width: 100%;
+  color: oklch(var(--foreground));
+}
+
+.pack-editor-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 16px;
+}
+
+.pack-back {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: oklch(var(--muted-foreground));
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.pack-back svg {
+  width: 18px;
+  height: 18px;
+}
+.pack-back:hover {
+  background: color-mix(in oklch, oklch(var(--foreground)) 6%, transparent);
+  color: oklch(var(--foreground));
+}
+.pack-back:focus-visible {
+  outline: 2px solid oklch(var(--ring));
+  outline-offset: 2px;
+}
+
+.pack-editor-pack-icon {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 4px;
+  border: 1px solid oklch(var(--border) / 0.45);
+  border-radius: 6px;
+  background: transparent;
+  object-fit: contain;
+}
+
+.pack-editor-title-wrap {
+  min-width: 0;
+  flex: 1;
+}
+.pack-editor-title {
+  margin: 0;
+  overflow: hidden;
+  color: oklch(var(--foreground));
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pack-editor-sub {
+  margin: 2px 0 0;
+  overflow: hidden;
+  color: oklch(var(--muted-foreground));
+  font-size: 11.5px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pack-add {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: color-mix(in oklch, oklch(var(--primary)) 13%, transparent);
+  color: oklch(var(--primary));
+  cursor: pointer;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+.pack-add svg {
+  width: 18px;
+  height: 18px;
+}
+.pack-add:hover:not(:disabled) {
+  background: color-mix(in oklch, oklch(var(--primary)) 21%, transparent);
+}
+.pack-add:focus-visible {
+  outline: 2px solid oklch(var(--ring));
+  outline-offset: 2px;
+}
+.pack-add:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.pack-editor-panel {
+  padding: 0;
+}
+
+/* Edit-mode settings disclosure */
+.pack-settings-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid oklch(var(--border) / 0.4);
+  border-radius: 0;
+  background: transparent;
+  color: oklch(var(--foreground));
+  text-align: left;
+  cursor: pointer;
+}
+.pack-settings-toggle:hover {
+  color: oklch(var(--primary));
+}
+.pack-settings-toggle:focus-visible {
+  outline: 2px solid oklch(var(--ring));
+  outline-offset: 2px;
+}
+.pack-settings-toggle-text {
+  min-width: 0;
+  flex: 1;
+}
+.pack-settings-toggle-title {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.pack-settings-toggle-sub {
+  display: block;
+  margin-top: 1px;
+  overflow: hidden;
+  color: oklch(var(--muted-foreground));
+  font-size: 11px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pack-settings-toggle svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: oklch(var(--muted-foreground));
+  transition: transform 0.18s ease;
+}
+.pack-settings-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.pack-settings-body {
+  padding: 18px 0 0;
+}
+
+/* ── Form ─────────────────────────────────────────────────────────────────── */
+
+.pack-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.pack-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.pack-icon-picker {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: oklch(var(--muted-foreground));
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+.pack-icon-picker:hover:not(:disabled) {
+  color: oklch(var(--primary));
+}
+.pack-icon-picker:focus-visible {
+  outline: 2px solid oklch(var(--ring));
+  outline-offset: 2px;
+}
+.pack-icon-picker:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.pack-icon-picker img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 5px;
+  object-fit: contain;
+}
+.pack-icon-picker > svg {
+  width: 20px;
+  height: 20px;
+}
+
+.pack-identity-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pack-label {
+  display: block;
+  color: oklch(var(--muted-foreground));
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.pack-name-input {
+  width: 100%;
+  height: 34px;
+  margin: 0;
+  padding: 0 0 3px;
+  border: 0;
+  border-bottom: 1px solid oklch(var(--border) / 0.55);
+  border-radius: 0;
+  background: transparent;
+  color: oklch(var(--foreground));
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+.pack-name-input::placeholder {
+  color: oklch(var(--muted-foreground) / 0.5);
+  font-weight: 550;
+}
+.pack-name-input:focus {
+  border-color: oklch(var(--primary) / 0.8);
+}
+.pack-name-input:disabled {
+  opacity: 0.5;
+}
+
+.pack-icon-remove {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 3px;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: oklch(var(--muted-foreground));
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+.pack-icon-remove:hover:not(:disabled) {
+  color: oklch(var(--destructive));
+}
+.pack-icon-remove svg {
+  width: 11px;
+  height: 11px;
+}
+
+.pack-icon-hint {
+  margin: -6px 0 0;
+  color: oklch(var(--muted-foreground));
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.pack-form-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.pack-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.pack-slug-box {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 32px;
+  padding: 0 0 4px;
+  border: 0;
+  border-bottom: 1px solid oklch(var(--border) / 0.55);
+  border-radius: 0;
+  background: transparent;
+  transition: border-color 0.15s ease;
+}
+.pack-slug-box:focus-within {
+  border-color: oklch(var(--primary) / 0.8);
+}
+.pack-slug-prefix {
+  flex: none;
+  color: oklch(var(--muted-foreground));
+  font-size: 11.5px;
+  line-height: 1;
+}
+.pack-slug-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: oklch(var(--foreground));
+  font-size: 13px;
+  line-height: 1;
+}
+.pack-slug-input::placeholder {
+  color: oklch(var(--muted-foreground) / 0.55);
+}
+
+.pack-desc-input {
+  width: 100%;
+  min-height: 54px;
+  padding: 4px 0 6px;
+  resize: none;
+  border: 0;
+  border-bottom: 1px solid oklch(var(--border) / 0.55);
+  border-radius: 0;
+  background: transparent;
+  color: oklch(var(--foreground));
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+.pack-desc-input::placeholder {
+  color: oklch(var(--muted-foreground) / 0.55);
+}
+.pack-desc-input:focus {
+  border-color: oklch(var(--primary) / 0.8);
+}
+.pack-desc-input:disabled {
+  opacity: 0.5;
+}
+
+.pack-public-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 0;
+  border-top: 1px solid oklch(var(--border) / 0.4);
+  border-bottom: 1px solid oklch(var(--border) / 0.4);
+  border-radius: 0;
+  background: transparent;
+}
+.pack-public-copy {
+  min-width: 0;
+}
+.pack-public-title {
+  display: block;
+  color: oklch(var(--foreground));
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.pack-public-sub {
+  display: block;
+  margin-top: 1px;
+  color: oklch(var(--muted-foreground));
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.pack-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+}
+.pack-cancel {
+  flex: none;
+  height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: oklch(var(--muted-foreground));
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.pack-cancel:hover:not(:disabled) {
+  background: color-mix(in oklch, oklch(var(--foreground)) 5%, transparent);
+  color: oklch(var(--foreground));
+}
+.pack-submit {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 42px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 6px;
+  background: oklch(var(--primary));
+  color: oklch(var(--primary-foreground));
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  cursor: pointer;
+  box-shadow: none;
+  transition: opacity 0.15s ease;
+}
+.pack-submit:hover:not(:disabled) {
+  opacity: 0.88;
+}
+.pack-submit:focus-visible {
+  outline: 2px solid oklch(var(--ring));
+  outline-offset: 2px;
+}
+.pack-submit:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.pack-submit svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* ── Items (edit page only) ───────────────────────────────────────────────── */
+
+.pack-items {
+  margin-top: 24px;
+}
+.pack-items-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.pack-items-title {
+  margin: 0;
+  color: oklch(var(--muted-foreground));
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+.pack-items-count {
+  color: oklch(var(--muted-foreground));
+  font-size: 11px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.pack-pending-tile {
+  position: relative;
+  display: grid;
+  aspect-ratio: 1;
+  width: 100%;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid oklch(var(--border) / 0.35);
+  border-radius: 6px;
+  background: transparent;
+}
+.pack-pending-tile img {
+  width: 100%;
+  height: 100%;
+  padding: 4px;
+  object-fit: contain;
+  opacity: 0.62;
+}
+.pack-pending-cover {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: oklch(var(--background) / 0.35);
+}
+
+.pack-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 24px 16px;
+  border: 1px dashed oklch(var(--border) / 0.5);
+  border-radius: 6px;
+  background: transparent;
+  color: oklch(var(--muted-foreground));
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: center;
+}
+.pack-empty-icon {
+  display: grid;
+  place-items: center;
+  color: oklch(var(--muted-foreground));
+}
+.pack-empty-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.pack-empty p {
+  max-width: 300px;
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pack-back,
+  .pack-add,
+  .pack-settings-toggle svg,
+  .pack-icon-picker,
+  .pack-name-input,
+  .pack-slug-box,
+  .pack-desc-input,
+  .pack-submit {
+    transition: none;
+  }
+}

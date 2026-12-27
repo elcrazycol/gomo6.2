@@ -42,20 +42,96 @@
   break-inside: avoid;
 }
 
+.media-carousel {
+  margin: 0.5rem 0;
+}
+.media-carousel > .media-group--carousel {
+  transition: height 180ms ease;
+}
+
 .media-group--carousel {
-  display: grid;
-  grid-auto-flow: column;
-  /* Cap the frame width so fullscreen does not blow the photos up. */
-  grid-auto-columns: min(75%, 440px);
-  gap: 6px;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 0;
+  margin: 0;
   overflow-x: auto;
-  padding-bottom: 4px;
-  scroll-snap-type: x proximity;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  /* Paging is indicated by the dots below — hide the native scrollbar. */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.media-group--carousel::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.media-carousel-slide {
+  flex: 0 0 100%;
+  width: 100%;
+  min-width: 0;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+}
+.media-group--carousel > [data-media-block],
+.media-group--carousel .react-renderer {
+  flex: 0 0 100%;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0;
+  margin: 0 !important;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
 }
 .media-group--carousel [data-media-block] {
+  display: block !important;
   width: 100% !important;
+  max-width: 100% !important;
   margin: 0 !important;
-  scroll-snap-align: start;
+}
+.media-carousel-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding-top: 8px;
+}
+.media-carousel-dot {
+  position: relative;
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: oklch(var(--muted-foreground) / 0.3);
+  cursor: pointer;
+  transition: width 0.18s ease, background-color 0.18s ease;
+}
+/* Expand the tap target without enlarging the visual dot. */
+.media-carousel-dot::before {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+.media-carousel-dot:hover:not(.is-active) {
+  background: oklch(var(--muted-foreground) / 0.55);
+}
+.media-carousel-dot.is-active {
+  width: 20px;
+  background: oklch(var(--primary));
+}
+.media-carousel-dot:focus-visible {
+  outline: 2px solid oklch(var(--ring));
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .media-carousel > .media-group--carousel {
+    transition: none;
+  }
 }
 
 /* ProseMirror inserts a separator image / trailing break between inline atoms;

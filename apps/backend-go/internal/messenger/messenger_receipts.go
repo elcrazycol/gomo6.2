@@ -52,20 +52,21 @@ func (h *MessengerHandler) MarkRead(c *gin.Context) {
 		return
 	}
 
-	// Verify membership
-	member, err := h.isMember(c, conversationID, claims.UserID)
-	if err != nil {
-		httpx.ServerError(c, "check membership", err)
+	// Verify membership + why the chat might be erased for this viewer.
+	access := h.requireMember(c, conversationID, claims.UserID)
+	if access == nil {
 		return
 	}
-	if !member {
-		c.JSON(http.StatusForbidden, models.ErrorResponse("Not a member of this conversation"))
+	// The blocked side sees the chat erased: a read receipt is a silent no-op
+	// (no receipt rows, no unread reset, no realtime event).
+	if access.PeerBlockedMe && !access.IsGroup && !access.IsNotes {
+		c.JSON(http.StatusOK, models.SuccessResponse(gin.H{"ok": true}))
 		return
 	}
 
 	// Verify the message exists in this conversation (404 otherwise).
 	var exists bool
-	err = h.dbFor(c).QueryRow(
+	err := h.dbFor(c).QueryRow(
 		"SELECT EXISTS(SELECT 1 FROM chat_messages WHERE id = $1 AND conversation_id = $2)",
 		req.MessageID, conversationID,
 	).Scan(&exists)
@@ -228,20 +229,19 @@ func (h *MessengerHandler) MarkDelivered(c *gin.Context) {
 		return
 	}
 
-	// Verify membership
-	member, err := h.isMember(c, conversationID, claims.UserID)
-	if err != nil {
-		httpx.ServerError(c, "check membership", err)
+	// Verify membership; a blocked 1:1 chat erases delivery state changes too.
+	access := h.requireMember(c, conversationID, claims.UserID)
+	if access == nil {
 		return
 	}
-	if !member {
-		c.JSON(http.StatusForbidden, models.ErrorResponse("Not a member of this conversation"))
+	if access.PeerBlockedMe && !access.IsGroup && !access.IsNotes {
+		c.JSON(http.StatusOK, models.SuccessResponse(gin.H{"ok": true}))
 		return
 	}
 
 	// Get the message time
 	var sentAt time.Time
-	err = h.dbFor(c).QueryRow("SELECT sent_at FROM chat_messages WHERE id = $1 AND conversation_id = $2",
+	err := h.dbFor(c).QueryRow("SELECT sent_at FROM chat_messages WHERE id = $1 AND conversation_id = $2",
 		req.MessageID, conversationID,
 	).Scan(&sentAt)
 	if err != nil {
@@ -357,13 +357,13 @@ func (h *MessengerHandler) GetReceipts(c *gin.Context) {
 		return
 	}
 
-	member, err := h.isMember(c, conversationID, claims.UserID)
-	if err != nil {
-		httpx.ServerError(c, "check membership", err)
+	access := h.requireMember(c, conversationID, claims.UserID)
+	if access == nil {
 		return
 	}
-	if !member {
-		c.JSON(http.StatusForbidden, models.ErrorResponse("Not a member"))
+	// The blocked side sees the chat erased: no receipts metadata either.
+	if access.PeerBlockedMe && !access.IsGroup && !access.IsNotes {
+		c.JSON(http.StatusOK, models.SuccessResponse([]map[string]interface{}{}))
 		return
 	}
 

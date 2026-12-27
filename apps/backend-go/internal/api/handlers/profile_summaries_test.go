@@ -111,6 +111,18 @@ func TestGetProfileSummaries_RejectsTooManyIDs(t *testing.T) {
 	}
 }
 
+func TestGetProfileSummaries_InvalidTokenReturns401InsteadOfGuestSummary(t *testing.T) {
+	h, _ := setupSummaryHandler(t)
+	c, w := testutil.NewGETContext("/api/v1/profiles/summary", map[string]string{"ids": summaryTargetID})
+	c.Set("auth_invalid", true)
+
+	h.GetProfileSummaries(c)
+
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for invalid/expired token, got %d (body: %s)", w.Code, w.Body.String())
+	}
+}
+
 func TestGetProfileSummaries_RejectsMalformedID(t *testing.T) {
 	h, _ := setupSummaryHandler(t)
 	c, w := testutil.NewGETContext("/api/v1/profiles/summary", map[string]string{"ids": "not-a-user"})
@@ -313,8 +325,14 @@ func TestGetProfileSummaries_PrivateProfileKeepsBadgesWhenAudienceEveryone(t *te
 	if _, leaked := got.Customization["background_url"]; leaked {
 		t.Fatalf("private profile banner must stay hidden, got %v", got.Customization)
 	}
-	if _, leaked := got.Customization["theme_enabled"]; leaked {
-		t.Fatalf("private profile theme must stay hidden, got %v", got.Customization)
+	for _, key := range []string{
+		"theme_enabled", "theme_tokens", "background_color", "card_background",
+		"text_color", "theme_color", "font_family", "font_size", "layout_type",
+		"qr_color", "qr_emoji_id",
+	} {
+		if _, leaked := got.Customization[key]; leaked {
+			t.Fatalf("private profile theme field %q must stay hidden, got %v", key, got.Customization)
+		}
 	}
 	if got.FeaturedBadge == nil {
 		t.Fatal("featured_badge summary must be resolved in the same response")

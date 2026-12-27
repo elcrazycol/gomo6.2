@@ -19,6 +19,8 @@ type NotificationStore = {
   fetchMore: () => Promise<void>;
   resetAndFetch: (isRead?: string) => Promise<void>;
   fetchUnreadCount: (force?: boolean) => Promise<void>;
+  /** Re-sync the badge and merge new notifications without clearing the list. */
+  syncFromServer: (force?: boolean) => Promise<void>;
   markAsRead: (id: string) => void;
   markAllAsRead: () => void;
   cleanup: () => void;
@@ -32,6 +34,26 @@ const PAGE_SIZE = 20;
 const UNREAD_COUNT_TTL_MS = 15_000;
 let unreadCountInFlight: Promise<void> | null = null;
 let unreadCountLoadedAt = 0;
+
+// Session/generation guards: an async response from a logged-out account must
+// never repopulate the next account's store.
+let sessionGeneration = 0;
+let listEpoch = 0;
+let initialFetchSeq = 0;
+let unreadMutationVersion = 0;
+let unreadReconcileTimer: ReturnType<typeof setTimeout> | null = null;
+let notificationHandlerOff: (() => void) | null = null;
+
+function scheduleUnreadReconcile(get: () => NotificationStore): void {
+  if (unreadReconcileTimer) clearTimeout(unreadReconcileTimer);
+  unreadReconcileTimer = setTimeout(() => {
+    unreadReconcileTimer = null;
+    // Reconcile with the server: a WS increment can race an in-flight count
+    // read and a grouped/old-row notification can land outside the loaded
+    // window, so the authoritative total is fetched shortly after the burst.
+    void get().fetchUnreadCount(true);
+  }, 300);
+}
 
 export const useNotificationStore = create<NotificationStore>((set, get) => ({
   notifications: [],
@@ -53,11 +75,14 @@ export const useNotificationStore = create<NotificationStore>((set, get) => ({
     // Ensure eventManager is initialized
     eventManager.init(userId);
 
-    // Register WS handler for new notifications
-    eventManager.on("new_notification", (message: WebSocketMessage) => {
+    // Register WS handler for new notifications (replace any leftover handler
+    // from a previous init that was not cleaned up explicitly).
+    notificationHandlerOff?.();
+    notificationHandlerOff = eventManager.on("new_notification", (message: WebSocketMessage) => {
       const notif = message.data as Notification;
       if (!notif || !notif.id) return;
 
+      let unreadChanged = false;
       set((state) => {
         // A burst group is merged server-side and re-sent with the same id,
         // updated title/count and a bumped created_at. Replace it in place and
@@ -72,15 +97,23 @@ export const useNotificationStore = create<NotificationStore>((set, get) => ({
         if (existing) {
           if (existing.is_read && !notif.is_read) {
             update.unreadCount = state.unreadCount + 1;
+            unreadChanged = true;
           } else if (!existing.is_read && notif.is_read) {
             update.unreadCount = Math.max(0, state.unreadCount - 1);
+            unreadChanged = true;
           }
         } else if (!notif.is_read) {
           update.unreadCount = state.unreadCount + 1;
+          unreadChanged = true;
         }
 
         return update;
       });
+
+      if (unreadChanged) {
+        unreadMutationVersion += 1;
+        scheduleUnreadReconcile(get);
+      }
 
       if (
         notif.type === "award_granted" ||
@@ -109,11 +142,13 @@ export const useNotificationStore = create<NotificationStore>((set, get) => ({
     // Fetch the unread badge independently of the messenger store's sync, so
     // the bell is correct even before the messenger initializes.
     void get().fetchUnreadCount();
-
     void get().fetchInitial().then(() => set({ isLoading: false }));
   },
 
   fetchInitial: async (isRead?: string) => {
+    const generation = sessionGeneration;
+    const epoch = listEpoch;
+    const seq = ++initialFetchSeq;
     try {
       const params: { limit: number; offset: number; is_read?: string } = {
         limit: PAGE_SIZE,
@@ -122,9 +157,15 @@ export const useNotificationStore = create<NotificationStore>((set, get) => ({
       if (isRead) params.is_read = isRead;
 
       const resp = await apiClient.getNotifications(params);
+      if (generation !== sessionGeneration || epoch !== listEpoch || seq !== initialFetchSeq) {
+        return;
+      }
       const data = (resp.data as Notification[] | null) ?? [];
 
       set((state) => {
+        if (generation !== sessionGeneration || epoch !== listEpoch || seq !== initialFetchSeq) {
+          return {};
+        }
         const existingIds = new Set(state.notifications.map((n) => n.id));
         const newItems = data.filter((n) => !existingIds.has(n.id));
         const merged = [...newItems, ...state.notifications].sort(
@@ -141,8 +182,10 @@ export const useNotificationStore = create<NotificationStore>((set, get) => ({
       // Silent
     } finally {
       // Cleared even on failure so a page waiting on the first page never keeps
-      // showing a skeleton.
-      set({ isLoading: false });
+      // showing a skeleton. Only the newest request may clear the flag.
+      if (generation === sessionGeneration && seq === initialFetchSeq) {
+        set({ isLoading: false });
+      }
     }
   },
 
@@ -150,15 +193,20 @@ export const useNotificationStore = create<NotificationStore>((set, get) => ({
     const { offset, hasMore, isLoadingMore, activeFilter } = get();
     if (isLoadingMore || !hasMore) return;
 
+    const generation = sessionGeneration;
+    const epoch = listEpoch;
     set({ isLoadingMore: true });
 
     try {
       const params: { limit: number; offset: number; is_read?: string } = { limit: PAGE_SIZE, offset };
       if (activeFilter) params.is_read = activeFilter;
       const resp = await apiClient.getNotifications(params);
+      if (generation !== sessionGeneration || epoch !== listEpoch) return;
+      if (get().activeFilter !== activeFilter) return;
       const data = (resp.data as Notification[] | null) ?? [];
 
       set((state) => {
+        if (generation !== sessionGeneration || epoch !== listEpoch) return {};
         const existingIds = new Set(state.notifications.map((n) => n.id));
         const newItems = data.filter((n) => !existingIds.has(n.id));
         return {
@@ -169,23 +217,48 @@ export const useNotificationStore = create<NotificationStore>((set, get) => ({
         };
       });
     } catch {
-      set({ isLoadingMore: false });
+      if (generation === sessionGeneration && epoch === listEpoch) {
+        set({ isLoadingMore: false });
+      }
     }
   },
 
   resetAndFetch: async (isRead?: string) => {
+    listEpoch += 1;
     // `isLoading` so a page that just cleared the list shows a skeleton rather
     // than flashing «нет уведомлений» until the first page lands.
-    set({ notifications: [], offset: 0, hasMore: true, activeFilter: isRead, isLoading: true });
+    set({
+      notifications: [],
+      offset: 0,
+      hasMore: true,
+      activeFilter: isRead,
+      isLoading: true,
+      isLoadingMore: false,
+    });
     await get().fetchInitial(isRead);
   },
 
   fetchUnreadCount: async (force?: boolean) => {
     if (unreadCountInFlight) return unreadCountInFlight;
     if (!force && Date.now() - unreadCountLoadedAt < UNREAD_COUNT_TTL_MS) return;
-    unreadCountInFlight = (async () => {
+    const generation = sessionGeneration;
+    const requestVersion = unreadMutationVersion;
+    let retry = false;
+
+    // Suspend before the first await so `unreadCountInFlight` is assigned
+    // before the body can settle (even a synchronous mock rejection).
+    const request = (async () => {
+      await Promise.resolve();
       try {
         const resp = await apiClient.getUnreadNotificationsCount();
+        if (generation !== sessionGeneration) return;
+        if (requestVersion !== unreadMutationVersion) {
+          // A WS notification or local read changed the count while this read
+          // was in flight — applying a possibly pre-delta answer would lose
+          // the change. Re-read once instead.
+          retry = true;
+          return;
+        }
         if (resp.data) {
           const d = resp.data as { unread_count: number };
           set({ unreadCount: d.unread_count });
@@ -194,19 +267,86 @@ export const useNotificationStore = create<NotificationStore>((set, get) => ({
       } catch {
         // Silent
       } finally {
-        unreadCountInFlight = null;
+        if (unreadCountInFlight === request) unreadCountInFlight = null;
+        if (retry && generation === sessionGeneration) {
+          void get().fetchUnreadCount(true);
+        }
       }
     })();
-    return unreadCountInFlight;
+    unreadCountInFlight = request;
+    return request;
+  },
+
+  syncFromServer: async (force = false) => {
+    if (!get().initialized) return;
+    if (force) unreadCountLoadedAt = 0;
+    const generation = sessionGeneration;
+    const epoch = listEpoch;
+    const filter = get().activeFilter;
+
+    const tasks: Promise<unknown>[] = [get().fetchUnreadCount(force)];
+
+    // While the initial fetch is in flight it already owns the first page;
+    // otherwise merge the freshest page in place without clearing the list.
+    if (force || !get().isLoading || get().notifications.length > 0) {
+      tasks.push(
+        (async () => {
+          try {
+            const params: { limit: number; offset: number; is_read?: string } = {
+              limit: PAGE_SIZE,
+              offset: 0,
+            };
+            if (filter) params.is_read = filter;
+            const resp = await apiClient.getNotifications(params);
+            if (generation !== sessionGeneration || epoch !== listEpoch) return;
+            if (get().activeFilter !== filter) return;
+            const data = (resp.data as Notification[] | null) ?? [];
+            set((state) => {
+              if (generation !== sessionGeneration || epoch !== listEpoch) return {};
+              if (state.activeFilter !== filter) return {};
+              const existingIds = new Set(state.notifications.map((n) => n.id));
+              const newCount = data.reduce(
+                (count, item) => count + (existingIds.has(item.id) ? 0 : 1),
+                0,
+              );
+              const topIds = new Set(data.map((n) => n.id));
+              const merged = [
+                ...data,
+                ...state.notifications.filter((n) => !topIds.has(n.id)),
+              ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+              const offset =
+                state.notifications.length === 0
+                  ? data.length
+                  : newCount === 0
+                    ? state.offset
+                    : newCount < PAGE_SIZE
+                      ? state.offset + newCount
+                      : data.length;
+              const hasMore =
+                state.notifications.length === 0
+                  ? (resp.has_more ?? data.length >= PAGE_SIZE)
+                  : Boolean(resp.has_more) || state.hasMore;
+              return { notifications: merged, offset, hasMore };
+            });
+          } catch {
+            // Keep the painted list on a transient refresh failure.
+          }
+        })(),
+      );
+    }
+
+    await Promise.allSettled(tasks);
   },
 
   markAsRead: (id: string) => {
-    const prevNotifications = get().notifications;
-    const prevCount = get().unreadCount;
+    const target = get().notifications.find((n) => n.id === id && !n.is_read);
+    if (!target) return;
 
+    const generation = sessionGeneration;
+    unreadMutationVersion += 1;
     set((state) => {
-      const target = state.notifications.find((n) => n.id === id && !n.is_read);
-      if (!target) return {};
+      const current = state.notifications.find((n) => n.id === id && !n.is_read);
+      if (!current) return {};
       return {
         notifications: state.notifications.map((n) =>
           n.id === id ? { ...n, is_read: true } : n
@@ -216,13 +356,32 @@ export const useNotificationStore = create<NotificationStore>((set, get) => ({
     });
 
     apiClient.markNotificationAsRead(id).catch(() => {
-      set({ notifications: prevNotifications, unreadCount: prevCount });
+      if (generation !== sessionGeneration) return;
+      // Revert only this row: notifications delivered over WS while the
+      // request was in flight must stay in the list and keep their count.
+      set((state) => {
+        const row = state.notifications.find((n) => n.id === id);
+        if (!row || !row.is_read) return {};
+        unreadMutationVersion += 1;
+        return {
+          notifications: state.notifications.map((n) =>
+            n.id === id ? { ...n, is_read: false } : n
+          ),
+          unreadCount: state.unreadCount + 1,
+        };
+      });
     });
   },
 
   markAllAsRead: () => {
-    const prevNotifications = get().notifications;
+    const generation = sessionGeneration;
     const prevCount = get().unreadCount;
+    const unreadIds = new Set(
+      get()
+        .notifications.filter((n) => !n.is_read)
+        .map((n) => n.id),
+    );
+    unreadMutationVersion += 1;
 
     set((state) => ({
       notifications: state.notifications.map((n) => ({ ...n, is_read: true })),
@@ -230,18 +389,50 @@ export const useNotificationStore = create<NotificationStore>((set, get) => ({
     }));
 
     apiClient.markAllNotificationsAsRead().catch(() => {
-      set({ notifications: prevNotifications, unreadCount: prevCount });
+      if (generation !== sessionGeneration) return;
+      set((state) => {
+        let restoredRows = 0;
+        const notifications = state.notifications.map((n) => {
+          if (unreadIds.has(n.id) && n.is_read) {
+            restoredRows += 1;
+            return { ...n, is_read: false };
+          }
+          return n;
+        });
+        if (restoredRows === 0 && prevCount === 0) return {};
+        unreadMutationVersion += 1;
+        // prevCount covers rows beyond the loaded window; newly arrived WS
+        // notifications (state.unreadCount) stay unread on top of it.
+        return {
+          notifications,
+          unreadCount: state.unreadCount + prevCount,
+        };
+      });
     });
   },
 
   cleanup: () => {
+    sessionGeneration += 1;
+    listEpoch += 1;
+    initialFetchSeq += 1;
+    if (unreadReconcileTimer) {
+      clearTimeout(unreadReconcileTimer);
+      unreadReconcileTimer = null;
+    }
+    if (notificationHandlerOff) {
+      notificationHandlerOff();
+      notificationHandlerOff = null;
+    }
     unreadCountInFlight = null;
     unreadCountLoadedAt = 0;
+    unreadMutationVersion = 0;
     set({
       notifications: [],
       unreadCount: 0,
       offset: 0,
       hasMore: true,
+      isLoading: true,
+      isLoadingMore: false,
       initialized: false,
       activeFilter: undefined,
     });

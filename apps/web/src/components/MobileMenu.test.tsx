@@ -25,7 +25,6 @@ vi.mock("@/integrations/api/compat", () => {
     Promise.resolve({ data: null, error: null }).then(cb);
   return { api: { from: vi.fn(() => chain), auth: { signOut: vi.fn() } } };
 });
-vi.mock("@/components/MrRandom", () => ({ MrRandom: () => null }));
 vi.mock("@/components/HeaderUsername", () => ({ HeaderUsername: () => null }));
 
 type MenuUser = React.ComponentProps<typeof MobileMenu>["user"];

@@ -40,6 +40,8 @@ interface Props {
   /** The peer blocked the viewer: presence is hidden, the label is «давно». */
   presenceHidden?: boolean;
   isMuted?: boolean;
+  /** The viewer already blocked this user (conversation row flag). */
+  blockedByMe?: boolean;
   /** Jump to the message a shared attachment belongs to. */
   onJumpToMessage?: (messageId: string) => void;
   // Group fields
@@ -100,6 +102,7 @@ export function UserInfoPanel({
   lastSeenAt,
   presenceHidden = false,
   isMuted = false,
+  blockedByMe = false,
   onJumpToMessage,
   isGroup,
   groupName,
@@ -126,19 +129,38 @@ export function UserInfoPanel({
 
   const [muted, setMuted] = useState(isMuted);
   const [muteBusy, setMuteBusy] = useState(false);
-  const [blocked, setBlocked] = useState(false);
+  const [blocked, setBlocked] = useState(blockedByMe);
   const [blockBusy, setBlockBusy] = useState(false);
   const [confirmBlock, setConfirmBlock] = useState(false);
   const [media, setMedia] = useState<SharedAttachment[]>([]);
   const [files, setFiles] = useState<SharedAttachment[]>([]);
   const [mediaLoading, setMediaLoading] = useState(false);
-  const profileSummary = useProfileSummary(open && !isNotes && !isGroup ? userId : undefined);
+  const mediaLoadedForRef = useRef<string | null>(null);
+  const profileSummary = useProfileSummary(!isNotes && !isGroup ? userId : undefined);
   const dropsBalance =
     typeof profileSummary?.drops_balance === "number" ? profileSummary.drops_balance : null;
 
   useEffect(() => {
     setMuted(isMuted);
   }, [isMuted, conversationId]);
+
+  useEffect(() => {
+    setBlocked(blockedByMe);
+  }, [blockedByMe, conversationId]);
+
+  // The component stays mounted while the reader switches chats: drop the
+  // previous conversation's media/member rows synchronously in the same
+  // commit that changes conversationId (no stale group members / attachments).
+  useEffect(() => {
+    mediaLoadedForRef.current = null;
+    setMedia([]);
+    setFiles([]);
+    setMediaLoading(false);
+    setGroupMembers([]);
+    setSelectedGift(null);
+    setShowCatalog(false);
+    setShowSendDialog(false);
+  }, [conversationId]);
 
   useEffect(() => {
     if (!open || isNotes) return;
@@ -163,18 +185,27 @@ export function UserInfoPanel({
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
-    setMediaLoading(true);
+    const firstLoad = mediaLoadedForRef.current !== conversationId;
+    if (firstLoad) {
+      // Fresh conversation (or the very first open): no old list to retain.
+      setMedia([]);
+      setFiles([]);
+      setMediaLoading(true);
+    }
     Promise.all([
       messengerApi.listSharedAttachments(conversationId, ["image", "video"], SHARED_MEDIA_LIMIT),
       messengerApi.listSharedAttachments(conversationId, ["file", "audio"], SHARED_FILE_LIMIT),
     ])
       .then(([mediaRows, fileRows]) => {
         if (cancelled) return;
+        mediaLoadedForRef.current = conversationId;
         setMedia(mediaRows);
         setFiles(fileRows);
       })
       .catch(() => {
-        if (!cancelled) {
+        // A failed background refresh keeps the already-painted media; only a
+        // failed first load falls back to the empty state.
+        if (!cancelled && firstLoad) {
           setMedia([]);
           setFiles([]);
         }
@@ -187,9 +218,13 @@ export function UserInfoPanel({
 
   useEffect(() => {
     if (!open || !isGroup || !conversationId) return;
+    let cancelled = false;
     messengerApi.getGroupMembers(conversationId)
-      .then((members) => setGroupMembers(members))
+      .then((members) => {
+        if (!cancelled) setGroupMembers(members);
+      })
       .catch(() => {});
+    return () => { cancelled = true; };
   }, [open, isGroup, conversationId]);
 
   useEffect(() => {

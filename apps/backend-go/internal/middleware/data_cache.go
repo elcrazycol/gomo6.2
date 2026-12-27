@@ -124,6 +124,9 @@ func DataCacheMiddleware(redisClient *redis.Client, ttl time.Duration) gin.Handl
 		// tables with no generic write-path invalidation. A cached /pass/me
 		// would show stale XP, level and claim buttons for the whole TTL.
 		if strings.HasPrefix(c.Request.URL.Path, "/api/v1/pass") {
+			// Also tell browsers/proxies not to cache personal pass state:
+			// stale available/claimed tiles after a claim were observed.
+			c.Header("Cache-Control", "no-store")
 			c.Next()
 			return
 		}
@@ -133,6 +136,7 @@ func DataCacheMiddleware(redisClient *redis.Client, ttl time.Duration) gin.Handl
 		// the whole TTL even after the client invalidates and refetches on the
 		// progress_updated hint, so this endpoint stays live.
 		if strings.HasPrefix(c.Request.URL.Path, "/api/v1/profiles/summary") {
+			c.Header("Cache-Control", "no-store")
 			c.Next()
 			return
 		}
@@ -144,6 +148,7 @@ func DataCacheMiddleware(redisClient *redis.Client, ttl time.Duration) gin.Handl
 			strings.HasPrefix(path, "/api/v1/drops/users/search") ||
 			strings.HasPrefix(path, "/api/v1/drops/bot-payments") ||
 			strings.HasPrefix(path, "/api/v1/user/drops") {
+			c.Header("Cache-Control", "no-store")
 			c.Next()
 			return
 		}
@@ -176,12 +181,6 @@ func DataCacheMiddleware(redisClient *redis.Client, ttl time.Duration) gin.Handl
 			strings.HasPrefix(path, "/api/v1/favorites") ||
 			strings.HasPrefix(path, "/api/v1/sidebar_tabs") ||
 			strings.HasPrefix(path, "/api/v1/user/settings") {
-			c.Next()
-			return
-		}
-
-		// Skip caching for «Mr. рандомность» — it must be random on every call.
-		if strings.HasPrefix(path, "/api/v1/random") {
 			c.Next()
 			return
 		}

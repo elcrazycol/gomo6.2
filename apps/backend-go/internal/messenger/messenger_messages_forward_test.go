@@ -182,6 +182,28 @@ func TestForwardMessages_HidesSenderWhenPrivacyDisabled(t *testing.T) {
 	}
 }
 
+func TestForwardMessages_BlockedSourceRejected(t *testing.T) {
+	handler, mock := setupMessengerHandler(t)
+
+	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
+	body := ForwardMessagesRequest{
+		SourceConversationID: testConv1,
+		MessageIDs:           []string{testMsg1},
+		ClientIDs:            []string{"fwd-blocked"},
+	}
+	c, w := testutil.NewPOSTContext("/api/v1/messenger/conversations/"+testConv2+"/messages/forward", body, claims, map[string]string{"id": testConv2})
+
+	// Source is a 1:1 chat whose peer blocked the caller: forwarding must stop
+	// before reading source messages or touching the target chat.
+	expectConversationAccessPeerBlocked(mock, testConv1, testUser1, testUser2)
+
+	handler.ForwardMessages(c)
+
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for blocked source, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
 func TestForwardMessages_SourceNotMember(t *testing.T) {
 	handler, mock := setupMessengerHandler(t)
 	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}

@@ -511,7 +511,7 @@ func (h *Handler) GetBoardStories(c *gin.Context) {
 
 // GetStory godoc
 // @Summary      One story
-// @Description  A single story by id, subject to its audience and soft-delete state
+// @Description  A single story by id, subject to its audience, 24h lifetime (or pinned/author archive) and soft-delete state
 // @Tags         Stories
 // @Produce      json
 // @Param        id path string true "Story ID"
@@ -540,11 +540,13 @@ func (h *Handler) GetStory(c *gin.Context) {
 	c.JSON(http.StatusOK, models.SuccessResponse(st))
 }
 
-// loadStory reads one visible, non-deleted story for the viewer.
+// loadStory reads one visible, non-deleted, lifecycle-valid story for the
+// viewer (live, pinned highlight, or the author's archive).
 func (h *Handler) loadStory(viewerID, storyID string) (Story, error) {
 	row := h.db.QueryRow("SELECT"+storyColumns+storyFrom+`
 		WHERE s.id::text = $2::text
 		  AND s.deleted_at IS NULL
+		  AND `+storyaccess.LifecycleCondition("s", "$1")+`
 		  AND `+storyaccess.VisibleCondition("s", "$1"),
 		viewerID, storyID)
 	st, err := scanStory(row)

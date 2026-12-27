@@ -20,6 +20,7 @@ import { ungroupMediaGroup } from "./mediaCommands";
 import { computeJustifiedSizes } from "./justifiedLayout";
 import { CompareHandle } from "./CompareSlider";
 import { mediaGroupLayoutClass } from "./mediaLayout";
+import { MediaCarouselDots } from "./MediaCarousel";
 import { toMediaGroupAttrs, type MediaGroupLayout } from "./mediaSchema";
 
 const LAYOUTS: Array<{ value: MediaGroupLayout; label: string; Icon: typeof LayoutGrid }> = [
@@ -65,6 +66,52 @@ export const MediaGroupNodeView = ({ node, editor, getPos, updateAttributes, del
     () => groupRef.current?.querySelector<HTMLElement>(".media-group--compare") ?? null,
     [],
   );
+  // Carousel dots mirror the horizontal scroll-snap track inside
+  // NodeViewContent; selecting a dot scrolls the track to that slide.
+  const [carouselIndex, setCarouselIndex] = useState(0);
+  const carouselCount = mediaChildren.length;
+  useEffect(() => {
+    const root = groupRef.current;
+    if (!root || attrs.layout !== "carousel") {
+      setCarouselIndex(0);
+      return;
+    }
+    const track = root.querySelector<HTMLElement>(".media-group--carousel");
+    if (!track || carouselCount <= 1) {
+      setCarouselIndex(0);
+      return;
+    }
+    const sync = () => {
+      const width = track.clientWidth || 1;
+      const next = Math.max(
+        0,
+        Math.min(carouselCount - 1, Math.round(track.scrollLeft / width)),
+      );
+      setCarouselIndex((prev) => (prev === next ? prev : next));
+    };
+    sync();
+    track.addEventListener("scroll", sync, { passive: true });
+    return () => track.removeEventListener("scroll", sync);
+  }, [attrs.layout, carouselCount, node]);
+  const selectCarousel = useCallback(
+    (next: number) => {
+      const track = groupRef.current?.querySelector<HTMLElement>(".media-group--carousel");
+      if (!track) return;
+      const clamped = Math.max(0, Math.min(carouselCount - 1, next));
+      setCarouselIndex(clamped);
+      const target = clamped * track.clientWidth;
+      const reduceMotion =
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      if (typeof track.scrollTo === "function") {
+        track.scrollTo({ left: target, behavior: reduceMotion ? "auto" : "smooth" });
+      } else {
+        track.scrollLeft = target;
+      }
+    },
+    [carouselCount],
+  );
+
   const wrapperStyle: CSSProperties | undefined = compareReady
     ? ({ "--compare-pos": `${comparePosition}%` } as CSSProperties)
     : undefined;
@@ -136,6 +183,16 @@ export const MediaGroupNodeView = ({ node, editor, getPos, updateAttributes, del
       style={wrapperStyle}
     >
       <NodeViewContent as="div" className={mediaGroupLayoutClass(contentLayout)} style={contentStyle} />
+
+      {attrs.layout === "carousel" && (
+        <div contentEditable={false} onMouseDown={(event) => event.preventDefault()}>
+          <MediaCarouselDots
+            count={carouselCount}
+            index={carouselIndex}
+            onSelect={selectCarousel}
+          />
+        </div>
+      )}
 
       {compareReady && (
         <CompareHandle

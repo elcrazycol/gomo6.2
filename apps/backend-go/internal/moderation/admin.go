@@ -90,8 +90,21 @@ type ModerationActionItem struct {
 	Link       string     `json:"link,omitempty"`
 	ReasonCode *string    `json:"reason_code,omitempty"`
 	Note       *string    `json:"note,omitempty"`
+	OldValue   *string    `json:"old_value,omitempty"`
+	NewValue   *string    `json:"new_value,omitempty"`
 	Moderator  string     `json:"moderator"`
 	CreatedAt  *time.Time `json:"created_at"`
+}
+
+// nullableString converts a scanned SQL NULL string to an optional JSON
+// pointer (nil when NULL, the value otherwise — including an empty string,
+// which profile edits use to record a cleared field).
+func nullableString(ns sql.NullString) *string {
+	if !ns.Valid {
+		return nil
+	}
+	v := ns.String
+	return &v
 }
 
 // ListActions — GET /api/v1/moderation/actions.
@@ -130,7 +143,7 @@ func (h *Handler) ListActions(c *gin.Context) {
 	args = append(args, limit, offset)
 	rows, err := h.db.QueryContext(ctx, `
 		SELECT a.id::text, a.action, a.target_type, a.target_id::text, a.reason_code, a.note,
-		       a.created_at, COALESCE(m.username, '')
+		       a.old_value, a.new_value, a.created_at, COALESCE(m.username, '')
 		FROM moderation_actions a
 		LEFT JOIN users m ON m.id = a.moderator_id
 		WHERE `+where+`
@@ -147,11 +160,14 @@ func (h *Handler) ListActions(c *gin.Context) {
 	ids := []string{}
 	for rows.Next() {
 		var it ModerationActionItem
+		var oldValue, newValue sql.NullString
 		if err := rows.Scan(&it.ID, &it.Action, &it.TargetType, &it.TargetID,
-			&it.ReasonCode, &it.Note, &it.CreatedAt, &it.Moderator); err != nil {
+			&it.ReasonCode, &it.Note, &oldValue, &newValue, &it.CreatedAt, &it.Moderator); err != nil {
 			httpx.ServerError(c, "scan action", err)
 			return
 		}
+		it.OldValue = nullableString(oldValue)
+		it.NewValue = nullableString(newValue)
 		types = append(types, it.TargetType)
 		ids = append(ids, it.TargetID)
 		items = append(items, it)

@@ -198,6 +198,42 @@ func TestNormalizeStory(t *testing.T) {
 			},
 			want: errStyleTooBig,
 		},
+		{
+			name: "non-numeric wrapped year is rejected",
+			req: createStoryRequest{
+				Kind: KindText, Text: "hi",
+				TextStyle: json.RawMessage(`{"template":"wrapped","year":{"x":1}}`),
+			},
+			want: errInvalidStyle,
+		},
+		{
+			name: "unknown text preset is rejected",
+			req: createStoryRequest{
+				Kind: KindText, Text: "hi",
+				TextStyle: json.RawMessage(`{"preset":"rainbow"}`),
+			},
+			want: errInvalidStyle,
+		},
+		{
+			name: "unknown template is rejected",
+			req: createStoryRequest{
+				Kind: KindText, Text: "hi",
+				TextStyle: json.RawMessage(`{"template":"html"}`),
+			},
+			want: errInvalidStyle,
+		},
+		{
+			name: "valid wrapped style is normalized and strips unknown fields",
+			req: createStoryRequest{
+				Kind: KindText, Text: "hi",
+				TextStyle: json.RawMessage(`{"preset":"graphite","align":"left","template":"wrapped","year":2026,"evil":true}`),
+			},
+			check: func(t *testing.T, got normalizedStory) {
+				if string(got.style) != `{"preset":"graphite","align":"left","template":"wrapped","year":2026}` {
+					t.Fatalf("unexpected normalized style: %s", string(got.style))
+				}
+			},
+		},
 	}
 
 	for _, tc := range tests {

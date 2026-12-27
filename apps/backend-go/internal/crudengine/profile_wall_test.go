@@ -338,7 +338,7 @@ func TestHandleProfileWallPostsGet_EmbedsInteractionCounts(t *testing.T) {
 func TestHandleProfileWallCommentsGet_WithFilter(t *testing.T) {
 	h, mock := setupEngine(t)
 
-	mock.ExpectQuery(`(?s).*SELECT c\.id.*FROM profile_wall_post_comments c LEFT JOIN users u.*WHERE c\.post_id = \$1`).
+	mock.ExpectQuery(`(?s)^\s*SELECT c\.id.*FROM profile_wall_post_comments c\s+LEFT JOIN users u.*INNER JOIN profile_wall_posts wp.*LEFT JOIN privacy_settings ps ON ps\.user_id = wp\.user_id WHERE c\.post_id = \$1 AND .*\(wp\.is_hidden = false OR wp\.user_id = \$2\).*$`).
 		WithArgs("post1", "viewer").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "post_id", "user_id", "content", "created_at", "updated_at", "author"}).
 			AddRow("c1", "post1", "u2", "Nice!", "2025-01-01T00:00:00Z", "2025-01-01T00:00:00Z", `{}`).

@@ -13,7 +13,12 @@ export interface VoteData {
 
 interface VotesCacheContextType {
   getVoteData: (id: string, kind: VoteKind) => VoteData | null;
-  loadVoteData: (id: string, userId: string | null, kind: VoteKind) => Promise<VoteData>;
+  loadVoteData: (
+    id: string,
+    userId: string | null,
+    kind: VoteKind,
+    options?: { force?: boolean },
+  ) => Promise<VoteData>;
   loadVoteDataBatch: (ids: string[], userId: string | null, kind: VoteKind) => Promise<void>;
   updateVoteData: (
     id: string,
@@ -68,14 +73,19 @@ export const VotesCacheProvider = ({ children }: { children: ReactNode }) => {
   );
 
   const fetchBatchData = useCallback(
-    async (idsToFetch: string[], userId: string | null, kind: VoteKind): Promise<VoteStateWithId[]> => {
+    async (
+      idsToFetch: string[],
+      userId: string | null,
+      kind: VoteKind,
+      force = false,
+    ): Promise<VoteStateWithId[]> => {
       const uniqueIds = [...new Set(idsToFetch)].filter(Boolean);
       if (uniqueIds.length === 0) return [];
 
       const fetchedFromCache: VoteStateWithId[] = [];
       const missing: string[] = [];
       for (const id of uniqueIds) {
-        const cached = getVoteData(id, kind);
+        const cached = force ? null : getVoteData(id, kind);
         if (cached) {
           fetchedFromCache.push({
             id,
@@ -204,7 +214,30 @@ export const VotesCacheProvider = ({ children }: { children: ReactNode }) => {
   }, [fetchBatchData]);
 
   const loadVoteData = useCallback(
-    async (id: string, userId: string | null, kind: VoteKind): Promise<VoteData> => {
+    async (
+      id: string,
+      userId: string | null,
+      kind: VoteKind,
+      options?: { force?: boolean },
+    ): Promise<VoteData> => {
+      if (options?.force) {
+        // Revalidate directly against the server. A cached entry may have been
+        // captured while the session token was still restoring (guest my_vote=0)
+        // or before the same item was voted in another tab; the fresh response
+        // overwrites the cache unless a newer local optimistic write exists.
+        const rows = await fetchBatchData([id], userId, kind, true);
+        const row = rows.find((r) => r.id === id);
+        if (row) {
+          return {
+            voteScore: row.vote_score,
+            myVote: row.my_vote,
+            upvotesCount: Number(row.upvotes_count ?? 0),
+            downvotesCount: Number(row.downvotes_count ?? 0),
+            timestamp: Date.now(),
+          };
+        }
+        return getVoteData(id, kind) ?? emptyVote();
+      }
       const cached = getVoteData(id, kind);
       if (cached) return cached;
       const key = cacheKey(id, kind);
@@ -225,7 +258,7 @@ export const VotesCacheProvider = ({ children }: { children: ReactNode }) => {
       pendingRequests.current.set(key, request);
       return request;
     },
-    [getVoteData, flushCoalesce],
+    [getVoteData, fetchBatchData, flushCoalesce],
   );
 
   const updateVoteData = useCallback(

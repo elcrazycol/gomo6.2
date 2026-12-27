@@ -199,6 +199,41 @@ describe("StoryViewer", () => {
     expect(useStoriesStore.getState().viewer).toBeNull();
   });
 
+  it("renders a Gomo Wrapped text story with the dedicated card layout", () => {
+    seed([
+      story({
+        id: "wrap-1",
+        kind: "text",
+        media_key: undefined,
+        text: "Записей: 7\nКомментариев: 17",
+        text_style: { preset: "graphite", align: "left", template: "wrapped", year: 2026 },
+        is_own: true,
+      }),
+    ]);
+    renderViewer();
+
+    const card = screen.getByTestId("story-wrapped-card");
+    expect(card).toHaveTextContent("Итоги");
+    expect(card).toHaveTextContent("года");
+    expect(card).toHaveTextContent("2026");
+    expect(card).toHaveTextContent("Записей: 7");
+  });
+
+  it("ignores a malformed non-primitive wrapped year instead of crashing", () => {
+    seed([
+      story({
+        id: "wrap-bad-year",
+        kind: "text",
+        media_key: undefined,
+        text: "Текст",
+        text_style: { preset: "graphite", template: "wrapped", year: { x: 1 } as unknown as number },
+      }),
+    ]);
+    renderViewer();
+    const card = screen.getByTestId("story-wrapped-card");
+    expect(card).toHaveTextContent("Текст");
+  });
+
   it("closes on the close button", () => {
     seed([story()]);
     renderViewer();

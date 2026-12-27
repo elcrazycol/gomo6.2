@@ -149,6 +149,37 @@ describe("VoteButtons", () => {
     expect(screen.getByRole("button", { name: "Убрать голос против" })).toBeInTheDocument();
   });
 
+  it("revalidates a cached zero my_vote on a surface without a snapshot", async () => {
+    let batchCalls = 0;
+    mockBatch.mockImplementation(async (_kind: string, ids: string[]) => {
+      batchCalls += 1;
+      return ids.map((id) => ({
+        id,
+        vote_score: 7,
+        my_vote: batchCalls === 1 ? 0 : 1,
+        upvotes_count: 7,
+        downvotes_count: 0,
+      }));
+    });
+
+    const tree = (key: string) => (
+      <VotesCacheProvider key="row-provider">
+        <VoteButtons key={key} targetId="target-1" kind="thread" currentUserId="me" />
+      </VotesCacheProvider>
+    );
+    const view = render(tree("first"));
+    await waitFor(() => expect(screen.getByText("7")).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Поднять рейтинг" })).toBeInTheDocument();
+
+    // Mounting a fresh no-snapshot surface (e.g. opening the thread page)
+    // must not stay stuck on the cached guest-shaped my_vote=0.
+    view.rerender(tree("second"));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Убрать голос за" })).toBeInTheDocument(),
+    );
+    expect(mockBatch).toHaveBeenCalledTimes(2);
+  });
+
   it("opens the voters popover on long-press without casting a vote", async () => {
     mockDetails.mockResolvedValue({
       content_id: "target-1",

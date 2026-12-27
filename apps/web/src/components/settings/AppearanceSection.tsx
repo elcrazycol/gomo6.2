@@ -4,7 +4,6 @@ import { motion, useReducedMotion } from "motion/react";
 import {
   Blend,
   Check,
-  Dices,
   Monitor,
   Moon,
   MousePointerClick,
@@ -29,7 +28,6 @@ import { HEADER_BEHAVIORS, type HeaderBehavior } from "@/lib/headerBehavior";
 import { NAVIGATION_STYLES } from "@/lib/navigationStyle";
 import { PUBLISH_BUTTON_STYLES, type PublishButtonStyle } from "@/lib/publishButtonStyle";
 import { TRANSITION_STYLES } from "@/lib/viewTransitions";
-import { MR_RANDOM_COUNT_OPTIONS } from "@/lib/mrRandom";
 import { springFor } from "@/lib/motion";
 import {
   CUSTOM_THEMES_EVENT,
@@ -390,9 +388,9 @@ function ThemesView({
 function InterfaceView({ appearance }: { appearance: AppearanceSettings }) {
   const { t } = useTranslation();
   const {
-    autoplayMode, headerBehavior, mrRandomCount, navigationStyle, nicknameClickBehavior, publishStyle, transitionStyle,
+    autoplayMode, headerBehavior, navigationStyle, nicknameClickBehavior, publishStyle, transitionStyle,
     storiesRailHidden, setStoriesRailHidden,
-    setAutoplayMode, setHeaderBehavior, setMrRandomCount, setNavigationStyle, setNicknameClickBehavior, setPublishStyle, setTransitionStyle,
+    setAutoplayMode, setHeaderBehavior, setNavigationStyle, setNicknameClickBehavior, setPublishStyle, setTransitionStyle,
   } = appearance;
   const rowClass = SETTING_BLOCK_CHROME;
 
@@ -455,26 +453,6 @@ function InterfaceView({ appearance }: { appearance: AppearanceSettings }) {
               {NAVIGATION_STYLES.map((style) => (
                 <SelectItem key={style.id} value={style.id}>
                   {t(style.labelKey)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </SettingRow>
-
-        <SettingRow
-          className={rowClass}
-          id="set-mrrandom"
-          icon={Dices}
-          title={t("settings2.mrRandom")}
-        >
-          <Select value={String(mrRandomCount)} onValueChange={(value) => setMrRandomCount(Number(value))}>
-            <SelectTrigger className={SETTING_SELECT_TRIGGER} aria-label={t("settings2.mrRandom")}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {MR_RANDOM_COUNT_OPTIONS.map((count) => (
-                <SelectItem key={count} value={String(count)}>
-                  {String(count)}
                 </SelectItem>
               ))}
             </SelectContent>

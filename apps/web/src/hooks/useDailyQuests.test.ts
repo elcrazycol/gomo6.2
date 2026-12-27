@@ -138,6 +138,27 @@ describe("useDailyQuests", () => {
     );
   });
 
+  it("reloads after the socket reconnects", async () => {
+    const { result, unmount } = renderHook(() => useDailyQuests("u1"));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    mockFetch.mockClear();
+
+    act(() => {
+      (eventManager as unknown as { __emit: (type: string, m: { data?: unknown }) => void }).__emit(
+        "connected",
+        { data: {} },
+      );
+    });
+    await waitFor(
+      () =>
+        expect(
+          mockFetch.mock.calls.filter(([u]) => String(u).includes("/quests/daily")).length,
+        ).toBe(1),
+      { timeout: 2000 },
+    );
+    unmount();
+  });
+
   it("does not touch the removed restore/chest endpoints", async () => {
     const { result } = renderHook(() => useDailyQuests("u1"));
     await waitFor(() => expect(result.current.loading).toBe(false));

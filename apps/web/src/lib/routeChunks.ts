@@ -63,6 +63,7 @@ export const ROUTE_CHUNKS: RouteChunk[] = [
   { match: "/settings/:section", load: () => import("@/pages/Settings") },
   { match: "/settings", load: () => import("@/pages/Settings") },
   { match: "/stats", load: () => import("@/pages/Stats") },
+  { match: "/wrapped", load: () => import("@/pages/Wrapped") },
   { match: "/votes/:kind/:id", load: () => import("@/pages/Votes") },
   { match: "/wallet", load: () => import("@/pages/Wallet") },
   { match: "/notify", load: () => import("@/pages/Notify") },

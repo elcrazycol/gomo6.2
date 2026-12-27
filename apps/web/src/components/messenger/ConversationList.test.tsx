@@ -265,7 +265,7 @@ describe("ConversationList", () => {
       })];
       render(<ConversationList />);
       expect(screen.queryByText("@alice")).not.toBeInTheDocument();
-      expect(screen.getByText(/был\(а\)/)).toBeInTheDocument();
+      expect(screen.getByText(/назад/)).toBeInTheDocument();
     });
 
     it("renders a gift last message prettily (no raw token)", () => {

@@ -43,8 +43,7 @@ vi.mock("@/integrations/api/compat", () => ({
   },
 }));
 
-// «Mr. рандомность» and other view blocks talk to the raw client; keep them
-// offline in tests.
+// View blocks talk to the raw client; keep them offline in tests.
 vi.mock("@/integrations/api/client", () => ({
   apiClient: { request: vi.fn().mockResolvedValue({ data: [] }) },
 }));
@@ -312,7 +311,6 @@ describe("Index", () => {
     renderWithProviders(<IndexComponent />);
     await waitFor(() => {
       expect(screen.getByText("Подписки")).toBeInTheDocument();
-      expect(screen.getByText("Mr. рандомность")).toBeInTheDocument();
     });
   });
 
@@ -320,7 +318,7 @@ describe("Index", () => {
     setupLoggedIn();
     renderWithProviders(<IndexComponent />);
     await waitFor(() => {
-      expect(screen.getByText("Mr. рандомность")).toBeInTheDocument();
+      expect(screen.getByText("Подписки")).toBeInTheDocument();
     });
     expect(screen.queryByText("Важное")).not.toBeInTheDocument();
     expect(screen.queryByText("Информация")).not.toBeInTheDocument();

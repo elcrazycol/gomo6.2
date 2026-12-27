@@ -250,6 +250,49 @@ describe("ProseMirrorRenderer", () => {
     expect(screen.getAllByTestId("wall-attachments")).toHaveLength(2);
   });
 
+  it("renders a photo carousel as one full-width slide at a time with dots", () => {
+    const { container } = renderWithMedia([
+      {
+        type: "mediaGroup",
+        attrs: { layout: "carousel" },
+        content: [
+          { type: "mediaBlock", attrs: { attachmentId: "att_1", kind: "image" } },
+          { type: "mediaBlock", attrs: { attachmentId: "att_1", kind: "image" } },
+          { type: "mediaBlock", attrs: { attachmentId: "att_1", kind: "image" } },
+        ],
+      },
+    ]);
+    expect(container.querySelector("[data-media-carousel]")).toBeInTheDocument();
+    expect(container.querySelectorAll(".media-carousel-slide")).toHaveLength(3);
+    expect(container.querySelector(".media-group--carousel")).toBeInTheDocument();
+    const dots = screen.getAllByRole("tab");
+    expect(dots).toHaveLength(3);
+    expect(dots[0]).toHaveAttribute("aria-selected", "true");
+    expect(dots[2]).toHaveAttribute("aria-label", "Фото 3 из 3");
+
+    fireEvent.click(dots[2]);
+    expect(dots[2]).toHaveAttribute("aria-selected", "true");
+    expect(dots[0]).toHaveAttribute("aria-selected", "false");
+
+    const track = container.querySelector(".media-group--carousel") as HTMLElement;
+    Object.defineProperty(track, "clientWidth", { value: 300, configurable: true });
+    track.scrollLeft = 300;
+    fireEvent.scroll(track);
+    expect(dots[1]).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("does not render carousel dots when there is only one photo", () => {
+    const { container } = renderWithMedia([
+      {
+        type: "mediaGroup",
+        attrs: { layout: "carousel" },
+        content: [{ type: "mediaBlock", attrs: { attachmentId: "att_1", kind: "image" } }],
+      },
+    ]);
+    expect(container.querySelectorAll(".media-carousel-slide")).toHaveLength(1);
+    expect(screen.queryByRole("tablist", { name: "Фото в галерее" })).not.toBeInTheDocument();
+  });
+
   it("renders a compare gallery as a before/after slider for two photos", () => {
     const { container } = renderWithMedia([
       {

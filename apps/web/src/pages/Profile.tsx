@@ -23,6 +23,7 @@ import { useProfileData } from "./profile/useProfileData";
 import { warmProfilePageRow, peekWarmedProfilePageRow } from "@/routes/data/profileData";
 import { useProfileEditing } from "./profile/useProfileEditing";
 import { ProfileHeader } from "./profile/ProfileHeader";
+import { ProfileFieldReportMenu } from "@/components/profile/ProfileFieldReportMenu";
 import { ProfileStats } from "./profile/ProfileStats";
 import { ProfileEditPanel } from "./profile/ProfileEditPanel";
 import { ProfileTabs, type ProfileTab } from "./profile/ProfileTabs";
@@ -101,6 +102,10 @@ const Profile = () => {
   const peekWarmRow = () => peekWarmedProfilePageRow(userId ?? "");
   const [profile, setProfile] = useState<Profile | null>(() => peekWarmRow());
   const [avatarUrl, setAvatarUrl] = useState<string | null>(() => peekWarmRow()?.avatar_url ?? null);
+  // True only when the avatar is deliberately hidden by privacy (server strips
+  // avatar_url for non-friends). A fresh account with no upload keeps the
+  // generated avatar circle visible.
+  const [avatarHidden, setAvatarHidden] = useState(false);
   const [lastSeen, setLastSeen] = useState<string | null>(() => {
     const row = peekWarmRow();
     return row?.last_seen ?? row?.last_seen_at ?? null;
@@ -244,8 +249,17 @@ const Profile = () => {
     return cleanup;
   }, [profile?.theme_enabled, profile?.theme_tokens]);
 
+  const profileLoadGenerationRef = useRef(0);
+
   const loadProfile = useCallback(async () => {
+    // Only the newest reload may commit: overlapping invalidations during an
+    // edit used to let an older response land last and flip the username /
+    // avatar / drops back for a frame.
+    const generation = ++profileLoadGenerationRef.current;
+    const isCurrent = () => generation === profileLoadGenerationRef.current;
+
     const sessionAuth = await api.auth.getSession();
+    if (!isCurrent()) return;
     const localSessionUser = sessionAuth.data.session?.user;
 
     // The route parameter is a public number on new links and a UUID on old
@@ -256,6 +270,7 @@ const Profile = () => {
     // within the stale window paints the header instantly and revalidates in
     // the background.
     const profileData = await warmProfilePageRow(localSessionUser?.id, userId ?? "");
+    if (!isCurrent()) return;
 
     const data = profileData;
 
@@ -302,6 +317,7 @@ const Profile = () => {
         getProfileCustomization(profileId),
       ]);
     }
+    if (!isCurrent()) return;
 
     if (data) {
       // Privacy flags for online status, wall and stats. Parsed from the two
@@ -311,6 +327,7 @@ const Profile = () => {
       if (privacyRes) {
         try {
           const privacyJson = await privacyRes.json();
+          if (!isCurrent()) return;
           privacyData = (privacyJson.data ?? null) as ProfilePrivacyData | null;
         } catch {
           privacyData = null;
@@ -336,6 +353,7 @@ const Profile = () => {
           });
         }
         setPrivateProfile(privacyData.private_profile ?? false);
+        setAvatarHidden(!isOwnProfileBySession && Boolean(privacyData.private_hide_avatar));
         setPrivateHideWall(privacyData.private_hide_wall ?? false);
         setPrivateHideThreads(privacyData.private_hide_threads ?? true);
         setPrivateHideStats(privacyData.private_hide_stats ?? false);
@@ -365,10 +383,17 @@ const Profile = () => {
 
       // Customization is already fetched in parallel above (the nickname emoji
       // lives on the user profile, not in profile_customization — the latter
-      // is read-scoped to the viewer).
-      setCustomization(customization);
+      // is read-scoped to the viewer). Only overwrite when a real summary row
+      // arrived: a transient failure resolves null and must not strip the
+      // nickname styling / featured badge for a frame.
+      const summary = getCachedProfileSummary(profileId);
+      if (summary) {
+        setCustomization((summary.customization as ProfileCustomization | null) ?? null);
+        setFeaturedBadgeSummary(summary.featured_badge ?? null);
+      } else if (customization) {
+        setCustomization(customization);
+      }
       setNicknameEmojiId((data as { nickname_emoji_id?: string | null }).nickname_emoji_id || null);
-      setFeaturedBadgeSummary(getCachedProfileSummary(profileId)?.featured_badge ?? null);
     }
   }, [userId]);
 
@@ -904,6 +929,11 @@ const Profile = () => {
     [profile?.bio_attachments],
   );
 
+  // Foreign-profile bio report entry point (field target = profile owner id).
+  const bioReportMenu = profile && !isOwnProfile && currentUser ? (
+    <ProfileFieldReportMenu field="bio" userId={profile.id} fieldLabel="описание профиля" />
+  ) : null;
+
   // Forum layout styling — the main column becomes a stack of the same panels
   // as the side column; the owner's background is rendered as a blurred
   // full-page backdrop behind the whole profile (see below).
@@ -967,7 +997,7 @@ const Profile = () => {
       profile={profile}
       isOwnProfile={isOwnProfile}
       isEditing={editing.isEditing}
-      avatarVisible={Boolean(avatarUrl)}
+      avatarVisible={Boolean(avatarUrl) || !avatarHidden}
       avatarUrl={avatarUrl}
       avatarUploading={editing.avatarUploading}
       avatarUploadPercent={editing.avatarUploadPercent}
@@ -1162,7 +1192,7 @@ const Profile = () => {
                       <ForumProfilePanel
                         profile={profile}
                         isOwnProfile={isOwnProfile}
-                        avatarVisible={Boolean(avatarUrl)}
+                        avatarVisible={Boolean(avatarUrl) || !avatarHidden}
                         avatarUrl={avatarUrl}
                         currentUser={currentUser}
                         canViewSubscriptions={canViewSection(privateHideFriends)}
@@ -1217,12 +1247,15 @@ const Profile = () => {
                     <ProfileStats profile={profile} show={statsSummaryAllowed} onOpenWall={() => setActiveTab('wall')} />
                   )}
                   {hasBioContent && (
-                    <div className="border-t border-border/50 pt-3 text-sm">
-                      <MediaAttachmentsProvider
-                        value={{ attachments: bioAttachments, inlineMedia: true, galleryKey: `bio-${profile.id}` }}
-                      >
-                        <ProcessedContent content={profile.bio || ""} contentJson={(profile as { bio_json?: unknown }).bio_json} defaultTextAlign="center" currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
-                      </MediaAttachmentsProvider>
+                    <div className="flex items-start gap-1 border-t border-border/50 pt-3 text-sm">
+                      <div className="min-w-0 flex-1">
+                        <MediaAttachmentsProvider
+                          value={{ attachments: bioAttachments, inlineMedia: true, galleryKey: `bio-${profile.id}` }}
+                        >
+                          <ProcessedContent content={profile.bio || ""} contentJson={(profile as { bio_json?: unknown }).bio_json} defaultTextAlign="center" currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
+                        </MediaAttachmentsProvider>
+                      </div>
+                      {bioReportMenu}
                     </div>
                   )}
                 </div>
@@ -1327,12 +1360,15 @@ const Profile = () => {
               <div className="relative z-20 px-4 pb-3 pt-0 sm:px-0">
                 {headerElement}
                 {heroBio && (
-                  <div className="mt-3 text-[15px] leading-relaxed">
-                    <MediaAttachmentsProvider
-                      value={{ attachments: bioAttachments, inlineMedia: true, galleryKey: `bio-${profile.id}` }}
-                    >
-                      <ProcessedContent content={profile.bio as string} contentJson={(profile as { bio_json?: unknown }).bio_json} defaultTextAlign="center" currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
-                    </MediaAttachmentsProvider>
+                  <div className="mt-3 flex items-start gap-1 text-[15px] leading-relaxed">
+                    <div className="min-w-0 flex-1">
+                      <MediaAttachmentsProvider
+                        value={{ attachments: bioAttachments, inlineMedia: true, galleryKey: `bio-${profile.id}` }}
+                      >
+                        <ProcessedContent content={profile.bio as string} contentJson={(profile as { bio_json?: unknown }).bio_json} defaultTextAlign="center" currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
+                      </MediaAttachmentsProvider>
+                    </div>
+                    {bioReportMenu}
                   </div>
                 )}
               </div>
@@ -1388,12 +1424,15 @@ const Profile = () => {
               )}
 
               {hasBioContent && !heroBio && (
-                <div className="text-sm">
-                  <MediaAttachmentsProvider
-                    value={{ attachments: bioAttachments, inlineMedia: true, galleryKey: `bio-${profile.id}` }}
-                  >
-                    <ProcessedContent content={profile.bio} contentJson={(profile as { bio_json?: unknown }).bio_json} defaultTextAlign="center" currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
-                  </MediaAttachmentsProvider>
+                <div className="flex items-start gap-1 text-sm">
+                  <div className="min-w-0 flex-1">
+                    <MediaAttachmentsProvider
+                      value={{ attachments: bioAttachments, inlineMedia: true, galleryKey: `bio-${profile.id}` }}
+                    >
+                      <ProcessedContent content={profile.bio} contentJson={(profile as { bio_json?: unknown }).bio_json} defaultTextAlign="center" currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
+                    </MediaAttachmentsProvider>
+                  </div>
+                  {bioReportMenu}
                 </div>
               )}
 
@@ -1439,6 +1478,7 @@ const Profile = () => {
             avatars={data.avatarHistory}
             initialIndex={data.avatarGalleryIndex}
             canDelete={isOwnProfile}
+            reportUserId={!isOwnProfile && currentUser && profile ? profile.id : undefined}
             morph={galleryMorph}
             onClose={closeAvatarGallery}
             onDelete={data.deleteAvatar}

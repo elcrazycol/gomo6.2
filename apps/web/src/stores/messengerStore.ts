@@ -30,6 +30,7 @@ import {
   writePinnedNoteIds,
 } from "./messenger/notesIndex";
 import {
+  __resetDeletedMessageJournalForTests,
   consumeCancelledSend,
   deletedJournal,
   isMessageDeleted,
@@ -45,12 +46,13 @@ export {
   useDeletedMessagesVersion,
 } from "./messenger/deletedJournal";
 import { clearEventCursors, getLatestEventId, rememberLatestEventId } from "./messenger/eventCursor";
-import { clearMessageScrollAnchor } from "@/components/messenger/core/messageScrollAnchors";
+import { clearMessageScrollAnchor, __resetMessageScrollAnchorsForTests } from "@/components/messenger/core/messageScrollAnchors";
+import { __resetDraftsForTests } from "@/components/messenger/core/drafts";
 import { serializeSend } from "./messenger/sendQueue";
 import type { MessengerStore } from "./messenger/storeTypes";
 export type { MessengerStore, ReactionEvent } from "./messenger/storeTypes";
 import { eventManager } from "@/services/eventManager";
-import { deleteCachedMessages, loadCachedMessages, saveCachedMessages } from "@/utils/messengerCache";
+import { clearMessengerCache, deleteCachedMessages, loadCachedMessages, saveCachedMessages } from "@/utils/messengerCache";
 import {
   decryptNote,
   decryptNoteWithRawKey,
@@ -60,6 +62,7 @@ import {
   encryptNotesMeta,
   hasNotesKey,
   NOTES_LOCKED,
+  NOTES_MARKER_PREFIX,
 } from "@/utils/notesCrypto";
 import {
   decryptE2EMessage,
@@ -93,6 +96,10 @@ let messageLoadGeneration = 0;
 let loadMoreRequestGeneration = 0;
 let conversationLoadGeneration = 0;
 let initInFlight: Promise<void> | null = null;
+// Bumped on logout/account switch: an in-flight init/load from the previous
+// session must never write its rows into the next account's store.
+let sessionGeneration = 0;
+let currentOwnerId: string | null = null;
 // Freshness window for the conversation list: background syncs (reconnect,
 // ShareSheet open, group-updated broadcasts) reuse the snapshot instead of
 // refetching. Explicit user-driven reloads pass { force: true }.
@@ -348,6 +355,12 @@ async function decryptNotesPreviews(conversations: ConversationView[]): Promise<
       if (c.is_notes) {
         const preview = c.last_message_preview;
         if (!preview) return c;
+        // Attachments/stickers carry a plaintext kind preview ("Стикер",
+        // "Голосовое сообщение") while text notes are ciphertext. Only a
+        // ciphertext marker needs decrypting; otherwise the label stays visible.
+        if (!preview.startsWith(NOTES_MARKER_PREFIX)) {
+          return { ...c, last_message_preview: sanitizeServerPreview(preview) };
+        }
         const decrypted = await decryptNote(preview, c.id);
         return { ...c, last_message_preview: sanitizeServerPreview(decrypted ?? NOTES_LOCKED) };
       }
@@ -709,10 +722,9 @@ function attachOutboxListeners(): void {
   });
 }
 
-export function  destroyMessenger(): void {
+function clearMessengerRuntimeState(): void {
   if (outboxTimer !== null) { clearTimeout(outboxTimer); outboxTimer = null; }
   outboxFlushing = false;
-  void clearOutbox(useMessengerStore.getState().me?.id);
   if (flushTimer) { clearInterval(flushTimer); flushTimer = null; }
   if (readFlushTimer) { clearTimeout(readFlushTimer); readFlushTimer = null; }
   pendingDelivered.clear();
@@ -733,6 +745,80 @@ export function  destroyMessenger(): void {
   deleteExits.clear();
   // Decrypted message arrays must never outlive the session.
   clearRecentChats();
+}
+
+/** Synchronously drops in-memory messenger state and device-local messenger
+ * caches for a logout/account switch. Never leaves one account's chats for the
+ * next one; async IndexedDB wipes are kicked off as best-effort. */
+function clearMessengerDataSync(bumpSession = true): void {
+  if (bumpSession) {
+    sessionGeneration += 1;
+    initInFlight = null;
+  }
+  currentOwnerId = null;
+  messageLoadGeneration += 1;
+  loadMoreRequestGeneration += 1;
+  conversationLoadGeneration += 1;
+  conversationsInFlight = null;
+  conversationsLoadedAt = 0;
+  clearMessengerRuntimeState();
+  __resetDeletedMessageJournalForTests();
+  __resetDraftsForTests();
+  __resetMessageScrollAnchorsForTests();
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.removeItem("gomo6:deleted-messages:v1");
+      localStorage.removeItem("gomo6:notes-pins:v1");
+      localStorage.removeItem("gomo6:favorite-notes:v1");
+      localStorage.removeItem("gomo6:messenger:read-through:v1");
+      for (const key of Object.keys(localStorage)) {
+        if (key.startsWith("gomo6:draft:")) localStorage.removeItem(key);
+      }
+    }
+    if (typeof sessionStorage !== "undefined") {
+      for (const key of Object.keys(sessionStorage)) {
+        if (key.startsWith("gomo6:msg-anchor:")) sessionStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // Storage may be unavailable; the in-memory wipe above already ran.
+  }
+  // Drop every queued send and cached message row for all owners — a shared
+  // device must not keep the previous account's data in IndexedDB.
+  void clearOutbox();
+  void clearMessengerCache();
+  useMessengerStore.setState({
+    me: null,
+    conversations: [],
+    selectedConversationId: null,
+    openingUnreadCount: 0,
+    messages: [],
+    pinnedNotes: [],
+    pinnedMessages: [],
+    receipts: new Map(),
+    typingUsers: {},
+    onlineUsers: new Set(),
+    isInitialLoading: true,
+    isMessagesLoading: false,
+    isLoadingMore: false,
+    hasMoreMessages: true,
+    isSending: false,
+    error: null,
+  });
+}
+
+/** Full logout/account-switch wipe of messenger state and caches. */
+export function resetMessengerSession(): void {
+  clearMessengerDataSync(true);
+}
+
+/** Test-only teardown: stops timers/buffers and drops session tracking. */
+export function  destroyMessenger(): void {
+  sessionGeneration += 1;
+  initInFlight = null;
+  currentOwnerId = null;
+  void clearOutbox(useMessengerStore.getState().me?.id);
+  clearMessengerRuntimeState();
 }
 
 export function queueMarkDelivered(conversationId: string, messageId: string, sentAt?: string): void {
@@ -894,12 +980,23 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
   // ── Init ──────────────────────────────────────────────────────────────
   init: () => {
     if (initInFlight) return initInFlight;
+    let generation = sessionGeneration;
     initInFlight = (async () => {
       try {
       const profile = await messengerApi.getMyProfile();
+      if (generation !== sessionGeneration) return;
+      // A different account took over the tab without a full reload: drop
+      // every trace of the previous owner before loading this account.
+      const previousOwner = currentOwnerId ?? get().me?.id ?? null;
+      if (previousOwner && previousOwner !== profile.id) {
+        clearMessengerDataSync(false);
+        generation = sessionGeneration;
+      }
+      currentOwnerId = profile.id;
       set({ me: { id: profile.id, username: profile.username } });
       hydrateReadThrough(profile.id);
       await get().loadConversations();
+      if (generation !== sessionGeneration) return;
       // Pending messages from the previous session go out as soon as we can,
       // and the triggers for "the network is back" are armed once.
       attachOutboxListeners();
@@ -931,15 +1028,17 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       // Trigger initial sync now that all callbacks are registered
       eventManager.startSync();
     } catch (e) {
-        set({ error: "Не удалось загрузить профиль", isInitialLoading: false });
+        if (generation === sessionGeneration) {
+          set({ error: "Не удалось загрузить профиль", isInitialLoading: false });
+        }
         return;
       }
       // `loadConversations` has its own request generation. The single-flight
       // promise is the authoritative init lifecycle, so never leave the app
       // stuck loading just because that nested request advanced the counter.
-      set({ isInitialLoading: false });
+      if (generation === sessionGeneration) set({ isInitialLoading: false });
     })().finally(() => {
-      initInFlight = null;
+      if (generation === sessionGeneration) initInFlight = null;
     });
     return initInFlight;
   },
@@ -986,8 +1085,11 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
     if (generation !== conversationLoadGeneration) return;
     const selectedId = get().selectedConversationId;
     set({
-      conversations: convs.map((conversation) => normalizeConversationUnread(conversation, selectedId)),
+      conversations: convs
+        .map((conversation) => normalizeConversationUnread(conversation, selectedId))
+        .sort(compareConversations),
     });
+    conversationsLoadedAt = Date.now();
   },
 
   // ── Load messages ─────────────────────────────────────────────────────
@@ -1052,7 +1154,9 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
         messages: msgs,
         isMessagesLoading: false,
         // Pagination is a property of the server page, not of pending bubbles.
-        hasMoreMessages: !opaqueConversationExists(conversationId) && rawMsgs.length >= 50,
+        // Notes/E2E pages decrypt locally on the client just like plaintext
+        // ones, so their older history must stay reachable too.
+        hasMoreMessages: rawMsgs.length >= 50,
       });
       rememberLatestEventId(conversationId, msgs);
       // Opaque (notes / e2e) content is device-encrypted: never persist it to
@@ -1105,13 +1209,30 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
   // ── Reconnect delta sync ──────────────────────────────────────────────
   syncMessages: async (conversationId: string) => {
     const ownerId = get().me?.id ?? null;
-    const sinceEventId = getLatestEventId(conversationId);
+    const startCursor = getLatestEventId(conversationId);
     try {
-      const raw = await messengerApi.getMessages(conversationId, undefined, sinceEventId);
-      const deltaNotes = await decryptNotesMessages(conversationId, raw);
+      const rawAll: MessageView[] = [];
+      let cursor = startCursor;
+      // The server caps a delta page (default 50). While offline a chat can miss
+      // more than one page, so keep paging by the event cursor until a short
+      // page arrives (bounded so a runaway cursor cannot loop forever).
+      const MAX_DELTA_PAGES = 20;
+      for (let page = 0; page < MAX_DELTA_PAGES; page += 1) {
+        const raw = await messengerApi.getMessages(conversationId, undefined, cursor);
+        if (raw.length === 0) break;
+        rawAll.push(...raw);
+        // Advance the persistent cursor page by page: even if the tab dies
+        // mid-catch-up the next reconnect resumes where this one stopped.
+        rememberLatestEventId(conversationId, raw);
+        const nextCursor = getLatestEventId(conversationId);
+        if (raw.length < 50) break;
+        if (!nextCursor || nextCursor === cursor) break;
+        cursor = nextCursor;
+      }
+      if (rawAll.length === 0) return;
+      const deltaNotes = await decryptNotesMessages(conversationId, rawAll);
       const deltaDecrypted = await decryptE2EMessages(conversationId, deltaNotes);
       if (get().selectedConversationId !== conversationId || get().me?.id !== ownerId) return;
-      if (deltaDecrypted.length === 0) return;
       // A tombstone in the delta is a deletion instruction, not history: the
       // row carries no content, only the id the device must forget.
       for (const message of deltaDecrypted) {
@@ -1673,6 +1794,60 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
   // ── Forward messages ──────────────────────────────────────────────────
   forwardMessages: async (sourceConversationId: string, targetConversationId: string, messageIds: string[]) => {
     if (!sourceConversationId || !targetConversationId || messageIds.length === 0) return [];
+
+    // Notes are client-side E2E: the server cannot read their ciphertext, so
+    // forwarding re-sends the locally decrypted content through the normal
+    // send path (which encrypts for the target conversation as needed).
+    const sourceConv = get().conversations.find((c) => c.id === sourceConversationId);
+    if (sourceConv?.is_notes) {
+      const known = new Map(
+        get().messages
+          .filter((m) => m.conversation_id === sourceConversationId)
+          .map((m) => [m.id, m] as const),
+      );
+      const missing = messageIds.filter((id) => !known.has(id));
+      if (missing.length > 0) {
+        try {
+          const raw = await messengerApi.getMessagesByIds(sourceConversationId, missing);
+          const decrypted = await decryptNotesMessages(sourceConversationId, raw);
+          for (const msg of decrypted) known.set(msg.id, msg);
+        } catch {
+          // Missing ids cannot be forwarded; fall through with what we have.
+        }
+      }
+      const selected = messageIds
+        .map((id) => known.get(id))
+        .filter((m): m is MessageView => Boolean(m && !m.is_deleted));
+      if (selected.length === 0) return [];
+      const me = get().me;
+      const meId = me?.id ?? "";
+      const username = me?.username ?? "";
+      const results: MessageView[] = [];
+      for (const msg of selected) {
+        const clientId = `f${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+        const forwardPayload = {
+          ...(msg.payload ?? {}),
+          forward_from: { id: meId, username, is_bot: false, first_name: username },
+          forward_from_message_id: msg.id,
+          forward_from_chat_id: sourceConversationId,
+          forward_date: Math.floor(Date.parse(msg.sent_at) / 1000) || Math.floor(Date.now() / 1000),
+        };
+        const sent = await get().sendMessage(
+          msg.content,
+          clientId,
+          undefined,
+          msg.attachments,
+          targetConversationId,
+          { type: msg.type, payload: forwardPayload },
+        );
+        if (sent) {
+          const created = get().messages.find((m) => m.client_id === clientId || m.id === sent);
+          results.push(created ?? { ...msg, id: sent, client_id: clientId, localStatus: "sent" });
+        }
+      }
+      return results;
+    }
+
     const stamp = Date.now().toString(36);
     const clientIds = messageIds.map((_, index) => `f${stamp}_${index}_${Math.random().toString(36).slice(2, 8)}`);
     const forwarded = await messengerApi.forwardMessages(
@@ -1751,6 +1926,10 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
     // Save original content for rollback
     const original = get().messages.find((m) => m.id === messageId);
     const originalContent = original?.content ?? content;
+    const isLastMessage = get().messages[get().messages.length - 1]?.id === messageId;
+    const originalConvPreview =
+      get().conversations.find((c) => c.id === selectedConversationId)?.last_message_preview ?? null;
+    const optimisticPreview = isLastMessage ? messengerPlainPreview(content, 80) : null;
 
     // Optimistic update (and the recent-chat snapshot, so a switch back shows
     // the edited text rather than the pre-edit one).
@@ -1759,19 +1938,40 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
         m.id === messageId ? { ...m, content, is_edited: true, edited_at: new Date().toISOString() } : m,
       );
       cacheCurrentMessages(s.me?.id ?? null, selectedConversationId, messages);
-      return { messages };
+      const conversations =
+        optimisticPreview !== null
+          ? s.conversations.map((c) =>
+              c.id === selectedConversationId
+                ? { ...c, last_message_preview: optimisticPreview }
+                : c,
+            )
+          : s.conversations;
+      return { messages, conversations };
     });
 
     try {
       await messengerApi.editMessage(selectedConversationId, messageId, wireContent);
     } catch {
       // Revert to original content on failure
-      set((s) => ({
-        messages: s.messages.map((m) =>
+      set((s) => {
+        const messages = s.messages.map((m) =>
           m.id === messageId ? { ...m, content: originalContent, is_edited: original?.is_edited ?? false, edited_at: original?.edited_at ?? null } : m,
-        ),
-        error: "Не удалось отредактировать сообщение",
-      }));
+        );
+        const stillLast = s.messages[s.messages.length - 1]?.id === messageId;
+        const conversations =
+          optimisticPreview !== null && stillLast
+            ? s.conversations.map((c) =>
+                c.id === selectedConversationId
+                  ? { ...c, last_message_preview: originalConvPreview }
+                  : c,
+              )
+            : s.conversations;
+        return {
+          messages,
+          conversations,
+          error: "Не удалось отредактировать сообщение",
+        };
+      });
     }
   },
 
@@ -1794,7 +1994,19 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       // The request may already be on the wire: the send response will delete
       // the row the server just created instead of showing it again.
       markSendCancelled(local.client_id);
-      set((s) => ({ messages: s.messages.filter((m) => m.id !== messageId) }));
+      set((s) => {
+        const wasLast = s.messages[s.messages.length - 1]?.id === messageId;
+        const messages = s.messages.filter((m) => m.id !== messageId);
+        const conversations =
+          wasLast && s.selectedConversationId === local.conversation_id
+            ? s.conversations.map((c) =>
+                c.id === local.conversation_id
+                  ? { ...c, ...previewAfterRemoval(messages) }
+                  : c,
+              )
+            : s.conversations;
+        return { messages, conversations };
+      });
       return;
     }
 
@@ -1907,7 +2119,14 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
     try {
       const resp = await messengerApi.getOrCreateConversation(userId);
       const convId = resp.conversation_id;
-      await get().loadConversations();
+      // The list cache is TTL-fresh, so a brand-new 1:1 chat may be missing
+      // from it. Reload past the TTL and, if a stale in-flight request won,
+      // ensure the newly created conversation is present before selecting it —
+      // otherwise `?user=` deep links land on the list with no open chat.
+      await get().loadConversations({ force: true });
+      if (!get().conversations.some((c) => c.id === convId)) {
+        await get().ensureConversation(convId);
+      }
       return convId;
     } catch (e) {
       set({ error: "Не удалось открыть диалог" });
@@ -1919,7 +2138,13 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
   ensureNotesConversation: async () => {
     try {
       const resp = await messengerApi.getOrCreateNotes();
-      await get().loadConversations();
+      // The notes chat may have just been created on the server: a cached list
+      // (30s TTL) predates it, and selecting an id missing from `conversations`
+      // leaves ChatView showing the empty state. Force a fresh list.
+      await get().loadConversations({ force: true });
+      if (!get().conversations.some((c) => c.id === resp.conversation_id)) {
+        await get().ensureConversation(resp.conversation_id);
+      }
       return resp.conversation_id;
     } catch (e) {
       set({ error: "Не удалось открыть Заметки" });
@@ -2414,18 +2639,29 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       if (!messageId) return;
 
       await messengerApi.deleteMessage(convId, messageId);
+      rememberDeletedMessage(messageId);
       forgetFavoriteNoteId(content);
       setNotePinnedLocally(convId, messageId, false);
+      const ownerId = get().me?.id ?? null;
       set((s) => {
-        if (s.selectedConversationId !== convId) return s;
-        const messages = s.messages.map((m) =>
-          m.id === messageId ? { ...m, is_deleted: true, content: "" } : m,
-        );
-        cacheCurrentMessages(s.me?.id ?? null, convId, messages);
-        return {
-          messages,
-          pinnedNotes: s.pinnedNotes.filter((m) => m.id !== messageId),
-        };
+        const pinnedMessages = s.pinnedMessages.filter((m) => m.id !== messageId);
+        const pinnedNotes = s.pinnedNotes.filter((m) => m.id !== messageId);
+        if (s.selectedConversationId !== convId) {
+          // Background delete: drop the in-memory warm snapshot so opening the
+          // notes chat never paints the message again (the journal also keeps
+          // the persisted cache filtered).
+          evictRecentConversation(ownerId, convId);
+          return { pinnedMessages, pinnedNotes };
+        }
+        const wasLast = s.messages[s.messages.length - 1]?.id === messageId;
+        const messages = s.messages.filter((m) => m.id !== messageId);
+        cacheCurrentMessages(ownerId, convId, messages);
+        const conversations = wasLast
+          ? s.conversations.map((c) =>
+              c.id === convId ? { ...c, ...previewAfterRemoval(messages) } : c,
+            )
+          : s.conversations;
+        return { messages, pinnedNotes, pinnedMessages, conversations };
       });
     } catch {
       // Best-effort — the unfavorite already succeeded.
@@ -2473,26 +2709,32 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       }
 
       const targetMsg = s.messages.find((m) => m.id === event.message_id);
-      const cutoffMs = targetMsg ? Date.parse(targetMsg.sent_at) : Date.parse(readAt);
       const existing = s.receipts.get(event.conversation_id) ?? [];
       const byMsg = new Map<string, ReceiptRow>();
       for (const r of existing) {
         byMsg.set(`${r.message_id}:${r.user_id}`, r);
       }
 
-      for (const m of s.messages) {
-        if (m.sender_user_id === event.user_id || m.is_deleted) continue;
-        if (Number.isFinite(cutoffMs) && Date.parse(m.sent_at) > cutoffMs && m.id !== event.message_id) {
-          continue;
+      // Bulk-apply only when the read-line target is in the loaded window: its
+      // sent_at is the prefix boundary. When the target is outside the window
+      // (older history not loaded yet), falling back to the event timestamp
+      // would mark every newer loaded message as read — false receipts.
+      if (targetMsg) {
+        const cutoffMs = Date.parse(targetMsg.sent_at);
+        for (const m of s.messages) {
+          if (m.sender_user_id === event.user_id || m.is_deleted) continue;
+          if (Number.isFinite(cutoffMs) && Date.parse(m.sent_at) > cutoffMs && m.id !== event.message_id) {
+            continue;
+          }
+          const key = `${m.id}:${event.user_id}`;
+          const prev = byMsg.get(key);
+          byMsg.set(key, {
+            message_id: m.id,
+            user_id: event.user_id,
+            delivered_at: prev?.delivered_at ?? readAt,
+            read_at: prev?.read_at ?? readAt,
+          });
         }
-        const key = `${m.id}:${event.user_id}`;
-        const prev = byMsg.get(key);
-        byMsg.set(key, {
-          message_id: m.id,
-          user_id: event.user_id,
-          delivered_at: prev?.delivered_at ?? readAt,
-          read_at: prev?.read_at ?? readAt,
-        });
       }
       // Also ensure the explicit message_id has a receipt even if not in the current window
       if (event.message_id) {
@@ -2532,26 +2774,28 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       }
 
       const targetMsg = s.messages.find((m) => m.id === event.message_id);
-      const cutoffMs = targetMsg ? Date.parse(targetMsg.sent_at) : Date.parse(deliveredAt);
       const existing = s.receipts.get(event.conversation_id) ?? [];
       const byMsg = new Map<string, ReceiptRow>();
       for (const r of existing) {
         byMsg.set(`${r.message_id}:${r.user_id}`, r);
       }
 
-      for (const m of s.messages) {
-        if (m.sender_user_id === event.user_id || m.is_deleted) continue;
-        if (Number.isFinite(cutoffMs) && Date.parse(m.sent_at) > cutoffMs && m.id !== event.message_id) {
-          continue;
+      if (targetMsg) {
+        const cutoffMs = Date.parse(targetMsg.sent_at);
+        for (const m of s.messages) {
+          if (m.sender_user_id === event.user_id || m.is_deleted) continue;
+          if (Number.isFinite(cutoffMs) && Date.parse(m.sent_at) > cutoffMs && m.id !== event.message_id) {
+            continue;
+          }
+          const key = `${m.id}:${event.user_id}`;
+          const prev = byMsg.get(key);
+          byMsg.set(key, {
+            message_id: m.id,
+            user_id: event.user_id,
+            delivered_at: prev?.delivered_at ?? deliveredAt,
+            read_at: prev?.read_at ?? null,
+          });
         }
-        const key = `${m.id}:${event.user_id}`;
-        const prev = byMsg.get(key);
-        byMsg.set(key, {
-          message_id: m.id,
-          user_id: event.user_id,
-          delivered_at: prev?.delivered_at ?? deliveredAt,
-          read_at: prev?.read_at ?? null,
-        });
       }
       if (event.message_id) {
         const key = `${event.message_id}:${event.user_id}`;
@@ -2572,6 +2816,9 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
 
   applyConversationUpdatedEvent: (event) => {
     if (!event.conversation_id) return;
+    if (event.pins_changed && get().selectedConversationId === event.conversation_id) {
+      void get().loadPinnedMessages(event.conversation_id);
+    }
     // Both cases need the authoritative snapshot: the encryption mode is
     // security-relevant, and a preview change carries ciphertext the device
     // must decrypt (an event payload would leak the server's stored blob into
@@ -2766,31 +3013,57 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
     }));
   },
 
-  setTyping: (userId, username, isTyping) => {
+  setTyping: (userId, username, isTyping, conversationId) => {
+    const timerKey = `${conversationId ?? ""}:${userId}`;
     if (isTyping) {
-      // Clear any existing timer for this user
-      const existing = typingTimers.get(userId);
+      // Clear any existing timer for this user in this conversation
+      const existing = typingTimers.get(timerKey);
       if (existing) clearTimeout(existing);
 
       // Set new auto-clear timer
       const timer = setTimeout(() => {
-        typingTimers.delete(userId);
-        useMessengerStore.getState().setTyping(userId, username, false);
+        typingTimers.delete(timerKey);
+        useMessengerStore.getState().setTyping(userId, username, false, conversationId);
       }, TYPING_TIMEOUT_MS);
-      typingTimers.set(userId, timer);
+      typingTimers.set(timerKey, timer);
 
       set((s) => ({
-        typingUsers: { ...s.typingUsers, [userId]: { user_id: userId, username, is_typing: true, timestamp: Date.now() } },
+        typingUsers: {
+          ...s.typingUsers,
+          [userId]: {
+            user_id: userId,
+            username,
+            is_typing: true,
+            timestamp: Date.now(),
+            conversation_id: conversationId ?? null,
+          },
+        },
       }));
     } else {
-      // Clear timer and remove typing state
-      const existing = typingTimers.get(userId);
-      if (existing) clearTimeout(existing);
-      typingTimers.delete(userId);
-
-      set((s) => ({
-        typingUsers: Object.fromEntries(Object.entries(s.typingUsers).filter(([id]) => id !== userId)),
-      }));
+      // Clear timer and remove typing state (for this conversation, or any if
+      // the caller did not identify one)
+      for (const [key, timer] of typingTimers) {
+        if (key.endsWith(`:${userId}`) && (!conversationId || key.startsWith(`${conversationId}:`))) {
+          clearTimeout(timer);
+          typingTimers.delete(key);
+        }
+      }
+      set((s) => {
+        const current = s.typingUsers[userId];
+        if (
+          conversationId &&
+          current?.conversation_id &&
+          current.conversation_id !== conversationId
+        ) {
+          // A stale stop from another chat must not clear the current one.
+          return s;
+        }
+        return {
+          typingUsers: Object.fromEntries(
+            Object.entries(s.typingUsers).filter(([id]) => id !== userId),
+          ),
+        };
+      });
     }
   },
 

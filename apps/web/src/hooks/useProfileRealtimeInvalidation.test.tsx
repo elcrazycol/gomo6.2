@@ -66,8 +66,8 @@ describe("useProfileRealtimeInvalidation", () => {
     const { unmount } = renderHook(() => useProfileRealtimeInvalidation());
     unmount();
 
-    // One subscription per realtime event (profile_updated + progress_updated).
-    expect(unsubscribe).toHaveBeenCalledTimes(2);
+    // One subscription per realtime event (profile/progress lifecycle events).
+    expect(unsubscribe).toHaveBeenCalledTimes(4);
   });
 
   it("invalidates the profile summary when the pass level changes", () => {
@@ -91,8 +91,9 @@ describe("useProfileRealtimeInvalidation", () => {
 
     document.dispatchEvent(new Event("visibilitychange"));
 
+    // Mount also primes the feed room (idempotent) and recovery re-subscribes.
+    expect(mockSubscribeToFeed).toHaveBeenCalledTimes(2);
     expect(mockDispatch).toHaveBeenCalledTimes(1);
-    expect(mockSubscribeToFeed).toHaveBeenCalledTimes(1);
     expect(mockEnsureConnected).toHaveBeenCalledTimes(1);
   });
 
@@ -131,6 +132,26 @@ describe("useProfileRealtimeInvalidation", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("subscribes to the feed room on mount (survives logout/login)", () => {
+    renderHook(() => useProfileRealtimeInvalidation());
+    expect(mockSubscribeToFeed).toHaveBeenCalledTimes(1);
+  });
+
+  it("invalidates caches on reconnect after a disconnect", () => {
+    renderHook(() => useProfileRealtimeInvalidation());
+
+    const findHandler = (type: string) => {
+      const call = mockOn.mock.calls.find(([t]) => t === type);
+      expect(call).toBeTruthy();
+      return call![1] as (msg: unknown) => void;
+    };
+    findHandler("disconnected")({ type: "disconnected", data: {} });
+    expect(mockDispatch).not.toHaveBeenCalled();
+
+    findHandler("connected")({ type: "connected", data: {} });
+    expect(mockDispatch).toHaveBeenCalledTimes(1);
   });
 
   it("stops listening when it unmounts", () => {

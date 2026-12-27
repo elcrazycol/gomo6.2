@@ -20,6 +20,8 @@ interface ActionItem {
   link?: string;
   reason_code?: string | null;
   note?: string | null;
+  old_value?: string | null;
+  new_value?: string | null;
   moderator: string;
   created_at?: string;
 }
@@ -140,6 +142,11 @@ const ModerationAudit = () => {
                     {a.reason_code ? ` · код: ${a.reason_code}` : ""}
                   </div>
                   {a.note && <p className="mt-1 whitespace-pre-wrap break-words text-sm">{a.note}</p>}
+                  {(a.old_value != null || a.new_value != null) && (
+                    <p className="mt-1 whitespace-pre-wrap break-words text-xs text-muted-foreground">
+                      {a.old_value || "—"} → {a.new_value === "" ? "очищено" : a.new_value || "—"}
+                    </p>
+                  )}
                 </li>
               ))}
             </ol>

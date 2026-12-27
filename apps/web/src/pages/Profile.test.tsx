@@ -314,6 +314,15 @@ describe("Profile", () => {
     });
   });
 
+  it("offers a report entry for a foreign profile bio", async () => {
+    setupForeignPrivateProfile({ private_profile: false });
+    renderWithProviders(<ProfileComponent />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Пожаловаться на описание профиля" })).toBeInTheDocument();
+    });
+  });
+
   // ─── Private profile viewed by a non-friend ─────────────────────────────────
 
   function setupForeignPrivateProfile(privacyOverrides: Record<string, unknown> = {}) {
@@ -520,6 +529,16 @@ describe("Profile", () => {
     await waitFor(() => {
       expect(screen.getByText("Просмотры")).toBeInTheDocument();
     });
+  });
+
+  it("shows the generated avatar circle on a fresh own account with no uploaded avatar", async () => {
+    setupOwnProfile();
+    renderWithProviders(<ProfileComponent />);
+
+    await waitFor(() => {
+      expect(screen.getByText("testuser")).toBeInTheDocument();
+    });
+    expect(document.querySelectorAll(".user-avatar").length).toBeGreaterThan(0);
   });
 
   it("hides avatar and stats on a foreign public profile with hide toggles for a non-friend", async () => {

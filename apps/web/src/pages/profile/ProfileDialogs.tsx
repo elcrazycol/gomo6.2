@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Lightbox, type LightboxItem } from "@/components/Lightbox";
+import { ProfileFieldReportMenu } from "@/components/profile/ProfileFieldReportMenu";
 import type { AvatarHistoryItem } from "./types";
 
 export interface UsernameDialogProps {
@@ -134,6 +135,8 @@ export interface AvatarGalleryDialogProps {
   avatars: AvatarHistoryItem[];
   initialIndex: number;
   canDelete: boolean;
+  /** Profile owner's id when a signed-in viewer may report the avatar. */
+  reportUserId?: string;
   onClose: () => void;
   onDelete: (avatarId: string) => Promise<void>;
   /** An avatar → photo morph is in flight — the viewer steps aside for the flying
@@ -148,6 +151,7 @@ export function AvatarGalleryDialog({
   avatars,
   initialIndex,
   canDelete,
+  reportUserId,
   onClose,
   onDelete,
   morph,
@@ -218,6 +222,16 @@ export function AvatarGalleryDialog({
         onClose={onClose}
         onDeleteItem={canDelete ? (i) => setConfirmIndex(i) : undefined}
         deleteLabel={t("profile.avatarDeleteAction")}
+        leadingActions={
+          reportUserId ? (
+            <ProfileFieldReportMenu
+              field="avatar"
+              userId={reportUserId}
+              fieldLabel="аватар"
+              variant="lightbox"
+            />
+          ) : undefined
+        }
       />
 
       <AlertDialog

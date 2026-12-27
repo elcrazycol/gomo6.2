@@ -86,6 +86,38 @@ func TestPassClaim_RequiresLevel(t *testing.T) {
 	}
 }
 
+func TestPassClaim_SuccessNotifiesChange(t *testing.T) {
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	h, mock := newPassTestHandler(t, now)
+	seasonID := "11111111-1111-1111-1111-111111111111"
+	seasonRow := func() *sqlmock.Rows {
+		return sqlmock.NewRows(passSeasonCols).
+			AddRow(seasonID, 1, "Сезон 1", now.Add(-24*time.Hour), now.Add(60*24*time.Hour), []byte(`{}`), now.Add(-24*time.Hour), nil)
+	}
+	mock.ExpectQuery(`FROM pass_seasons`).WillReturnRows(seasonRow())
+	mock.ExpectQuery(`FROM pass_seasons WHERE id = \$1::uuid`).WithArgs(seasonID).WillReturnRows(seasonRow())
+	mock.ExpectBegin()
+	mock.ExpectQuery(`SELECT level FROM pass_progress`).WithArgs("user-1", seasonID).
+		WillReturnRows(sqlmock.NewRows([]string{"level"}).AddRow(5))
+	mock.ExpectQuery(`INSERT INTO pass_claims`).WithArgs("user-1", seasonID, 1, sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"inserted"}).AddRow(true))
+	mock.ExpectQuery(`UPDATE users SET drops`).WithArgs(22, "user-1").
+		WillReturnRows(sqlmock.NewRows([]string{"drops"}).AddRow(22))
+	mock.ExpectExec(`INSERT INTO drops_transactions`).WillReturnResult(sqlmock.NewResult(1, 1))
+	mock.ExpectCommit()
+
+	notified := []string{}
+	h.SetChangeNotifier(func(userID string) { notified = append(notified, userID) })
+	c, w := testutil.NewPOSTContext("/api/v1/pass/claim", map[string]interface{}{"level": 1}, &auth.Claims{UserID: "user-1"}, nil)
+	h.Claim(c)
+	if w.Code != 200 {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if len(notified) != 1 || notified[0] != "user-1" {
+		t.Fatalf("expected change notifier for user-1, got %v", notified)
+	}
+}
+
 func TestPassClaim_DuplicateIs409(t *testing.T) {
 	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 	h, mock := newPassTestHandler(t, now)

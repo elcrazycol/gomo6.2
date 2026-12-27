@@ -5,7 +5,7 @@ import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
 import { formatCompactNumber } from "@/utils/formatNumber";
 import { useDateLocale } from "@/i18n/dateLocale";
 import {
-  AlertTriangle, Ban, Check, ExternalLink, Flag, Gavel, Loader2, StickyNote, Trash2, Undo2,
+  AlertTriangle, Ban, Check, ExternalLink, Flag, Gavel, Loader2, StickyNote, Trash2, Undo2, UserCog,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -29,6 +29,8 @@ interface CardUser {
   id: string;
   username: string;
   display_name?: string;
+  bio?: string;
+  flair?: string;
   avatar_url?: string;
   created_at?: string;
   is_online: boolean;
@@ -189,6 +191,11 @@ const ModerationUser = () => {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
 
+  const [editUsername, setEditUsername] = useState("");
+  const [editDisplayName, setEditDisplayName] = useState("");
+  const [editBio, setEditBio] = useState("");
+  const [editFlair, setEditFlair] = useState("");
+
   const [sanctionKind, setSanctionKind] = useState("warn");
   const [sanctionReason, setSanctionReason] = useState("");
   const [sanctionDuration, setSanctionDuration] = useState("0");
@@ -250,6 +257,61 @@ const ModerationUser = () => {
     if (!canReadModeration) return;
     loadActivity("", activityFilter, false);
   }, [canReadModeration, activityFilter, loadActivity]);
+
+  // Refresh the edit form when the card (re)loads or an edit is saved.
+  useEffect(() => {
+    if (!card) return;
+    setEditUsername(card.user.username ?? "");
+    setEditDisplayName(card.user.display_name ?? "");
+    setEditBio(card.user.bio ?? "");
+    setEditFlair(card.user.flair ?? "");
+  }, [card?.user.id, card?.user.username, card?.user.display_name, card?.user.bio, card?.user.flair]);
+
+  const patchUserProfile = async (patch: Record<string, string>) => {
+    if (!userId || Object.keys(patch).length === 0) return;
+    setBusy("profile");
+    try {
+      await apiClient.rawRequest(`/api/v1/moderation/users/${userId}/profile`, {
+        method: "PATCH",
+        body: JSON.stringify(patch),
+      });
+      toast.success("Данные профиля обновлены");
+      await loadCard();
+    } catch (err) {
+      const e = err as { code?: string; message?: string };
+      const message =
+        e.code === "username_taken"
+          ? "Этот юзернейм уже занят"
+          : e.code === "username_length"
+            ? "Юзернейм должен быть от 3 до 20 символов"
+            : e.code === "username_chars"
+              ? "Юзернейм может содержать только латинские буквы и цифры"
+              : e.code === "flair_too_long"
+                ? "Флейр слишком длинный"
+                : e.message || "Не удалось обновить профиль";
+      toast.error(message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const saveProfileEdit = () => {
+    if (!card) return;
+    const patch: Record<string, string> = {};
+    const username = editUsername.trim();
+    const displayName = editDisplayName.trim();
+    const bio = editBio.trim();
+    const flair = editFlair.trim();
+    if (username !== card.user.username) patch.username = username;
+    if (displayName !== (card.user.display_name ?? "")) patch.display_name = displayName;
+    if (bio !== (card.user.bio ?? "")) patch.bio = bio;
+    if (flair !== (card.user.flair ?? "")) patch.flair = flair;
+    if (Object.keys(patch).length === 0) {
+      toast.error("Нет изменений");
+      return;
+    }
+    void patchUserProfile(patch);
+  };
 
   const applySanction = async () => {
     if (!userId) return;
@@ -403,6 +465,96 @@ const ModerationUser = () => {
           <Counter label="Жалоб на него" value={card.reports_against.total} />
           <Counter label="Жалоб от него" value={card.reports_by.total} />
         </div>
+
+        {/* Profile fields editor (moderator/admin; staff accounts admin-only) */}
+        <section className="rounded-xl border border-border/70 bg-surface">
+          <div className="flex items-center gap-2 border-b border-border/50 px-4 py-2.5">
+            <UserCog className="h-4 w-4 text-primary" />
+            <h2 className="font-semibold">Данные профиля</h2>
+            {u.is_staff && isAdmin && (
+              <span className="ml-auto text-xs text-muted-foreground">аккаунт сотрудника — доступно администратору</span>
+            )}
+          </div>
+          <div className="space-y-3 px-4 py-3">
+            {!isModerator ? (
+              <p className="text-sm text-muted-foreground">Только просмотр. Редактирование доступно модераторам.</p>
+            ) : u.is_staff && !isAdmin ? (
+              <p className="text-sm text-muted-foreground">Это сотрудник платформы — изменять его профиль может только администратор.</p>
+            ) : (
+              <>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <label className="block text-xs text-muted-foreground">
+                    Никнейм
+                    <input
+                      aria-label="Никнейм"
+                      value={editDisplayName}
+                      onChange={(e) => setEditDisplayName(e.target.value.slice(0, 100))}
+                      placeholder="Никнейм"
+                      className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary/50"
+                    />
+                  </label>
+                  <label className="block text-xs text-muted-foreground">
+                    Юзернейм
+                    <input
+                      aria-label="Юзернейм"
+                      value={editUsername}
+                      onChange={(e) => setEditUsername(e.target.value.slice(0, 20))}
+                      placeholder="Юзернейм"
+                      className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary/50"
+                    />
+                  </label>
+                  <label className="block text-xs text-muted-foreground sm:col-span-2">
+                    Описание профиля
+                    <textarea
+                      aria-label="Описание профиля"
+                      value={editBio}
+                      onChange={(e) => setEditBio(e.target.value.slice(0, 10000))}
+                      placeholder="Описание профиля"
+                      rows={2}
+                      className="mt-1 w-full resize-none rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary/50"
+                    />
+                  </label>
+                  <label className="block text-xs text-muted-foreground sm:col-span-2">
+                    Флейр
+                    <input
+                      aria-label="Флейр"
+                      value={editFlair}
+                      onChange={(e) => setEditFlair(e.target.value)}
+                      placeholder="Флейр"
+                      className="mt-1 w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary/50"
+                    />
+                  </label>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    className="gap-1.5"
+                    onClick={saveProfileEdit}
+                    disabled={busy === "profile"}
+                  >
+                    {busy === "profile" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+                    Сохранить профиль
+                  </Button>
+                  {u.avatar_url && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="gap-1.5"
+                      onClick={() => void patchUserProfile({ avatar_url: "" })}
+                      disabled={busy === "profile"}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Сбросить аватар
+                    </Button>
+                  )}
+                  <span className="text-xs text-muted-foreground">
+                    Изменения попадут в журнал модерации, пользователь получит уведомление.
+                  </span>
+                </div>
+              </>
+            )}
+          </div>
+        </section>
 
         {/* Sanctions */}
         <section className="rounded-xl border border-border/70 bg-surface">

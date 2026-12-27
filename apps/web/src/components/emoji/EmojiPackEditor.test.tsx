@@ -267,17 +267,18 @@ beforeEach(() => {
 });
 
 describe("EmojiPackEditor create mode", () => {
-  it("loads the uploader and renders the create form with staged-file guidance", async () => {
+  it("renders only the create form before the pack exists", async () => {
     renderEditor();
     await waitFor(() => expect(screen.getByRole("heading", { name: "Новый пак" })).toBeInTheDocument());
     expect(mocks.getUser).toHaveBeenCalled();
     expect(screen.getByTestId("pack-form")).toHaveAttribute("data-kind", "emoji");
     expect(screen.getByTestId("pack-form")).toHaveAttribute("data-initial-id", "");
     expect(screen.queryByRole("button", { name: "form-cancel" })).toBeNull();
-    expect(
-      screen.getByText(/Нажмите \+ вверху, чтобы добавить эмодзи/),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Добавить эмодзи" })).toBeInTheDocument();
+    // Items are added only on the edit page after creation.
+    expect(screen.queryByRole("button", { name: "Добавить эмодзи" })).toBeNull();
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+    expect(document.querySelector(".pack-items")).toBeNull();
+    expect(screen.queryByText(/Нажмите \+ вверху/)).toBeNull();
   });
 
   it("redirects to auth when there is no session", async () => {
@@ -295,43 +296,14 @@ describe("EmojiPackEditor create mode", () => {
     errorSpy.mockRestore();
   });
 
-  it("stages valid files, rejects invalid ones and removes staged items", async () => {
-    renderEditor();
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Новый пак" })).toBeInTheDocument());
-
-    mocks.validateEmojiFile.mockImplementation((file: File) =>
-      file.name === "bad.txt"
-        ? { valid: false, error: "неподдерживаемый формат" }
-        : file.name === "weird.txt"
-          ? { valid: false }
-          : { valid: true },
-    );
-    selectFiles([makeFile("cat.png"), makeFile("bad.txt"), makeFile("weird.txt")]);
-
-    expect(mocks.toast.error).toHaveBeenCalledWith("bad.txt: неподдерживаемый формат");
-    expect(mocks.toast.error).toHaveBeenCalledWith("weird.txt: неподдерживаемый файл");
-    expect(screen.getByTitle("cat.png")).toBeInTheDocument();
-    expect(screen.queryByTitle("bad.txt")).toBeNull();
-    expect(screen.getAllByTitle(/\.(png|txt)$/)).toHaveLength(1);
-
-    fireEvent.click(screen.getByRole("button", { name: "Убрать cat.png" }));
-    expect(screen.queryByTitle("cat.png")).toBeNull();
-    expect(revokeObjectURL).toHaveBeenCalledWith("blob:preview-1");
-  });
-
-  it("ignores an empty file selection", async () => {
-    renderEditor();
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Новый пак" })).toBeInTheDocument());
-    selectFiles([]);
-    expect(mocks.validateEmojiFile).not.toHaveBeenCalled();
-  });
-
-  it("navigates to the edit page without uploads when no files were staged", async () => {
+  it("navigates to the edit page after creation so items can be added there", async () => {
     renderEditor();
     await waitFor(() => expect(screen.getByRole("heading", { name: "Новый пак" })).toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: "form-success" }));
     expect(mocks.navigate).toHaveBeenCalledWith("/emojis/edit/pack-new", { replace: true });
+    expect(mocks.refreshData).toHaveBeenCalled();
     expect(mocks.uploadFile).not.toHaveBeenCalled();
+    expect(mocks.processEmojiImage).not.toHaveBeenCalled();
   });
 
   it("navigates to mine when pack creation returns no id", async () => {
@@ -342,70 +314,33 @@ describe("EmojiPackEditor create mode", () => {
     expect(mocks.navigate).toHaveBeenCalledWith("/emojis?tab=mine");
   });
 
-  it("uploads staged emojis after pack creation, inserts rows with sort_order and navigates", async () => {
+  it("does not upload items at creation time", async () => {
     renderEditor();
     await waitFor(() => expect(screen.getByRole("heading", { name: "Новый пак" })).toBeInTheDocument());
-    selectFiles([makeFile("cat_one.png"), makeFile("dog_two.png")]);
-    mocks.processEmojiImage.mockImplementation(async (file: File) => ({
-      file: new File(["x"], file.name.replace(".png", ".webp"), { type: "image/webp" }),
-      isAnimated: file.name.startsWith("dog"),
-    }));
-
     fireEvent.click(screen.getByRole("button", { name: "form-success" }));
-
     await waitFor(() =>
       expect(mocks.navigate).toHaveBeenCalledWith("/emojis/edit/pack-new", { replace: true }),
     );
-    expect(mocks.processEmojiImage).toHaveBeenCalledTimes(2);
-    expect(mocks.uploadFile).toHaveBeenCalledTimes(2);
-    expect(mocks.uploadFile.mock.calls[0][0]).toBe("emojis");
-    expect(String(mocks.uploadFile.mock.calls[0][1])).toMatch(/^u1\/pack-new\/\d+_[a-z0-9]+\.webp$/);
-    expect(mocks.uploadFile.mock.calls[0][4]).toBe(false);
-
-    expect(mocks.insertCalls).toHaveLength(2);
-    expect(mocks.insertCalls[0].table).toBe("custom_emojis");
-    expect(mocks.insertCalls[0].payload).toMatchObject({
-      pack_id: "pack-new",
-      image_url: "u1/pack-1/uploaded.webp",
-      sort_order: 0,
-      unicode_triggers: [],
-    });
-    expect(mocks.insertCalls[1].payload).toMatchObject({
-      pack_id: "pack-new",
-      sort_order: 1,
-      is_animated: true,
-    });
-    const names = mocks.insertCalls.map((c) => c.payload.name).sort();
-    expect(names).toEqual(["cat one", "dog two"]);
-    expect(mocks.toast.success).toHaveBeenCalledWith("Добавлено эмодзи: 2");
-    expect(mocks.refreshData).toHaveBeenCalled();
-    await waitFor(() => expect(screen.getByRole("button", { name: "cat one" })).toBeInTheDocument());
-    expect(screen.getByRole("button", { name: "dog two" })).toBeInTheDocument();
+    expect(mocks.uploadFile).not.toHaveBeenCalled();
+    expect(mocks.insertCalls).toHaveLength(0);
   });
 
-  it("uploads stickers without unicode_triggers and uses sticker copy", async () => {
+  it("uploads stickers on the edit page without unicode_triggers", async () => {
+    setupEditMode({ items: [] });
     renderEditor("sticker");
-    await waitFor(() =>
-      expect(screen.getByRole("heading", { name: "Новый стикер-пак" })).toBeInTheDocument(),
-    );
-    expect(screen.getByTestId("pack-form")).toHaveAttribute("data-kind", "sticker");
-    expect(screen.getByRole("button", { name: "Добавить стикеры" })).toBeInTheDocument();
-    expect(screen.getByText(/Нажмите \+ вверху, чтобы добавить стикеры/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Котики" })).toBeInTheDocument());
 
     selectFiles([makeFile("sticker.png")]);
-    fireEvent.click(screen.getByRole("button", { name: "form-success" }));
     await waitFor(() => expect(mocks.toast.success).toHaveBeenCalledWith("Стикер добавлен"));
     expect(mocks.insertCalls[0].table).toBe("stickers");
     expect(mocks.insertCalls[0].payload).not.toHaveProperty("unicode_triggers");
   });
 
-  it("uses the plural sticker success toast and sorts new items by sort_order", async () => {
+  it("uses the plural sticker success toast on the edit page", async () => {
+    setupEditMode({ items: [] });
     renderEditor("sticker");
-    await waitFor(() =>
-      expect(screen.getByRole("heading", { name: "Новый стикер-пак" })).toBeInTheDocument(),
-    );
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Котики" })).toBeInTheDocument());
     selectFiles([makeFile("a.png"), makeFile("b.png")]);
-    fireEvent.click(screen.getByRole("button", { name: "form-success" }));
     await waitFor(() => expect(mocks.toast.success).toHaveBeenCalledWith("Добавлено стикеров: 2"));
   });
 });
@@ -623,8 +558,10 @@ describe("EmojiPackEditor edit mode", () => {
   });
 
   it("revokes pending preview URLs on unmount", async () => {
+    setupEditMode({ items: [] });
+    mocks.processEmojiImage.mockImplementation(() => new Promise(() => {}));
     const { unmount } = renderEditor();
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Новый пак" })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Котики" })).toBeInTheDocument());
     selectFiles([makeFile("cleanup.png")]);
     expect(createObjectURL).toHaveBeenCalledWith(expect.any(File));
     unmount();

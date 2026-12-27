@@ -31,6 +31,8 @@ type cardUser struct {
 	ID            string     `json:"id"`
 	Username      string     `json:"username"`
 	DisplayName   string     `json:"display_name,omitempty"`
+	Bio           string     `json:"bio,omitempty"`
+	Flair         string     `json:"flair,omitempty"`
 	AvatarURL     *string    `json:"avatar_url,omitempty"`
 	CreatedAt     *time.Time `json:"created_at"`
 	IsOnline      bool       `json:"is_online"`
@@ -133,23 +135,28 @@ func (h *Handler) loadCardUser(ctx context.Context, userID string) (*cardUser, e
 	var (
 		u         cardUser
 		avatarURL sql.NullString
+		isService bool
 	)
 	err := h.db.QueryRowContext(ctx, `
-		SELECT id::text, username, COALESCE(display_name, ''), avatar_url, created_at,
+		SELECT id::text, username, COALESCE(display_name, ''), COALESCE(bio, ''), COALESCE(flair, ''),
+		       avatar_url, created_at,
 		       COALESCE(is_online, false), COALESCE(is_anonymous, false),
 		       COALESCE(aura, 0)::float8, COALESCE(post_count, 0), COALESCE(thread_count, 0),
 		       COALESCE(wall_post_count, 0), COALESCE(comment_count, 0),
-		       COALESCE(likes_received_count, 0)
+		       COALESCE(likes_received_count, 0), COALESCE(is_service, false)
 		FROM users WHERE id = $1`, userID).
-		Scan(&u.ID, &u.Username, &u.DisplayName, &avatarURL, &u.CreatedAt,
+		Scan(&u.ID, &u.Username, &u.DisplayName, &u.Bio, &u.Flair, &avatarURL, &u.CreatedAt,
 			&u.IsOnline, &u.IsAnonymous, &u.Aura, &u.Posts, &u.Threads,
-			&u.WallPosts, &u.Comments, &u.LikesReceived)
+			&u.WallPosts, &u.Comments, &u.LikesReceived, &isService)
 	if err != nil {
 		return nil, err
 	}
 	if avatarURL.Valid {
 		u.AvatarURL = &avatarURL.String
 	}
+	// The official service account is protected like staff even though it has
+	// no user_roles row: the UI must not offer moderators editing/sanctions.
+	u.IsStaff = isService
 
 	u.Roles = []string{}
 	rows, err := h.db.QueryContext(ctx,
@@ -223,6 +230,7 @@ func (h *Handler) loadNotes(ctx context.Context, userID string) []NoteItem {
 // they authored. $1 is the user id.
 const reportsAgainstWhere = `(
 	(r.target_type = 'user' AND r.target_id = $1)
+	OR (r.target_type IN ('profile_username', 'profile_avatar', 'profile_bio', 'profile_flair') AND r.target_id = $1)
 	OR (r.target_type = 'wall_post' AND r.target_id IN (SELECT id FROM profile_wall_posts WHERE author_id = $1))
 	OR (r.target_type = 'thread' AND r.target_id IN (SELECT id FROM threads WHERE user_id = $1))
 	OR (r.target_type = 'post' AND r.target_id IN (SELECT id FROM posts WHERE user_id = $1))
@@ -529,8 +537,9 @@ func (h *Handler) ApplySanction(c *gin.Context) {
 
 	ctx := c.Request.Context()
 
-	// The target must exist and must not be staff — no moderator may sanction
-	// a helper, moderator, curator or admin.
+	// The target must exist and must not be a protected account — no moderator
+	// may sanction a helper, moderator, curator, admin or the official service
+	// account (users.is_service, covered by authz.IsStaff).
 	var exists bool
 	if err := h.db.QueryRowContext(ctx,
 		`SELECT EXISTS(SELECT 1 FROM users WHERE id = $1)`, userID).Scan(&exists); err != nil {

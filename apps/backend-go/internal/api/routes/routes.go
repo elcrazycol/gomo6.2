@@ -3,6 +3,7 @@ package routes
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -98,6 +99,32 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 
 	// Initialize OAuth service and handlers
 	oauthService := oauth.NewOAuthService(db, authService)
+
+	// The dev dashboard logs in through our own OAuth (PKCE public client) and
+	// uses the issued OAuth access token as a Bearer credential for the REST
+	// API. Token-type separation rejects oauth_access tokens as session tokens
+	// by default; bridge ONLY the allow-listed first-party dev-dashboard client
+	// (checked against the DB-backed token/revocation validator).
+	devDashboardClientID := os.Getenv("DEV_DASHBOARD_CLIENT_ID")
+	if devDashboardClientID == "" {
+		devDashboardClientID = "dev_dashboard"
+	}
+	authService.SetOAuthTokenValidator(func(tokenString string) (*auth.Claims, error) {
+		oauthClaims, err := oauthService.ValidateAccessToken(tokenString)
+		if err != nil {
+			return nil, err
+		}
+		if oauthClaims.ClientID != devDashboardClientID {
+			return nil, fmt.Errorf("oauth token client is not allowed as a REST session")
+		}
+		return &auth.Claims{
+			UserID:           oauthClaims.UserID,
+			Username:         oauthClaims.Username,
+			Domain:           "oauth",
+			TokenType:        auth.TokenTypeOAuthAccess,
+			RegisteredClaims: oauthClaims.RegisteredClaims,
+		}, nil
+	})
 
 	// Seed dev-dashboard OAuth app (public client with PKCE)
 	// This ensures the dev-dashboard can authenticate via OAuth
@@ -215,6 +242,11 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		if err := wsHub.PublishProgressUpdated(userID); err != nil {
 			logsafe.Printf("[pass] publish daily update for %s failed: %v", userID, err)
 		}
+		// Daily claims/settles also credit drops; refresh the wallet/profile
+		// balance of every open client for this user.
+		if err := wsHub.PublishProfileUpdated(userID); err != nil {
+			logsafe.Printf("[pass] publish daily profile update for %s failed: %v", userID, err)
+		}
 	})
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
@@ -297,7 +329,6 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	feedHandler.SetRedis(redis)
 	historyHandler := handlers.NewHistoryHandler(db)
 	favoritesHandler := handlers.NewFavoritesHandler(db)
-	randomHandler := handlers.NewRandomHandler(db, redis)
 	sidebarTabsHandler := handlers.NewSidebarTabsHandler(db)
 	userSettingsHandler := handlers.NewUserSettingsHandler(db)
 	messengerHandler := messenger.NewMessengerHandler(db, wsHub)
@@ -327,6 +358,8 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	// Sanction notifications ("почему меня забанили") go through the shared
 	// notification service.
 	moderationHandler.SetNotifier(notifService)
+	// Moderated username/nickname/avatar edits refresh the search document.
+	moderationHandler.SetSearchIndexer(searchIndexer)
 
 	// Auto-signals: a scan of the activity ledger (bursts) and the content tables
 	// (duplicates) files system reports for a human to review — it never
@@ -353,7 +386,22 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	giftAdminHandler := gifts.NewGiftAdminHandler(db)
 	dropsHandler := drops.NewDropsHandler(db)
 	dropsHandler.SetAchievementEngine(achEngine)
+	balanceNotifier := func(userIDs ...string) {
+		if wsHub == nil {
+			return
+		}
+		for _, userID := range userIDs {
+			if userID == "" {
+				continue
+			}
+			if err := wsHub.PublishProfileUpdated(userID); err != nil {
+				logsafe.Printf("[drops] publish profile_updated for %s failed: %v", userID, err)
+			}
+		}
+	}
+	dropsHandler.SetBalanceNotifier(balanceNotifier)
 	botDropsService := drops.NewBotDropsService(db)
+	botDropsService.SetBalanceNotifier(balanceNotifier)
 	botDropsService.SetPaymentNotifier(func(ctx context.Context, botID string, payment drops.BotPayment) {
 		if err := botsService.EnqueueUpdate(ctx, botID, "drops_payment", map[string]any{"drops_payment": payment}); err != nil {
 			logsafe.Printf("[bot-drops] payment update %s failed for bot %s: %v", payment.ID, botID, err)
@@ -369,6 +417,17 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	questsHandler := handlers.NewQuestsHandler(db, achEngine)
 	// Activity Pass surface (season, own progress, claims, leaderboard).
 	passHandler := handlers.NewPassHandler(db, passService, achEngine)
+	passHandler.SetChangeNotifier(func(userID string) {
+		if wsHub == nil || userID == "" {
+			return
+		}
+		if err := wsHub.PublishProgressUpdated(userID); err != nil {
+			logsafe.Printf("[pass] publish claim/chest update for %s failed: %v", userID, err)
+		}
+		if err := wsHub.PublishProfileUpdated(userID); err != nil {
+			logsafe.Printf("[pass] publish claim/chest profile update for %s failed: %v", userID, err)
+		}
+	})
 	emojiPacksHandler := handlers.NewEmojiPacksHandler(db)
 	stickerPacksHandler := handlers.NewStickerPacksHandler(db)
 	var storageHandler *storageHandlers.StorageHandler
@@ -567,12 +626,6 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		// Rides the optional-auth + data-cache middleware above, so personalized
 		// responses are cached per viewer identity (see data_cache.go).
 		rest.GET("/feed", feedHandler.GetUserFeed)
-
-		// «Mr. рандомность» — a mixed handful of random PUBLIC content for the
-		// sidebar. The candidate pool is cached in Redis (see RandomHandler), and
-		// a per-IP limit keeps this public endpoint from being hammered.
-		randomRateLimiter := middleware.NewAuthRateLimiterWithPrefix("random", redis, 60, time.Minute)
-		rest.GET("/random", middleware.IPRateLimitMiddleware(randomRateLimiter), randomHandler.GetRandom)
 
 		// Public endpoints (no auth required)
 		rest.GET("/profiles", profilesHandler.GetProfiles)
@@ -779,6 +832,12 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			protected.POST("/feed/feedback", feedHandler.SubmitFeedback)
 			protected.POST("/profiles/:id/view", feedHandler.RecordProfileView)
 
+			// Gomo Wrapped: owner-only annual summary for the interactive
+			// slides + optional story publication. No target id is accepted —
+			// the handler always aggregates the authenticated caller's own
+			// content, so private profiles/hidden data can never leak.
+			protected.GET("/wrapped", profilesHandler.GetMyWrapped)
+
 			// Quests: full-session opens (credited at once) + idempotent claims, self only.
 			protected.POST("/quests/claim", questsHandler.Claim)
 			protected.POST("/quests/reconcile", questsHandler.Reconcile)
@@ -855,6 +914,21 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			protected.POST("/moderation/tags/:id/reject", adminOnlyMiddleware(db), tagsHandler.RejectTag)
 			protected.POST("/moderation/tags/:id/merge", adminOnlyMiddleware(db), tagsHandler.MergeTag)
 
+			// Admin tag dictionary editor (dev-dashboard «Теги»): full list,
+			// arbitrary alias / primary swap, unlink, rename and block/unblock.
+			// Every mutation is transactional, audited and refreshes caches,
+			// thread tag snapshots and the Meilisearch thread documents.
+			adminTags := protected.Group("/admin/tags")
+			adminTags.Use(adminOnlyMiddleware(db))
+			{
+				adminTags.GET("", tagsHandler.AdminListTags)
+				adminTags.PATCH("/:id", tagsHandler.UpdateTag)
+				adminTags.POST("/:id/alias", tagsHandler.AliasTag)
+				adminTags.POST("/:id/unlink", tagsHandler.UnlinkTag)
+				adminTags.POST("/:id/block", tagsHandler.BlockTag)
+				adminTags.POST("/:id/unblock", tagsHandler.UnblockTag)
+			}
+
 			protected.GET("/moderation/stats", moderationReadMiddleware(db), moderationHandler.GetStats)
 			protected.GET("/moderation/actions", moderationReadMiddleware(db), moderationHandler.ListActions)
 			// One audit entry in full.
@@ -910,6 +984,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			protected.DELETE("/moderation/users/:id/notes/:noteId", moderatorOrAdminMiddleware(db), moderationHandler.DeleteUserNote)
 			protected.POST("/moderation/users/:id/sanctions", moderatorOrAdminMiddleware(db), moderationHandler.ApplySanction)
 			protected.DELETE("/moderation/users/:id/sanctions/:sanctionId", moderatorOrAdminMiddleware(db), moderationHandler.RevokeSanction)
+			protected.PATCH("/moderation/users/:id/profile", moderatorOrAdminMiddleware(db), moderationHandler.UpdateUserProfile)
 
 			// Drops
 			protected.GET("/user/drops", dropsHandler.GetDropsBalance)
@@ -1118,6 +1193,10 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			120,                                // anonymous: 120 req/min per IP (RPC_RATE_LIMIT_PER_IP)
 		)
 		rpc.Use(middleware.OptionalAuthMiddlewareWithDB(authService, db))
+		// Valid-but-expired/rotated cookies must not downgrade RPC responses to
+		// guest shapes (e.g. my_vote=0 while vote_score still includes the
+		// viewer's own vote). Answer 401 so the API client refreshes and retries.
+		rpc.Use(middleware.RejectInvalidAuth())
 		rpc.Use(middleware.GlobalRateLimitMiddleware(rpcRateLimiter))
 
 		// Public RPC functions

@@ -155,6 +155,22 @@ func TestHandleEvent_DerivedSelfHeals(t *testing.T) {
 	e.HandleEvent(Event{UserID: "u1", Type: EventEntryCreated})
 }
 
+func TestCommentQueriesExcludeDeletedWallComments(t *testing.T) {
+	queries := map[string]string{
+		"qs_first_comment": sourceCountQueries["qs_first_comment"],
+		"comments":         sourceCountQueries["comments"],
+		"b_comments":       badgeDerivedQueries["b_comments"],
+		"b_night_watch":    badgeDerivedQueries["b_night_watch"],
+		"daily_comment":    dailyProgressQueries["daily_comment"],
+		"daily_wall":       dailyProgressQueries["daily_wall_comment"],
+	}
+	for name, q := range queries {
+		if !strings.Contains(q, "is_deleted = false") {
+			t.Errorf("%s query must exclude soft-deleted wall comments: %s", name, q)
+		}
+	}
+}
+
 func TestCounterKeys_ProfileBadgeTriggers(t *testing.T) {
 	cases := []struct {
 		ev   Event

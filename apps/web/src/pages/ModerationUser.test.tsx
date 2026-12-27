@@ -170,5 +170,102 @@ describe("ModerationUser", () => {
       expect(screen.getByText(/Это модератор/)).toBeInTheDocument();
     });
     expect(screen.queryByRole("button", { name: /Применить/ })).not.toBeInTheDocument();
+    // Staff profile fields are admin-only too.
+    expect(screen.queryByLabelText("Никнейм")).not.toBeInTheDocument();
+    expect(screen.getByText(/только администратор/)).toBeInTheDocument();
+  });
+
+  it("edits nickname, username, bio and flair through the profile endpoint", async () => {
+    render(<ModerationUser />);
+    await waitFor(() => {
+      expect(screen.getByLabelText("Никнейм")).toHaveValue("Спамер");
+    });
+
+    const nickname = screen.getByLabelText("Никнейм");
+    await userEvent.clear(nickname);
+    await userEvent.type(nickname, "Новое имя");
+    const username = screen.getByLabelText("Юзернейм");
+    await userEvent.clear(username);
+    await userEvent.type(username, "cleanuser");
+    await userEvent.type(screen.getByLabelText("Описание профиля"), "Новое описание");
+    await userEvent.type(screen.getByLabelText("Флейр"), "Новый флейр");
+    await userEvent.click(screen.getByRole("button", { name: /Сохранить профиль/ }));
+
+    await waitFor(() => {
+      expect(mockRawRequest).toHaveBeenCalledWith("/api/v1/moderation/users/u-2/profile", {
+        method: "PATCH",
+        body: JSON.stringify({
+          username: "cleanuser",
+          display_name: "Новое имя",
+          bio: "Новое описание",
+          flair: "Новый флейр",
+        }),
+      });
+      expect(toast.success).toHaveBeenCalledWith("Данные профиля обновлены");
+    });
+  });
+
+  it("sends only changed profile fields", async () => {
+    render(<ModerationUser />);
+    await waitFor(() => {
+      expect(screen.getByLabelText("Никнейм")).toHaveValue("Спамер");
+    });
+
+    const nickname = screen.getByLabelText("Никнейм");
+    await userEvent.clear(nickname);
+    await userEvent.type(nickname, "Исправлено");
+    await userEvent.click(screen.getByRole("button", { name: /Сохранить профиль/ }));
+
+    await waitFor(() => {
+      expect(mockRawRequest).toHaveBeenCalledWith("/api/v1/moderation/users/u-2/profile", {
+        method: "PATCH",
+        body: JSON.stringify({ display_name: "Исправлено" }),
+      });
+    });
+  });
+
+  it("resets the avatar through the profile endpoint", async () => {
+    mockRawRequest.mockImplementation((url: string) => {
+      if (url.includes("/activity")) return Promise.resolve(apiResponse({ items: [], next_cursor: "" }));
+      return Promise.resolve(apiResponse(card({
+        user: { ...card().user, avatar_url: "avatars/old.png" },
+      })));
+    });
+    render(<ModerationUser />);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Сбросить аватар/ })).toBeInTheDocument();
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: /Сбросить аватар/ }));
+
+    await waitFor(() => {
+      expect(mockRawRequest).toHaveBeenCalledWith("/api/v1/moderation/users/u-2/profile", {
+        method: "PATCH",
+        body: JSON.stringify({ avatar_url: "" }),
+      });
+    });
+  });
+
+  it("shows a friendly error when the new username is taken", async () => {
+    mockRawRequest.mockImplementation((url: string) => {
+      if (url.includes("/activity")) return Promise.resolve(apiResponse({ items: [], next_cursor: "" }));
+      if (url.endsWith("/profile")) {
+        return Promise.reject({ code: "username_taken", message: "This username is already taken" });
+      }
+      return Promise.resolve(apiResponse(card()));
+    });
+    render(<ModerationUser />);
+    await waitFor(() => {
+      expect(screen.getByLabelText("Юзернейм")).toHaveValue("spammer");
+    });
+
+    const username = screen.getByLabelText("Юзернейм");
+    await userEvent.clear(username);
+    await userEvent.type(username, "taken");
+    await userEvent.click(screen.getByRole("button", { name: /Сохранить профиль/ }));
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith("Этот юзернейм уже занят");
+    });
   });
 });

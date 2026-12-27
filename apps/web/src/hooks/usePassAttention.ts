@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { useCachedQuery } from "@/hooks/useCachedQuery";
 import { apiClient } from "@/integrations/api/client";
 import { invalidateByPrefix } from "@/integrations/api/queryCache";
-import { eventManager } from "@/services/eventManager";
+import { wsService } from "@/services/websocket";
 
 export const passAttentionKey = (userId: string) => `pass:attention:${userId}`;
 
@@ -57,7 +57,10 @@ export function usePassAttention(userId: string | undefined): PassAttention {
       const data = message.data as { user_id?: string } | undefined;
       return !data?.user_id || data.user_id === userId;
     };
-    const offNotif = eventManager.on("new_notification", (message) => {
+    // Subscribe directly to wsService: eventManager.cleanup() clears its
+    // handler map on auth/account transitions, which silently left this badge
+    // without realtime updates until the next 30s TTL/refetch.
+    const offNotif = wsService.on("new_notification", (message) => {
       const notif = message.data as { type?: string; user_id?: string } | undefined;
       if (!notif || notif.type !== "achievement_unlock") return;
       if (notif.user_id && notif.user_id !== userId) return;
@@ -66,18 +69,29 @@ export function usePassAttention(userId: string | undefined): PassAttention {
     // Daily quest completion is not an achievement notification: the backend
     // pushes a dedicated progress hint when content actions or claims change
     // pass/daily state, so the dot/badge appears right away.
-    const offProgress = eventManager.on("progress_updated", (message) => {
+    const offProgress = wsService.on("progress_updated", (message) => {
       if (!matchesUser(message)) return;
       refresh();
     });
+    // Events missed while the socket was down never reached the handlers;
+    // reconcile the badge when the connection comes back.
+    const offConnected = wsService.on("connected", () => refresh());
     const onVisible = () => {
       if (document.visibilityState === "visible") refresh();
     };
+    const onFocus = () => refresh();
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("online", onFocus);
+    window.addEventListener("pageshow", onFocus);
     return () => {
       offNotif();
       offProgress();
+      offConnected();
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("online", onFocus);
+      window.removeEventListener("pageshow", onFocus);
       if (timer) clearTimeout(timer);
     };
   }, [userId]);

@@ -1,6 +1,6 @@
 import i18n from "@/i18n";
 import { getDateLocale, getIntlLanguage } from "@/i18n/dateLocale";
-import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
+import { formatRelativeAgo } from "@/utils/relativeTimeShort";
 
 export const formatTime = (dateStr: string | null): string => {
   if (!dateStr) return "";
@@ -38,33 +38,24 @@ export const formatConversationDate = (dateStr: string | null): string => {
   return new Intl.DateTimeFormat(getIntlLanguage(), { day: "2-digit", month: "2-digit" }).format(d);
 };
 
-// A user who went offline within the last minute reads as «был(а) только что»
-// instead of «был(а) в сети 1 минуту назад» — same rule as the profile's
-// OnlineStatus (date-fns rounds 30–90 s up to a full minute, which looks wrong
-// the moment the status flips to offline).
-const JUST_NOW_MS = 60_000;
-
+/**
+ * Presence text for messenger surfaces. Uses the exact same wording,
+ * relative-time format and declensions as the profile's PresenceDot tooltip:
+ * «В сети» / «5 мин назад» / «Не в сети». presenceHidden keeps the blocked-pair
+ * disguise and never reveals the real last-seen.
+ */
 export const formatPresence = (
   isOnline: boolean | null,
   lastSeenAt: string | null,
-  /**
-   * True when this peer's presence is deliberately hidden — only ever because
-   * they blocked the viewer. «был(а) давно» is that disguise and nothing else:
-   * a genuinely old last-seen keeps its real distance instead of being
-   * collapsed into the same phrase (which made every week-old account look
-   * blocked).
-   */
   presenceHidden = false,
 ): string => {
   if (presenceHidden) return i18n.t("time.wasOnlineLongAgo");
-  if (isOnline) return i18n.t("time.online");
-  if (!lastSeenAt) return i18n.t("time.offline");
+  if (isOnline) return i18n.t("presence.online");
+  if (!lastSeenAt) return i18n.t("presence.offline");
   const d = new Date(lastSeenAt);
-  if (Number.isNaN(d.getTime())) return i18n.t("time.offline");
-  const age = Date.now() - d.getTime();
-  if (age <= JUST_NOW_MS) return i18n.t("time.wasOnlineJustNow");
-  const time = formatShortRelativeTime(d);
-  return i18n.t("time.wasOnline", { time });
+  if (Number.isNaN(d.getTime())) return i18n.t("presence.offline");
+  const label = formatRelativeAgo(d);
+  return i18n.t("presence.lastSeen", { time: label });
 };
 
 export const getInitials = (username: string): string => username.slice(0, 2).toUpperCase();

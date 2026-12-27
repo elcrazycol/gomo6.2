@@ -75,16 +75,30 @@ func (h *Handler) CreateReport(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid target_type"))
 		return
 	}
-	if _, err := uuid.Parse(body.TargetID); err != nil {
+	parsedTarget, parseErr := uuid.Parse(body.TargetID)
+	if parseErr != nil {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid target_id"))
 		return
 	}
+	// Canonicalise the UUID before any equality check and the DB lookup: a
+	// non-canonical spelling (uppercase, braces, URN) otherwise bypasses the
+	// self-report guard while Postgres normalises it to the same uuid.
+	body.TargetID = parsedTarget.String()
 	if !validCategories[body.Category] {
 		body.Category = "other"
 	}
 	if n := len([]rune(body.Reason)); n < 1 || n > maxReasonRunes {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse("reason must be between 1 and 2000 characters"))
 		return
+	}
+
+	// Profile-field reports target a user id; reporting your own profile
+	// fields is not a moderation matter (and would pollute your own card).
+	if isProfileFieldTarget(body.TargetType) {
+		if claimsUUID, cerr := uuid.Parse(claims.UserID); cerr == nil && parsedTarget == claimsUUID {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("Cannot report your own profile"))
+			return
+		}
 	}
 
 	// L5: the target must exist. A report on a nonexistent target would
@@ -403,7 +417,7 @@ func buildTargetLink(targetType, id, ctx1, ctx2 string) string {
 			return ""
 		}
 		return "/thread/" + ctx1
-	case TargetUser:
+	case TargetUser, TargetProfileUsername, TargetProfileAvatar, TargetProfileBio, TargetProfileFlair:
 		return "/profile/" + id
 	case TargetGomosub:
 		if ctx1 == "" {

@@ -2,6 +2,7 @@ package messenger
 
 import (
 	"context"
+	"database/sql"
 	"log"
 	"net/http"
 	"strings"
@@ -210,6 +211,7 @@ func (h *MessengerHandler) ToggleReaction(c *gin.Context) {
 	}
 	removed, _ := result.RowsAffected()
 	action := "add"
+	evictedEmoji := ""
 
 	if removed == 0 {
 		var held int
@@ -224,15 +226,18 @@ func (h *MessengerHandler) ToggleReaction(c *gin.Context) {
 			// Telegram's model: at the cap, the new reaction replaces the OLDEST
 			// one you hold. Refusing would make a tap on a peer's chip do nothing
 			// at all — from the outside indistinguishable from a broken button.
-			if _, err := h.dbFor(c).Exec(`
+			// Remember what was evicted so every client drops that chip too.
+			err := h.dbFor(c).QueryRow(`
 				DELETE FROM message_reactions
 				WHERE id = (
 					SELECT id FROM message_reactions
 					WHERE message_id = $1 AND user_id = $2
 					ORDER BY created_at ASC
 					LIMIT 1
-				)`, messageID, claims.UserID,
-			); err != nil {
+				)
+				RETURNING emoji`, messageID, claims.UserID,
+			).Scan(&evictedEmoji)
+			if err != nil && err != sql.ErrNoRows {
 				httpx.ServerError(c, "replace oldest reaction", err)
 				return
 			}
@@ -259,6 +264,9 @@ func (h *MessengerHandler) ToggleReaction(c *gin.Context) {
 
 	queueAfterCommit(c, func() {
 		publishPool.Go(func() {
+			if evictedEmoji != "" {
+				h.broadcastReaction(conversationID, messageID, evictedEmoji, claims.UserID, claims.Username, "remove")
+			}
 			h.broadcastReaction(conversationID, messageID, emoji, claims.UserID, claims.Username, action)
 		})
 		if h.botUpdates != nil {

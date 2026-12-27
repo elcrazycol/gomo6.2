@@ -71,6 +71,8 @@ export function ProfileAlbumView({
 
   const [posts, setPosts] = useState<WallPost[]>([]);
   const [loading, setLoading] = useState(true);
+  const postsRef = useRef<WallPost[]>([]);
+  postsRef.current = posts;
   const [editingPost, setEditingPost] = useState<string | null>(null);
   const [galleryItems, setGalleryItems] = useState<LightboxItem[] | null>(null);
   const [galleryIndex, setGalleryIndex] = useState(0);
@@ -127,7 +129,10 @@ export function ProfileAlbumView({
   }, [album.id, currentUsername]);
 
   const loadPosts = useCallback(async () => {
-    setLoading(true);
+    // Refresh keeps the already-painted album grid in place; only the initial
+    // load (nothing to show yet) uses the spinner.
+    const firstLoad = postsRef.current.length === 0;
+    if (firstLoad) setLoading(true);
     try {
       const { posts: fetched, hasMore: hasMoreData, nextCursor } = await fetchAlbumPage(null, PAGE_SIZE);
       setPosts(fetched);
@@ -137,7 +142,7 @@ export function ProfileAlbumView({
       console.error("Error loading album posts:", error);
       toast.error(t("profile.threadsLoadError"));
     } finally {
-      setLoading(false);
+      if (firstLoad) setLoading(false);
     }
   }, [fetchAlbumPage, t]);
 
@@ -191,6 +196,7 @@ export function ProfileAlbumView({
     lastAlbumIdRef.current = album.id;
     clearLoadMoreRetry();
     retryPendingRef.current = false;
+    postsRef.current = [];
     setPosts([]);
     setHasMore(false);
     nextCursorRef.current = null;
@@ -476,7 +482,7 @@ export function ProfileAlbumView({
         </div>
       )}
 
-      {loading ? (
+      {loading && posts.length === 0 ? (
         <div className="flex items-center justify-center py-8">
           <PentagramLoader size="lg" />
         </div>
@@ -489,9 +495,9 @@ export function ProfileAlbumView({
         </div>
       ) : (
         <div className="space-y-4">
-          {posts.map((post, index) => (
+          {posts.map((post) => (
             <WallPostCard
-              key={`${post.id}-${post.created_at}-${index}`}
+              key={post.id}
               post={post}
               profileUserId={profileUserId}
               currentUserId={currentUserId}

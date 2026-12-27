@@ -2,6 +2,7 @@ package achievements
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 	"time"
@@ -21,6 +22,9 @@ type AutoRule struct {
 	// CreatedBy is the rule author's user id (awarded_by of auto grants and
 	// the actor of the grant notification). Empty when unset.
 	CreatedBy string
+	// GrantAfter is the award's optional "not before" date (achievements.
+	// grant_after). Nil means unrestricted; a future date pauses auto grants.
+	GrantAfter *time.Time
 }
 
 // AutoGrant is one issued automatic grant, with everything the notification
@@ -87,8 +91,14 @@ func (e *Engine) EvaluateAutoAwards(ctx context.Context, onlyKey string) ([]Auto
 	if err != nil {
 		return nil, err
 	}
+	now := time.Now().UTC()
 	var grants []AutoGrant
 	for _, r := range rules {
+		// "Выдать не раньше": the award definition may postpone issuance even
+		// when the activity window already ended and the thresholds are met.
+		if r.GrantAfter != nil && now.Before(r.GrantAfter.UTC()) {
+			continue
+		}
 		got, err := e.evaluateAutoRule(ctx, r)
 		if err != nil {
 			return grants, fmt.Errorf("achievements: auto-awards %s: %w", r.AwardKey, err)
@@ -107,7 +117,7 @@ func (e *Engine) openAutoRules(ctx context.Context, onlyKey string) ([]AutoRule,
 SELECT r.award_key, r.active_from, r.active_to,
        r.min_wall_posts, r.min_threads, r.min_likes_given,
        r.min_likes_received, r.min_active_days,
-       COALESCE(r.created_by::text, '')
+       COALESCE(r.created_by::text, ''), a.grant_after
 FROM award_auto_rules r
 JOIN achievements a ON a.group_key = r.award_key
 WHERE a.kind = 'award'`
@@ -124,10 +134,15 @@ WHERE a.kind = 'award'`
 	var rules []AutoRule
 	for rows.Next() {
 		var r AutoRule
+		var grantAfter sql.NullTime
 		if err := rows.Scan(&r.AwardKey, &r.ActiveFrom, &r.ActiveTo,
 			&r.MinWallPosts, &r.MinThreads, &r.MinLikesGiven,
-			&r.MinLikesReceived, &r.MinActiveDays, &r.CreatedBy); err != nil {
+			&r.MinLikesReceived, &r.MinActiveDays, &r.CreatedBy, &grantAfter); err != nil {
 			return nil, fmt.Errorf("achievements: auto-awards scan rule: %w", err)
+		}
+		if grantAfter.Valid {
+			t := grantAfter.Time.UTC()
+			r.GrantAfter = &t
 		}
 		rules = append(rules, r)
 	}

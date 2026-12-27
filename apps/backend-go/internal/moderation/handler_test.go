@@ -2,6 +2,7 @@ package moderation
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -190,6 +191,117 @@ func TestCreateReport_DuplicateReturns409(t *testing.T) {
 
 	if w.Code != http.StatusConflict {
 		t.Fatalf("expected 409, got %d (body: %s)", w.Code, w.Body.String())
+	}
+}
+
+func TestCreateReport_ProfileFieldTargets(t *testing.T) {
+	fields := []struct{ typ, reason string }{
+		{TargetProfileUsername, "Неподходящий юзернейм"},
+		{TargetProfileAvatar, "Оскорбительный аватар"},
+		{TargetProfileBio, "Реклама в описании"},
+		{TargetProfileFlair, "Оскорбительный флейр"},
+	}
+	for _, tc := range fields {
+		t.Run(tc.typ, func(t *testing.T) {
+			h, mock := setupHandler(t)
+			mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM users WHERE id = \$1\)`).
+				WithArgs(targetUUID).
+				WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+			mock.ExpectQuery(`INSERT INTO content_reports`).
+				WithArgs(tc.typ, targetUUID, nil, "u1", "abuse", tc.reason).
+				WillReturnRows(sqlmock.NewRows([]string{
+					"id", "target_type", "target_id", "reporter_id", "category", "reason", "status", "created_at",
+				}).AddRow(reportUUID, tc.typ, targetUUID, "u1", "abuse", tc.reason, "open", time.Now()))
+			mock.ExpectQuery(`SELECT COUNT\(\*\) FROM content_reports WHERE target_type = \$1 AND target_id = \$2 AND status = 'open'`).
+				WithArgs(tc.typ, targetUUID).
+				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+
+			c, w := newPOSTContext("/api/v1/moderation/reports", map[string]string{
+				"target_type": tc.typ, "target_id": targetUUID, "category": "abuse", "reason": tc.reason,
+			}, claimsFor("u1"), nil)
+			h.CreateReport(c)
+
+			if w.Code != http.StatusCreated {
+				t.Fatalf("expected 201, got %d (body: %s)", w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestCreateReport_RejectsOwnProfileField(t *testing.T) {
+	h, _ := setupHandler(t)
+
+	c, w := newPOSTContext("/api/v1/moderation/reports", map[string]string{
+		"target_type": TargetProfileBio, "target_id": targetUUID, "category": "spam", "reason": "Жалоба на себя",
+	}, claimsFor(targetUUID), nil)
+	h.CreateReport(c)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d (body: %s)", w.Code, w.Body.String())
+	}
+}
+
+func TestCreateReport_RejectsOwnProfileFieldUppercaseUUID(t *testing.T) {
+	h, _ := setupHandler(t)
+
+	c, w := newPOSTContext("/api/v1/moderation/reports", map[string]string{
+		"target_type": TargetProfileBio,
+		"target_id":   "660E8400-E29B-41D4-A716-446655440000",
+		"category":    "spam",
+		"reason":      "Жалоба на себя",
+	}, claimsFor(targetUUID), nil)
+	h.CreateReport(c)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for uppercase self-report, got %d (body: %s)", w.Code, w.Body.String())
+	}
+}
+
+func TestCreateReport_CanonicalizesTargetUUID(t *testing.T) {
+	h, mock := setupHandler(t)
+
+	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM threads WHERE id = \$1\)`).
+		WithArgs(threadUUID).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	mock.ExpectQuery(`INSERT INTO content_reports`).
+		WithArgs(TargetThread, threadUUID, nil, "u1", "spam", "реклама").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "target_type", "target_id", "reporter_id", "category", "reason", "status", "created_at",
+		}).AddRow(reportUUID, TargetThread, threadUUID, "u1", "spam", "реклама", "open", time.Now()))
+	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM content_reports WHERE target_type = \$1 AND target_id = \$2 AND status = 'open'`).
+		WithArgs(TargetThread, threadUUID).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(1))
+
+	c, w := newPOSTContext("/api/v1/moderation/reports", map[string]string{
+		"target_type": TargetThread,
+		"target_id":   "770E8400-E29B-41D4-A716-446655440000",
+		"category":    "spam",
+		"reason":      "реклама",
+	}, claimsFor("u1"), nil)
+	h.CreateReport(c)
+
+	if w.Code != http.StatusCreated {
+		t.Fatalf("expected 201, got %d (body: %s)", w.Code, w.Body.String())
+	}
+}
+
+func TestFetchTargetPreviews_ProfileField(t *testing.T) {
+	h, mock := setupHandler(t)
+	mock.ExpectQuery(`SELECT u\.id::text, 'Юзернейм'`).
+		WithArgs(sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "title", "body", "author", "author_id", "created_at", "ctx1", "ctx2"}).
+			AddRow(targetUUID, "Юзернейм", "@alice", "alice", targetUUID, time.Now(), nil, nil))
+
+	previews := h.fetchTargetPreviews(context.Background(), []string{TargetProfileUsername}, []string{targetUUID})
+	p, ok := previews[targetUUID]
+	if !ok || !p.Exists {
+		t.Fatalf("expected a profile preview, got %+v", previews)
+	}
+	if p.Title != "Юзернейм" || p.Content != "@alice" || p.AuthorID != targetUUID {
+		t.Fatalf("unexpected preview: %+v", p)
+	}
+	if p.Link != "/profile/"+targetUUID {
+		t.Fatalf("expected profile link, got %q", p.Link)
 	}
 }
 
@@ -485,6 +597,10 @@ func TestBuildTargetLink(t *testing.T) {
 		{TargetThread, "t1", "", "", "/thread/t1"},
 		{TargetPost, "p2", "t1", "", "/thread/t1"},
 		{TargetUser, "u1", "", "", "/profile/u1"},
+		{TargetProfileUsername, "u1", "", "", "/profile/u1"},
+		{TargetProfileAvatar, "u1", "", "", "/profile/u1"},
+		{TargetProfileBio, "u1", "", "", "/profile/u1"},
+		{TargetProfileFlair, "u1", "", "", "/profile/u1"},
 		{TargetGomosub, "b1", "my-sub", "", "/g/my-sub"},
 		{TargetGomosub, "b1", "", "", ""}, // no slug → no link
 		{"unknown", "x", "y", "z", ""},

@@ -1,0 +1,163 @@
+/* Wallet card — reuses the profile card's surface/sticker styles with a 3D
+   flip between the front balance view and the back wallet-code view. */
+
+.wallet-card-stage {
+  position: relative;
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto;
+}
+
+.wallet-card-scene {
+  width: 100%;
+  aspect-ratio: 1.6;
+  cursor: grab;
+  outline: none;
+  touch-action: none;
+  transform-style: preserve-3d;
+  -webkit-tap-highlight-color: transparent;
+  will-change: transform;
+}
+.wallet-card-scene.is-dragging {
+  cursor: grabbing;
+}
+.wallet-card-scene:focus-visible .wallet-card-rotor {
+  outline: 2px solid oklch(var(--ring));
+  outline-offset: 4px;
+  border-radius: clamp(18px, 6.2vw, 26px);
+}
+
+.wallet-card-rotor {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.wallet-card-face {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: inherit;
+  touch-action: manipulation;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.wallet-card-back {
+  transform: rotateY(180deg);
+}
+
+/* Front: a slightly bigger balance line than the compact profile card. */
+.wallet-card-holder {
+  max-width: 58%;
+}
+.wallet-card-balance {
+  font-size: clamp(12px, 3.4vw, 14px);
+  margin-top: 2px;
+}
+
+/* Back: wallet code printed straight onto the card surface. */
+.wallet-card-back-content {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  padding: clamp(14px, 5vw, 22px);
+  pointer-events: none;
+}
+.wallet-card-back-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.wallet-card-back-top .drops-card-brand {
+  font-size: clamp(21px, 6.2vw, 27px);
+}
+.wallet-card-code {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: auto;
+  padding-bottom: clamp(2px, 1.4vw, 8px);
+  pointer-events: auto;
+}
+.wallet-card-code-label {
+  color: rgb(255 255 255 / 0.58);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+.wallet-card-code-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.wallet-card-address {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: clamp(21px, 6.4vw, 30px);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.035em;
+  text-align: left;
+  text-shadow:
+    0 1px 0 rgb(255 255 255 / 0.14),
+    0 3px 16px rgb(0 0 0 / 0.35);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  user-select: all;
+  -webkit-user-select: all;
+}
+.wallet-card-address:disabled {
+  cursor: default;
+}
+.wallet-card-address:focus-visible,
+.wallet-card-copy:focus-visible {
+  outline: 2px solid oklch(var(--ring));
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+.wallet-card-copy {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.1);
+  color: #fff;
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  transition: background-color 0.15s ease, transform 0.15s ease;
+}
+.wallet-card-copy:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.18);
+}
+.wallet-card-copy:active:not(:disabled) {
+  transform: scale(0.92);
+}
+.wallet-card-copy:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.wallet-card-copy svg {
+  width: 17px;
+  height: 17px;
+}

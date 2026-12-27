@@ -13,6 +13,12 @@ export interface UseCachedQueryResult<T> {
   error: unknown;
 }
 
+interface QueryState<T> {
+  key: string;
+  data: T | undefined;
+  error: unknown;
+}
+
 /**
  * Stale-while-revalidate read for pages that fetch through `getCached` rather
  * than TanStack Query.
@@ -31,10 +37,19 @@ export function useCachedQuery<T>(
   options: UseCachedQueryOptions<T> = {},
 ): UseCachedQueryResult<T> {
   const { enabled = true } = options;
-  const [state, setState] = useState<UseCachedQueryResult<T>>(() => ({
+  const [state, setState] = useState<QueryState<T>>(() => ({
+    key,
     data: enabled ? peekCached<T>(key) : undefined,
     error: undefined,
   }));
+
+  // Key changes (e.g. switching accounts) must not render the previous key's
+  // data even for a single frame before the effect runs: derive the new key's
+  // snapshot synchronously on the same render.
+  const visible: QueryState<T> =
+    state.key === key
+      ? state
+      : { key, data: enabled ? peekCached<T>(key) : undefined, error: undefined };
 
   // Keep the latest fetcher/options without making the effect re-run (a fresh
   // arrow function every render would otherwise loop forever).
@@ -44,24 +59,39 @@ export function useCachedQuery<T>(
   optionsRef.current = options;
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      setState({ key, data: undefined, error: undefined });
+      return;
+    }
     let active = true;
 
     // The first render may have missed; the preloader/first fetch may now have
     // landed, so re-peek before subscribing.
-    setState((prev) => ({ data: peekCached<T>(key), error: prev.error }));
+    setState((prev) =>
+      prev.key === key ? { ...prev, data: peekCached<T>(key) } : { key, data: peekCached<T>(key), error: undefined },
+    );
 
     const load = () => {
       const { enabled: _enabled, ...getOptions } = optionsRef.current;
       getCached(key, () => fetcherRef.current(), getOptions)
         .then((value) => {
-          if (active) setState({ data: value, error: undefined });
+          if (active) {
+            setState((prev) =>
+              prev.key === key ? { key, data: value, error: undefined } : prev,
+            );
+          }
         })
         .catch((error) => {
           // Cold-start failure: keep any stale value, surface the error so the
           // page can stop its loader. A failed background revalidation never
           // rejects here (getCached keeps the stale entry).
-          if (active) setState((prev) => ({ data: prev.data, error }));
+          if (active) {
+            setState((prev) =>
+              prev.key === key
+                ? { key, data: prev.data, error }
+                : { key, data: undefined, error },
+            );
+          }
         });
     };
 
@@ -69,7 +99,9 @@ export function useCachedQuery<T>(
       if (!active) return;
       const fresh = peekCached<T>(key);
       if (fresh !== undefined) {
-        setState((prev) => ({ data: fresh, error: prev.error }));
+        setState((prev) =>
+          prev.key === key ? { ...prev, data: fresh } : { key, data: fresh, error: undefined },
+        );
       } else {
         // Invalidated or cleared — the SWR entry is gone, so refetch.
         load();
@@ -84,5 +116,5 @@ export function useCachedQuery<T>(
     };
   }, [key, enabled]);
 
-  return state;
+  return { data: visible.data, error: visible.error };
 }

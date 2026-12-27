@@ -243,6 +243,49 @@ describe("ProfileHeader QR entry", () => {
   });
 });
 
+describe("ProfileHeader field report menus", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("keeps only the flair report menu in the header for a foreign profile", async () => {
+    const user = userEvent.setup();
+    renderHeader({
+      profile: { ...baseProfile, flair: "флейр" },
+      isOwnProfile: false,
+      currentUser: { id: "u2" },
+    });
+
+    // Avatar reports live in the avatar lightbox; the username report is gone.
+    expect(screen.queryByRole("button", { name: "Пожаловаться на аватар" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Пожаловаться на юзернейм" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Пожаловаться на флейр" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Пожаловаться на флейр" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Пожаловаться на флейр" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("на флейр");
+  });
+
+  it("does not offer field report menus on the owner's own profile", () => {
+    renderHeader({ profile: { ...baseProfile, flair: "флейр" } });
+    expect(screen.queryByRole("button", { name: "Пожаловаться на аватар" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Пожаловаться на юзернейм" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Пожаловаться на флейр" })).not.toBeInTheDocument();
+  });
+
+  it("does not offer field report menus to a guest", () => {
+    renderHeader({
+      profile: { ...baseProfile, flair: "флейр" },
+      isOwnProfile: false,
+      currentUser: null,
+    });
+    expect(screen.queryByRole("button", { name: "Пожаловаться на аватар" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Пожаловаться на юзернейм" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Пожаловаться на флейр" })).not.toBeInTheDocument();
+  });
+});
+
 describe("ProfileHeader avatar long-press menu", () => {
   afterEach(() => {
     vi.useRealTimers();

@@ -61,13 +61,22 @@ func boardVisible(boardExpr, viewerArg string) string {
 	)`
 }
 
+// LifecycleCondition is the SQL predicate for a story's 24h lifetime: a story
+// is readable while live (`expires_at > NOW()`), when it was kept in profile
+// highlights (`is_pinned`), or by its author (the author's own archive). Callers
+// combine it with VisibleCondition for public reads; lifetime filtering is
+// deliberately separate so the archive/viewers paths keep working.
+func LifecycleCondition(alias, viewerArg string) string {
+	return `(` + alias + `.expires_at > NOW() OR ` + alias + `.is_pinned OR ` + alias + `.author_id = ` + viewerArg + `::uuid)`
+}
+
 // VisibleCondition returns a boolean SQL expression that is true when the story
 // row behind `alias` may be seen by the viewer bound at `viewerArg`.
 //
 // The expression deliberately does NOT filter expiry or soft deletion — those
 // are time/lifecycle concerns, not audience ones, and the author's archive
 // needs expired rows. Callers add `expires_at > NOW()` / `deleted_at IS NULL`
-// where appropriate.
+// where appropriate (and LifecycleCondition for public single-story reads).
 func VisibleCondition(alias, viewerArg string) string {
 	owner := alias + ".user_id"
 	// A block held by the owner erases their stories for the blocked viewer:
@@ -199,13 +208,14 @@ SELECT EXISTS (
 	SELECT 1 FROM stories s
 	WHERE s.id::text = $2::text
 	  AND s.deleted_at IS NULL
+	  AND ` + LifecycleCondition("s", "$1") + `
 	  AND ` + VisibleCondition("s", "$1") + `
 )`
 
-// CanViewStory reports whether viewerID may see this exact story right now.
-// Expiry is not part of the predicate: the author's archive and the viewers
-// list still resolve an expired story, while public reads add their own
-// `expires_at > NOW()` filter.
+// CanViewStory reports whether viewerID may see this exact story right now:
+// audience AND lifecycle (live, pinned highlight, or the author's archive).
+// Used by media proxy and story interactions, so expired unpinned stories stop
+// serving bytes/receiving reactions for everyone except their author.
 func CanViewStory(db *sql.DB, viewerID, storyID string) (bool, error) {
 	if db == nil || viewerID == "" || storyID == "" {
 		return false, nil

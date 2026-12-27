@@ -1,6 +1,7 @@
-import { useEffect, useState, memo } from "react";
+import { useEffect, useState, memo, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { parseCssToStyle } from "@/utils/profileCustomization";
+import { PROFILE_CACHE_INVALIDATE_EVENT, profileCacheInvalidateUserId } from "@/utils/profileCacheEvents";
 import { UserInlineBadges, UserLevelBadge } from "./UserInlineBadges";
 import { useProfileCache } from "@/contexts/ProfileCacheContext";
 import { profileUrl } from "@/utils/entityUrl";
@@ -25,18 +26,57 @@ interface HeaderUsernameProps {
 export const HeaderUsername = memo(({ userId, className = "" }: HeaderUsernameProps) => {
   const navigate = useNavigate();
   const { getProfile, loadProfile } = useProfileCache();
-  const [profileData, setProfileData] = useState<CachedProfile | undefined>(() => getProfile(userId) as CachedProfile | undefined);
+  const getProfileRef = useRef(getProfile);
+  getProfileRef.current = getProfile;
+  const loadProfileRef = useRef(loadProfile);
+  loadProfileRef.current = loadProfile;
+
+  const [state, setState] = useState<{ userId: string; data?: CachedProfile }>(() => ({
+    userId,
+    data: getProfile(userId) as CachedProfile | undefined,
+  }));
+  // Synchronously swap to the new user's cached row on a prop change — never
+  // paint the previous user's name for a frame.
+  let active = state;
+  if (state.userId !== userId) {
+    active = { userId, data: getProfile(userId) as CachedProfile | undefined };
+    setState(active);
+  }
 
   useEffect(() => {
-    const cached = getProfile(userId);
-    if (cached) {
-      setProfileData(cached);
-      return;
-    }
+    let alive = true;
+    const apply = (value: unknown) => {
+      if (!alive || !value) return;
+      const data = value as CachedProfile;
+      // EMPTY_PROFILE (failed lookup) carries neither username nor id: keep
+      // the last painted name instead of blanking the header.
+      if (!data.username && !(data as { id?: string }).id) return;
+      setState((prev) => (prev.userId === userId && prev.data !== data ? { userId, data } : prev));
+    };
+    const load = () => {
+      const cached = getProfileRef.current(userId) as CachedProfile | undefined;
+      if (cached) {
+        apply(cached);
+        return;
+      }
+      void Promise.resolve(loadProfileRef.current(userId))
+        .then(apply)
+        .catch(() => {});
+    };
+    load();
+    const onInvalidate = (event: Event) => {
+      const changed = profileCacheInvalidateUserId(event);
+      if (changed && changed !== userId) return;
+      load();
+    };
+    window.addEventListener(PROFILE_CACHE_INVALIDATE_EVENT, onInvalidate);
+    return () => {
+      alive = false;
+      window.removeEventListener(PROFILE_CACHE_INVALIDATE_EVENT, onInvalidate);
+    };
+  }, [userId]);
 
-    loadProfile(userId).then((data: unknown) => setProfileData(data as CachedProfile | undefined));
-  }, [userId, getProfile, loadProfile]);
-
+  const profileData = active.data;
   if (!profileData) {
     return null;
   }	const usernameStyle = profileData.customization?.username_css

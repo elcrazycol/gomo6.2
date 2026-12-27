@@ -411,9 +411,17 @@ export const MessengerView = () => {
     };
   }, [showMobileChat]);
 
-  // Get typing user for this conversation
+  // Get typing user for this conversation (scoped to the chat, so a stale
+  // entry from another chat or our own echo never leaks into the header).
+  const meId = useMessengerStore((s) => s.me?.id ?? null);
   const typingUsername = conversation
-    ? Object.values(typingUsers).find((t) => t.user_id === conversation.other_user_id)?.username ?? null
+    ? Object.values(typingUsers).find((t) => {
+        if (!t.is_typing) return false;
+        if (meId && t.user_id === meId) return false;
+        if (t.conversation_id && t.conversation_id !== conversation.id) return false;
+        if (conversation.is_group) return t.conversation_id === conversation.id;
+        return t.user_id === conversation.other_user_id;
+      })?.username ?? null
     : null;
 
   // ── Render ────────────────────────────────────────────────────────────

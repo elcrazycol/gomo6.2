@@ -40,7 +40,7 @@ var sourceCountQueries = map[string]string{
 	"qs_first_wall":   `SELECT COUNT(*)::int FROM profile_wall_posts w WHERE w.author_id = $1`,
 	"qs_first_comment": `SELECT (
   (SELECT COUNT(*)::int FROM posts p WHERE p.user_id = $1)
-  + (SELECT COUNT(*)::int FROM profile_wall_post_comments wc WHERE wc.user_id = $1)
+  + (SELECT COUNT(*)::int FROM profile_wall_post_comments wc WHERE wc.user_id = $1 AND wc.is_deleted = false)
 )`,
 	"qs_like_given": `SELECT (
   (SELECT COUNT(*)::int FROM thread_votes tl WHERE tl.user_id = $1 AND tl.value = 1)
@@ -59,7 +59,7 @@ var sourceCountQueries = map[string]string{
 )`,
 	"comments": `SELECT (
   (SELECT COUNT(*)::int FROM posts p WHERE p.user_id = $1)
-  + (SELECT COUNT(*)::int FROM profile_wall_post_comments wc WHERE wc.user_id = $1)
+  + (SELECT COUNT(*)::int FROM profile_wall_post_comments wc WHERE wc.user_id = $1 AND wc.is_deleted = false)
 )`,
 	"likes_given": `SELECT (
   (SELECT COUNT(*)::int FROM thread_votes tl WHERE tl.user_id = $1 AND tl.value = 1)
@@ -71,7 +71,7 @@ var sourceCountQueries = map[string]string{
   (SELECT COUNT(*)::int FROM thread_votes tl JOIN threads th ON th.id = tl.thread_id WHERE th.user_id = $1 AND tl.value = 1)
   + (SELECT COUNT(*)::int FROM profile_wall_post_votes wl JOIN profile_wall_posts wp ON wp.id = wl.post_id WHERE wp.author_id = $1 AND wl.value = 1)
   + (SELECT COUNT(*)::int FROM post_votes pv JOIN posts po ON po.id = pv.post_id WHERE po.user_id = $1 AND pv.value = 1)
-  + (SELECT COUNT(*)::int FROM profile_wall_comment_votes cv JOIN profile_wall_post_comments wc ON wc.id = cv.comment_id WHERE wc.user_id = $1 AND cv.value = 1)
+  + (SELECT COUNT(*)::int FROM profile_wall_comment_votes cv JOIN profile_wall_post_comments wc ON wc.id = cv.comment_id WHERE wc.user_id = $1 AND wc.is_deleted = false AND cv.value = 1)
 )`,
 	"subs_joined": `SELECT COUNT(*)::int FROM gomosub_memberships gm WHERE gm.user_id = $1`,
 	"sub_created": `SELECT COUNT(*)::int FROM boards b WHERE b.owner_id = $1::uuid AND COALESCE(b.is_gomosub, FALSE)`,
@@ -147,7 +147,7 @@ JOIN emoji_packs ep ON ep.id = ce.pack_id WHERE ep.author_id = $1`,
 	"b_entries":      `SELECT COUNT(*)::int FROM threads t WHERE t.user_id = $1`,
 	"b_comments": `SELECT (
   (SELECT COUNT(*)::int FROM posts p WHERE p.user_id = $1)
-  + (SELECT COUNT(*)::int FROM profile_wall_post_comments wc WHERE wc.user_id = $1)
+  + (SELECT COUNT(*)::int FROM profile_wall_post_comments wc WHERE wc.user_id = $1 AND wc.is_deleted = false)
 )`,
 	"b_media_100": `SELECT (
   (SELECT COUNT(*)::int FROM threads t WHERE t.user_id = $1 AND COALESCE(t.attachments::text, '') NOT IN ('', 'null', '[]'))
@@ -169,7 +169,7 @@ JOIN emoji_packs ep ON ep.id = ce.pack_id WHERE ep.author_id = $1`,
   UNION ALL
   SELECT 1 FROM profile_wall_posts w WHERE w.author_id = $1 AND EXTRACT(HOUR FROM (w.created_at AT TIME ZONE 'Europe/Kyiv')) BETWEEN 3 AND 4
   UNION ALL
-  SELECT 1 FROM profile_wall_post_comments wc WHERE wc.user_id = $1 AND EXTRACT(HOUR FROM (wc.created_at AT TIME ZONE 'Europe/Kyiv')) BETWEEN 3 AND 4
+  SELECT 1 FROM profile_wall_post_comments wc WHERE wc.user_id = $1 AND wc.is_deleted = false AND EXTRACT(HOUR FROM (wc.created_at AT TIME ZONE 'Europe/Kyiv')) BETWEEN 3 AND 4
 ) THEN 1 ELSE 0 END`,
 	"b_anon_gift": `SELECT CASE WHEN EXISTS (
   SELECT 1 FROM user_gifts WHERE sender_id = $1 AND is_anonymous = TRUE

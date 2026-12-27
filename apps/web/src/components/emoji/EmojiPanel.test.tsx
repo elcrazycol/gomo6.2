@@ -25,6 +25,10 @@ const mockPacks = [
   },
 ];
 
+vi.mock("@/components/emoji/StickerPickerPane", () => ({
+  default: () => <div data-testid="sticker-picker-pane" />,
+}));
+
 vi.mock("@/contexts/EmojiDataContext", () => ({
   useEmojiData: () => ({
     subscribedPacks: mockPacks,
@@ -275,6 +279,24 @@ describe("EmojiPanel", () => {
     expect(screen.getByRole("tab", { name: "Недавние" })).toBeInTheDocument();
   });
 
+  it("clamps a partial keyboard height or stale short saved height to a usable minimum", async () => {
+    kb.reset();
+    kb.state.isTouch = true;
+    window.localStorage.setItem("gomo6:emoji-panel-keyboard-height:v1", "160");
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <EmojiPanel dockSheet onEmojiSelect={vi.fn()}>
+          <button type="button">😀</button>
+        </EmojiPanel>
+      </MemoryRouter>,
+    );
+    await user.click(screen.getByTestId("emoji-panel-trigger"));
+    const overlay = screen.getByTestId("emoji-panel-overlay");
+    // 34% of jsdom's 768px viewport = 261px, not the stale 160px strip.
+    expect(parseInt(overlay.style.height, 10)).toBeGreaterThanOrEqual(220);
+  });
+
   it("cancels a queued panel open if the user returns focus to the editor", async () => {
     kb.setOpen(true, 320);
     const user = userEvent.setup();
@@ -467,6 +489,21 @@ describe("EmojiPanel", () => {
     await user.click(screen.getByTestId("emoji-panel-trigger"));
     expect(screen.queryByRole("tab", { name: "Обычные" })).not.toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Недавние" })).toBeInTheDocument();
+  });
+
+  it("remembers the last emoji/sticker tab choice across remounts", async () => {
+    const user = userEvent.setup();
+    const first = renderPanel({ onStickerSelect: vi.fn() });
+    await user.click(screen.getByRole("button", { name: "Открыть эмодзи" }));
+    await user.click(screen.getByRole("tab", { name: "Стикеры" }));
+    expect(screen.getByTestId("sticker-picker-pane")).toBeInTheDocument();
+    expect(window.localStorage.getItem("gomo6:emoji-panel-picker-mode:v1")).toBe("stickers");
+    first.unmount();
+
+    renderPanel({ onStickerSelect: vi.fn() });
+    await user.click(screen.getByRole("button", { name: "Открыть эмодзи" }));
+    expect(screen.getByRole("tab", { name: "Стикеры" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("sticker-picker-pane")).toBeInTheDocument();
   });
 
   it("opens with a non-zero fixed viewport snapshot", async () => {

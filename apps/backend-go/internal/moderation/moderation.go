@@ -22,6 +22,7 @@ import (
 
 	"github.com/gomo6/backend/internal/authz"
 	"github.com/gomo6/backend/internal/notifications"
+	"github.com/gomo6/backend/internal/search"
 	"github.com/gomo6/backend/internal/websocket"
 	"github.com/redis/go-redis/v9"
 )
@@ -34,18 +35,38 @@ const (
 	TargetPost        = "post"
 	TargetUser        = "user"
 	TargetGomosub     = "gomosub"
+	// Profile fields: target_id is the profile owner's user id, so each field
+	// reports to the moderation queue with its own label, preview and dedupe.
+	TargetProfileUsername = "profile_username"
+	TargetProfileAvatar   = "profile_avatar"
+	TargetProfileBio      = "profile_bio"
+	TargetProfileFlair    = "profile_flair"
 )
+
+// isProfileFieldTarget reports whether targetType is one of the per-field
+// profile targets (whose target_id is a user id).
+func isProfileFieldTarget(targetType string) bool {
+	switch targetType {
+	case TargetProfileUsername, TargetProfileAvatar, TargetProfileBio, TargetProfileFlair:
+		return true
+	}
+	return false
+}
 
 // targetExistenceQuery maps a target type to the query that checks its row
 // exists. A closed map (no user input reaches the SQL text) is what makes the
 // polymorphic target type safe.
 var targetExistenceQuery = map[string]string{
-	TargetWallPost:    `SELECT EXISTS(SELECT 1 FROM profile_wall_posts WHERE id = $1)`,
-	TargetWallComment: `SELECT EXISTS(SELECT 1 FROM profile_wall_post_comments WHERE id = $1)`,
-	TargetThread:      `SELECT EXISTS(SELECT 1 FROM threads WHERE id = $1)`,
-	TargetPost:        `SELECT EXISTS(SELECT 1 FROM posts WHERE id = $1)`,
-	TargetUser:        `SELECT EXISTS(SELECT 1 FROM users WHERE id = $1)`,
-	TargetGomosub:     `SELECT EXISTS(SELECT 1 FROM boards WHERE id = $1 AND is_gomosub = TRUE)`,
+	TargetWallPost:        `SELECT EXISTS(SELECT 1 FROM profile_wall_posts WHERE id = $1)`,
+	TargetWallComment:     `SELECT EXISTS(SELECT 1 FROM profile_wall_post_comments WHERE id = $1)`,
+	TargetThread:          `SELECT EXISTS(SELECT 1 FROM threads WHERE id = $1)`,
+	TargetPost:            `SELECT EXISTS(SELECT 1 FROM posts WHERE id = $1)`,
+	TargetUser:            `SELECT EXISTS(SELECT 1 FROM users WHERE id = $1)`,
+	TargetGomosub:         `SELECT EXISTS(SELECT 1 FROM boards WHERE id = $1 AND is_gomosub = TRUE)`,
+	TargetProfileUsername: `SELECT EXISTS(SELECT 1 FROM users WHERE id = $1)`,
+	TargetProfileAvatar:   `SELECT EXISTS(SELECT 1 FROM users WHERE id = $1)`,
+	TargetProfileBio:      `SELECT EXISTS(SELECT 1 FROM users WHERE id = $1)`,
+	TargetProfileFlair:    `SELECT EXISTS(SELECT 1 FROM users WHERE id = $1)`,
 }
 
 // targetPreviewQuery returns, for a batch of ids, the display context of each
@@ -62,6 +83,7 @@ var targetExistenceQuery = map[string]string{
 //	post         ctx1 = thread id                → /thread/<ctx1>
 //	user         —                               → /profile/<id>
 //	gomosub      ctx1 = slug                     → /g/<ctx1>
+//	profile_*    —                                → /profile/<id>
 var targetPreviewQuery = map[string]string{
 	TargetWallPost: `
 		SELECT p.id::text, COALESCE(p.title, ''), COALESCE(p.content, ''),
@@ -100,14 +122,35 @@ var targetPreviewQuery = map[string]string{
 		       b.slug, NULL::text
 		FROM boards b LEFT JOIN users u ON u.id = b.owner_id
 		WHERE b.id = ANY($1::uuid[]) AND b.is_gomosub = TRUE`,
+	TargetProfileUsername: `
+		SELECT u.id::text, 'Юзернейм', '@' || u.username,
+		       u.username, u.id::text, u.created_at,
+		       NULL::text, NULL::text
+		FROM users u WHERE u.id = ANY($1::uuid[])`,
+	TargetProfileAvatar: `
+		SELECT u.id::text, 'Аватар профиля', COALESCE(NULLIF(TRIM(u.avatar_url), ''), 'Сгенерированный аватар'),
+		       u.username, u.id::text, u.created_at,
+		       NULL::text, NULL::text
+		FROM users u WHERE u.id = ANY($1::uuid[])`,
+	TargetProfileBio: `
+		SELECT u.id::text, 'Описание профиля', COALESCE(u.bio, ''),
+		       u.username, u.id::text, u.created_at,
+		       NULL::text, NULL::text
+		FROM users u WHERE u.id = ANY($1::uuid[])`,
+	TargetProfileFlair: `
+		SELECT u.id::text, 'Флейр профиля', COALESCE(u.flair, ''),
+		       u.username, u.id::text, u.created_at,
+		       NULL::text, NULL::text
+		FROM users u WHERE u.id = ANY($1::uuid[])`,
 }
 
 // Handler serves the moderation REST surface.
 type Handler struct {
-	db    *sql.DB
-	redis *redis.Client
-	hub   *websocket.Hub
-	notif *notifications.Service
+	db            *sql.DB
+	redis         *redis.Client
+	hub           *websocket.Hub
+	notif         *notifications.Service
+	searchIndexer *search.Indexer
 }
 
 // NewHandler wires the moderation handler. redis/hub may be nil in tests —
@@ -120,6 +163,13 @@ func NewHandler(db *sql.DB, redis *redis.Client, hub *websocket.Hub) *Handler {
 // user why they were applied. Nil disables that delivery path.
 func (h *Handler) SetNotifier(n *notifications.Service) {
 	h.notif = n
+}
+
+// SetSearchIndexer injects the best-effort search indexer so moderated
+// username/nickname/avatar changes refresh the user's Meilisearch document.
+// Nil disables search sync.
+func (h *Handler) SetSearchIndexer(idx *search.Indexer) {
+	h.searchIndexer = idx
 }
 
 // ReportItem is one report as seen in the moderation queue, with the reporter's

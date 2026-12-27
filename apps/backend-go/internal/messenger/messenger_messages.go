@@ -210,11 +210,13 @@ func (h *MessengerHandler) EditMessage(c *gin.Context) {
 
 	// Editing the conversation's newest message changes what the chat list
 	// shows. Every other edit leaves the preview alone (one indexed lookup).
+	previewChanged := false
 	if isNewest, checkErr := h.isNewestMessage(c, conversationID, messageID); checkErr == nil && isNewest {
 		if refreshErr := h.refreshConversationPreview(c, conversationID, access.IsOpaque()); refreshErr != nil {
 			httpx.ServerError(c, "refresh conversation preview", refreshErr)
 			return
 		}
+		previewChanged = true
 	}
 
 	queueAfterCommit(c, func() {
@@ -224,6 +226,25 @@ func (h *MessengerHandler) EditMessage(c *gin.Context) {
 		if h.hub != nil {
 			publishPool.Go(func() {
 				h.broadcastMessageEdited(messageID, req.Content, conversationID, isNotes, isE2E, encV, encAlg)
+				if previewChanged {
+					// The chat list mirrors the newest message; every member's
+					// conversation row must pick up the edited preview (and
+					// decrypt it locally for notes/E2E) without a reload.
+					payload := map[string]interface{}{
+						"conversation_id": conversationID,
+						"preview_changed": true,
+						"event":           "conversation_updated",
+					}
+					if memberIDs := h.listConversationMemberIDs(conversationID); len(memberIDs) > 0 {
+						payload["recipient_ids"] = memberIDs
+					}
+					if err := h.hub.PublishToRedis(websocket.RedisChannelChat, websocket.RealtimeEvent{
+						Type:    "conversation_updated",
+						Payload: payload,
+					}); err != nil {
+						log.Printf("[Messenger] WS edit preview broadcast error: %v", err)
+					}
+				}
 			})
 		}
 	})
@@ -421,7 +442,7 @@ func (h *MessengerHandler) broadcastMessageNotesMeta(msgID, conversationID, meta
 
 // DeleteMessage godoc
 // @Summary      Delete message
-// @Description  Soft-delete a message (sender only)
+// @Description  Soft-delete any message in a conversation the caller belongs to (own or peer's)
 // @Tags         Messenger
 // @Produce      json
 // @Param        id path string true "Conversation ID"
@@ -443,8 +464,9 @@ func (h *MessengerHandler) DeleteMessage(c *gin.Context) {
 		return
 	}
 
-	// The caller must be a member; the message must be theirs and alive. One
-	// access query answers membership + conversation kind/encryption mode.
+	// Any member of the conversation may delete any live message in it — own or
+	// peer's — in 1:1, E2E, groups, service threads and notes alike. The only
+	// requirements are membership (requireMember) and a live row in this chat.
 	access := h.requireMember(c, conversationID, claims.UserID)
 	if access == nil {
 		return
@@ -454,10 +476,10 @@ func (h *MessengerHandler) DeleteMessage(c *gin.Context) {
 	if err := h.dbFor(c).QueryRow(`
 		SELECT EXISTS(
 			SELECT 1 FROM chat_messages
-			WHERE id = $1 AND conversation_id = $2 AND sender_user_id = $3 AND is_deleted = false
+			WHERE id = $1 AND conversation_id = $2 AND is_deleted = false
 		)
-	`, messageID, conversationID, claims.UserID).Scan(&canDelete); err != nil {
-		httpx.ServerError(c, "check message ownership", err)
+	`, messageID, conversationID).Scan(&canDelete); err != nil {
+		httpx.ServerError(c, "check message exists", err)
 		return
 	}
 	if !canDelete {
@@ -493,10 +515,9 @@ func (h *MessengerHandler) DeleteMessage(c *gin.Context) {
 		    parent_message_id = NULL,
 		    event_id = nextval('chat_messages_event_id_seq')
 		WHERE id = $1
-		  AND sender_user_id = $2
 		  AND is_deleted = false
-		  AND conversation_id = $3
-	`, messageID, claims.UserID, conversationID)
+		  AND conversation_id = $2
+	`, messageID, conversationID)
 	if err != nil {
 		httpx.ServerError(c, "delete message", err)
 		return

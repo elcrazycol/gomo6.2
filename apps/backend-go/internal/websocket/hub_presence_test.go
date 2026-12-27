@@ -327,6 +327,8 @@ func privacyConfigRows(preset string, visibility string, showOnline bool, privat
 
 const privacyConfigRe = `SELECT COALESCE\(preset, 'public'\)`
 
+const blockedRe = `SELECT EXISTS\(SELECT 1 FROM user_blocks WHERE blocker_id = \$1 AND blocked_id = \$2\)`
+
 func TestCanAccessRoom_Presence_PublicProfile(t *testing.T) {
 	hub, mock := setupHubWithDB(t)
 
@@ -418,6 +420,9 @@ func TestSendPresenceSnapshot_Online(t *testing.T) {
 
 	viewer := newTestClient(hub, "viewer", "Viewer")
 
+	mock.ExpectQuery(blockedRe).
+		WithArgs("user-42", "viewer").
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 	mock.ExpectQuery(privacyConfigRe).
 		WithArgs("user-42").
 		WillReturnRows(privacyConfigRows("public", "{}", true, false))
@@ -444,6 +449,9 @@ func TestSendPresenceSnapshot_PrivacyHidden(t *testing.T) {
 
 	viewer := newTestClient(hub, "viewer", "Viewer")
 
+	mock.ExpectQuery(blockedRe).
+		WithArgs("user-42", "viewer").
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 	mock.ExpectQuery(privacyConfigRe).
 		WithArgs("user-42").
 		WillReturnRows(privacyConfigRows("custom", `{"online_visibility":"nobody","last_seen_visibility":"nobody"}`, false, false))
@@ -463,10 +471,73 @@ func TestSendPresenceSnapshot_PrivacyHidden(t *testing.T) {
 	}
 }
 
+func TestSendPresenceSnapshotToUser_AppliesPrivacyAudience(t *testing.T) {
+	hub, mock := setupHubWithDB(t)
+	viewer := newTestClient(hub, "viewer", "Viewer")
+	hub.mu.Lock()
+	hub.clients[viewer] = true
+	hub.mu.Unlock()
+
+	mock.ExpectQuery(blockedRe).
+		WithArgs("user-42", "viewer").
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	mock.ExpectQuery(privacyConfigRe).
+		WithArgs("user-42").
+		WillReturnRows(privacyConfigRows("custom", `{"online_visibility":"nobody","last_seen_visibility":"nobody"}`, false, false))
+
+	hub.SendPresenceSnapshotToUser("viewer", "user-42", true, time.Now().UTC())
+
+	select {
+	case msg := <-viewer.Send:
+		if !containsStr(string(msg), `"is_online":false`) {
+			t.Errorf("hidden online status must be false, got: %s", string(msg))
+		}
+		if strings.Contains(string(msg), "last_seen") {
+			t.Errorf("hidden last_seen must be omitted, got: %s", string(msg))
+		}
+	default:
+		t.Fatal("viewer should receive a presence snapshot")
+	}
+}
+
 func TestSendPresenceSnapshot_NoClientOrUser_Noop(t *testing.T) {
 	hub, _ := newRedisHub(t)
 	hub.SendPresenceSnapshot(nil, "user-42") // must not panic
 	hub.SendPresenceSnapshot(newTestClient(hub, "v", "V"), "")
+}
+
+func TestBroadcastPresence_StripsHiddenLastSeen(t *testing.T) {
+	hub, mock := setupHubWithDB(t)
+	viewer := newTestClient(hub, "viewer-1", "Viewer")
+	hub.SubscribeToRoom(viewer, "presence_user-42")
+
+	mock.ExpectQuery(privacyConfigRe).
+		WithArgs("user-42").
+		WillReturnRows(privacyConfigRows("custom", `{"online_visibility":"everyone","last_seen_visibility":"nobody"}`, true, false))
+	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM user_blocks`).
+		WithArgs("user-42", "viewer-1").
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+
+	hub.handleRedisEvent(RealtimeEvent{
+		Type: MessageTypeUserOffline,
+		Payload: map[string]interface{}{
+			"user_id":   "user-42",
+			"username":  "Bob",
+			"last_seen": "2026-12-27T10:00:00Z",
+		},
+	})
+
+	select {
+	case msg := <-viewer.Send:
+		if !containsStr(string(msg), "user_offline") {
+			t.Errorf("expected user_offline, got %s", string(msg))
+		}
+		if strings.Contains(string(msg), "last_seen") {
+			t.Errorf("hidden last_seen leaked in presence delta: %s", string(msg))
+		}
+	default:
+		t.Fatal("viewer should receive the offline delta without last_seen")
+	}
 }
 
 func TestPresenceTouchEveryIsBelowTTL(t *testing.T) {

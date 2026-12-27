@@ -94,6 +94,21 @@ describe("Lightbox", () => {
     expect(document.body.querySelectorAll(".msg-lightbox-thumbnail")).toHaveLength(3);
   });
 
+  it("renders leadingActions just before the download action", () => {
+    render(
+      <Lightbox
+        items={items}
+        initialIndex={0}
+        onClose={vi.fn()}
+        leadingActions={<button type="button">Report</button>}
+      />,
+    );
+    const report = query(".msg-lightbox-actions button");
+    const download = document.body.querySelector('[aria-label="Скачать"]');
+    expect(report).toHaveTextContent("Report");
+    expect(report.nextElementSibling).toBe(download);
+  });
+
   it("has no zoom control in the top bar (the magnifier is gone)", () => {
     render(<Lightbox items={items} initialIndex={0} onClose={vi.fn()} />);
     expect(document.body.querySelector('[aria-label="Сбросить масштаб"]')).not.toBeInTheDocument();

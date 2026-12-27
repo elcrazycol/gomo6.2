@@ -87,14 +87,15 @@ func (h *Handler) GetAction(c *gin.Context) {
 
 	var it ModerationActionItem
 	var reportID sql.NullString
+	var oldValue, newValue sql.NullString
 	err := h.db.QueryRowContext(ctx, `
 		SELECT a.id::text, a.action, a.target_type, a.target_id::text, a.reason_code, a.note,
-		       a.created_at, COALESCE(m.username, ''), a.report_id::text
+		       a.old_value, a.new_value, a.created_at, COALESCE(m.username, ''), a.report_id::text
 		FROM moderation_actions a
 		LEFT JOIN users m ON m.id = a.moderator_id
 		WHERE a.id = $1`, id).
 		Scan(&it.ID, &it.Action, &it.TargetType, &it.TargetID, &it.ReasonCode, &it.Note,
-			&it.CreatedAt, &it.Moderator, &reportID)
+			&oldValue, &newValue, &it.CreatedAt, &it.Moderator, &reportID)
 	if err == sql.ErrNoRows {
 		c.JSON(http.StatusNotFound, models.ErrorResponse("Action not found"))
 		return
@@ -103,6 +104,8 @@ func (h *Handler) GetAction(c *gin.Context) {
 		httpx.ServerError(c, "load action", err)
 		return
 	}
+	it.OldValue = nullableString(oldValue)
+	it.NewValue = nullableString(newValue)
 
 	detail := ActionDetail{
 		Action:    it,
@@ -168,7 +171,7 @@ func (h *Handler) loadActionsForTarget(ctx context.Context, targetType, targetID
 	}
 	rows, err := h.db.QueryContext(ctx, `
 		SELECT a.id::text, a.action, a.target_type, a.target_id::text, a.reason_code, a.note,
-		       a.created_at, COALESCE(m.username, '')
+		       a.old_value, a.new_value, a.created_at, COALESCE(m.username, '')
 		FROM moderation_actions a
 		LEFT JOIN users m ON m.id = a.moderator_id
 		WHERE (a.target_type = $1::text AND a.target_id = $2::uuid)
@@ -182,10 +185,13 @@ func (h *Handler) loadActionsForTarget(ctx context.Context, targetType, targetID
 	out := []ModerationActionItem{}
 	for rows.Next() {
 		var it ModerationActionItem
+		var oldValue, newValue sql.NullString
 		if err := rows.Scan(&it.ID, &it.Action, &it.TargetType, &it.TargetID,
-			&it.ReasonCode, &it.Note, &it.CreatedAt, &it.Moderator); err != nil {
+			&it.ReasonCode, &it.Note, &oldValue, &newValue, &it.CreatedAt, &it.Moderator); err != nil {
 			return out
 		}
+		it.OldValue = nullableString(oldValue)
+		it.NewValue = nullableString(newValue)
 		out = append(out, it)
 	}
 	types := make([]string, 0, len(out))

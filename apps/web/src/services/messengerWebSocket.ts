@@ -91,6 +91,7 @@ class MessengerWebSocket {
       wsService.on("read_receipt", (msg) => this.handleReadReceipt(msg)),
       wsService.on("delivery_receipt", (msg) => this.handleDeliveryReceipt(msg)),
       wsService.on("conversation_updated", (msg) => this.handleConversationUpdated(msg)),
+      wsService.on("member_left", () => this.handleGroupUpdated()),
       wsService.on("messenger_refresh", () => this.handleMessengerRefresh()),
       wsService.on("chat_typing", (msg) => this.handleTyping(msg)),
       wsService.on("group_updated", (msg) => this.handleGroupUpdated(msg)),
@@ -278,6 +279,7 @@ class MessengerWebSocket {
       conversation_id: convId,
       encryption_mode: mode,
       preview_changed: data.preview_changed === true,
+      pins_changed: data.pins_changed === true,
     });
   }
 
@@ -291,11 +293,18 @@ class MessengerWebSocket {
       .then((conversations) => {
         const store = useMessengerStore.getState();
         for (const conversation of conversations) {
-          if (
+          // presence_hidden also covers privacy-hidden peers (hidden online /
+          // anonymous) and the blocker's own side, where history is NOT erased.
+          // Only a 1:1 chat whose preview was masked while history exists (and
+          // which I did not block myself) is the erased side of a block.
+          const erasedByPeer =
             conversation.presence_hidden &&
             !conversation.is_group &&
-            !conversation.is_notes
-          ) {
+            !conversation.is_notes &&
+            !conversation.blocked_by_me &&
+            conversation.last_message_preview == null &&
+            Boolean(conversation.last_message_at);
+          if (erasedByPeer) {
             store.applyPeerBlocked(conversation.id);
           }
         }
@@ -317,6 +326,7 @@ class MessengerWebSocket {
       d.user_id as string,
       (d.username as string) ?? "",
       (d.is_typing as boolean) ?? true,
+      typeof d.conversation_id === "string" ? d.conversation_id : undefined,
     );
   }
 
@@ -342,7 +352,7 @@ class MessengerWebSocket {
     else toast(text);
   }
 
-  private handleGroupUpdated(_msg: WebSocketMessage): void {
+  private handleGroupUpdated(_msg?: WebSocketMessage): void {
     // Reload conversations to pick up group changes. Forced: this is an
     // explicit server event about a user-visible change, not a periodic sync.
     // Concurrent bursts still collapse on the in-flight request.

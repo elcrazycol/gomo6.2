@@ -78,6 +78,15 @@ type ProfileSummary struct {
 // @Success      200 {object} models.APIResponse{data=[]ProfileSummary}
 // @Router       /profiles/summary [get]
 func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
+	// OptionalAuth marks a presented-but-expired/invalid credential with
+	// auth_invalid. Never downgrade it to a guest summary: a guest row omits
+	// is_admin/roles/pass_level, which made every inline badge blink out until
+	// the client refreshed and refetched. Answer 401 so the client refreshes
+	// and retries (same contract as the feed handler).
+	if c.GetBool("auth_invalid") {
+		c.JSON(http.StatusUnauthorized, models.ErrorResponse("Token expired"))
+		return
+	}
 	raw := strings.TrimSpace(c.Query("ids"))
 	if raw == "" {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse("ids parameter required"))
@@ -351,22 +360,7 @@ func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
 				// Each appearance field follows its own v2 audience; a
 				// friends-only profile does not wipe a banner/theme/badge that
 				// was explicitly opened to everyone.
-				if !vis.AllowsFor(vis.Config.BannerVisibility, viewerID, id) {
-					delete(custom, "background_url")
-				}
-				if !vis.AllowsFor(vis.Config.BadgesVisibility, viewerID, id) {
-					delete(custom, "profile_badge_text")
-					delete(custom, "profile_badge_css")
-					delete(custom, "featured_badge")
-					delete(custom, "username_css")
-				}
-				if !vis.AllowsFor(vis.Config.FlairVisibility, viewerID, id) {
-					delete(custom, "flair_css")
-				}
-				if !vis.AllowsFor(vis.Config.ThemeVisibility, viewerID, id) {
-					delete(custom, "theme_enabled")
-					delete(custom, "theme_tokens")
-				}
+				applyCustomizationAudience(custom, vis, viewerID, id)
 			}
 			summaries[i].Customization = custom
 		}

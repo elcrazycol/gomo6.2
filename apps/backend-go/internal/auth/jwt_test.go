@@ -271,6 +271,52 @@ func TestValidateToken_RejectsOAuthAccessToken(t *testing.T) {
 	}
 }
 
+func TestValidateToken_OAuthAccessTokenAllowedOnlyViaTrustedValidator(t *testing.T) {
+	svc := NewAuthService()
+	now := time.Now()
+	claims := Claims{
+		UserID:    "user-123",
+		Username:  "alice",
+		TokenType: TokenTypeOAuthAccess,
+		RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(now.Add(time.Hour)),
+			IssuedAt:  jwt.NewNumericDate(now),
+			ID:        "oauth-jti-2",
+		},
+	}
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	tokenStr, err := token.SignedString(svc.jwtSecret)
+	if err != nil {
+		t.Fatalf("sign token: %v", err)
+	}
+
+	var seen string
+	svc.SetOAuthTokenValidator(func(raw string) (*Claims, error) {
+		seen = raw
+		return &Claims{
+			UserID:           "user-123",
+			Username:         "alice",
+			TokenType:        TokenTypeOAuthAccess,
+			RegisteredClaims: claims.RegisteredClaims,
+		}, nil
+	})
+
+	got, err := svc.ValidateToken(tokenStr)
+	if err != nil {
+		t.Fatalf("trusted OAuth validator should accept dashboard token: %v", err)
+	}
+	if seen != tokenStr || got.UserID != "user-123" {
+		t.Fatalf("unexpected validator result: seen=%q user=%q", seen, got.UserID)
+	}
+
+	svc.SetOAuthTokenValidator(func(string) (*Claims, error) {
+		return nil, fmt.Errorf("untrusted oauth client")
+	})
+	if _, err := svc.ValidateToken(tokenStr); err == nil {
+		t.Fatal("SECURITY: rejecting validator must reject the OAuth token")
+	}
+}
+
 // =============================================================================
 // ValidateToken — security tests
 // =============================================================================

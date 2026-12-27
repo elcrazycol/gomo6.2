@@ -449,6 +449,7 @@ func (h *TagsHandler) afterTagChange(threadIDs []string) {
 		cache.InvalidateCacheForFeed(h.redis)
 		cache.InvalidateByPattern(h.redis, "data:/api/v1/threads*")
 		cache.InvalidateByPattern(h.redis, "data:/api/v1/tags*")
+		cache.InvalidateByPattern(h.redis, "data:/api/v1/search*")
 	}
 	if h.searchIndexer != nil {
 		for _, id := range threadIDs {

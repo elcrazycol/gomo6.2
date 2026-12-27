@@ -1,0 +1,195 @@
+/* Minimal amount field at the bottom of the open card: type and swipe up. */
+
+.drops-transfer-wrap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: max(20px, calc(env(safe-area-inset-bottom, 0px) + 14px));
+  z-index: 3;
+  display: flex;
+  justify-content: center;
+  padding: 0 16px;
+  pointer-events: none;
+}
+
+.drops-transfer-box {
+  position: relative;
+  width: min(340px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.drops-transfer-balance {
+  padding: 0 8px;
+  color: rgb(255 255 255 / 0.68);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  text-shadow: 0 1px 10px rgb(0 0 0 / 0.7);
+}
+
+.drops-transfer-pill {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  height: 56px;
+  padding: 0 10px 0 16px;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgb(42 36 58 / 0.93), rgb(21 18 30 / 0.96));
+  box-shadow:
+    0 20px 38px -12px rgb(0 0 0 / 0.62),
+    inset 0 1px 0 rgb(255 255 255 / 0.15);
+  color: #fff;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  will-change: transform, opacity;
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+.drops-transfer-pill.is-dragging {
+  cursor: grabbing;
+}
+.drops-transfer-pill[data-phase="sending"] {
+  pointer-events: none;
+}
+
+.drops-transfer-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  filter: drop-shadow(0 0 6px rgb(251 191 36 / 0.45));
+}
+
+.drops-transfer-input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #fff;
+  font-family: inherit;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  caret-color: #fff;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+.drops-transfer-input::placeholder {
+  color: rgb(255 255 255 / 0.4);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.drops-transfer-input:disabled {
+  opacity: 1;
+  -webkit-text-fill-color: #fff;
+}
+
+.drops-transfer-unit {
+  flex: none;
+  color: rgb(255 255 255 / 0.55);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.drops-transfer-swipe {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: oklch(var(--primary));
+  color: #fff;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.25),
+    0 6px 14px -4px rgb(0 0 0 / 0.55);
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: none;
+  transition: transform 0.15s ease, filter 0.15s ease;
+}
+.drops-transfer-swipe:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.drops-transfer-swipe:active:not(:disabled) {
+  transform: scale(0.92);
+}
+.drops-transfer-swipe:focus-visible {
+  outline: 2px solid oklch(var(--ring));
+  outline-offset: 3px;
+}
+.drops-transfer-swipe:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+.drops-transfer-swipe svg {
+  width: 17px;
+  height: 17px;
+  animation: drops-swipe-nudge 1.8s ease-in-out infinite;
+}
+.drops-transfer-pill.is-dragging .drops-transfer-swipe svg {
+  animation: none;
+  transform: translateY(-2px);
+}
+
+@keyframes drops-swipe-nudge {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.82;
+  }
+  50% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+
+.drops-transfer-error {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 10px);
+  width: fit-content;
+  max-width: 100%;
+  margin-inline: auto;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgb(20 15 25 / 0.88);
+  box-shadow: 0 8px 20px -8px rgb(0 0 0 / 0.5);
+  color: #ff9d97;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drops-transfer-swipe svg {
+    animation: none;
+  }
+}
