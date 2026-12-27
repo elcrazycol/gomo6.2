@@ -16,7 +16,7 @@ import { formatDropsLabel } from "@/utils/formatDropsLabel";
 import "./DropsTransferInput.css";
 
 const SWIPE_SEND_DISTANCE = 62;
-const FLIGHT_MS = 660;
+const PILL_FLY_MS = 520;
 
 interface WalletInfo {
   address: string;
@@ -39,15 +39,6 @@ interface PillDrag {
   lastAt: number;
   velocityY: number;
   active: boolean;
-}
-
-interface Flight {
-  id: number;
-  amount: number;
-  fromX: number;
-  fromY: number;
-  toX: number;
-  toY: number;
 }
 
 export interface DropsTransferInputProps {
@@ -100,7 +91,6 @@ export function DropsTransferInput({
   const [sending, setSendingState] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [flight, setFlight] = useState<Flight | null>(null);
 
   const sendingRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -198,11 +188,12 @@ export function DropsTransferInput({
 
   const flyPillAway = () => {
     stopPillAnimations();
-    const targetY = -Math.max(window.innerHeight * 0.78, 560);
+    // Send the whole pill completely off the top of the screen.
+    const targetY = -(window.innerHeight + 140);
     pillControlsRef.current = [
       animate(pillY, targetY, SPRING.flight),
-      animate(pillX, pillX.get() + 26, SPRING.standard),
-      animate(pillOpacity, 0, { duration: 0.26, delay: 0.14, ease: [0.4, 0, 0.2, 1] }),
+      animate(pillX, pillX.get() + 22, SPRING.standard),
+      animate(pillOpacity, 0, { duration: 0.22, delay: 0.12, ease: [0.4, 0, 0.2, 1] }),
     ];
   };
 
@@ -225,21 +216,6 @@ export function DropsTransferInput({
     dragRef.current = null;
     setDragging(false);
 
-    const pillRect = pillRef.current?.getBoundingClientRect();
-    const targetRect = balanceTargetRef.current?.getBoundingClientRect();
-    const fromX =
-      pillRect && pillRect.width > 0 ? pillRect.left + pillRect.width / 2 : window.innerWidth / 2;
-    const fromY =
-      pillRect && pillRect.height > 0 ? pillRect.top + pillRect.height / 2 : window.innerHeight - 60;
-    const toX =
-      targetRect && targetRect.width > 0
-        ? targetRect.left + targetRect.width / 2
-        : window.innerWidth / 2;
-    const toY =
-      targetRect && targetRect.height > 0
-        ? targetRect.top + targetRect.height / 2
-        : Math.max(140, window.innerHeight * 0.22);
-
     onTransferStart?.();
     setSending(true);
     setError(null);
@@ -260,18 +236,7 @@ export function DropsTransferInput({
       }))
       .catch((err: unknown) => ({ ok: false as const, error: err }));
 
-    if (!reduceMotion) {
-      setFlight({
-        id: Date.now(),
-        amount: sendAmount,
-        fromX,
-        fromY,
-        toX,
-        toY,
-      });
-    }
-
-    const waitForLanding = new Promise<void>((resolve) => {
+    const waitForExit = new Promise<void>((resolve) => {
       if (reduceMotion) {
         resolve();
         return;
@@ -279,12 +244,11 @@ export function DropsTransferInput({
       timerRef.current = window.setTimeout(() => {
         timerRef.current = null;
         resolve();
-      }, FLIGHT_MS);
+      }, PILL_FLY_MS);
     });
 
-    const [outcome] = await Promise.all([transferPromise, waitForLanding]);
+    const [outcome] = await Promise.all([transferPromise, waitForExit]);
     if (!mountedRef.current) return;
-    setFlight(null);
 
     if ("error" in outcome) {
       onTransferFailed?.();
@@ -345,11 +309,18 @@ export function DropsTransferInput({
     drag.lastAt = at;
   };
 
+  const releaseClickSuppression = () => {
+    window.setTimeout(() => {
+      suppressClickRef.current = false;
+    }, 0);
+  };
+
   const handlePillPointerUp = (event: React.PointerEvent<HTMLDivElement>) => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
     if (!drag.active) return;
+    releaseClickSuppression();
     setDragging(false);
     const climbed = -pillY.get();
     const flingUp = drag.velocityY < -0.55;
@@ -365,6 +336,7 @@ export function DropsTransferInput({
     if (!drag || drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
     if (drag.active) {
+      releaseClickSuppression();
       setDragging(false);
       springPillBack();
     }
@@ -377,13 +349,44 @@ export function DropsTransferInput({
     }
     if (sendingRef.current) return;
     const target = event.target as Element | null;
-    if (target?.closest("input")) return;
+    if (target?.closest("input, button")) return;
     inputRef.current?.focus();
   };
 
+  const handleSendClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
+    if (sendingRef.current) return;
+    void submitAmount();
+  };
+
   return (
-    <div className="drops-transfer-wrap">
+    <motion.div
+      className="drops-transfer-wrap"
+      data-testid="drops-transfer-wrap"
+      initial={reduceMotion ? false : { y: 132, opacity: 0 }}
+      animate={{ y: 0, opacity: 1 }}
+      exit={reduceMotion ? { opacity: 0 } : { y: 96, opacity: 0 }}
+      transition={
+        reduceMotion
+          ? { duration: 0 }
+          : {
+              ...SPRING.standard,
+              delay: 0.02,
+              opacity: { duration: 0.22, ease: [0.4, 0, 0.2, 1], delay: 0.02 },
+            }
+      }
+    >
       <div className="drops-transfer-box">
+        <div className="drops-transfer-balance" data-testid="drops-transfer-balance">
+          {walletBalance !== null
+            ? `У вас: ${walletBalance.toLocaleString("ru-RU")} ${formatDropsLabel(walletBalance)}`
+            : "У вас: …"}
+        </div>
+
         <motion.div
           ref={pillRef}
           className={`drops-transfer-pill${dragging ? " is-dragging" : ""}`}
@@ -425,9 +428,15 @@ export function DropsTransferInput({
             }}
           />
           <span className="drops-transfer-unit">{formatDropsLabel(amount || 0)}</span>
-          <span className="drops-transfer-swipe" aria-hidden="true">
-            <ArrowUp strokeWidth={2.6} />
-          </span>
+          <button
+            type="button"
+            className="drops-transfer-swipe"
+            aria-label={`Отправить дропсы @${recipientUsername}`}
+            disabled={sending}
+            onClick={handleSendClick}
+          >
+            <ArrowUp strokeWidth={2.6} aria-hidden="true" />
+          </button>
         </motion.div>
 
         {error && (
@@ -442,46 +451,7 @@ export function DropsTransferInput({
             {error}
           </motion.div>
         )}
-
-        {flight && !reduceMotion && (
-          <motion.div
-            key={flight.id}
-            className="drops-flying-anchor"
-            aria-hidden="true"
-            initial={{ x: flight.fromX, y: flight.fromY }}
-            animate={{
-              x: [
-                flight.fromX,
-                (flight.fromX + flight.toX) / 2 + (flight.toX >= flight.fromX ? 26 : -26),
-                flight.toX,
-              ],
-              y: [flight.fromY, (flight.fromY + flight.toY) / 2 - 34, flight.toY],
-            }}
-            transition={{
-              duration: (FLIGHT_MS - 30) / 1000,
-              times: [0, 0.46, 1],
-              ease: [0.22, 1, 0.36, 1],
-            }}
-          >
-            <motion.div
-              className="drops-flying-amount"
-              initial={{ scale: 0.82, opacity: 0 }}
-              animate={{
-                scale: [0.82, 1.12, 1.04, 0.55],
-                opacity: [0, 1, 1, 0],
-              }}
-              transition={{
-                duration: (FLIGHT_MS - 30) / 1000,
-                times: [0, 0.18, 0.74, 1],
-                ease: [0.22, 1, 0.36, 1],
-              }}
-            >
-              <CurrencyIcon kind="drops" className="drops-flying-amount-icon" />
-              <span>+{flight.amount.toLocaleString("ru-RU")}</span>
-            </motion.div>
-          </motion.div>
-        )}
       </div>
-    </div>
+    </motion.div>
   );
 }

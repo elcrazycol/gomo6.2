@@ -97,6 +97,9 @@ describe("DropsTransferInput", () => {
     expect(input).toHaveAttribute("placeholder", "Сумма");
     expect(input).toHaveAttribute("aria-label", "Сумма перевода @alice");
     expect(pill).toHaveAttribute("data-phase", "idle");
+    expect(await screen.findByTestId("drops-transfer-balance")).toHaveTextContent(
+      "У вас: 100 дропсов",
+    );
 
     fireEvent.change(input, { target: { value: "25" } });
     expect(input).toHaveValue("25");
@@ -113,7 +116,25 @@ describe("DropsTransferInput", () => {
     await waitFor(() => {
       expect(screen.getByTestId("drops-transfer-input")).toHaveValue("");
       expect(screen.getByTestId("drops-transfer-pill")).toHaveAttribute("data-phase", "idle");
+      expect(screen.getByTestId("drops-transfer-balance")).toHaveTextContent(
+        "У вас: 75 дропсов",
+      );
     });
+  });
+
+  it("sends when pressing the send button", async () => {
+    const { onTransferSuccess } = renderInput();
+    const input = screen.getByTestId("drops-transfer-input");
+    fireEvent.change(input, { target: { value: "25" } });
+    fireEvent.click(screen.getByRole("button", { name: "Отправить дропсы @alice" }));
+    await waitFor(() => expect(onTransferSuccess).toHaveBeenCalledWith(25));
+    expect(requestMock).toHaveBeenCalledWith(
+      "/api/v1/drops/transfer",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ recipient_username: "alice", amount: 25 }),
+      }),
+    );
   });
 
   it("sends on Enter as well", async () => {
