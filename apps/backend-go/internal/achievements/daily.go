@@ -213,14 +213,14 @@ WHERE t.user_id = $1 AND t.created_at >= $2::date AND t.created_at < $2::date + 
   )`,
 	"daily_comment": `SELECT (
   (SELECT COUNT(*) FROM posts p WHERE p.user_id = $1 AND p.created_at >= $2::date AND p.created_at < $2::date + 1)
-  + (SELECT COUNT(*) FROM profile_wall_post_comments c WHERE c.user_id = $1 AND c.created_at >= $2::date AND c.created_at < $2::date + 1))`,
+  + (SELECT COUNT(*) FROM profile_wall_post_comments c WHERE c.user_id = $1 AND c.is_deleted = false AND c.created_at >= $2::date AND c.created_at < $2::date + 1))`,
 	"daily_comments_two": `SELECT (
   (SELECT COUNT(*) FROM posts p WHERE p.user_id = $1 AND p.created_at >= $2::date AND p.created_at < $2::date + 1)
-  + (SELECT COUNT(*) FROM profile_wall_post_comments c WHERE c.user_id = $1 AND c.created_at >= $2::date AND c.created_at < $2::date + 1))`,
+  + (SELECT COUNT(*) FROM profile_wall_post_comments c WHERE c.user_id = $1 AND c.is_deleted = false AND c.created_at >= $2::date AND c.created_at < $2::date + 1))`,
 	"daily_comments_three": `SELECT (
   (SELECT COUNT(*) FROM posts p WHERE p.user_id = $1 AND p.created_at >= $2::date AND p.created_at < $2::date + 1)
-  + (SELECT COUNT(*) FROM profile_wall_post_comments c WHERE c.user_id = $1 AND c.created_at >= $2::date AND c.created_at < $2::date + 1))`,
-	"daily_wall_comment": `SELECT COUNT(*) FROM profile_wall_post_comments c WHERE c.user_id = $1 AND c.created_at >= $2::date AND c.created_at < $2::date + 1`,
+  + (SELECT COUNT(*) FROM profile_wall_post_comments c WHERE c.user_id = $1 AND c.is_deleted = false AND c.created_at >= $2::date AND c.created_at < $2::date + 1))`,
+	"daily_wall_comment": `SELECT COUNT(*) FROM profile_wall_post_comments c WHERE c.user_id = $1 AND c.is_deleted = false AND c.created_at >= $2::date AND c.created_at < $2::date + 1`,
 	"daily_media": `SELECT (
   (SELECT COUNT(*) FROM threads t WHERE t.user_id = $1 AND t.created_at >= $2::date AND t.created_at < $2::date + 1 AND ` + threadMediaSQL + `)
   + (SELECT COUNT(*) FROM posts p WHERE p.user_id = $1 AND p.created_at >= $2::date AND p.created_at < $2::date + 1 AND ` + postMediaSQL + `)
@@ -237,7 +237,7 @@ THEN 1 ELSE 0 END`,
   EXISTS (SELECT 1 FROM threads t WHERE t.user_id = $1 AND t.created_at >= $2::date AND t.created_at < $2::date + 1)
   AND (
     EXISTS (SELECT 1 FROM posts p WHERE p.user_id = $1 AND p.created_at >= $2::date AND p.created_at < $2::date + 1)
-    OR EXISTS (SELECT 1 FROM profile_wall_post_comments c WHERE c.user_id = $1 AND c.created_at >= $2::date AND c.created_at < $2::date + 1)
+    OR EXISTS (SELECT 1 FROM profile_wall_post_comments c WHERE c.user_id = $1 AND c.is_deleted = false AND c.created_at >= $2::date AND c.created_at < $2::date + 1)
   )
 THEN 1 ELSE 0 END`,
 	"daily_combo_triple": `SELECT CASE WHEN
@@ -245,7 +245,7 @@ THEN 1 ELSE 0 END`,
   AND EXISTS (SELECT 1 FROM profile_wall_posts w WHERE w.author_id = $1 AND w.created_at >= $2::date AND w.created_at < $2::date + 1)
   AND (
     EXISTS (SELECT 1 FROM posts p WHERE p.user_id = $1 AND p.created_at >= $2::date AND p.created_at < $2::date + 1)
-    OR EXISTS (SELECT 1 FROM profile_wall_post_comments c WHERE c.user_id = $1 AND c.created_at >= $2::date AND c.created_at < $2::date + 1)
+    OR EXISTS (SELECT 1 FROM profile_wall_post_comments c WHERE c.user_id = $1 AND c.is_deleted = false AND c.created_at >= $2::date AND c.created_at < $2::date + 1)
   )
 THEN 1 ELSE 0 END`,
 }
