@@ -271,7 +271,6 @@ export default function Wrapped() {
               {t("wrapped.coverTitle")}{" "}
               <span className="wrapped-cover-g6">{t("wrapped.coverBrand")}</span>
             </h1>
-            <p className="wrapped-cover-note">{t("wrapped.coverSubtitle")}</p>
             <Button
               type="button"
               onClick={() => goTo(1)}
@@ -280,11 +279,6 @@ export default function Wrapped() {
               {t("wrapped.start")}
               <ChevronRight className="h-4 w-4" />
             </Button>
-          </div>
-          <div className="wrapped-cover-emblem" aria-hidden="true">
-            <div className="wrapped-cover-emblem-ring">
-              <Gomo6Mark className="wrapped-cover-logo" />
-            </div>
           </div>
         </div>
       );
@@ -299,27 +293,27 @@ export default function Wrapped() {
               <span className="wrapped-hero-number">{fmt(stats.posts)}</span>
               <span className="wrapped-hero-label">{t("wrapped.posts")}</span>
             </div>
-            <div className="wrapped-list-card">
-              <div className="wrapped-list-row">
-                <span className="wrapped-list-label">
+            <div className="wrapped-content-stats">
+              <div className="wrapped-stat-tile wrapped-stat-tile--threads">
+                <span className="wrapped-stat-tile-label">
                   <FileText className="h-4 w-4" />
                   {t("wrapped.threads")}
                 </span>
-                <strong className="wrapped-list-value">{fmt(stats.threads)}</strong>
+                <strong className="wrapped-stat-tile-value">{fmt(stats.threads)}</strong>
               </div>
-              <div className="wrapped-list-row">
-                <span className="wrapped-list-label">
+              <div className="wrapped-stat-tile wrapped-stat-tile--wall">
+                <span className="wrapped-stat-tile-label">
                   <PenLine className="h-4 w-4" />
                   {t("wrapped.wallPosts")}
                 </span>
-                <strong className="wrapped-list-value">{fmt(stats.wall_posts)}</strong>
+                <strong className="wrapped-stat-tile-value">{fmt(stats.wall_posts)}</strong>
               </div>
-              <div className="wrapped-list-row">
-                <span className="wrapped-list-label">
+              <div className="wrapped-stat-tile wrapped-stat-tile--comments">
+                <span className="wrapped-stat-tile-label">
                   <MessageCircle className="h-4 w-4" />
                   {t("wrapped.comments")}
                 </span>
-                <strong className="wrapped-list-value">{fmt(stats.comments)}</strong>
+                <strong className="wrapped-stat-tile-value">{fmt(stats.comments)}</strong>
               </div>
             </div>
           </div>
@@ -437,12 +431,6 @@ export default function Wrapped() {
 
     return (
       <div className="wrapped-final-layout">
-        <div className="wrapped-final-visual" aria-hidden="true">
-          <div className="wrapped-final-orbit">
-            <Gomo6Mark className="wrapped-final-logo" />
-          </div>
-          <span className="wrapped-final-year">{stats.year}</span>
-        </div>
         <div className="wrapped-final-copy">
           <h2 className="wrapped-final-title">{t("wrapped.finalTitle")}</h2>
           <p className="wrapped-final-sub">{t("wrapped.finalSubtitle")}</p>
