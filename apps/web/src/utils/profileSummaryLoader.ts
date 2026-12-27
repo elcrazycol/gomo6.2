@@ -157,9 +157,11 @@ const resolveWaiters = (ids: string[], currentGeneration: number) => {
 const legacyFetch = async (id: string): Promise<ProfileSummary | null> => {
   const encoded = encodeURIComponent(id);
   try {
+    const token = apiClient.getToken?.() ?? null;
+    const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
     const [profileRes, customizationRes] = await Promise.all([
-      fetch(`/api/v1/profiles?id=eq.${encoded}`),
-      fetch(`/api/v1/users/${encoded}/customization`),
+      fetch(`/api/v1/profiles?id=eq.${encoded}`, { headers: { Accept: "application/json", ...authHeaders }, credentials: "include" }),
+      fetch(`/api/v1/users/${encoded}/customization`, { headers: { Accept: "application/json", ...authHeaders }, credentials: "include" }),
     ]);
     const profilePayload = profileRes.ok ? await profileRes.json() : null;
     const customizationPayload = customizationRes.ok ? await customizationRes.json() : null;
@@ -169,7 +171,10 @@ const legacyFetch = async (id: string): Promise<ProfileSummary | null> => {
     // Roles are protected; a guest gets 401 here, which is fine (no badge).
     let roles: string[] = [];
     try {
-      const rolesRes = await fetch(`/api/v1/user_roles?user_id=eq.${encoded}`);
+      const rolesRes = await fetch(`/api/v1/user_roles?user_id=eq.${encoded}`, {
+        headers: { Accept: "application/json", ...authHeaders },
+        credentials: "include",
+      });
       if (rolesRes.ok) {
         const rolesPayload = await rolesRes.json();
         roles = Array.isArray(rolesPayload?.data)
@@ -196,6 +201,46 @@ const legacyFetch = async (id: string): Promise<ProfileSummary | null> => {
   }
 };
 
+/**
+ * Summary fetches must carry the same credentials as every other authenticated
+ * call. A raw fetch without the bearer token (or with an expired HttpOnly
+ * access cookie) used to get a 200 guest summary that omitted is_admin /
+ * pass_level, making the admin + level badges vanish and reappear on the next
+ * refresh. Here we restore/refresh the token and attach it, retrying once on a
+ * 401 (the same contract the API client uses).
+ */
+const fetchSummaryWithAuth = async (url: string): Promise<Response> => {
+  const getToken = apiClient.getToken?.bind(apiClient);
+  const getCSRFToken = apiClient.getCSRFToken?.bind(apiClient);
+  const tryRefreshToken = apiClient.tryRefreshToken?.bind(apiClient);
+
+  let token = getToken?.() ?? null;
+  const csrf = getCSRFToken?.() ?? null;
+  if (!token && csrf && tryRefreshToken) {
+    token = await tryRefreshToken();
+    if (!token) {
+      throw new Error("profile summary: session token unavailable");
+    }
+  }
+
+  const request = (bearer: string | null) =>
+    fetch(url, {
+      headers: {
+        Accept: "application/json",
+        ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+      },
+      credentials: "include",
+      cache: "no-store",
+    });
+
+  let res = await request(token);
+  if (res.status === 401 && csrf && tryRefreshToken) {
+    const refreshed = await tryRefreshToken(true);
+    if (refreshed) res = await request(refreshed);
+  }
+  return res;
+};
+
 const flush = async () => {
   flushTimer = null;
   if (queue.size === 0) return;
@@ -206,20 +251,23 @@ const flush = async () => {
 
   for (const batch of chunk(ids, MAX_BATCH)) {
     let rows: ProfileSummary[] | null = null;
+    let useLegacy = false;
     try {
-      const res = await fetch(
+      const res = await fetchSummaryWithAuth(
         `/api/v1/profiles/summary?ids=${encodeURIComponent(batch.join(","))}`,
-        { headers: { Accept: "application/json" }, cache: "no-store" },
       );
       if (res.ok) {
         const payload = await res.json();
         rows = Array.isArray(payload?.data) ? (payload.data as ProfileSummary[]) : [];
-      } else if (res.status !== 404 && res.status !== 405) {
-        // A real backend error: fall through to the legacy path below.
-        rows = null;
+      } else if (res.status === 404 || res.status === 405) {
+        // Rolling deploy against an older backend: restore the legacy path.
+        useLegacy = true;
       }
+      // Any other failure (401 after refresh, 5xx, 429) is transient: leave the
+      // previous cached row untouched instead of overwriting it with a guest or
+      // null summary that would hide every badge built on it.
     } catch {
-      rows = null;
+      // Network/refresh failure — keep the previous cached summary.
     }
 
     if (rows) {
@@ -234,7 +282,7 @@ const flush = async () => {
       for (const id of batch) {
         if (!byKey.has(id)) writeEntry(id, null, currentGeneration);
       }
-    } else {
+    } else if (useLegacy) {
       const legacy = await Promise.all(batch.map(legacyFetch));
       for (let i = 0; i < batch.length; i++) {
         const value = legacy[i];
@@ -336,27 +384,31 @@ export const peekProfileSummary = getCachedProfileSummary;
  */
 const invalidateKeys = (changed?: string): void => {
   generation++;
+  const retarget = (key: string) => {
+    const pending = waiters.get(key);
+    if (!pending) return;
+    // Keep the in-flight promise alive and re-fetch against the new
+    // generation. Resolving it with null (the old behaviour) made every badge
+    // subscribed to this profile blank out until the next request completed.
+    pending.generation = generation;
+    queue.add(key);
+    scheduleFlush();
+  };
+
   if (changed) {
     const target = normalizeKey(changed);
+    const keys = new Set<string>([target]);
     for (const [key, entry] of cache) {
       if (key === target || (entry.value && normalizeKey(entry.value.id) === target)) {
         cache.delete(key);
+        keys.add(key);
       }
     }
-    queue.delete(target);
-    const pending = waiters.get(target);
-    if (pending) {
-      waiters.delete(target);
-      for (const resolve of pending.resolvers) resolve(null);
-    }
+    for (const key of keys) retarget(key);
   } else {
     cache.clear();
     queue.clear();
-    const pending = Array.from(waiters.values());
-    waiters.clear();
-    for (const entry of pending) {
-      for (const resolve of entry.resolvers) resolve(null);
-    }
+    for (const key of Array.from(waiters.keys())) retarget(key);
   }
   notify();
 };

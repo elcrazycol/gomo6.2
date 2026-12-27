@@ -111,6 +111,18 @@ func TestGetProfileSummaries_RejectsTooManyIDs(t *testing.T) {
 	}
 }
 
+func TestGetProfileSummaries_InvalidTokenReturns401InsteadOfGuestSummary(t *testing.T) {
+	h, _ := setupSummaryHandler(t)
+	c, w := testutil.NewGETContext("/api/v1/profiles/summary", map[string]string{"ids": summaryTargetID})
+	c.Set("auth_invalid", true)
+
+	h.GetProfileSummaries(c)
+
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for invalid/expired token, got %d (body: %s)", w.Code, w.Body.String())
+	}
+}
+
 func TestGetProfileSummaries_RejectsMalformedID(t *testing.T) {
 	h, _ := setupSummaryHandler(t)
 	c, w := testutil.NewGETContext("/api/v1/profiles/summary", map[string]string{"ids": "not-a-user"})

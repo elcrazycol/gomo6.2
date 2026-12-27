@@ -23,8 +23,11 @@ export function useProfileSummary(userId: string | undefined): ProfileSummary | 
       return;
     }
     let alive = true;
+    // Never wipe a painted summary when a transient/guest response resolves
+    // null — badge visibility (admin mark, pass level) must not blink while a
+    // refresh is in flight or fails. Only a real value replaces the old one.
     const apply = (value: ProfileSummary | null) => {
-      if (alive) setSummary(value);
+      if (alive && value) setSummary(value);
     };
     const refresh = () => {
       const cached = getCachedProfileSummary(userId);
@@ -35,9 +38,12 @@ export function useProfileSummary(userId: string | undefined): ProfileSummary | 
       void requestProfileSummary(userId).then(apply).catch(() => {});
     };
     const initial = getCachedProfileSummary(userId);
-    if (initial) apply(initial);
-    else setSummary(null);
-    if (!initial) {
+    if (initial) {
+      apply(initial);
+    } else {
+      // Different user without cache -> drop the previous user's summary; the
+      // same user keeps its painted badges while the invalidation refetches.
+      setSummary((prev) => (prev && prev.id === userId ? prev : null));
       void requestProfileSummary(userId).then(apply).catch(() => {});
     }
     const unsubscribe = subscribeProfileSummaries(refresh);

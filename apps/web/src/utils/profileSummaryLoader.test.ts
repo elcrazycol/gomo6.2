@@ -7,7 +7,9 @@ vi.mock("@/integrations/api/client", () => ({
 
 import {
   getCachedProfileSummary,
+  invalidateProfileSummary,
   refreshProfileSummary,
+  requestProfileSummary,
   resetProfileSummaryLoader,
   type ProfileSummary,
 } from "./profileSummaryLoader";
@@ -44,5 +46,43 @@ describe("refreshProfileSummary", () => {
     await refreshProfileSummary("u-admin");
     expect(getCachedProfileSummary("u-admin")?.roles).toEqual(["admin"]);
     expect(mockRequest).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("requestProfileSummary invalidation", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetProfileSummaryLoader();
+  });
+
+  it("does not resolve an in-flight request with null when the cache is invalidated", async () => {
+    let resolveFetch: ((value: Response) => void) | null = null;
+    const fetchMock = vi.fn(() => new Promise<Response>((resolve) => {
+      resolveFetch = resolve;
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const pending = requestProfileSummary("u-live");
+      // Wait for the batching macrotask to start the fetch.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      invalidateProfileSummary("u-live");
+
+      // The request must stay pending for the fresh generation instead of
+      // resolving null (which used to hide the badge until the next fetch).
+      let settled = false;
+      void pending.then(() => { settled = true; });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(settled).toBe(false);
+
+      resolveFetch?.(new Response(JSON.stringify({
+        success: true,
+        data: [{ id: "u-live", username: "live", is_admin: true, pass_level: 9 }],
+      }), { status: 200, headers: { "Content-Type": "application/json" } }));
+
+      await pending;
+      expect(getCachedProfileSummary("u-live")?.is_admin).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

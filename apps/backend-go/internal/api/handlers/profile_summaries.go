@@ -78,6 +78,15 @@ type ProfileSummary struct {
 // @Success      200 {object} models.APIResponse{data=[]ProfileSummary}
 // @Router       /profiles/summary [get]
 func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
+	// OptionalAuth marks a presented-but-expired/invalid credential with
+	// auth_invalid. Never downgrade it to a guest summary: a guest row omits
+	// is_admin/roles/pass_level, which made every inline badge blink out until
+	// the client refreshed and refetched. Answer 401 so the client refreshes
+	// and retries (same contract as the feed handler).
+	if c.GetBool("auth_invalid") {
+		c.JSON(http.StatusUnauthorized, models.ErrorResponse("Token expired"))
+		return
+	}
 	raw := strings.TrimSpace(c.Query("ids"))
 	if raw == "" {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse("ids parameter required"))

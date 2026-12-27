@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from "react";
+import { memo } from "react";
 import {
   Tooltip,
   TooltipContent,
@@ -6,11 +6,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { Gomo6Mark } from "./Gomo6Mark";
-import {
-  getCachedProfileSummary,
-  requestProfileSummary,
-  subscribeProfileSummaries,
-} from "@/utils/profileSummaryLoader";
+import { useProfileSummary } from "@/hooks/useProfileSummary";
 import { cn } from "@/lib/utils";
 
 interface AdminBadgeProps {
@@ -22,51 +18,13 @@ interface AdminBadgeProps {
 /**
  * Значок команды сайта — тот же Gomo6Mark, что и в хедере.
  *
- * Раньше тут лежал отдельный SVG (коляска) с собственным одноразовым
- * `getProfile/loadProfile`-эффектом: бейдж не подписывался на
- * `profile-cache:invalidate`, поэтому после выдачи/снятия админки значок
- * появлялся только после ремаунта, а первый рендер всегда был пустым
- * (скачок вёрстки). Теперь состояние читается из того же батч-лоадера
- * (`profileSummaryLoader`), что и остальные бейджи, и подписано на его
- * обновления — отдельный запрос на каждый бейдж не нужен.
+ * Reads the same retained profile-summary hook as the level circle: an
+ * invalidation keeps the previous row painted while the fresh summary is in
+ * flight, and a transient/guest response can never blank the badge.
  */
 export const AdminBadge = memo(({ userId, className, iconClassName }: AdminBadgeProps) => {
-  const [isAdmin, setIsAdmin] = useState(
-    () => Boolean(userId) && Boolean(getCachedProfileSummary(userId)?.is_admin),
-  );
-
-  useEffect(() => {
-    if (!userId) {
-      setIsAdmin(false);
-      return;
-    }
-
-    let alive = true;
-
-    const syncFromCache = (): boolean => {
-      const cached = getCachedProfileSummary(userId);
-      if (!cached) return false;
-      if (alive) setIsAdmin(Boolean(cached.is_admin));
-      return true;
-    };
-
-    if (!syncFromCache()) {
-      void requestProfileSummary(userId).then((summary) => {
-        if (alive) setIsAdmin(Boolean(summary?.is_admin));
-      });
-    }
-
-    const unsubscribe = subscribeProfileSummaries(() => {
-      if (alive) syncFromCache();
-    });
-
-    return () => {
-      alive = false;
-      unsubscribe();
-    };
-  }, [userId]);
-
-  if (!isAdmin) return null;
+  const summary = useProfileSummary(userId || undefined);
+  if (!userId || !summary?.is_admin) return null;
 
   return (
     <TooltipProvider>
