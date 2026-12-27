@@ -1,0 +1,374 @@
+/* Small checkbook pinned to the bottom of the open bank-card overlay. */
+
+.drops-checkbook-wrap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: max(16px, calc(env(safe-area-inset-bottom, 0px) + 12px));
+  z-index: 3;
+  display: flex;
+  justify-content: center;
+  padding: 0 14px;
+  pointer-events: none;
+}
+
+.drops-checkbook {
+  position: relative;
+  width: min(360px, 100%);
+  pointer-events: auto;
+}
+
+.drops-checkbook-spine {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 27px;
+  padding: 0 13px;
+  border-radius: 10px 10px 0 0;
+  background: linear-gradient(180deg, #2d273a 0%, #1e1a29 100%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.14),
+    inset 0 -1px 0 rgb(0 0 0 / 0.3),
+    0 -10px 22px rgb(0 0 0 / 0.22);
+  color: rgb(255 255 255 / 0.88);
+  font-size: 9px;
+  line-height: 1;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+.drops-checkbook-spine::after {
+  content: "";
+  position: absolute;
+  left: 13px;
+  right: 13px;
+  bottom: 4px;
+  height: 2px;
+  background: repeating-linear-gradient(
+    90deg,
+    rgb(255 255 255 / 0.32) 0 1px,
+    transparent 1px 9px
+  );
+  opacity: 0.6;
+  pointer-events: none;
+}
+.drops-checkbook-spine-brand {
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: -0.08em;
+  text-transform: lowercase;
+  color: #fff;
+}
+.drops-checkbook-spine-title {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.68;
+}
+.drops-checkbook-spine-serial {
+  flex: none;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 8.5px;
+  letter-spacing: 0.07em;
+  opacity: 0.55;
+}
+
+.drops-checkbook-pad {
+  position: relative;
+  z-index: 2;
+  border-radius: 0 0 12px 12px;
+  background: #e7dfcc;
+  box-shadow:
+    inset 0 0 0 1px rgb(62 50 34 / 0.14),
+    inset 0 -8px 16px rgb(62 50 34 / 0.1),
+    0 20px 34px -8px rgb(0 0 0 / 0.58),
+    0 6px 14px rgb(0 0 0 / 0.32);
+}
+
+/* The next leaf visible once the top cheque is torn off. */
+.drops-checkbook-under {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 0 0 12px 12px;
+  background:
+    repeating-linear-gradient(
+      0deg,
+      transparent 0 22px,
+      rgb(74 96 80 / 0.08) 22px 23px
+    ),
+    linear-gradient(135deg, #f1ead9 0%, #e8dfcb 100%);
+  pointer-events: none;
+}
+.drops-checkbook-perf {
+  position: absolute;
+  top: 3px;
+  left: 0;
+  right: 0;
+  height: 5px;
+  background-image: radial-gradient(circle, rgb(76 62 42 / 0.36) 1px, transparent 1.4px);
+  background-size: 7px 5px;
+  background-position: 3px center;
+}
+.drops-checkbook-under-line {
+  position: absolute;
+  left: 56px;
+  right: 16px;
+  height: 1px;
+  background: rgb(74 96 80 / 0.16);
+}
+.drops-checkbook-under-line:nth-of-type(2) {
+  top: 52px;
+}
+.drops-checkbook-under-line:nth-of-type(3) {
+  top: 80px;
+}
+.drops-checkbook-under-line.is-short {
+  top: 108px;
+  right: 42%;
+}
+.drops-checkbook-under-status {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #756a56;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.drops-cheque {
+  position: relative;
+  z-index: 2;
+  display: block;
+  width: 100%;
+  padding: 18px 14px 10px;
+  border-radius: 0 0 12px 12px;
+  background:
+    radial-gradient(130% 170% at 10% 0%, rgb(255 255 255 / 0.72), transparent 54%),
+    repeating-linear-gradient(
+      0deg,
+      transparent 0 23px,
+      rgb(63 101 86 / 0.07) 23px 24px
+    ),
+    linear-gradient(135deg, #fbf7ea 0%, #f2ead6 100%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.75),
+    0 2px 5px rgb(40 30 16 / 0.18);
+  color: #2c2921;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  will-change: transform, opacity;
+}
+.drops-cheque::before {
+  content: "G6";
+  position: absolute;
+  right: 10px;
+  bottom: 6px;
+  font-size: 54px;
+  font-weight: 900;
+  line-height: 0.8;
+  letter-spacing: -0.1em;
+  color: rgb(60 92 72 / 0.055);
+  pointer-events: none;
+}
+.drops-cheque::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 120px 120px;
+  mix-blend-mode: multiply;
+  opacity: 0.09;
+  pointer-events: none;
+}
+.drops-cheque[data-phase="torn"] {
+  cursor: grab;
+  touch-action: none;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.75),
+    0 12px 22px rgb(30 22 10 / 0.3),
+    0 2px 5px rgb(40 30 16 / 0.2);
+}
+.drops-cheque[data-phase="torn"].is-dragging {
+  cursor: grabbing;
+}
+.drops-cheque[data-phase="sending"] {
+  pointer-events: none;
+  touch-action: none;
+}
+
+.drops-cheque-perf {
+  position: absolute;
+  top: 3px;
+  left: 0;
+  right: 0;
+  height: 5px;
+  background-image: radial-gradient(circle, rgb(76 62 42 / 0.38) 1px, transparent 1.45px);
+  background-size: 7px 5px;
+  background-position: 3px center;
+  pointer-events: none;
+}
+
+.drops-cheque-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.drops-cheque-title {
+  flex: none;
+  color: #3d604b;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+}
+.drops-cheque-recipient {
+  min-width: 0;
+  overflow: hidden;
+  color: #554c3e;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drops-cheque-amount {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 6px;
+  padding-bottom: 3px;
+  border-bottom: 1px dashed rgb(67 58 42 / 0.45);
+}
+.drops-cheque-amount-label {
+  flex: none;
+  align-self: center;
+  color: #776d5a;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.drops-cheque-currency {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  align-self: center;
+  filter: drop-shadow(0 1px 1px rgb(80 48 0 / 0.22));
+}
+.drops-cheque-input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: #26231d;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.04em;
+  caret-color: #2f5e46;
+}
+.drops-cheque-input::placeholder {
+  color: rgb(38 35 29 / 0.26);
+}
+.drops-cheque-input:disabled {
+  opacity: 1;
+  color: #26231d;
+  -webkit-text-fill-color: #26231d;
+  pointer-events: none;
+}
+.drops-cheque-unit {
+  flex: none;
+  color: #6d6452;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.drops-cheque-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 13px;
+  margin-top: 7px;
+  color: #786f5d;
+  font-size: 10px;
+  line-height: 1.2;
+}
+.drops-cheque-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drops-cheque-hint.is-error {
+  color: #a52a1c;
+  font-weight: 600;
+  white-space: normal;
+}
+.drops-cheque-available {
+  flex: none;
+  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.82;
+  white-space: nowrap;
+}
+
+/* The flown amount: +N rises from the cheque and drops into the card balance. */
+.drops-flying-anchor {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 6;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.drops-flying-amount {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px 5px 9px;
+  border: 1px solid rgb(255 255 255 / 0.24);
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgb(42 36 58 / 0.94), rgb(21 18 30 / 0.96));
+  box-shadow:
+    0 10px 24px -8px rgb(0 0 0 / 0.65),
+    inset 0 1px 0 rgb(255 255 255 / 0.18);
+  color: #fff;
+  font-size: 20px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  translate: -50% -50%;
+  will-change: transform, opacity;
+}
+.drops-flying-amount-icon {
+  width: 16px;
+  height: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drops-cheque {
+    will-change: auto;
+  }
+}

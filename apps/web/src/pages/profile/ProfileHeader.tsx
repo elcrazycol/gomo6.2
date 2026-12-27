@@ -501,6 +501,8 @@ export function ProfileHeader({
         username={profile.username}
         avatarUrl={avatarUrl}
         userId={profile.id}
+        isOwnProfile={isOwnProfile}
+        viewerUserId={currentUser?.id ?? null}
       />
     ) : null;
 

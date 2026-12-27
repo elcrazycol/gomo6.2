@@ -11,13 +11,14 @@ import {
   type AnimationPlaybackControls,
   type MotionStyle,
 } from "motion/react";
-import { X } from "lucide-react";
 
 import { CurrencyIcon } from "@/components/CurrencyIcon";
 import { UserAvatar } from "@/components/UserAvatar";
 import { SPRING, springFor } from "@/lib/motion";
 import { toViewportRect, type ViewportRect } from "@/utils/domRect";
 import { formatDropsLabel } from "@/utils/formatDropsLabel";
+import { dispatchProfileCacheInvalidate } from "@/utils/profileCustomization";
+import { DropsCheckbook } from "./DropsCheckbook";
 import "./ProfileDropsCard.css";
 
 const CARD_ASPECT = 1.6;
@@ -62,6 +63,9 @@ export interface ProfileDropsCardProps {
   username: string;
   avatarUrl?: string | null;
   userId: string;
+  isOwnProfile?: boolean;
+  /** Signed-in viewer; null/undefined hides the transfer checkbook. */
+  viewerUserId?: string | null;
 }
 
 /**
@@ -78,6 +82,8 @@ export function ProfileDropsCard({
   username,
   avatarUrl,
   userId,
+  isOwnProfile = false,
+  viewerUserId = null,
 }: ProfileDropsCardProps) {
   const [open, setOpen] = useState(false);
   const [origin, setOrigin] = useState<ViewportRect | null>(null);
@@ -132,9 +138,12 @@ export function ProfileDropsCard({
             {open && origin && (
               <DropsBankCardDialog
                 key="drops-bank-card"
+                balance={balance}
                 username={username}
                 avatarUrl={avatarUrl}
                 userId={userId}
+                isOwnProfile={isOwnProfile}
+                viewerUserId={viewerUserId}
                 origin={origin}
                 onClose={closeCard}
               />
@@ -147,17 +156,23 @@ export function ProfileDropsCard({
 }
 
 interface DropsBankCardDialogProps {
+  balance: number;
   username: string;
   avatarUrl?: string | null;
   userId: string;
+  isOwnProfile: boolean;
+  viewerUserId: string | null;
   origin: ViewportRect;
   onClose: () => void;
 }
 
 function DropsBankCardDialog({
+  balance,
   username,
   avatarUrl,
   userId,
+  isOwnProfile,
+  viewerUserId,
   origin,
   onClose,
 }: DropsBankCardDialogProps) {
@@ -165,6 +180,88 @@ function DropsBankCardDialog({
   const geometry = useMemo(computeCardGeometry, []);
   const cardRadius = Math.max(18, Math.min(26, geometry.width * 0.065));
   const shellRef = useRef<HTMLDivElement>(null);
+  const balanceRef = useRef<HTMLDivElement>(null);
+  const [cardBalance, setCardBalance] = useState(balance);
+  const cardBalanceRef = useRef(balance);
+  const latestBalancePropRef = useRef(balance);
+  latestBalancePropRef.current = balance;
+  const pendingBaseRef = useRef<number | null>(null);
+  const balanceAnimatingRef = useRef(false);
+  const balanceCountRef = useRef<AnimationPlaybackControls | null>(null);
+  const cardPulseRef = useRef<AnimationPlaybackControls[]>([]);
+  const cardScale = useMotionValue(1);
+  const pulseGlow = useMotionValue(0);
+  const balanceScale = useMotionValue(1);
+
+  useEffect(() => {
+    // A realtime balance push can arrive at the recipient before the flown
+    // number lands. Keep the pending transfer's base snapshot and let the
+    // landing handler apply the credit exactly once.
+    if (pendingBaseRef.current !== null || balanceAnimatingRef.current) return;
+    cardBalanceRef.current = balance;
+    setCardBalance(balance);
+  }, [balance]);
+
+  const handleTransferStart = useCallback(() => {
+    pendingBaseRef.current = Math.max(latestBalancePropRef.current, cardBalanceRef.current);
+  }, []);
+
+  const handleTransferFailed = useCallback(() => {
+    pendingBaseRef.current = null;
+  }, []);
+
+  const stopCardPulse = useCallback(() => {
+    for (const controls of cardPulseRef.current) controls.stop();
+    cardPulseRef.current = [];
+  }, []);
+
+  useEffect(
+    () => () => {
+      balanceCountRef.current?.stop();
+      stopCardPulse();
+    },
+    [stopCardPulse],
+  );
+
+  // A successful transfer lands on the card: the balance counts up, the digits
+  // pop, the card pulses and a soft flash washes over it.
+  const handleTransferSuccess = useCallback(
+    (amount: number) => {
+      const base = pendingBaseRef.current ?? cardBalanceRef.current;
+      pendingBaseRef.current = null;
+      const previous = cardBalanceRef.current;
+      const next = Math.max(base + amount, latestBalancePropRef.current);
+      cardBalanceRef.current = next;
+      if (reduceMotion) {
+        setCardBalance(next);
+      } else {
+        balanceAnimatingRef.current = true;
+        balanceCountRef.current?.stop();
+        balanceCountRef.current = animate(previous, next, {
+          ...SPRING.reveal,
+          onUpdate: (value) => setCardBalance(Math.round(value)),
+          onComplete: () => {
+            setCardBalance(next);
+            cardBalanceRef.current = next;
+            balanceAnimatingRef.current = false;
+            balanceCountRef.current = null;
+          },
+        });
+        stopCardPulse();
+        cardScale.set(1.075);
+        balanceScale.set(1.3);
+        pulseGlow.set(0.85);
+        cardPulseRef.current = [
+          animate(cardScale, 1, SPRING.bouncy),
+          animate(balanceScale, 1, SPRING.bouncy),
+          animate(pulseGlow, 0, { duration: 0.55, ease: [0.4, 0, 0.2, 1] }),
+        ];
+      }
+      dispatchProfileCacheInvalidate(userId);
+      if (viewerUserId) dispatchProfileCacheInvalidate(viewerUserId);
+    },
+    [balanceScale, cardScale, pulseGlow, reduceMotion, stopCardPulse, userId, viewerUserId],
+  );
 
   // Tilt is direct manipulation: rotation follows the pointer, then springs
   // back to the upright position on release.
@@ -263,6 +360,7 @@ function DropsBankCardDialog({
   const cardStyle = {
     rotateX,
     rotateY,
+    scale: cardScale,
     transformPerspective: 1000,
     "--glare-x": useMotionTemplate`${glareX}%`,
     "--glare-y": useMotionTemplate`${glareY}%`,
@@ -336,6 +434,11 @@ function DropsBankCardDialog({
           onLostPointerCapture={releaseTilt}
         >
           <span className="drops-card-glare" aria-hidden="true" />
+          <motion.span
+            className="drops-card-pulse"
+            style={{ opacity: pulseGlow }}
+            aria-hidden="true"
+          />
 
           <motion.div
             className="drops-card-content"
@@ -385,6 +488,13 @@ function DropsBankCardDialog({
 
             <div className="drops-card-holder">
               <span className="drops-card-username">@{username}</span>
+              <div className="drops-card-balance" ref={balanceRef}>
+                <CurrencyIcon kind="drops" className="drops-card-balance-icon" />
+                <motion.span className="drops-card-balance-value" style={{ scale: balanceScale }}>
+                  {cardBalance.toLocaleString("ru-RU")}
+                </motion.span>
+                <span className="drops-card-balance-label">{formatDropsLabel(cardBalance)}</span>
+              </div>
             </div>
           </motion.div>
 
@@ -416,14 +526,17 @@ function DropsBankCardDialog({
         </motion.div>
       </motion.div>
 
-      <button
-        type="button"
-        className="drops-card-close"
-        aria-label="Закрыть карту"
-        onClick={onClose}
-      >
-        <X className="h-4 w-4" aria-hidden="true" />
-      </button>
+      {viewerUserId && (
+        <DropsCheckbook
+          recipientUsername={username}
+          viewerUserId={viewerUserId}
+          isOwnProfile={isOwnProfile}
+          balanceTargetRef={balanceRef}
+          onTransferSuccess={handleTransferSuccess}
+          onTransferStart={handleTransferStart}
+          onTransferFailed={handleTransferFailed}
+        />
+      )}
     </motion.div>
   );
 }
