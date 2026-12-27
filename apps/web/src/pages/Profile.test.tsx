@@ -314,6 +314,15 @@ describe("Profile", () => {
     });
   });
 
+  it("offers a report entry for a foreign profile bio", async () => {
+    setupForeignPrivateProfile({ private_profile: false });
+    renderWithProviders(<ProfileComponent />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Пожаловаться на описание профиля" })).toBeInTheDocument();
+    });
+  });
+
   // ─── Private profile viewed by a non-friend ─────────────────────────────────
 
   function setupForeignPrivateProfile(privacyOverrides: Record<string, unknown> = {}) {

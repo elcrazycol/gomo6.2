@@ -33,7 +33,7 @@ export const REPORT_MAX_REASON = 2000;
 interface ReportDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** Polymorphic target: "wall_post" | "thread" | "post" | "wall_comment" | "user" | "gomosub". */
+  /** Polymorphic target: "wall_post" | "thread" | "post" | "wall_comment" | "user" | "gomosub" | profile_* fields. */
   targetType: string;
   targetId: string;
   /** Human label of the target, shown in the title (e.g. "на запись"). */

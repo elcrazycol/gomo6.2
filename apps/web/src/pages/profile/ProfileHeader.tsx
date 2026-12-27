@@ -9,6 +9,7 @@ import { AvatarUploadProgress } from "@/components/AvatarUploadProgress";
 import { NicknameEmoji } from "@/components/NicknameEmoji";
 import { BadgeDetailDialog } from "@/components/profile/BadgeDetailDialog";
 import { ProfileFlair, normalizeFlairText } from "@/components/profile/ProfileFlair";
+import { ProfileFieldReportMenu } from "@/components/profile/ProfileFieldReportMenu";
 import { formatPronounsDisplay } from "@/components/profile/ProfilePronouns";
 import { PresenceDot } from "@/components/profile/PresenceDot";
 import { ProfileSocialLinks } from "@/components/profile/ProfileSocialLinks";
@@ -300,6 +301,14 @@ export function ProfileHeader({
             visible={showOnlineStatus !== false && !profile.presence_hidden}
             className="absolute -bottom-0.5 -right-0.5 z-20"
           />
+          {!isOwnProfile && currentUser && !isEditing && (
+            <ProfileFieldReportMenu
+              field="avatar"
+              userId={profile.id}
+              fieldLabel="аватар"
+              className="absolute right-0 top-0 z-30 h-6 w-6 bg-background/80 backdrop-blur-sm"
+            />
+          )}
           {avatarUploading && <AvatarUploadProgress percent={avatarUploadPercent} />}
           {/* The avatar itself is the upload control in edit mode (see
               handleAvatarClick) — no camera badge on top of it. */}
@@ -480,6 +489,9 @@ export function ProfileHeader({
           {activePronouns}
         </span>
       )}
+      {!isOwnProfile && currentUser && (
+        <ProfileFieldReportMenu field="username" userId={profile.id} fieldLabel="юзернейм" />
+      )}
     </div>
   );
 
@@ -502,7 +514,7 @@ export function ProfileHeader({
     isEditing && isOwnProfile && flairDraft !== undefined ? flairDraft : profile.flair,
   );
   const flairElement = activeFlair ? (
-    <div className={forumMode ? "mt-1.5" : "mt-1.5 flex max-w-full justify-center"}>
+    <div className={forumMode ? "mt-1.5 flex max-w-full items-center gap-1" : "mt-1.5 flex max-w-full items-center justify-center gap-1"}>
       <ProfileFlair
         flair={activeFlair}
         css={customization?.flair_css}
@@ -513,6 +525,9 @@ export function ProfileHeader({
             : undefined
         }
       />
+      {!isOwnProfile && currentUser && (
+        <ProfileFieldReportMenu field="flair" userId={profile.id} fieldLabel="флейр" />
+      )}
     </div>
   ) : null;
 

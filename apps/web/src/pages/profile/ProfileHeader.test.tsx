@@ -243,6 +243,48 @@ describe("ProfileHeader QR entry", () => {
   });
 });
 
+describe("ProfileHeader field report menus", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("offers per-field report menus for a foreign profile to a signed-in viewer", async () => {
+    const user = userEvent.setup();
+    renderHeader({
+      profile: { ...baseProfile, flair: "флейр" },
+      isOwnProfile: false,
+      currentUser: { id: "u2" },
+    });
+
+    expect(screen.getByRole("button", { name: "Пожаловаться на аватар" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Пожаловаться на юзернейм" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Пожаловаться на флейр" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Пожаловаться на юзернейм" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Пожаловаться на юзернейм" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("на юзернейм");
+  });
+
+  it("does not offer field report menus on the owner's own profile", () => {
+    renderHeader({ profile: { ...baseProfile, flair: "флейр" } });
+    expect(screen.queryByRole("button", { name: "Пожаловаться на аватар" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Пожаловаться на юзернейм" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Пожаловаться на флейр" })).not.toBeInTheDocument();
+  });
+
+  it("does not offer field report menus to a guest", () => {
+    renderHeader({
+      profile: { ...baseProfile, flair: "флейр" },
+      isOwnProfile: false,
+      currentUser: null,
+    });
+    expect(screen.queryByRole("button", { name: "Пожаловаться на аватар" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Пожаловаться на юзернейм" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Пожаловаться на флейр" })).not.toBeInTheDocument();
+  });
+});
+
 describe("ProfileHeader avatar long-press menu", () => {
   afterEach(() => {
     vi.useRealTimers();

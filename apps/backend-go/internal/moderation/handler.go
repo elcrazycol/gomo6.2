@@ -87,6 +87,13 @@ func (h *Handler) CreateReport(c *gin.Context) {
 		return
 	}
 
+	// Profile-field reports target a user id; reporting your own profile
+	// fields is not a moderation matter (and would pollute your own card).
+	if isProfileFieldTarget(body.TargetType) && body.TargetID == claims.UserID {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("Cannot report your own profile"))
+		return
+	}
+
 	// L5: the target must exist. A report on a nonexistent target would
 	// otherwise be accepted and linger in the queue as a dangling row.
 	var exists bool
@@ -403,7 +410,7 @@ func buildTargetLink(targetType, id, ctx1, ctx2 string) string {
 			return ""
 		}
 		return "/thread/" + ctx1
-	case TargetUser:
+	case TargetUser, TargetProfileUsername, TargetProfileAvatar, TargetProfileBio, TargetProfileFlair:
 		return "/profile/" + id
 	case TargetGomosub:
 		if ctx1 == "" {

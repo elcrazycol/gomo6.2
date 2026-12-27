@@ -223,6 +223,7 @@ func (h *Handler) loadNotes(ctx context.Context, userID string) []NoteItem {
 // they authored. $1 is the user id.
 const reportsAgainstWhere = `(
 	(r.target_type = 'user' AND r.target_id = $1)
+	OR (r.target_type IN ('profile_username', 'profile_avatar', 'profile_bio', 'profile_flair') AND r.target_id = $1)
 	OR (r.target_type = 'wall_post' AND r.target_id IN (SELECT id FROM profile_wall_posts WHERE author_id = $1))
 	OR (r.target_type = 'thread' AND r.target_id IN (SELECT id FROM threads WHERE user_id = $1))
 	OR (r.target_type = 'post' AND r.target_id IN (SELECT id FROM posts WHERE user_id = $1))

@@ -7,6 +7,10 @@ export const TARGET_LABELS: Record<string, string> = {
   post: "Комментарий",
   user: "Пользователь",
   gomosub: "Саб",
+  profile_username: "Юзернейм профиля",
+  profile_avatar: "Аватар профиля",
+  profile_bio: "Описание профиля",
+  profile_flair: "Флейр профиля",
 };
 
 export const SANCTION_LABELS: Record<string, string> = {
