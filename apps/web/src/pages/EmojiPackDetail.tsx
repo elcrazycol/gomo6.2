@@ -158,13 +158,14 @@ export default function EmojiPackDetail({ kind = 'emoji' }: { kind?: PackKind })
       <section className="pt-5">
         <div className="mb-2 flex items-baseline justify-between gap-2">
           <h2 className="text-xs font-medium uppercase tracking-[0.08em] text-muted-foreground">
-            Эмодзи
+            {kind === 'sticker' ? 'Стикеры' : 'Эмодзи'}
           </h2>
           <span className="text-[11px] tabular-nums text-muted-foreground">{emojis.length}</span>
         </div>
         <EmojiGrid
           emojis={emojis}
-          columnsClassName="grid-cols-8 sm:grid-cols-10 md:grid-cols-12"
+          variant={kind}
+          columnsClassName={kind === 'sticker' ? 'grid-cols-4 sm:grid-cols-5' : 'grid-cols-8 sm:grid-cols-10 md:grid-cols-12'}
           empty={kind === 'sticker' ? 'В паке пока нет стикеров' : 'В паке пока нет эмодзи'}
         />
       </section>

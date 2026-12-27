@@ -32,9 +32,12 @@ interface PendingEmoji {
 }
 
 const EMOJI_COLUMNS = 'grid-cols-8 sm:grid-cols-10 md:grid-cols-12';
+const STICKER_COLUMNS = 'grid-cols-4 sm:grid-cols-5';
 
 export function EmojiPackEditor({ kind = 'emoji' }: { kind?: PackKind }) {
   const config = PACK_KIND_CONFIG[kind];
+  const gridColumns = kind === 'sticker' ? STICKER_COLUMNS : EMOJI_COLUMNS;
+  const tileClass = kind === 'sticker' ? 'rounded-lg p-1.5' : 'rounded-md p-1';
   const { id } = useParams<{ id: string }>();
   const createMode = !id;
   const navigate = useNavigate();
@@ -437,11 +440,11 @@ export function EmojiPackEditor({ kind = 'emoji' }: { kind?: PackKind }) {
         </div>
 
         {pending.length > 0 && (
-          <div className={`mt-3 grid gap-1 ${EMOJI_COLUMNS}`}>
+          <div className={`mt-3 grid gap-1 ${gridColumns}`}>
             {pending.map((item) => (
               <div
                 key={item.id}
-                className="relative grid aspect-square w-full place-items-center rounded-md bg-foreground/[0.04] p-1"
+                className={`relative grid aspect-square w-full place-items-center bg-foreground/[0.04] ${tileClass}`}
                 title={item.name}
               >
                 <img src={item.previewUrl} alt="" className="h-full w-full object-contain opacity-60" draggable={false} />
@@ -467,7 +470,12 @@ export function EmojiPackEditor({ kind = 'emoji' }: { kind?: PackKind }) {
 
         {emojis.length > 0 ? (
           <div className="mt-3">
-            <EmojiGrid emojis={emojis} onEdit={setEditingEmoji} columnsClassName={EMOJI_COLUMNS} />
+            <EmojiGrid
+              emojis={emojis}
+              onEdit={setEditingEmoji}
+              columnsClassName={gridColumns}
+              variant={kind}
+            />
           </div>
         ) : pending.length === 0 ? (
           <div className="mt-2 rounded-lg bg-foreground/[0.03] py-8 text-center text-sm text-muted-foreground">

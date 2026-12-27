@@ -12,6 +12,8 @@ interface EmojiGridProps {
   onSelect?: (emoji: EmojiData) => void;
   /** Tailwind grid-cols classes; defaults to a compact Telegram-like 5/7/8 grid. */
   columnsClassName?: string;
+  /** Sticker packs use the keyboard's large sticker tiles instead of tiny emoji tiles. */
+  variant?: 'emoji' | 'sticker';
   empty?: React.ReactNode;
 }
 
@@ -21,11 +23,13 @@ const EMOJI_PREVIEW_MOVE_PX = 8;
 
 function EmojiGridTile({
   emoji,
+  variant,
   onClick,
   onRemove,
   onPreview,
 }: {
   emoji: EmojiData;
+  variant: 'emoji' | 'sticker';
   onClick?: () => void;
   onRemove?: () => void;
   onPreview: (emoji: EmojiData | null) => void;
@@ -131,8 +135,9 @@ function EmojiGridTile({
     </>
   );
 
-  const className =
-    'group relative grid aspect-square w-full place-items-center rounded-md p-1 transition-colors duration-100 hover:bg-foreground/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50';
+  const className = `group relative grid aspect-square w-full place-items-center transition-colors duration-100 hover:bg-foreground/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 ${
+    variant === 'sticker' ? 'rounded-lg p-1.5' : 'rounded-md p-1'
+  }`;
 
   const handleClick = () => {
     if (longPressFiredRef.current) {
@@ -160,17 +165,19 @@ function EmojiGridTile({
 
 const Tile = memo(function Tile({
   emoji,
+  variant,
   onClick,
   onRemove,
   onPreview,
 }: {
   emoji: EmojiData;
+  variant: 'emoji' | 'sticker';
   onClick?: () => void;
   onRemove?: () => void;
   onPreview: (emoji: EmojiData | null) => void;
 }) {
   return (
-    <EmojiGridTile emoji={emoji} onClick={onClick} onRemove={onRemove} onPreview={onPreview} />
+    <EmojiGridTile emoji={emoji} variant={variant} onClick={onClick} onRemove={onRemove} onPreview={onPreview} />
   );
 });
 
@@ -180,9 +187,13 @@ export function EmojiGrid({
   onEdit,
   selectable,
   onSelect,
-  columnsClassName = 'grid-cols-8 sm:grid-cols-10 md:grid-cols-12',
+  columnsClassName,
+  variant = 'emoji',
   empty,
 }: EmojiGridProps) {
+  const gridColumns = columnsClassName ?? (variant === 'sticker'
+    ? 'grid-cols-4 sm:grid-cols-5'
+    : 'grid-cols-8 sm:grid-cols-10 md:grid-cols-12');
   const [previewEmoji, setPreviewEmoji] = useState<EmojiData | null>(null);
   const handlePreview = useCallback((emoji: EmojiData | null) => {
     setPreviewEmoji(emoji);
@@ -224,13 +235,14 @@ export function EmojiGrid({
 
   return (
     <>
-      <div className={`grid gap-1 ${columnsClassName}`}>
+      <div className={`grid gap-1 ${gridColumns}`}>
         {emojis.map((emoji) => {
           const clickable = Boolean(selectable || onEdit || onSelect);
           return (
             <Tile
               key={emoji.id}
               emoji={emoji}
+              variant={variant}
               onClick={
                 clickable
                   ? () => {
