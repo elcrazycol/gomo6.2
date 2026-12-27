@@ -1509,6 +1509,25 @@ describe("messengerStore", () => {
       expect(id).toBe("conv-new");
     });
 
+    it("forces a fresh list and ensures a new chat is present despite the list cache TTL", async () => {
+      vi.mocked(messengerApi.listConversations).mockResolvedValueOnce([
+        mockConv({ id: "conv-old", other_user_id: "u-old" }),
+      ]);
+      await useMessengerStore.getState().loadConversations();
+
+      vi.mocked(messengerApi.getOrCreateConversation).mockResolvedValue({ conversation_id: "conv-new" });
+      vi.mocked(messengerApi.listConversations).mockResolvedValueOnce([
+        mockConv({ id: "conv-new", other_user_id: "u2" }),
+        mockConv({ id: "conv-old", other_user_id: "u-old" }),
+      ]);
+
+      const id = await useMessengerStore.getState().createConversation("u2");
+
+      expect(id).toBe("conv-new");
+      expect(messengerApi.listConversations).toHaveBeenCalledTimes(2);
+      expect(useMessengerStore.getState().conversations.some((c) => c.id === "conv-new")).toBe(true);
+    });
+
     it("returns null on failure", async () => {
       vi.mocked(messengerApi.getOrCreateConversation).mockRejectedValue(new Error("fail"));
 

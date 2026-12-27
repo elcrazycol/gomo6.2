@@ -1907,7 +1907,14 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
     try {
       const resp = await messengerApi.getOrCreateConversation(userId);
       const convId = resp.conversation_id;
-      await get().loadConversations();
+      // The list cache is TTL-fresh, so a brand-new 1:1 chat may be missing
+      // from it. Reload past the TTL and, if a stale in-flight request won,
+      // ensure the newly created conversation is present before selecting it —
+      // otherwise `?user=` deep links land on the list with no open chat.
+      await get().loadConversations({ force: true });
+      if (!get().conversations.some((c) => c.id === convId)) {
+        await get().ensureConversation(convId);
+      }
       return convId;
     } catch (e) {
       set({ error: "Не удалось открыть диалог" });
