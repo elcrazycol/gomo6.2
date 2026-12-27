@@ -1638,6 +1638,53 @@ describe("messengerStore", () => {
       expect(useMessengerStore.getState().messages[0].content).toBe("Моя секретная заметка");
     });
 
+    it("sends stickers in notes and keeps the sticker snapshot", async () => {
+      useMessengerStore.setState({
+        me: { id: "u1", username: "test" },
+        selectedConversationId: "notes-1",
+        conversations: [notesConv()],
+      });
+      const stickerPayload = {
+        sticker_id: "30000000-0000-0000-0000-000000000001",
+        pack_id: "pack-1",
+        image_url: "u/p/sticker.webp",
+        name: "Кот",
+        is_animated: false,
+      };
+      vi.mocked(messengerApi.sendMessage).mockResolvedValue(
+        mockMsg({ id: "srv-sticker", client_id: "c-sticker", type: "sticker", content: "", payload: stickerPayload }),
+      );
+      vi.mocked(messengerApi.listConversations).mockResolvedValue([]);
+
+      const msgId = await useMessengerStore.getState().sendMessage(
+        "",
+        "c-sticker",
+        undefined,
+        undefined,
+        undefined,
+        { type: "sticker", payload: stickerPayload },
+      );
+
+      expect(msgId).toBe("srv-sticker");
+      expect(vi.mocked(messengerApi.sendMessage).mock.calls[0]![1]).toBe("");
+      expect(vi.mocked(messengerApi.sendMessage).mock.calls[0]![5]).toEqual({
+        type: "sticker",
+        payload: stickerPayload,
+      });
+      expect(useMessengerStore.getState().messages[0]).toMatchObject({
+        type: "sticker",
+        payload: stickerPayload,
+      });
+    });
+
+    it("keeps plaintext attachment/sticker previews in notes without showing locked", async () => {
+      vi.mocked(messengerApi.listConversations).mockResolvedValue([
+        { ...notesConv(), last_message_preview: "Стикер" },
+      ]);
+      await useMessengerStore.getState().loadConversations({ force: true });
+      expect(useMessengerStore.getState().conversations[0].last_message_preview).toBe("Стикер");
+    });
+
     it("decrypts notes messages on load", async () => {
       useMessengerStore.setState({
         me: { id: "u1", username: "test" },

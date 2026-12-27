@@ -62,6 +62,7 @@ import {
   encryptNotesMeta,
   hasNotesKey,
   NOTES_LOCKED,
+  NOTES_MARKER_PREFIX,
 } from "@/utils/notesCrypto";
 import {
   decryptE2EMessage,
@@ -354,6 +355,12 @@ async function decryptNotesPreviews(conversations: ConversationView[]): Promise<
       if (c.is_notes) {
         const preview = c.last_message_preview;
         if (!preview) return c;
+        // Attachments/stickers carry a plaintext kind preview ("Стикер",
+        // "Голосовое сообщение") while text notes are ciphertext. Only a
+        // ciphertext marker needs decrypting; otherwise the label stays visible.
+        if (!preview.startsWith(NOTES_MARKER_PREFIX)) {
+          return { ...c, last_message_preview: sanitizeServerPreview(preview) };
+        }
         const decrypted = await decryptNote(preview, c.id);
         return { ...c, last_message_preview: sanitizeServerPreview(decrypted ?? NOTES_LOCKED) };
       }
