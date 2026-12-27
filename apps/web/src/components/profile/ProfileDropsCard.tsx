@@ -409,6 +409,7 @@ function DropsBankCardDialog({
                 <span className="drops-card-sticker-foil" aria-hidden="true" />
                 <span className="drops-card-sticker-gloss" aria-hidden="true" />
                 <span className="drops-card-sticker-grain" aria-hidden="true" />
+                <span className="drops-card-sticker-wear" aria-hidden="true" />
               </div>
             </motion.div>
           </div>
