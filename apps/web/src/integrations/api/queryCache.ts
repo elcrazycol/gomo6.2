@@ -195,22 +195,19 @@ export function peekCached<T>(key: string): T | undefined {
 
 /** Evicts every cached entry whose key starts with `prefix`. */
 export function invalidateByPrefix(prefix: string): void {
-  for (const key of [...cache.keys()]) {
-    if (key.startsWith(prefix)) {
-      cache.delete(key);
-      bumpVersion(key);
-      notify(key);
-    }
+  // Notify every affected key, including mounted subscribers whose cache entry
+  // was already evicted/expired: without those listeners a hook like
+  // usePassAttention kept its last rendered snapshot until remount.
+  const affected = new Set<string>();
+  for (const key of cache.keys()) if (key.startsWith(prefix)) affected.add(key);
+  for (const key of inflight.keys()) if (key.startsWith(prefix)) affected.add(key);
+  for (const key of listeners.keys()) if (key.startsWith(prefix)) affected.add(key);
+  for (const key of affected) {
+    cache.delete(key);
+    inflight.delete(key);
+    bumpVersion(key);
   }
-  // Also cancel any in-flight request for this prefix: deleting the inflight
-  // entry lets the next read start a fresh request, and bumping the version
-  // prevents the old response from caching itself when it resolves.
-  for (const key of [...inflight.keys()]) {
-    if (key.startsWith(prefix)) {
-      inflight.delete(key);
-      bumpVersion(key);
-    }
-  }
+  for (const key of affected) notify(key);
 }
 
 /** Drops the whole cache (test teardown, auth switches). */

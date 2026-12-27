@@ -5,10 +5,10 @@ const mockRequest = vi.fn();
 vi.mock("@/integrations/api/client", () => ({
   apiClient: { request: (...args: unknown[]) => mockRequest(...args) },
 }));
-vi.mock("@/services/eventManager", () => {
+vi.mock("@/services/websocket", () => {
   const handlers: Record<string, Set<(m: { data?: unknown }) => void>> = {};
   return {
-    eventManager: {
+    wsService: {
       on: (type: string, h: (m: { data?: unknown }) => void) => {
         (handlers[type] ??= new Set()).add(h);
         return () => handlers[type]?.delete(h);
@@ -22,10 +22,10 @@ vi.mock("@/services/eventManager", () => {
 
 import { usePassAttention } from "@/hooks/usePassAttention";
 import { clearQueryCache } from "@/integrations/api/queryCache";
-import { eventManager } from "@/services/eventManager";
+import { wsService } from "@/services/websocket";
 
 function emitProgress(data: unknown) {
-  (eventManager as unknown as { __emit: (type: string, data: unknown) => void }).__emit(
+  (wsService as unknown as { __emit: (type: string, data: unknown) => void }).__emit(
     "progress_updated",
     data,
   );
