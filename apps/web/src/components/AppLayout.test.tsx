@@ -71,6 +71,10 @@ vi.mock("@/contexts/ProfileCacheContext", () => ({
   useProfileCache: () => mockProfileCache,
 }));
 
+vi.mock("@/utils/profileSummaryLoader", () => ({
+  refreshProfileSummary: vi.fn().mockResolvedValue(null),
+}));
+
 vi.mock("@/hooks/useProfileInvalidation", () => ({
   useProfileInvalidation: (cb: () => void) => {
     // Store callback for tests to trigger

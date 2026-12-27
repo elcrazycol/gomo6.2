@@ -35,6 +35,7 @@ import {
 } from "@/components/search/MessengerSearchPanel";
 import type { SearchCategory } from "@/utils/searchHistory";
 import { resetMessengerSession, useMessengerStore } from "@/stores/messengerStore";
+import { refreshProfileSummary } from "@/utils/profileSummaryLoader";
 import { useNotificationStore } from "@/stores/notificationStore";
 import { useAuth } from "@/hooks/useAuth";
 import { useProfileInvalidation } from "@/hooks/useProfileInvalidation";
@@ -1191,13 +1192,23 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
       return;
     }
     let alive = true;
-    loadProfile(user.id).then((data) => {
+    loadProfile(user.id).then(async (data) => {
       if (!alive) return;
       // Moderation entry is for every staff role (helper/moderator/admin),
       // not only admins — matches ModerationNavCard and /moderation gates.
-      const roles = data.roles ?? [];
+      let roles = data.roles ?? [];
+      let isAdmin = data.isAdmin;
+      if (!isAdmin && roles.length === 0) {
+        // A summary cached as a guest during the access-cookie refresh cycle
+        // lacks roles entirely. Re-fetch once through the authenticated client
+        // (which refreshes the token) before deciding the hammer is absent.
+        const fresh = await refreshProfileSummary(user.id);
+        if (!alive) return;
+        roles = fresh?.roles ?? [];
+        isAdmin = Boolean(fresh?.is_admin);
+      }
       setIsModerator(
-        data.isAdmin || roles.some((r) => r === "helper" || r === "moderator" || r === "admin"),
+        isAdmin || roles.some((r) => r === "helper" || r === "moderator" || r === "admin"),
       );
     });
     return () => {

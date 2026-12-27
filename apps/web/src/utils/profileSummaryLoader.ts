@@ -1,4 +1,5 @@
 import { PROFILE_CACHE_INVALIDATE_EVENT, profileCacheInvalidateUserId } from "@/utils/profileCacheEvents";
+import { apiClient } from "@/integrations/api/client";
 
 /**
  * Batched profile-display loader.
@@ -281,6 +282,39 @@ export const requestProfileSummary = (userId: string): Promise<ProfileSummary | 
     scheduleFlush();
   });
   return promise;
+};
+
+/**
+ * Fetches one summary through the authenticated API client, bypassing the
+ * loader's TTL cache and the raw-fetch batcher. Used for the viewer's own roles
+ * (moderation hammer): a stale guest summary cached during an access-cookie
+ * refresh used to hide moderator/admin roles for the whole TTL.
+ */
+export const refreshProfileSummary = async (userId: string): Promise<ProfileSummary | null> => {
+  if (!userId) return null;
+  const key = normalizeKey(userId);
+  invalidateKeys(userId);
+  try {
+    const response = await apiClient.request<ProfileSummary[]>(
+      `/api/v1/profiles/summary?ids=${encodeURIComponent(userId)}`,
+    );
+    const raw = response.data as unknown;
+    const rows: ProfileSummary[] = Array.isArray(raw)
+      ? (raw as ProfileSummary[])
+      : raw
+        ? [raw as ProfileSummary]
+        : [];
+    const row = rows.find((item) => normalizeKey(item.id) === key) ?? rows[0] ?? null;
+    if (!row) return null;
+    const current = generation;
+    writeEntry(key, row, current);
+    writeEntry(normalizeKey(row.id), row, current);
+    if (row.public_id != null) writeEntry(String(row.public_id), row, current);
+    notify();
+    return row;
+  } catch {
+    return null;
+  }
 };
 
 /** Prefetch a list (feeds/threads can call this instead of relying on badges). */
