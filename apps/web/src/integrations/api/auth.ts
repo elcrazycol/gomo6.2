@@ -3,6 +3,7 @@
 import { apiClient, getDeviceToken } from './client';
 import { useNotificationStore } from '@/stores/notificationStore';
 import { clearAttachmentBlobCache } from '@/components/messenger/attachmentBlobCache';
+import { resetMessengerSession } from '@/stores/messengerStore';
 
 // Shape returned by the compat layer's error object. `code`/`params` are the
 // structured error data the backend emits for client-rendered messages.
@@ -50,9 +51,11 @@ export const apiAuth = {
   },
   signOut: async () => {
     useNotificationStore.getState().cleanup();
-    // Drop cached private-media object URLs so a shared device cannot replay
-    // them after the session ends.
+    // Drop cached private-media object URLs and every messenger store/cache
+    // row before the session ends so the next account never sees the previous
+    // account's chats or queued messages.
     clearAttachmentBlobCache();
+    resetMessengerSession();
     await apiClient.logout();
     return { error: null };
   },

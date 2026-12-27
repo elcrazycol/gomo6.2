@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { destroyMessenger, flushReadReceipts, getConversationReadThrough, isMessageDeleted, queueMarkRead, useMessengerStore, __resetConversationCacheForTests, __resetDeletedMessageJournalForTests, __resetRecentMessagesForTests } from "./messengerStore";
+import { destroyMessenger, flushReadReceipts, getConversationReadThrough, isMessageDeleted, queueMarkRead, resetMessengerSession, useMessengerStore, __resetConversationCacheForTests, __resetDeletedMessageJournalForTests, __resetRecentMessagesForTests } from "./messengerStore";
 import { messengerApi } from "@/services/messengerApi";
 import { loadCachedMessages, saveCachedMessages } from "@/utils/messengerCache";
 import { listOutbox, outboxKey, putOutbox, __resetOutboxForTests } from "@/components/messenger/core/outbox";
@@ -13,6 +13,7 @@ vi.mock("@/utils/messengerCache", () => ({
   loadCachedMessages: vi.fn().mockResolvedValue(null),
   saveCachedMessages: vi.fn().mockResolvedValue(undefined),
   deleteCachedMessages: vi.fn().mockResolvedValue(undefined),
+  clearMessengerCache: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("@/services/messengerApi", () => ({
@@ -144,6 +145,60 @@ describe("messengerStore", () => {
       const state = useMessengerStore.getState();
       expect(state.error).toBe("Не удалось загрузить профиль");
       expect(state.isInitialLoading).toBe(false);
+    });
+
+    it("drops the previous owner's chats when another account signs in", async () => {
+      vi.mocked(messengerApi.getMyProfile).mockResolvedValueOnce({ id: "u1", username: "old" });
+      vi.mocked(messengerApi.listConversations).mockResolvedValueOnce([
+        mockConv({ id: "conv-old", other_user_id: "u-old" }),
+      ]);
+      await useMessengerStore.getState().init();
+
+      useMessengerStore.setState({ selectedConversationId: "conv-old", messages: [mockMsg({ id: "old-msg" })] });
+
+      vi.mocked(messengerApi.getMyProfile).mockResolvedValueOnce({ id: "u2", username: "new" });
+      vi.mocked(messengerApi.listConversations).mockResolvedValueOnce([
+        mockConv({ id: "conv-new", other_user_id: "u-new" }),
+      ]);
+      await useMessengerStore.getState().init();
+
+      const state = useMessengerStore.getState();
+      expect(state.me?.id).toBe("u2");
+      expect(state.conversations.map((c) => c.id)).toEqual(["conv-new"]);
+      expect(state.selectedConversationId).toBeNull();
+      expect(state.messages).toEqual([]);
+    });
+  });
+
+  describe("resetMessengerSession", () => {
+    it("wipes in-memory chats and device-local messenger caches on logout", () => {
+      useMessengerStore.setState({
+        me: { id: "u1", username: "alice" },
+        conversations: [mockConv({ id: "conv-1" })],
+        selectedConversationId: "conv-1",
+        messages: [mockMsg({ id: "msg-1" })],
+        receipts: new Map([["conv-1", []]]),
+      });
+      localStorage.setItem("gomo6:draft:conv-1", "secret draft");
+      localStorage.setItem("gomo6:notes-pins:v1", JSON.stringify({ "conv-1": ["m1"] }));
+      localStorage.setItem("gomo6:favorite-notes:v1", "{}");
+      localStorage.setItem("gomo6:messenger:read-through:v1", "{}");
+      sessionStorage.setItem("gomo6:msg-anchor:conv-1", "{}");
+
+      resetMessengerSession();
+
+      const state = useMessengerStore.getState();
+      expect(state.me).toBeNull();
+      expect(state.conversations).toEqual([]);
+      expect(state.selectedConversationId).toBeNull();
+      expect(state.messages).toEqual([]);
+      expect(state.receipts.size).toBe(0);
+      expect(state.isInitialLoading).toBe(true);
+      expect(localStorage.getItem("gomo6:draft:conv-1")).toBeNull();
+      expect(localStorage.getItem("gomo6:notes-pins:v1")).toBeNull();
+      expect(localStorage.getItem("gomo6:favorite-notes:v1")).toBeNull();
+      expect(localStorage.getItem("gomo6:messenger:read-through:v1")).toBeNull();
+      expect(sessionStorage.getItem("gomo6:msg-anchor:conv-1")).toBeNull();
     });
   });
 

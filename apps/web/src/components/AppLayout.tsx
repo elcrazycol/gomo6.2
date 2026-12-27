@@ -34,7 +34,8 @@ import {
   normalizeMessengerQuery,
 } from "@/components/search/MessengerSearchPanel";
 import type { SearchCategory } from "@/utils/searchHistory";
-import { useMessengerStore } from "@/stores/messengerStore";
+import { resetMessengerSession, useMessengerStore } from "@/stores/messengerStore";
+import { useNotificationStore } from "@/stores/notificationStore";
 import { useAuth } from "@/hooks/useAuth";
 import { useProfileInvalidation } from "@/hooks/useProfileInvalidation";
 import { useQueryClient } from "@tanstack/react-query";
@@ -1325,6 +1326,10 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
   // Global auth:expired handler — redirect to login when refresh token fails
   useEffect(() => {
     const handler = () => {
+      // A dead session must leave no previous-account chats, unread badge or
+      // profile caches for the login screen / next account to inherit.
+      resetMessengerSession();
+      useNotificationStore.getState().cleanup();
       queryClient.invalidateQueries({ queryKey: ['auth'] });
       navigate('/auth');
     };

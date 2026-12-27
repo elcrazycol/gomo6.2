@@ -30,6 +30,7 @@ import {
   writePinnedNoteIds,
 } from "./messenger/notesIndex";
 import {
+  __resetDeletedMessageJournalForTests,
   consumeCancelledSend,
   deletedJournal,
   isMessageDeleted,
@@ -45,12 +46,13 @@ export {
   useDeletedMessagesVersion,
 } from "./messenger/deletedJournal";
 import { clearEventCursors, getLatestEventId, rememberLatestEventId } from "./messenger/eventCursor";
-import { clearMessageScrollAnchor } from "@/components/messenger/core/messageScrollAnchors";
+import { clearMessageScrollAnchor, __resetMessageScrollAnchorsForTests } from "@/components/messenger/core/messageScrollAnchors";
+import { __resetDraftsForTests } from "@/components/messenger/core/drafts";
 import { serializeSend } from "./messenger/sendQueue";
 import type { MessengerStore } from "./messenger/storeTypes";
 export type { MessengerStore, ReactionEvent } from "./messenger/storeTypes";
 import { eventManager } from "@/services/eventManager";
-import { deleteCachedMessages, loadCachedMessages, saveCachedMessages } from "@/utils/messengerCache";
+import { clearMessengerCache, deleteCachedMessages, loadCachedMessages, saveCachedMessages } from "@/utils/messengerCache";
 import {
   decryptNote,
   decryptNoteWithRawKey,
@@ -93,6 +95,10 @@ let messageLoadGeneration = 0;
 let loadMoreRequestGeneration = 0;
 let conversationLoadGeneration = 0;
 let initInFlight: Promise<void> | null = null;
+// Bumped on logout/account switch: an in-flight init/load from the previous
+// session must never write its rows into the next account's store.
+let sessionGeneration = 0;
+let currentOwnerId: string | null = null;
 // Freshness window for the conversation list: background syncs (reconnect,
 // ShareSheet open, group-updated broadcasts) reuse the snapshot instead of
 // refetching. Explicit user-driven reloads pass { force: true }.
@@ -709,10 +715,9 @@ function attachOutboxListeners(): void {
   });
 }
 
-export function  destroyMessenger(): void {
+function clearMessengerRuntimeState(): void {
   if (outboxTimer !== null) { clearTimeout(outboxTimer); outboxTimer = null; }
   outboxFlushing = false;
-  void clearOutbox(useMessengerStore.getState().me?.id);
   if (flushTimer) { clearInterval(flushTimer); flushTimer = null; }
   if (readFlushTimer) { clearTimeout(readFlushTimer); readFlushTimer = null; }
   pendingDelivered.clear();
@@ -733,6 +738,80 @@ export function  destroyMessenger(): void {
   deleteExits.clear();
   // Decrypted message arrays must never outlive the session.
   clearRecentChats();
+}
+
+/** Synchronously drops in-memory messenger state and device-local messenger
+ * caches for a logout/account switch. Never leaves one account's chats for the
+ * next one; async IndexedDB wipes are kicked off as best-effort. */
+function clearMessengerDataSync(bumpSession = true): void {
+  if (bumpSession) {
+    sessionGeneration += 1;
+    initInFlight = null;
+  }
+  currentOwnerId = null;
+  messageLoadGeneration += 1;
+  loadMoreRequestGeneration += 1;
+  conversationLoadGeneration += 1;
+  conversationsInFlight = null;
+  conversationsLoadedAt = 0;
+  clearMessengerRuntimeState();
+  __resetDeletedMessageJournalForTests();
+  __resetDraftsForTests();
+  __resetMessageScrollAnchorsForTests();
+  try {
+    if (typeof localStorage !== "undefined") {
+      localStorage.removeItem("gomo6:deleted-messages:v1");
+      localStorage.removeItem("gomo6:notes-pins:v1");
+      localStorage.removeItem("gomo6:favorite-notes:v1");
+      localStorage.removeItem("gomo6:messenger:read-through:v1");
+      for (const key of Object.keys(localStorage)) {
+        if (key.startsWith("gomo6:draft:")) localStorage.removeItem(key);
+      }
+    }
+    if (typeof sessionStorage !== "undefined") {
+      for (const key of Object.keys(sessionStorage)) {
+        if (key.startsWith("gomo6:msg-anchor:")) sessionStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // Storage may be unavailable; the in-memory wipe above already ran.
+  }
+  // Drop every queued send and cached message row for all owners — a shared
+  // device must not keep the previous account's data in IndexedDB.
+  void clearOutbox();
+  void clearMessengerCache();
+  useMessengerStore.setState({
+    me: null,
+    conversations: [],
+    selectedConversationId: null,
+    openingUnreadCount: 0,
+    messages: [],
+    pinnedNotes: [],
+    pinnedMessages: [],
+    receipts: new Map(),
+    typingUsers: {},
+    onlineUsers: new Set(),
+    isInitialLoading: true,
+    isMessagesLoading: false,
+    isLoadingMore: false,
+    hasMoreMessages: true,
+    isSending: false,
+    error: null,
+  });
+}
+
+/** Full logout/account-switch wipe of messenger state and caches. */
+export function resetMessengerSession(): void {
+  clearMessengerDataSync(true);
+}
+
+/** Test-only teardown: stops timers/buffers and drops session tracking. */
+export function  destroyMessenger(): void {
+  sessionGeneration += 1;
+  initInFlight = null;
+  currentOwnerId = null;
+  void clearOutbox(useMessengerStore.getState().me?.id);
+  clearMessengerRuntimeState();
 }
 
 export function queueMarkDelivered(conversationId: string, messageId: string, sentAt?: string): void {
@@ -894,12 +973,23 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
   // ── Init ──────────────────────────────────────────────────────────────
   init: () => {
     if (initInFlight) return initInFlight;
+    let generation = sessionGeneration;
     initInFlight = (async () => {
       try {
       const profile = await messengerApi.getMyProfile();
+      if (generation !== sessionGeneration) return;
+      // A different account took over the tab without a full reload: drop
+      // every trace of the previous owner before loading this account.
+      const previousOwner = currentOwnerId ?? get().me?.id ?? null;
+      if (previousOwner && previousOwner !== profile.id) {
+        clearMessengerDataSync(false);
+        generation = sessionGeneration;
+      }
+      currentOwnerId = profile.id;
       set({ me: { id: profile.id, username: profile.username } });
       hydrateReadThrough(profile.id);
       await get().loadConversations();
+      if (generation !== sessionGeneration) return;
       // Pending messages from the previous session go out as soon as we can,
       // and the triggers for "the network is back" are armed once.
       attachOutboxListeners();
@@ -931,15 +1021,17 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       // Trigger initial sync now that all callbacks are registered
       eventManager.startSync();
     } catch (e) {
-        set({ error: "Не удалось загрузить профиль", isInitialLoading: false });
+        if (generation === sessionGeneration) {
+          set({ error: "Не удалось загрузить профиль", isInitialLoading: false });
+        }
         return;
       }
       // `loadConversations` has its own request generation. The single-flight
       // promise is the authoritative init lifecycle, so never leave the app
       // stuck loading just because that nested request advanced the counter.
-      set({ isInitialLoading: false });
+      if (generation === sessionGeneration) set({ isInitialLoading: false });
     })().finally(() => {
-      initInFlight = null;
+      if (generation === sessionGeneration) initInFlight = null;
     });
     return initInFlight;
   },
