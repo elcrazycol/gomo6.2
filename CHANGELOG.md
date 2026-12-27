@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.55.0](https://github.com/elcrazycol/gomo6.2/compare/v2.54.0...v2.55.0) (2026-12-27)
+
+
+### Features
+
+* wallet, wrapped, badges, realtime and audit fixes ([#715](https://github.com/elcrazycol/gomo6.2/issues/715)) ([dfefe74](https://github.com/elcrazycol/gomo6.2/commit/dfefe74ffb9c3095a2d0598a7ec8f96db31fd7fb))
+
 ## [2.54.0](https://github.com/elcrazycol/gomo6.2/compare/v2.53.0...v2.54.0) (2026-12-26)
 
 
