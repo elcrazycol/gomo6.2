@@ -244,8 +244,11 @@ FROM profile_wall_post_comments c
 LEFT JOIN users u ON u.id = c.user_id
 INNER JOIN profile_wall_posts wp ON wp.id = c.post_id
 LEFT JOIN privacy_settings ps ON ps.user_id = wp.user_id
-WHERE (wp.is_hidden = false OR wp.user_id = {viewer})
 `
+	// NOTE: no WHERE here — runSelectQuery appends the WHERE clause itself
+	// (filters + privacy + the hidden-post clause below). Leaving one in the
+	// base query produced "... WHERE ... WHERE ..." and a 500 on every comment
+	// list request.
 	s.finishSelectQuery(c, query, "c", 1, "wp.user_id", "ps")
 }
 
@@ -340,9 +343,13 @@ func (s *Service) runSelectQuery(c *gin.Context, baseQuery, tableAlias string, a
 	clauses = append(clauses, privacy.WallVisibilityClause(ownerColumn, privacyAlias, viewerArg))
 
 	// Guestbook moderation: hidden posts disappear for everyone except the wall
-	// owner, who keeps seeing them (dimmed) and can restore them.
+	// owner, who keeps seeing them (dimmed) and can restore them. The comment
+	// list joins the parent post as `wp`, so its hidden gate lives here too.
 	if tableAlias == "p" {
 		clauses = append(clauses, "(p.is_hidden = false OR p.user_id = "+viewerArg+")")
+	}
+	if tableAlias == "c" {
+		clauses = append(clauses, "(wp.is_hidden = false OR wp.user_id = "+viewerArg+")")
 	}
 	if opts.extraWhere != "" {
 		clauses = append(clauses, opts.extraWhere)
