@@ -16,8 +16,8 @@ func expectWrappedCounts(mock sqlmock.Sqlmock, userID string) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"threads", "wall_posts", "thread_replies", "wall_comments",
 			"likes_received", "likes_given", "friends", "gifts_received",
-			"gifts_sent", "drops",
-		}).AddRow(4, 3, 12, 5, 20, 8, 2, 1, 3, int64(150)))
+			"gifts_sent", "drops_earned", "drops_spent",
+		}).AddRow(4, 3, 12, 5, 20, 8, 2, 1, 3, int64(150), int64(45)))
 }
 
 func TestGetMyWrapped_AggregatesYearAndTopBoard(t *testing.T) {
@@ -51,7 +51,7 @@ func TestGetMyWrapped_AggregatesYearAndTopBoard(t *testing.T) {
 	if st.Year != 2026 || st.Posts != 7 || st.Comments != 17 {
 		t.Fatalf("unexpected totals: %+v", st)
 	}
-	if st.LikesReceived != 20 || st.FriendsMade != 2 || st.GiftsSent != 3 || st.DropsEarned != 150 {
+	if st.LikesReceived != 20 || st.FriendsMade != 2 || st.GiftsSent != 3 || st.DropsEarned != 150 || st.DropsSpent != 45 {
 		t.Fatalf("unexpected social totals: %+v", st)
 	}
 	if st.TopBoardSlug != "tech" || st.TopBoardThreads != 3 {
@@ -70,8 +70,8 @@ func TestGetMyWrapped_EmptyYearNoTopBoard(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"threads", "wall_posts", "thread_replies", "wall_comments",
 			"likes_received", "likes_given", "friends", "gifts_received",
-			"gifts_sent", "drops",
-		}).AddRow(0, 0, 0, 0, 0, 0, 0, 0, 0, int64(0)))
+			"gifts_sent", "drops_earned", "drops_spent",
+		}).AddRow(0, 0, 0, 0, 0, 0, 0, 0, 0, int64(0), int64(0)))
 	mock.ExpectQuery(`SELECT COALESCE\(b\.name, ''\), COALESCE\(b\.slug, ''\), COUNT\(\*\)::int\s+FROM threads t\s+JOIN boards b`).
 		WithArgs(uid, sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"name", "slug", "cnt"}))

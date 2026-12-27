@@ -21,6 +21,7 @@ const stats: WrappedStats = {
   gifts_received: 1,
   gifts_sent: 3,
   drops_earned: 150,
+  drops_spent: 45,
   active_days: 40,
   best_streak: 6,
   top_board_name: "Технологии",
@@ -36,13 +37,13 @@ const t = ((key: string, opts?: Record<string, unknown>) =>
 describe("wrapped utils", () => {
   it("builds a story text with every non-zero summary line", () => {
     const text = buildWrappedStoryText(stats, t);
-    expect(text).toContain("wrapped.storyTitle:2026");
     expect(text).toContain("wrapped.storyPosts:7");
     expect(text).toContain("wrapped.storyComments:17");
     expect(text).toContain("wrapped.storyLikes:20");
     expect(text).toContain("wrapped.storyFriends:2");
     expect(text).toContain("wrapped.storyGifts:4");
     expect(text).toContain("wrapped.storyDrops:150");
+    expect(text).toContain("wrapped.storyDropsSpent:45");
     expect(text).toContain("wrapped.storyTopBoard:Технологии");
     expect(text).toContain("wrapped.storyStreak:6");
     expect(Array.from(text).length).toBeLessThanOrEqual(WRAPPED_STORY_MAX_TEXT);
@@ -59,6 +60,7 @@ describe("wrapped utils", () => {
       gifts_received: 0,
       gifts_sent: 0,
       drops_earned: 0,
+      drops_spent: 0,
       top_board_slug: "",
       best_streak: 0,
     };
@@ -73,8 +75,8 @@ describe("wrapped utils", () => {
 
   it("returns the wrapped story style template", () => {
     expect(buildWrappedStoryStyle(2026)).toEqual({
-      preset: "neon",
-      align: "center",
+      preset: "graphite",
+      align: "left",
       template: "wrapped",
       year: 2026,
     });

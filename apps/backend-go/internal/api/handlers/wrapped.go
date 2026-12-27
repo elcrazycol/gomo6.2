@@ -33,12 +33,15 @@ type WrappedStats struct {
 	Comments int `json:"comments"`
 
 	// Social activity during the year.
-	LikesReceived int   `json:"likes_received"`
-	LikesGiven    int   `json:"likes_given"`
-	FriendsMade   int   `json:"friends_made"`
-	GiftsReceived int   `json:"gifts_received"`
-	GiftsSent     int   `json:"gifts_sent"`
-	DropsEarned   int64 `json:"drops_earned"`
+	LikesReceived int `json:"likes_received"`
+	LikesGiven    int `json:"likes_given"`
+	FriendsMade   int `json:"friends_made"`
+	GiftsReceived int `json:"gifts_received"`
+	GiftsSent     int `json:"gifts_sent"`
+	// DropsEarned is incoming drops net of clawbacks taken for removed/revoked
+	// rewards; DropsSpent is every outgoing drops movement except clawbacks.
+	DropsEarned int64 `json:"drops_earned"`
+	DropsSpent  int64 `json:"drops_spent"`
 
 	// Visit rhythm during the year.
 	ActiveDays int `json:"active_days"`
@@ -132,12 +135,17 @@ func (h *ProfilesHandler) GetMyWrapped(c *gin.Context) {
 			(SELECT COUNT(*)::int FROM user_gifts
 			  WHERE sender_id = $1 AND created_at >= $2 AND created_at < $3),
 			(SELECT COALESCE(SUM(amount), 0)::bigint FROM drops_transactions
-			  WHERE user_id = $1 AND amount > 0
+			  WHERE user_id = $1 AND currency = 'drops'
+			    AND (amount > 0 OR type = 'quest_clawback')
+			    AND created_at >= $2 AND created_at < $3),
+			(SELECT COALESCE(SUM(GREATEST(0, -amount)), 0)::bigint FROM drops_transactions
+			  WHERE user_id = $1 AND currency = 'drops' AND amount < 0
+			    AND type <> 'quest_clawback'
 			    AND created_at >= $2 AND created_at < $3)`,
 		claims.UserID, start, end).
 		Scan(&out.Threads, &out.WallPosts, &out.ThreadReplies, &out.WallComments,
 			&out.LikesReceived, &out.LikesGiven, &out.FriendsMade,
-			&out.GiftsReceived, &out.GiftsSent, &out.DropsEarned)
+			&out.GiftsReceived, &out.GiftsSent, &out.DropsEarned, &out.DropsSpent)
 	if err != nil {
 		httpx.ServerError(c, "load wrapped stats", err)
 		return

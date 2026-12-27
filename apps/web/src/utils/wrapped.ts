@@ -17,6 +17,7 @@ export interface WrappedStats {
   gifts_received: number;
   gifts_sent: number;
   drops_earned: number;
+  drops_spent: number;
   active_days: number;
   best_streak: number;
   top_board_name?: string;
@@ -33,33 +34,34 @@ export const WRAPPED_STORY_MAX_TEXT = 1024;
  */
 export function buildWrappedStoryText(stats: WrappedStats, t: TFunction): string {
   const lines: string[] = [
-    `✦ ${t("wrapped.storyTitle", { year: stats.year })}`,
-    "",
-    `📝 ${t("wrapped.storyPosts", { count: stats.posts })}`,
-    `💬 ${t("wrapped.storyComments", { count: stats.comments })}`,
+    t("wrapped.storyPosts", { count: stats.posts }),
+    t("wrapped.storyComments", { count: stats.comments }),
   ];
   if (stats.likes_received > 0) {
-    lines.push(`❤️ ${t("wrapped.storyLikes", { count: stats.likes_received })}`);
+    lines.push(t("wrapped.storyLikes", { count: stats.likes_received }));
   }
   if (stats.friends_made > 0) {
-    lines.push(`🤝 ${t("wrapped.storyFriends", { count: stats.friends_made })}`);
+    lines.push(t("wrapped.storyFriends", { count: stats.friends_made }));
   }
   const gifts = stats.gifts_received + stats.gifts_sent;
   if (gifts > 0) {
-    lines.push(`🎁 ${t("wrapped.storyGifts", { count: gifts })}`);
+    lines.push(t("wrapped.storyGifts", { count: gifts }));
   }
-  if (stats.drops_earned > 0) {
-    lines.push(`💎 ${t("wrapped.storyDrops", { count: stats.drops_earned })}`);
+  if (stats.drops_earned > 0 || stats.drops_spent > 0) {
+    lines.push(t("wrapped.storyDrops", { count: stats.drops_earned }));
+    if (stats.drops_spent > 0) {
+      lines.push(t("wrapped.storyDropsSpent", { count: stats.drops_spent }));
+    }
   }
   if (stats.top_board_slug) {
     lines.push(
-      `⭐ ${t("wrapped.storyTopBoard", {
+      t("wrapped.storyTopBoard", {
         name: stats.top_board_name || stats.top_board_slug,
-      })}`,
+      }),
     );
   }
   if (stats.best_streak > 1) {
-    lines.push(`🔥 ${t("wrapped.storyStreak", { count: stats.best_streak })}`);
+    lines.push(t("wrapped.storyStreak", { count: stats.best_streak }));
   }
   lines.push("", t("wrapped.storyFooter"));
   const text = lines.join("\n").trim();
@@ -68,5 +70,5 @@ export function buildWrappedStoryText(stats: WrappedStats, t: TFunction): string
 }
 
 export function buildWrappedStoryStyle(year: number): StoryTextStyle {
-  return { preset: "neon", align: "center", template: "wrapped", year };
+  return { preset: "graphite", align: "left", template: "wrapped", year };
 }

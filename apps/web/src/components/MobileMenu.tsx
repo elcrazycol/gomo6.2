@@ -23,7 +23,7 @@ import {
   UsersRound,
   Hash,
   Ticket,
-  Sparkles,
+  Newspaper,
 } from "lucide-react";
 import { toast } from "sonner";
 import { HeaderUsername } from "@/components/HeaderUsername";
@@ -563,7 +563,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
       ? [{
           key: "wrapped",
           label: t('wrapped.title'),
-          icon: Sparkles,
+          icon: Newspaper,
           active: location.pathname.startsWith("/wrapped"),
           to: "/wrapped",
         }]
@@ -800,7 +800,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                       location.pathname.startsWith("/wrapped") ? ROW_ACTIVE : ROW_IDLE
                     }`}
                   >
-                    <Sparkles className="h-4 w-4 shrink-0 text-muted-foreground/40" />
+                    <Newspaper className="h-4 w-4 shrink-0 text-muted-foreground/40" />
                     <span className="min-w-0 flex-1 truncate text-left">{t('wrapped.title')}</span>
                   </button>
                 )}

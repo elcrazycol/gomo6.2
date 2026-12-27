@@ -43,6 +43,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { UserAvatar } from "@/components/UserAvatar";
+import { Gomo6Mark } from "@/components/Gomo6Mark";
 import { useDateLocale } from "@/i18n/dateLocale";
 import { useStoriesStore, type StoryViewerState } from "@/stores/storiesStore";
 import {
@@ -614,23 +615,33 @@ function StoryViewerInner({ viewer }: { viewer: StoryViewerState }) {
           story.text_style?.template === "wrapped" ? (
             <div
               data-testid="story-wrapped-card"
-              className="flex h-full w-full flex-col items-center justify-center px-7 py-10 text-center text-white"
-              style={{ background: storyPresetBackground(story.text_style?.preset) }}
+              className="flex h-full w-full flex-col justify-between gap-5 bg-background px-5 py-6 text-foreground sm:px-8 sm:py-8"
             >
-              <span className="text-[10px] font-bold uppercase tracking-[0.34em] text-white/70">
-                gomo6
-              </span>
-              <span className="mt-1 text-4xl font-black leading-none tracking-tight drop-shadow-sm">
-                Wrapped
-              </span>
-              {story.text_style?.year != null && (
-                <span className="mt-1.5 text-base font-semibold text-white/85">
-                  {story.text_style.year}
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <Gomo6Mark className="h-5 w-auto shrink-0 text-primary" />
+                  <span className="truncate text-sm font-semibold">{t("wrapped.title")}</span>
+                </div>
+                {story.text_style?.year != null && (
+                  <span className="shrink-0 rounded-full border border-border bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground">
+                    {story.text_style.year}
+                  </span>
+                )}
+              </div>
+              <div className="my-auto rounded-3xl border border-border bg-card p-5 shadow-sm sm:p-7">
+                <div className="text-2xl font-bold leading-tight tracking-tight sm:text-4xl">
+                  {t("wrapped.finalTitle")}
+                </div>
+                <p className="mt-4 whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground sm:text-base">
+                  {story.text}
+                </p>
+              </div>
+              <div className="flex items-center text-xs text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5">
+                  <Gomo6Mark className="h-3.5 w-auto text-primary" />
+                  gomo6
                 </span>
-              )}
-              <p className="mt-6 max-w-md whitespace-pre-wrap break-words text-left text-[14px] font-medium leading-relaxed text-white/95">
-                {story.text}
-              </p>
+              </div>
             </div>
           ) : (
             <div

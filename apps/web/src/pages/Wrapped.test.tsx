@@ -41,6 +41,7 @@ const stats = {
   gifts_received: 1,
   gifts_sent: 3,
   drops_earned: 150,
+  drops_spent: 45,
   active_days: 40,
   best_streak: 6,
   top_board_name: "Технологии",
@@ -73,7 +74,7 @@ describe("Wrapped page", () => {
   it("loads the owner-only wrapped summary and shows the intro slide", async () => {
     renderPage();
     await waitFor(() => {
-      expect(screen.getByText("Gomo Wrapped 2026")).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: /Итоги года g6 — 2026/i })).toBeInTheDocument();
     });
     expect(mockRawRequest).toHaveBeenCalledWith("/api/v1/wrapped?year=2026");
     expect(screen.queryByText(/сообщени/i)).not.toBeInTheDocument();
@@ -82,26 +83,27 @@ describe("Wrapped page", () => {
   it("navigates interactive slides with the next button and keyboard", async () => {
     const user = userEvent.setup();
     renderPage();
-    await waitFor(() => expect(screen.getByText("Gomo Wrapped 2026")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("heading", { name: /Итоги года g6 — 2026/i })).toBeInTheDocument());
 
     await user.click(screen.getByRole("button", { name: "Далее" }));
-    expect(await screen.findByText("Твой контент за год")).toBeInTheDocument();
-    expect(screen.getByText("Записей")).toBeInTheDocument();
+    expect(await screen.findByText("Твои записи за год")).toBeInTheDocument();
+    expect(screen.getByText("записей")).toBeInTheDocument();
 
     await user.keyboard("{ArrowRight}");
-    expect(await screen.findByText("Твои слова нашли отклик")).toBeInTheDocument();
+    expect(await screen.findByText("Отклик и ритм")).toBeInTheDocument();
 
     await user.keyboard("{ArrowRight}");
-    expect(await screen.findByText("Вместе было ярче")).toBeInTheDocument();
+    expect(await screen.findByText("Дропсы")).toBeInTheDocument();
+    expect(screen.getByText("потрачено")).toBeInTheDocument();
   });
 
   it("publishes the final card as a wrapped text story with the chosen audience", async () => {
     const user = userEvent.setup();
     renderPage();
-    await waitFor(() => expect(screen.getByText("Gomo Wrapped 2026")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("heading", { name: /Итоги года g6 — 2026/i })).toBeInTheDocument());
 
     await user.click(screen.getByRole("button", { name: "Слайд 5 из 5" }));
-    expect(await screen.findByText("Твой Gomo Wrapped 2026")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Итоги года g6" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("radio", { name: "Только я" }));
     await user.click(screen.getByRole("button", { name: "Опубликовать в историю" }));
@@ -112,13 +114,13 @@ describe("Wrapped page", () => {
           owner_type: "user",
           kind: "text",
           privacy: "only_me",
-          text_style: { preset: "neon", align: "center", template: "wrapped", year: 2026 },
-          text: expect.stringContaining("Gomo Wrapped 2026"),
+          text_style: { preset: "graphite", align: "left", template: "wrapped", year: 2026 },
+          text: expect.stringContaining("Записей: 7"),
         }),
         { ownerType: "user", ownerId: "u-1", ownerName: "alice" },
       );
     });
-    expect(toast.success).toHaveBeenCalledWith("Итоги опубликованы в историю");
+    expect(toast.success).toHaveBeenCalledWith("История опубликована");
     expect(openViewer).toHaveBeenCalledWith(
       expect.objectContaining({ ownerId: "u-1", storyId: "story-1", origin: "wrapped" }),
     );
