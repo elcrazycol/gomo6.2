@@ -266,6 +266,9 @@ export default function ActivityPass() {
       const granted = await claim(level.level);
       applyClaim(level.level, granted);
       refreshPassAttention(user?.id);
+      // Re-read the server's claim ledger so a stale local state can never
+      // leave an already-claimed level clickable again.
+      void reload();
       const dropsWon = granted
         .filter((g) => g.kind === "drops")
         .reduce((sum, g) => sum + (g.amount ?? 0), 0);
