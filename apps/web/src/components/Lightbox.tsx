@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import useEmblaCarousel from "embla-carousel-react";
 import { ArrowLeft, Download, Scissors, Trash2 } from "lucide-react";
@@ -55,6 +55,8 @@ export type LightboxProps = {
       thumbnail strip, another tap brings them back. On by default across the
       app — opt out with `false`, which pins the chrome in place. */
   autoHideControls?: boolean;
+  /** Extra controls rendered in the top-right action row, just before Download. */
+  leadingActions?: ReactNode;
   /** An avatar morph is in flight (components/profile/AvatarMorph). "open" hides
       the photo and the chrome so the flying image is the only thing on screen;
       "close" additionally fades the whole viewer out, so the page comes back
@@ -260,7 +262,7 @@ function LightboxThumbnail({ item, bucket, index, active, onSelect }: { item: Li
 
 // ─── Unified Lightbox ────────────────────────────────────────────────────────
 
-export function Lightbox({ items, initialIndex = 0, onClose, onEditImage, startInEditMode = false, bucket = "content", onDeleteItem, deleteLabel = "Удалить", autoHideControls = true, morph = null }: LightboxProps) {
+export function Lightbox({ items, initialIndex = 0, onClose, onEditImage, startInEditMode = false, bucket = "content", onDeleteItem, deleteLabel = "Удалить", autoHideControls = true, leadingActions, morph = null }: LightboxProps) {
   // A morph is a one-way door for the entrance animation: once the photo has
   // flown in, the slide must never play its own fade/scale again. Dropping
   // `is-morphing` at the end of the flight used to restart it, which is exactly
@@ -464,6 +466,7 @@ export function Lightbox({ items, initialIndex = 0, onClose, onEditImage, startI
               <Scissors size={18} />
             </button>
           )}
+          {leadingActions}
           <a className={`msg-lightbox-action${currentOriginal ? "" : " is-disabled"}`} href={currentOriginal ?? undefined} download={current?.name} aria-label="Скачать" onClick={(event) => { if (!currentOriginal) event.preventDefault(); }}><Download size={18} /></a>
         </div>
       </div>

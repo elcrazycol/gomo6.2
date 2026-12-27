@@ -300,14 +300,6 @@ export function ProfileHeader({
             visible={showOnlineStatus !== false && !profile.presence_hidden}
             className="absolute -bottom-0.5 -right-0.5 z-20"
           />
-          {!isOwnProfile && currentUser && !isEditing && (
-            <ProfileFieldReportMenu
-              field="avatar"
-              userId={profile.id}
-              fieldLabel="аватар"
-              className="absolute right-0 top-0 z-30 h-6 w-6 bg-background/80 backdrop-blur-sm"
-            />
-          )}
           {avatarUploading && <AvatarUploadProgress percent={avatarUploadPercent} />}
           {/* The avatar itself is the upload control in edit mode (see
               handleAvatarClick) — no camera badge on top of it. */}
@@ -487,9 +479,6 @@ export function ProfileHeader({
         >
           {activePronouns}
         </span>
-      )}
-      {!isOwnProfile && currentUser && (
-        <ProfileFieldReportMenu field="username" userId={profile.id} fieldLabel="юзернейм" />
       )}
     </div>
   );

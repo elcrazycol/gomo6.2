@@ -167,9 +167,12 @@
 
 .drops-transfer-error {
   position: absolute;
-  left: 50%;
+  left: 0;
+  right: 0;
   bottom: calc(100% + 10px);
+  width: fit-content;
   max-width: 100%;
+  margin-inline: auto;
   padding: 5px 11px;
   border-radius: 999px;
   background: rgb(20 15 25 / 0.88);
@@ -181,7 +184,6 @@
   text-align: center;
   white-space: nowrap;
   pointer-events: none;
-  transform: translateX(-50%);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
 }

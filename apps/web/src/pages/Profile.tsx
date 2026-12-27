@@ -1459,6 +1459,7 @@ const Profile = () => {
             avatars={data.avatarHistory}
             initialIndex={data.avatarGalleryIndex}
             canDelete={isOwnProfile}
+            reportUserId={!isOwnProfile && currentUser && profile ? profile.id : undefined}
             morph={galleryMorph}
             onClose={closeAvatarGallery}
             onDelete={data.deleteAvatar}

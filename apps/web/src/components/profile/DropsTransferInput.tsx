@@ -16,7 +16,6 @@ import { formatDropsLabel } from "@/utils/formatDropsLabel";
 import "./DropsTransferInput.css";
 
 const SWIPE_SEND_DISTANCE = 62;
-const PILL_FLY_MS = 520;
 
 interface WalletInfo {
   address: string;
@@ -96,7 +95,6 @@ export function DropsTransferInput({
   const inputRef = useRef<HTMLInputElement>(null);
   const pillRef = useRef<HTMLDivElement>(null);
   const mountedRef = useRef(true);
-  const timerRef = useRef<number | null>(null);
   const pillControlsRef = useRef<AnimationPlaybackControls[]>([]);
   const dragRef = useRef<PillDrag | null>(null);
   const suppressClickRef = useRef(false);
@@ -121,10 +119,6 @@ export function DropsTransferInput({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current);
-        timerRef.current = null;
-      }
       stopPillAnimations();
     };
   }, [stopPillAnimations]);
@@ -181,20 +175,42 @@ export function DropsTransferInput({
     pillOpacity.set(0);
     setSending(false);
     pillControlsRef.current = [
-      animate(pillY, 0, SPRING.standard),
+      animate(pillY, 0, { ...SPRING.standard, velocity: 0 }),
       animate(pillOpacity, 1, { duration: 0.22, ease: [0.4, 0, 0.2, 1] }),
     ];
   };
 
-  const flyPillAway = () => {
+  const flyPillAway = (): Promise<void> => {
     stopPillAnimations();
-    // Send the whole pill completely off the top of the screen.
+    // Send the whole pill off the top of the screen and resolve the moment its
+    // last pixel clears the viewport, so the card pulse starts without delay.
     const targetY = -(window.innerHeight + 140);
+    const pillRect = pillRef.current?.getBoundingClientRect();
+    const exitThreshold = pillRect && pillRect.height > 0
+      ? -(pillRect.bottom + 8)
+      : -(window.innerHeight + 80);
+    let resolveExit!: () => void;
+    let settled = false;
+    const exited = new Promise<void>((resolve) => {
+      resolveExit = resolve;
+    });
+    const finishExit = () => {
+      if (settled) return;
+      settled = true;
+      resolveExit();
+    };
     pillControlsRef.current = [
-      animate(pillY, targetY, SPRING.flight),
+      animate(pillY, targetY, {
+        ...SPRING.flight,
+        onUpdate: (latest) => {
+          if (latest <= exitThreshold) finishExit();
+        },
+        onComplete: finishExit,
+      }),
       animate(pillX, pillX.get() + 22, SPRING.standard),
       animate(pillOpacity, 0, { duration: 0.22, delay: 0.12, ease: [0.4, 0, 0.2, 1] }),
     ];
+    return exited;
   };
 
   const submitAmount = async () => {
@@ -220,7 +236,9 @@ export function DropsTransferInput({
     setSending(true);
     setError(null);
     hapticSelect();
-    flyPillAway();
+    const pillExit = reduceMotion
+      ? (pillOpacity.set(0), Promise.resolve())
+      : flyPillAway();
 
     const transferPromise = apiClient
       .request<TransferResult>("/api/v1/drops/transfer", {
@@ -236,18 +254,7 @@ export function DropsTransferInput({
       }))
       .catch((err: unknown) => ({ ok: false as const, error: err }));
 
-    const waitForExit = new Promise<void>((resolve) => {
-      if (reduceMotion) {
-        resolve();
-        return;
-      }
-      timerRef.current = window.setTimeout(() => {
-        timerRef.current = null;
-        resolve();
-      }, PILL_FLY_MS);
-    });
-
-    const [outcome] = await Promise.all([transferPromise, waitForExit]);
+    const [outcome] = await Promise.all([transferPromise, pillExit]);
     if (!mountedRef.current) return;
 
     if ("error" in outcome) {

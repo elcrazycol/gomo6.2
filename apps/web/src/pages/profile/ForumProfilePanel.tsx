@@ -7,7 +7,6 @@ import { FriendButton } from "@/components/FriendButton";
 import { FollowButton } from "@/components/FollowButton";
 import { PostActionsMenu } from "@/components/PostActionsMenu";
 import { UserAvatar } from "@/components/UserAvatar";
-import { ProfileFieldReportMenu } from "@/components/profile/ProfileFieldReportMenu";
 import type { ProfileCustomization } from "@/utils/profileCustomization";
 import type { Profile } from "./types";
 
@@ -101,14 +100,6 @@ export function ForumProfilePanel({
               tooltipPlacement="end"
               className="absolute bottom-1.5 right-1.5 z-20"
             />
-            {!isOwnProfile && currentUser && (
-              <ProfileFieldReportMenu
-                field="avatar"
-                userId={profile.id}
-                fieldLabel="аватар"
-                className="absolute right-1.5 top-1.5 z-30 h-7 w-7 bg-background/80 backdrop-blur-sm"
-              />
-            )}
           </div>
         )}
 

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { AvatarGalleryDialog } from "./ProfileDialogs";
 
 vi.mock("@/utils/storage", () => ({
@@ -74,6 +75,43 @@ describe("AvatarGalleryDialog", () => {
     expect(query(".msg-lightbox")).toBeInTheDocument();
     expect(query(".msg-lightbox-counter")).toHaveTextContent("1 / 3");
     expect(document.body.querySelectorAll(".msg-lightbox-thumbnail")).toHaveLength(3);
+  });
+
+  it("puts the avatar report control to the left of Download for a foreign profile", async () => {
+    const user = userEvent.setup();
+    render(
+      <AvatarGalleryDialog
+        avatars={avatars}
+        initialIndex={0}
+        canDelete={false}
+        reportUserId="user-1"
+        onClose={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+
+    const report = screen.getByRole("button", { name: "Пожаловаться на аватар" });
+    const download = document.body.querySelector('[aria-label="Скачать"]');
+    expect(query(".msg-lightbox-actions")).toContainElement(report);
+    expect(report.className).toContain("msg-lightbox-action");
+    expect(report.nextElementSibling).toBe(download);
+    expect(document.body.querySelector('[aria-label="Удалить аватар"]')).not.toBeInTheDocument();
+
+    await user.click(report);
+    expect(await screen.findByRole("menuitem", { name: "Пожаловаться на аватар" })).toBeInTheDocument();
+  });
+
+  it("has no report control in the gallery without a report target", () => {
+    render(
+      <AvatarGalleryDialog
+        avatars={avatars}
+        initialIndex={0}
+        canDelete={false}
+        onClose={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Пожаловаться на аватар" })).not.toBeInTheDocument();
   });
 
   it("hides the delete action for a non-owner", () => {

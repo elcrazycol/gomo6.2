@@ -248,7 +248,7 @@ describe("ProfileHeader field report menus", () => {
     vi.clearAllMocks();
   });
 
-  it("offers per-field report menus for a foreign profile to a signed-in viewer", async () => {
+  it("keeps only the flair report menu in the header for a foreign profile", async () => {
     const user = userEvent.setup();
     renderHeader({
       profile: { ...baseProfile, flair: "флейр" },
@@ -256,14 +256,15 @@ describe("ProfileHeader field report menus", () => {
       currentUser: { id: "u2" },
     });
 
-    expect(screen.getByRole("button", { name: "Пожаловаться на аватар" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Пожаловаться на юзернейм" })).toBeInTheDocument();
+    // Avatar reports live in the avatar lightbox; the username report is gone.
+    expect(screen.queryByRole("button", { name: "Пожаловаться на аватар" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Пожаловаться на юзернейм" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Пожаловаться на флейр" })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Пожаловаться на юзернейм" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Пожаловаться на юзернейм" }));
+    await user.click(screen.getByRole("button", { name: "Пожаловаться на флейр" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Пожаловаться на флейр" }));
     const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("на юзернейм");
+    expect(dialog).toHaveTextContent("на флейр");
   });
 
   it("does not offer field report menus on the owner's own profile", () => {
