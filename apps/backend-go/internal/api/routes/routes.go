@@ -353,7 +353,22 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	giftAdminHandler := gifts.NewGiftAdminHandler(db)
 	dropsHandler := drops.NewDropsHandler(db)
 	dropsHandler.SetAchievementEngine(achEngine)
+	balanceNotifier := func(userIDs ...string) {
+		if wsHub == nil {
+			return
+		}
+		for _, userID := range userIDs {
+			if userID == "" {
+				continue
+			}
+			if err := wsHub.PublishProfileUpdated(userID); err != nil {
+				logsafe.Printf("[drops] publish profile_updated for %s failed: %v", userID, err)
+			}
+		}
+	}
+	dropsHandler.SetBalanceNotifier(balanceNotifier)
 	botDropsService := drops.NewBotDropsService(db)
+	botDropsService.SetBalanceNotifier(balanceNotifier)
 	botDropsService.SetPaymentNotifier(func(ctx context.Context, botID string, payment drops.BotPayment) {
 		if err := botsService.EnqueueUpdate(ctx, botID, "drops_payment", map[string]any{"drops_payment": payment}); err != nil {
 			logsafe.Printf("[bot-drops] payment update %s failed for bot %s: %v", payment.ID, botID, err)

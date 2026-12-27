@@ -22,9 +22,10 @@ import (
 )
 
 type DropsHandler struct {
-	db        *sql.DB
-	achEngine *achievements.Engine
-	botDrops  *BotDropsService
+	db            *sql.DB
+	achEngine     *achievements.Engine
+	botDrops      *BotDropsService
+	balanceNotify func(userIDs ...string)
 }
 
 func NewDropsHandler(db *sql.DB) *DropsHandler {
@@ -40,6 +41,18 @@ func (h *DropsHandler) SetAchievementEngine(e *achievements.Engine) {
 // SetBotDropsService wires the bot payment/payout domain.
 func (h *DropsHandler) SetBotDropsService(s *BotDropsService) {
 	h.botDrops = s
+}
+
+// SetBalanceNotifier wires the post-commit balance-change broadcast so open
+// profiles/chat info panels refresh their drops balance immediately.
+func (h *DropsHandler) SetBalanceNotifier(fn func(userIDs ...string)) {
+	h.balanceNotify = fn
+}
+
+func (h *DropsHandler) notifyBalance(userIDs ...string) {
+	if h != nil && h.balanceNotify != nil {
+		h.balanceNotify(userIDs...)
+	}
 }
 
 // GetDropsBalance — GET /api/v1/user/drops (protected)
@@ -277,6 +290,7 @@ func (h *DropsHandler) TransferDrops(c *gin.Context) {
 	}
 
 	logsafe.Printf("[Drops] Transfer: %s → %s amount=%d drops", senderID, recipientID, req.Amount)
+	h.notifyBalance(senderID, recipientID)
 	c.JSON(http.StatusOK, models.SuccessResponse(models.TransferResult{
 		TransactionID: senderTxID,
 		Amount:        req.Amount,

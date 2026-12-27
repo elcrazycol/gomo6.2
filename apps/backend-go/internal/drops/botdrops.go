@@ -86,8 +86,9 @@ type BotPaymentResult struct {
 // ledger. Every money-moving operation is atomic, double-entry ledgered and
 // idempotent.
 type BotDropsService struct {
-	db        *sql.DB
-	onPayment func(ctx context.Context, botID string, payment BotPayment)
+	db            *sql.DB
+	onPayment     func(ctx context.Context, botID string, payment BotPayment)
+	balanceNotify func(userIDs ...string)
 }
 
 // NewBotDropsService builds the service over the shared database.
@@ -99,6 +100,18 @@ func NewBotDropsService(db *sql.DB) *BotDropsService {
 // state (paid/declined/expired/cancelled) so the bot can receive an update.
 func (s *BotDropsService) SetPaymentNotifier(fn func(ctx context.Context, botID string, payment BotPayment)) {
 	s.onPayment = fn
+}
+
+// SetBalanceNotifier wires the post-commit balance-change broadcast (profile
+// summary/cache invalidation) for every wallet touched by a payment or payout.
+func (s *BotDropsService) SetBalanceNotifier(fn func(userIDs ...string)) {
+	s.balanceNotify = fn
+}
+
+func (s *BotDropsService) notifyBalance(userIDs ...string) {
+	if s != nil && s.balanceNotify != nil {
+		s.balanceNotify(userIDs...)
+	}
 }
 
 func (s *BotDropsService) notifyPayment(ctx context.Context, botID string, p BotPayment) {
@@ -545,6 +558,9 @@ func (s *BotDropsService) ConfirmPayment(ctx context.Context, userID, paymentID 
 	payment.Status = BotPaymentPaid
 	payment.ResolvedAt = &now
 	s.notifyPayment(ctx, payment.BotID, *payment)
+	// Both wallets changed: refresh open profiles/chat info panels for the
+	// payer and the bot without waiting for a cache TTL or reload.
+	s.notifyBalance(userID, payment.BotUserID)
 	return &BotPaymentResult{Payment: *payment, Balance: payerAfter}, nil
 }
 
@@ -721,6 +737,7 @@ func (s *BotDropsService) Payout(ctx context.Context, botID, botUserID, botUsern
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("drops: payout commit: %w", err)
 	}
+	s.notifyBalance(botUserID, recipientID)
 	return &BotPayout{ID: payoutID, ChatID: chatID, UserID: recipientID, Amount: amount, Currency: "drops", Description: desc, BalanceAfter: botAfter, CreatedAt: createdAt}, nil
 }
 
