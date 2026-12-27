@@ -74,9 +74,11 @@ groups:
           description: "За 10 минут серверные ошибки превысили 5% запросов."
 
       - alert: HighLatencyP95
+        # Bot long-poll (/api/v1/bot/*) legitimately holds requests 15-25s;
+        # it is not user-facing latency and used to keep this rule firing.
         expr: |
           histogram_quantile(0.95,
-            sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 1
+            sum by (le) (rate(http_request_duration_seconds_bucket{route!~"POST /api/v1/bot/.*"}[5m]))) > 1
         for: 10m
         labels:
           severity: warning
