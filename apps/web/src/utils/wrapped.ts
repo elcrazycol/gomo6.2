@@ -1,5 +1,37 @@
 import type { TFunction } from "i18next";
 import type { StoryTextStyle } from "@/types/stories";
+import {
+  trophyArt,
+  trophyTier,
+  uploadedTrophyArt,
+  type Trophy,
+} from "@/utils/trophies";
+
+/** A top owner-authored post (thread or profile-wall post) of the year. */
+export interface WrappedPost {
+  kind: "thread" | "wall_post" | string;
+  id: string;
+  public_id?: number | null;
+  title: string;
+  excerpt?: string;
+  href: string;
+  views: number;
+  upvotes: number;
+}
+
+/** The rarest owned badge of the year (milestone level or hand-granted award). */
+export interface WrappedAchievement {
+  group_key: string;
+  title?: string;
+  name?: string;
+  name_key?: string;
+  icon: string;
+  kind: "milestone" | "award" | string;
+  level: number;
+  owner_share?: number | null;
+  image_url?: string;
+  level_images?: Record<string, string>;
+}
 
 /** Mirror of the backend `WrappedStats` payload (GET /api/v1/wrapped). */
 export interface WrappedStats {
@@ -23,9 +55,41 @@ export interface WrappedStats {
   top_board_name?: string;
   top_board_slug?: string;
   top_board_threads: number;
+  most_viewed_post?: WrappedPost | null;
+  most_upvoted_post?: WrappedPost | null;
+  rarest_achievement?: WrappedAchievement | null;
+  achievements_earned: number;
 }
 
 export const WRAPPED_STORY_MAX_TEXT = 1024;
+
+/** Map the rarest badge payload onto the shared trophy model so the Wrapped
+ *  slide renders the same hex face, icon and rarity glow as the profile wall. */
+export function wrappedAchievementToTrophy(a: WrappedAchievement): Trophy {
+  const ownerShare =
+    typeof a.owner_share === "number" && Number.isFinite(a.owner_share)
+      ? a.owner_share
+      : null;
+  const titleKey = a.title?.startsWith("achievements.") ? a.title : undefined;
+  const nameKey = a.name_key?.startsWith("achievements.") ? a.name_key : undefined;
+  const level = a.level > 0 ? a.level : 1;
+  return {
+    key: `wrapped:${a.group_key}:${level}`,
+    kind: a.kind === "award" ? "award" : "milestone",
+    groupKey: a.group_key,
+    icon: a.icon || "sparkles",
+    artUrl: trophyArt(a.group_key, level, a.level_images, a.image_url),
+    customArtUrl: uploadedTrophyArt(level, a.level_images, a.image_url),
+    level,
+    maxLevel: 1,
+    nameKey,
+    titleKey,
+    name: a.name || a.title || a.group_key,
+    description: "",
+    ownerShare,
+    tier: trophyTier(ownerShare),
+  };
+}
 
 /**
  * Builds the story text for a Gomo Wrapped publication. Kept short enough for
@@ -62,6 +126,9 @@ export function buildWrappedStoryText(stats: WrappedStats, t: TFunction): string
   }
   if (stats.best_streak > 1) {
     lines.push(t("wrapped.storyStreak", { count: stats.best_streak }));
+  }
+  if (stats.achievements_earned > 0) {
+    lines.push(t("wrapped.storyAchievements", { count: stats.achievements_earned }));
   }
   lines.push("", t("wrapped.storyFooter"));
   const text = lines.join("\n").trim();

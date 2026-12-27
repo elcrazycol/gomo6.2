@@ -47,6 +47,37 @@ const stats = {
   top_board_name: "Технологии",
   top_board_slug: "tech",
   top_board_threads: 3,
+  most_viewed_post: {
+    kind: "thread",
+    id: "thread-1",
+    public_id: 315,
+    title: "Мой лучший тред",
+    excerpt: "Подробный гайд",
+    href: "/g/tech/thread/315",
+    views: 1234,
+    upvotes: 17,
+  },
+  most_upvoted_post: {
+    kind: "wall_post",
+    id: "wall-1",
+    public_id: 77,
+    title: "Пост про кота",
+    excerpt: "Стол и полка",
+    href: "/profile/42/wall/77",
+    views: 90,
+    upvotes: 42,
+  },
+  rarest_achievement: {
+    group_key: "b_tenure",
+    title: "achievements.b_tenure.title",
+    name_key: "achievements.b_tenure.3.name",
+    icon: "clock",
+    kind: "milestone",
+    level: 3,
+    owner_share: 1.2,
+    level_images: { "3": "/art.png" },
+  },
+  achievements_earned: 5,
 };
 
 function renderPage() {
@@ -93,6 +124,21 @@ describe("Wrapped page", () => {
     expect(await screen.findByText("Отклик и ритм")).toBeInTheDocument();
 
     await user.keyboard("{ArrowRight}");
+    expect(await screen.findByText("Главное за год")).toBeInTheDocument();
+    expect(screen.getByText("Самый просматриваемый")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Мой лучший тред/ })).toHaveAttribute(
+      "href",
+      "/g/tech/thread/315",
+    );
+    expect(screen.getByText("Самый заапвоученный")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Пост про кота/ })).toHaveAttribute(
+      "href",
+      "/profile/42/wall/77",
+    );
+    expect(screen.getByText("ачивок получено за год")).toBeInTheDocument();
+    expect(screen.getByText("Год в аду")).toBeInTheDocument();
+
+    await user.keyboard("{ArrowRight}");
     expect(await screen.findByText("Дропсы")).toBeInTheDocument();
     expect(screen.getByText("потрачено")).toBeInTheDocument();
   });
@@ -102,7 +148,7 @@ describe("Wrapped page", () => {
     renderPage();
     await waitFor(() => expect(screen.getByRole("heading", { name: /Итоги года g6 — 2026/i })).toBeInTheDocument());
 
-    await user.click(screen.getByRole("button", { name: "Слайд 5 из 5" }));
+    await user.click(screen.getByRole("button", { name: "Слайд 6 из 6" }));
     expect(await screen.findByRole("heading", { name: "Итоги года g6" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("radio", { name: "Только я" }));
@@ -120,6 +166,7 @@ describe("Wrapped page", () => {
         { ownerType: "user", ownerId: "u-1", ownerName: "alice" },
       );
     });
+    expect(publish.mock.calls.at(-1)?.[0]?.text).toContain("Ачивок за год: 5");
     expect(toast.success).toHaveBeenCalledWith("История опубликована");
     expect(openViewer).toHaveBeenCalledWith(
       expect.objectContaining({ ownerId: "u-1", storyId: "story-1", origin: "wrapped" }),

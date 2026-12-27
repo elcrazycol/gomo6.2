@@ -5,9 +5,11 @@ import { useTranslation } from "react-i18next";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { toast } from "sonner";
 import {
+  ArrowUp,
   CalendarDays,
   ChevronLeft,
   ChevronRight,
+  Eye,
   FileText,
   Flame,
   Gift,
@@ -16,6 +18,7 @@ import {
   MessageCircle,
   PenLine,
   Star,
+  Trophy,
   Users,
   X,
 } from "lucide-react";
@@ -25,17 +28,76 @@ import { useAuth } from "@/hooks/useAuth";
 import { useStoriesStore } from "@/stores/storiesStore";
 import { Gomo6Mark } from "@/components/Gomo6Mark";
 import { CurrencyIcon } from "@/components/CurrencyIcon";
+import { BadgeFace } from "@/components/profile/BadgeFace";
 import { StoryPrivacyPicker } from "@/components/stories/StoryPrivacyPicker";
 import { Button } from "@/components/ui/button";
 import type { CreateStoryInput, StoryPrivacy } from "@/types/stories";
 import {
   buildWrappedStoryStyle,
   buildWrappedStoryText,
+  wrappedAchievementToTrophy,
+  type WrappedPost,
   type WrappedStats,
 } from "@/utils/wrapped";
+import { formatOwnerShare, trophyName } from "@/utils/trophies";
 import "./wrapped.css";
 
-const SLIDE_COUNT = 5;
+const SLIDE_COUNT = 6;
+
+function WrappedPostCard({
+  variant,
+  post,
+  fmt,
+}: {
+  variant: "viewed" | "upvoted";
+  post?: WrappedPost | null;
+  fmt: (value: number) => string;
+}) {
+  const { t } = useTranslation();
+  const isViewed = variant === "viewed";
+  const Icon = isViewed ? Eye : ArrowUp;
+  const role = isViewed ? t("wrapped.mostViewedPost") : t("wrapped.mostUpvotedPost");
+  const metricLabel = isViewed ? t("wrapped.postViews") : t("wrapped.postUpvotes");
+
+  if (!post) {
+    return (
+      <div className="wrapped-post-card wrapped-post-card--empty">
+        <div className="wrapped-post-head">
+          <span className="wrapped-post-role">
+            <Icon className="h-4 w-4" />
+            {role}
+          </span>
+        </div>
+        <p className="wrapped-post-empty">{t("wrapped.noPost")}</p>
+      </div>
+    );
+  }
+
+  const metric = isViewed ? post.views : post.upvotes;
+  return (
+    <Link to={post.href} className="wrapped-post-card">
+      <div className="wrapped-post-head">
+        <span className="wrapped-post-role">
+          <Icon className="h-4 w-4" />
+          {role}
+        </span>
+        <span className="wrapped-post-kind">
+          {post.kind === "thread" ? t("wrapped.kindThread") : t("wrapped.kindWallPost")}
+        </span>
+      </div>
+      <div className="wrapped-post-body">
+        <strong className="wrapped-post-title">
+          {post.title || t("wrapped.untitledPost")}
+        </strong>
+        {post.excerpt ? <p className="wrapped-post-excerpt">{post.excerpt}</p> : null}
+      </div>
+      <div className="wrapped-post-metric">
+        <span className="wrapped-post-metric-value">{fmt(metric)}</span>
+        <span className="wrapped-post-metric-label">{metricLabel}</span>
+      </div>
+    </Link>
+  );
+}
 
 /**
  * Full-screen Gomo Wrapped year review (`/wrapped`).
@@ -372,6 +434,66 @@ export default function Wrapped() {
     }
 
     if (index === 3) {
+      const rarest = stats.rarest_achievement ?? null;
+      const rarestTrophy = rarest ? wrappedAchievementToTrophy(rarest) : null;
+      const rarestName = rarestTrophy ? trophyName(t, rarestTrophy) : null;
+      const shareLabel = rarestTrophy
+        ? formatOwnerShare(rarestTrophy.ownerShare, numberLocale)
+        : null;
+      const tierLabel = rarestTrophy ? t(`quests.rarity.${rarestTrophy.tier}`) : null;
+      const rarestMeta = [tierLabel, shareLabel ? t("profile.badgeRarity", { percent: shareLabel }) : null]
+        .filter(Boolean)
+        .join(" · ");
+
+      return (
+        <div className="wrapped-slide-inner">
+          <h2 className="wrapped-slide-title">{t("wrapped.highlightsTitle")}</h2>
+          <div className="wrapped-highlights-layout">
+            <div className="wrapped-top-posts">
+              <WrappedPostCard variant="viewed" post={stats.most_viewed_post} fmt={fmt} />
+              <WrappedPostCard variant="upvoted" post={stats.most_upvoted_post} fmt={fmt} />
+            </div>
+            <div className="wrapped-achievements-card">
+              <div className="wrapped-achievements-count-row">
+                <span className="wrapped-achievements-icon">
+                  <Trophy className="h-5 w-5" />
+                </span>
+                <div className="wrapped-achievements-count-copy">
+                  <strong className="wrapped-achievements-count">
+                    {fmt(stats.achievements_earned ?? 0)}
+                  </strong>
+                  <span className="wrapped-achievements-label">
+                    {t("wrapped.achievementsEarned")}
+                  </span>
+                </div>
+              </div>
+              <div className="wrapped-rarest">
+                <span className="wrapped-rarest-eyebrow">{t("wrapped.rarestAchievement")}</span>
+                {rarestTrophy && rarestName ? (
+                  <div className="wrapped-rarest-row">
+                    <BadgeFace
+                      trophy={rarestTrophy}
+                      size="featured"
+                      className="wrapped-rarest-badge"
+                    />
+                    <div className="wrapped-rarest-copy">
+                      <strong className="wrapped-rarest-name">{rarestName}</strong>
+                      {rarestMeta ? (
+                        <span className="wrapped-rarest-meta">{rarestMeta}</span>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="wrapped-rarest-empty">{t("wrapped.noAchievementsYet")}</p>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (index === 4) {
       return (
         <div className="wrapped-slide-inner">
           <h2 className="wrapped-slide-title">{t("wrapped.socialTitle")}</h2>

@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   buildWrappedStoryStyle,
   buildWrappedStoryText,
+  wrappedAchievementToTrophy,
   WRAPPED_STORY_MAX_TEXT,
   type WrappedStats,
 } from "./wrapped";
@@ -27,6 +28,37 @@ const stats: WrappedStats = {
   top_board_name: "Технологии",
   top_board_slug: "tech",
   top_board_threads: 3,
+  most_viewed_post: {
+    kind: "thread",
+    id: "thread-1",
+    public_id: 315,
+    title: "Как собрать ПК",
+    excerpt: "Подробный гайд",
+    href: "/g/tech/thread/315",
+    views: 345,
+    upvotes: 17,
+  },
+  most_upvoted_post: {
+    kind: "wall_post",
+    id: "wall-1",
+    public_id: 77,
+    title: "Мой сетап",
+    excerpt: "Стол и полка",
+    href: "/profile/42/wall/77",
+    views: 90,
+    upvotes: 42,
+  },
+  rarest_achievement: {
+    group_key: "b_tenure",
+    title: "achievements.b_tenure.title",
+    name_key: "achievements.b_tenure.3.name",
+    icon: "clock",
+    kind: "milestone",
+    level: 3,
+    owner_share: 1.2,
+    level_images: { "3": "/art.png" },
+  },
+  achievements_earned: 5,
 };
 
 const t = ((key: string, opts?: Record<string, unknown>) =>
@@ -46,6 +78,7 @@ describe("wrapped utils", () => {
     expect(text).toContain("wrapped.storyDropsSpent:45");
     expect(text).toContain("wrapped.storyTopBoard:Технологии");
     expect(text).toContain("wrapped.storyStreak:6");
+    expect(text).toContain("wrapped.storyAchievements:5");
     expect(Array.from(text).length).toBeLessThanOrEqual(WRAPPED_STORY_MAX_TEXT);
     // Private chat/E2E counts must never appear in the story payload.
     expect(text.toLowerCase()).not.toContain("message");
@@ -63,6 +96,7 @@ describe("wrapped utils", () => {
       drops_spent: 0,
       top_board_slug: "",
       best_streak: 0,
+      achievements_earned: 0,
     };
     const text = buildWrappedStoryText(sparse, t);
     expect(text).not.toContain("storyLikes");
@@ -71,6 +105,7 @@ describe("wrapped utils", () => {
     expect(text).not.toContain("storyDrops");
     expect(text).not.toContain("storyTopBoard");
     expect(text).not.toContain("storyStreak");
+    expect(text).not.toContain("storyAchievements");
   });
 
   it("returns the wrapped story style template", () => {
@@ -80,5 +115,18 @@ describe("wrapped utils", () => {
       template: "wrapped",
       year: 2026,
     });
+  });
+});
+
+describe("wrappedAchievementToTrophy", () => {
+  it("maps the rarest badge payload onto the shared trophy model", () => {
+    const trophy = wrappedAchievementToTrophy(stats.rarest_achievement!);
+    expect(trophy.kind).toBe("milestone");
+    expect(trophy.groupKey).toBe("b_tenure");
+    expect(trophy.level).toBe(3);
+    expect(trophy.ownerShare).toBe(1.2);
+    expect(trophy.tier).toBe("legendary");
+    expect(trophy.nameKey).toBe("achievements.b_tenure.3.name");
+    expect(trophy.customArtUrl).toBe("/art.png");
   });
 });

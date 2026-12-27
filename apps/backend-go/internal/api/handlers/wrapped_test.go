@@ -20,6 +20,31 @@ func expectWrappedCounts(mock sqlmock.Sqlmock, userID string) {
 		}).AddRow(4, 3, 12, 5, 20, 8, 2, 1, 3, int64(150), int64(45)))
 }
 
+var wrappedTopPostColumns = []string{
+	"kind", "id", "public_id", "title", "excerpt", "views_count", "upvotes_count",
+	"board_slug", "board_is_gomosub", "wall_owner_public_id", "wall_owner_id",
+}
+
+var wrappedRarestColumns = []string{
+	"group_key", "title", "name_key", "icon", "kind", "level",
+	"owner_share", "image_url", "level_images",
+}
+
+func expectWrappedEmptyHighlights(mock sqlmock.Sqlmock, uid string) {
+	mock.ExpectQuery(`(?s)WITH candidates AS .*ORDER BY views_count DESC, upvotes_count DESC, id DESC LIMIT 1`).
+		WithArgs(uid, sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows(wrappedTopPostColumns))
+	mock.ExpectQuery(`(?s)WITH candidates AS .*ORDER BY upvotes_count DESC, views_count DESC, id DESC LIMIT 1`).
+		WithArgs(uid, sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows(wrappedTopPostColumns))
+	mock.ExpectQuery(`(?s)WITH owned AS .*ORDER BY owner_share ASC NULLS LAST`).
+		WithArgs(uid).
+		WillReturnRows(sqlmock.NewRows(wrappedRarestColumns))
+	mock.ExpectQuery(`(?s)WITH earned AS .*FROM notifications`).
+		WithArgs(uid, sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
+}
+
 func TestGetMyWrapped_AggregatesYearAndTopBoard(t *testing.T) {
 	h, mock := setupProfilesHandler(t)
 	uid := "11111111-1111-1111-1111-111111111111"
@@ -27,6 +52,21 @@ func TestGetMyWrapped_AggregatesYearAndTopBoard(t *testing.T) {
 	mock.ExpectQuery(`SELECT COALESCE\(b\.name, ''\), COALESCE\(b\.slug, ''\), COUNT\(\*\)::int\s+FROM threads t\s+JOIN boards b`).
 		WithArgs(uid, sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"name", "slug", "cnt"}).AddRow("Технологии", "tech", 3))
+	mock.ExpectQuery(`(?s)WITH candidates AS .*ORDER BY views_count DESC, upvotes_count DESC, id DESC LIMIT 1`).
+		WithArgs(uid, sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows(wrappedTopPostColumns).
+			AddRow("thread", "thread-1", int64(315), "Как собрать ПК", "Подробный гайд по сборке…", int64(345), int64(17), "tech", true, nil, nil))
+	mock.ExpectQuery(`(?s)WITH candidates AS .*ORDER BY upvotes_count DESC, views_count DESC, id DESC LIMIT 1`).
+		WithArgs(uid, sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows(wrappedTopPostColumns).
+			AddRow("wall_post", "wall-1", int64(77), "Мой сетап", "Показываю стол и полку", int64(90), int64(42), "", false, int64(42), uid))
+	mock.ExpectQuery(`(?s)WITH owned AS .*ORDER BY owner_share ASC NULLS LAST`).
+		WithArgs(uid).
+		WillReturnRows(sqlmock.NewRows(wrappedRarestColumns).
+			AddRow("b_tenure", "achievements.b_tenure.title", "achievements.b_tenure.3.name", "clock", "milestone", 3, 1.25, "", `{"3":"/art.png"}`))
+	mock.ExpectQuery(`(?s)WITH earned AS .*FROM notifications`).
+		WithArgs(uid, sqlmock.AnyArg(), sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(6))
 	mock.ExpectQuery(`SELECT visit_date FROM user_daily_visits`).
 		WithArgs(uid, sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"visit_date"}).
@@ -60,6 +100,22 @@ func TestGetMyWrapped_AggregatesYearAndTopBoard(t *testing.T) {
 	if st.ActiveDays != 4 || st.BestStreak != 3 {
 		t.Fatalf("expected 4 active days and a 3-day streak, got %d / %d", st.ActiveDays, st.BestStreak)
 	}
+	if st.MostViewedPost == nil || st.MostViewedPost.Kind != "thread" || st.MostViewedPost.Href != "/g/tech/thread/315" ||
+		st.MostViewedPost.Views != 345 || st.MostViewedPost.Upvotes != 17 {
+		t.Fatalf("unexpected most viewed post: %+v", st.MostViewedPost)
+	}
+	if st.MostUpvotedPost == nil || st.MostUpvotedPost.Kind != "wall_post" || st.MostUpvotedPost.Href != "/profile/42/wall/77" ||
+		st.MostUpvotedPost.Title != "Мой сетап" || st.MostUpvotedPost.Upvotes != 42 {
+		t.Fatalf("unexpected most upvoted post: %+v", st.MostUpvotedPost)
+	}
+	if st.RarestAchievement == nil || st.RarestAchievement.GroupKey != "b_tenure" || st.RarestAchievement.Level != 3 ||
+		st.RarestAchievement.OwnerShare == nil || *st.RarestAchievement.OwnerShare != 1.25 ||
+		st.RarestAchievement.LevelImages["3"] != "/art.png" {
+		t.Fatalf("unexpected rarest achievement: %+v", st.RarestAchievement)
+	}
+	if st.AchievementsEarned != 6 {
+		t.Fatalf("expected 6 achievements earned, got %d", st.AchievementsEarned)
+	}
 }
 
 func TestGetMyWrapped_EmptyYearNoTopBoard(t *testing.T) {
@@ -75,6 +131,7 @@ func TestGetMyWrapped_EmptyYearNoTopBoard(t *testing.T) {
 	mock.ExpectQuery(`SELECT COALESCE\(b\.name, ''\), COALESCE\(b\.slug, ''\), COUNT\(\*\)::int\s+FROM threads t\s+JOIN boards b`).
 		WithArgs(uid, sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"name", "slug", "cnt"}))
+	expectWrappedEmptyHighlights(mock, uid)
 	mock.ExpectQuery(`SELECT visit_date FROM user_daily_visits`).
 		WithArgs(uid, sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"visit_date"}))
@@ -92,6 +149,10 @@ func TestGetMyWrapped_EmptyYearNoTopBoard(t *testing.T) {
 	}
 	if resp.Data.Year != 2025 || resp.Data.Posts != 0 || resp.Data.TopBoardSlug != "" || resp.Data.ActiveDays != 0 {
 		t.Fatalf("unexpected empty wrapped: %+v", resp.Data)
+	}
+	if resp.Data.MostViewedPost != nil || resp.Data.MostUpvotedPost != nil ||
+		resp.Data.RarestAchievement != nil || resp.Data.AchievementsEarned != 0 {
+		t.Fatalf("expected no highlights for an empty year, got %+v", resp.Data)
 	}
 }
 

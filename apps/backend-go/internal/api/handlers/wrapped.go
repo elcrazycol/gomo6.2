@@ -1,7 +1,9 @@
 package handlers
 
 import (
+	"context"
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"strconv"
 	"time"
@@ -10,6 +12,7 @@ import (
 	"github.com/gomo6/backend/internal/auth"
 	"github.com/gomo6/backend/internal/httpx"
 	"github.com/gomo6/backend/internal/models"
+	"github.com/gomo6/backend/internal/publicid"
 )
 
 // WrappedStats is the owner-only Gomo Wrapped year summary.
@@ -51,6 +54,45 @@ type WrappedStats struct {
 	TopBoardName    string `json:"top_board_name,omitempty"`
 	TopBoardSlug    string `json:"top_board_slug,omitempty"`
 	TopBoardThreads int    `json:"top_board_threads"`
+
+	// Highlights of the year. MostViewedPost / MostUpvotedPost are the
+	// owner's threads and wall posts created during the year; nil when none.
+	MostViewedPost  *WrappedPost `json:"most_viewed_post,omitempty"`
+	MostUpvotedPost *WrappedPost `json:"most_upvoted_post,omitempty"`
+	// RarestAchievement is the owned milestone level or active award with the
+	// smallest owner share, when the user owns any badge.
+	RarestAchievement *WrappedAchievement `json:"rarest_achievement,omitempty"`
+	// AchievementsEarned counts badge levels (milestones) and hand-granted
+	// awards received during the year.
+	AchievementsEarned int `json:"achievements_earned"`
+}
+
+// WrappedPost is a compact card for the year's most viewed / most upvoted
+// owner-authored post (thread or profile-wall post).
+type WrappedPost struct {
+	Kind     string `json:"kind"` // "thread" | "wall_post"
+	ID       string `json:"id"`
+	PublicID *int64 `json:"public_id,omitempty"`
+	Title    string `json:"title"`
+	Excerpt  string `json:"excerpt,omitempty"`
+	Href     string `json:"href"`
+	Views    int64  `json:"views"`
+	Upvotes  int64  `json:"upvotes"`
+}
+
+// WrappedAchievement describes the rarest badge the owner has. Catalog strings
+// are i18n keys for code badges (title/name_key) and plain text for admin awards.
+type WrappedAchievement struct {
+	GroupKey    string            `json:"group_key"`
+	Title       string            `json:"title,omitempty"`
+	Name        string            `json:"name,omitempty"`
+	NameKey     string            `json:"name_key,omitempty"`
+	Icon        string            `json:"icon"`
+	Kind        string            `json:"kind"`
+	Level       int               `json:"level"`
+	OwnerShare  *float64          `json:"owner_share,omitempty"`
+	ImageURL    string            `json:"image_url,omitempty"`
+	LevelImages map[string]string `json:"level_images,omitempty"`
 }
 
 // GetMyWrapped — GET /api/v1/wrapped?year=YYYY.
@@ -167,6 +209,38 @@ func (h *ProfilesHandler) GetMyWrapped(c *gin.Context) {
 		return
 	}
 
+	out.MostViewedPost, err = h.loadWrappedTopPost(ctx, claims.UserID, start, end, wrappedTopViewedQuery)
+	if err != nil {
+		httpx.ServerError(c, "load wrapped most viewed post", err)
+		return
+	}
+	out.MostUpvotedPost, err = h.loadWrappedTopPost(ctx, claims.UserID, start, end, wrappedTopUpvotedQuery)
+	if err != nil {
+		httpx.ServerError(c, "load wrapped most upvoted post", err)
+		return
+	}
+	out.RarestAchievement, err = h.loadWrappedRarestAchievement(ctx, claims.UserID)
+	if err != nil {
+		httpx.ServerError(c, "load wrapped rarest achievement", err)
+		return
+	}
+	if err := h.db.QueryRowContext(ctx, `
+		WITH earned AS (
+			SELECT DISTINCT
+				COALESCE(params->>'group_key', params->>'award_key') AS badge_key,
+				COALESCE(NULLIF(params->>'level', '')::int, 1) AS level
+			FROM notifications
+			WHERE user_id = $1
+			  AND type IN ('badge_granted', 'achievement_unlock')
+			  AND COALESCE(params->>'group_key', params->>'award_key') IS NOT NULL
+			  AND created_at >= $2 AND created_at < $3
+		)
+		SELECT COUNT(*)::int FROM earned`, claims.UserID, start, end).
+		Scan(&out.AchievementsEarned); err != nil {
+		httpx.ServerError(c, "load wrapped achievements count", err)
+		return
+	}
+
 	// Visit rhythm: count active days and the longest consecutive-day streak
 	// inside the requested year.
 	visitRows, err := h.db.QueryContext(ctx, `
@@ -221,4 +295,151 @@ func longestVisitStreak(dates []time.Time) int {
 		prev = day
 	}
 	return best
+}
+
+const wrappedTopPostSelect = `
+WITH candidates AS (
+	SELECT 'thread' AS kind, t.id::text AS id, t.public_id, t.title,
+	       LEFT(COALESCE(t.content, ''), 180) AS excerpt,
+	       COALESCE(t.views_count, 0)::bigint AS views_count,
+	       COALESCE(t.upvotes_count, 0)::bigint AS upvotes_count,
+	       COALESCE(b.slug, '') AS board_slug,
+	       COALESCE(b.is_gomosub, false) AS board_is_gomosub,
+	       NULL::bigint AS wall_owner_public_id,
+	       NULL::text AS wall_owner_id
+	FROM threads t
+	LEFT JOIN boards b ON b.id = t.board_id
+	WHERE t.user_id = $1 AND t.created_at >= $2 AND t.created_at < $3
+	UNION ALL
+	SELECT 'wall_post', p.id::text, p.public_id, COALESCE(p.title, ''),
+	       LEFT(COALESCE(p.content, ''), 180),
+	       COALESCE(p.views_count, 0)::bigint,
+	       COALESCE(p.upvotes_count, 0)::bigint,
+	       '', false,
+	       owner.public_id, owner.id::text
+	FROM profile_wall_posts p
+	JOIN users owner ON owner.id = p.user_id
+	WHERE p.author_id = $1 AND p.created_at >= $2 AND p.created_at < $3
+	  AND COALESCE(p.is_hidden, false) = false
+)
+SELECT kind, id, public_id, title, excerpt, views_count, upvotes_count,
+       board_slug, board_is_gomosub, wall_owner_public_id, wall_owner_id
+FROM candidates
+`
+
+var (
+	wrappedTopViewedQuery  = wrappedTopPostSelect + `ORDER BY views_count DESC, upvotes_count DESC, id DESC LIMIT 1`
+	wrappedTopUpvotedQuery = wrappedTopPostSelect + `ORDER BY upvotes_count DESC, views_count DESC, id DESC LIMIT 1`
+)
+
+func wrappedPublicParam(publicID sql.NullInt64, fallback string) string {
+	if publicID.Valid {
+		v := publicID.Int64
+		return publicid.Normalize(&v, fallback)
+	}
+	return publicid.Normalize(nil, fallback)
+}
+
+func (h *ProfilesHandler) loadWrappedTopPost(ctx context.Context, userID string, start, end time.Time, query string) (*WrappedPost, error) {
+	var (
+		post              WrappedPost
+		publicID          sql.NullInt64
+		boardSlug         string
+		boardIsGomosub    bool
+		wallOwnerPublicID sql.NullInt64
+		wallOwnerID       sql.NullString
+	)
+	err := h.db.QueryRowContext(ctx, query, userID, start, end).Scan(
+		&post.Kind, &post.ID, &publicID, &post.Title, &post.Excerpt,
+		&post.Views, &post.Upvotes, &boardSlug, &boardIsGomosub,
+		&wallOwnerPublicID, &wallOwnerID,
+	)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if publicID.Valid {
+		v := publicID.Int64
+		post.PublicID = &v
+	}
+	if post.Kind == "wall_post" {
+		ownerParam := wrappedPublicParam(wallOwnerPublicID, wallOwnerID.String)
+		postParam := wrappedPublicParam(publicID, post.ID)
+		post.Href = "/profile/" + ownerParam + "/wall/" + postParam
+	} else {
+		postParam := wrappedPublicParam(publicID, post.ID)
+		if boardSlug == "" {
+			post.Href = "/thread/" + postParam
+		} else if boardIsGomosub {
+			post.Href = "/g/" + boardSlug + "/thread/" + postParam
+		} else {
+			post.Href = "/" + boardSlug + "/thread/" + postParam
+		}
+	}
+	return &post, nil
+}
+
+func (h *ProfilesHandler) loadWrappedRarestAchievement(ctx context.Context, userID string) (*WrappedAchievement, error) {
+	var (
+		ach         WrappedAchievement
+		ownerShare  sql.NullFloat64
+		levelImages string
+	)
+	err := h.db.QueryRowContext(ctx, `
+		WITH owned AS (
+			SELECT a.group_key,
+			       COALESCE(a.title, a.name, '') AS title,
+			       COALESCE(a.levels -> GREATEST(ua.current_level - 1, 0) ->> 'name_key', '') AS name_key,
+			       COALESCE(a.icon, 'sparkles') AS icon,
+			       COALESCE(a.kind, 'milestone') AS kind,
+			       ua.current_level AS level,
+			       (a.owner_share ->> ua.current_level::text)::float8 AS owner_share,
+			       COALESCE(a.image_url, '') AS image_url,
+			       COALESCE(a.level_images, '{}'::jsonb)::text AS level_images,
+			       ua.unlocked_at
+			FROM user_achievements ua
+			JOIN achievements a ON a.id = ua.achievement_id
+			WHERE ua.user_id = $1 AND ua.current_level > 0
+			UNION ALL
+			SELECT a.group_key,
+			       COALESCE(a.title, a.name, ''),
+			       '',
+			       COALESCE(a.icon, 'sparkles'),
+			       'award',
+			       1,
+			       (a.owner_share ->> '1')::float8,
+			       COALESCE(a.image_url, ''),
+			       COALESCE(a.level_images, '{}'::jsonb)::text,
+			       ua.awarded_at
+			FROM user_awards ua
+			JOIN achievements a ON a.group_key = ua.award_key
+			WHERE ua.user_id = $1 AND ua.revoked_at IS NULL
+		)
+		SELECT group_key, title, name_key, icon, kind, level, owner_share, image_url, level_images
+		FROM owned
+		ORDER BY owner_share ASC NULLS LAST, unlocked_at DESC NULLS LAST
+		LIMIT 1`, userID).Scan(
+		&ach.GroupKey, &ach.Title, &ach.NameKey, &ach.Icon, &ach.Kind,
+		&ach.Level, &ownerShare, &ach.ImageURL, &levelImages,
+	)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	ach.Name = ach.Title
+	if ownerShare.Valid {
+		v := ownerShare.Float64
+		ach.OwnerShare = &v
+	}
+	if levelImages != "" {
+		var imgs map[string]string
+		if json.Unmarshal([]byte(levelImages), &imgs) == nil && len(imgs) > 0 {
+			ach.LevelImages = imgs
+		}
+	}
+	return &ach, nil
 }
