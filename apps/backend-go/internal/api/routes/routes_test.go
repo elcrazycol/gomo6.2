@@ -413,7 +413,6 @@ var expectedRoutes = []string{
 	"POST /api/v1/history",
 	"GET /api/v1/history",
 	"DELETE /api/v1/history",
-	"GET /api/v1/random",
 	"POST /api/v1/favorites",
 	"GET /api/v1/favorites",
 	"GET /api/v1/favorites/ids",
@@ -682,6 +681,20 @@ var expectedRoutes = []string{
 	"GET /api/v1/integrations/spotify/status",
 	"GET /api/v1/integrations/spotify/me/state",
 	"DELETE /api/v1/integrations/spotify/disconnect",
+
+	// Wrapped
+	"GET /api/v1/wrapped",
+
+	// Tag admin
+	"GET /api/v1/admin/tags",
+	"PATCH /api/v1/admin/tags/:id",
+	"POST /api/v1/admin/tags/:id/alias",
+	"POST /api/v1/admin/tags/:id/unlink",
+	"POST /api/v1/admin/tags/:id/block",
+	"POST /api/v1/admin/tags/:id/unblock",
+
+	// Moderation profile patch
+	"PATCH /api/v1/moderation/users/:id/profile",
 }
 
 func TestSetupRoutes_RegistersAllEndpoints(t *testing.T) {

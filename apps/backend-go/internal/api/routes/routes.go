@@ -297,7 +297,6 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	feedHandler.SetRedis(redis)
 	historyHandler := handlers.NewHistoryHandler(db)
 	favoritesHandler := handlers.NewFavoritesHandler(db)
-	randomHandler := handlers.NewRandomHandler(db, redis)
 	sidebarTabsHandler := handlers.NewSidebarTabsHandler(db)
 	userSettingsHandler := handlers.NewUserSettingsHandler(db)
 	messengerHandler := messenger.NewMessengerHandler(db, wsHub)
@@ -584,12 +583,6 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		// Rides the optional-auth + data-cache middleware above, so personalized
 		// responses are cached per viewer identity (see data_cache.go).
 		rest.GET("/feed", feedHandler.GetUserFeed)
-
-		// «Mr. рандомность» — a mixed handful of random PUBLIC content for the
-		// sidebar. The candidate pool is cached in Redis (see RandomHandler), and
-		// a per-IP limit keeps this public endpoint from being hammered.
-		randomRateLimiter := middleware.NewAuthRateLimiterWithPrefix("random", redis, 60, time.Minute)
-		rest.GET("/random", middleware.IPRateLimitMiddleware(randomRateLimiter), randomHandler.GetRandom)
 
 		// Public endpoints (no auth required)
 		rest.GET("/profiles", profilesHandler.GetProfiles)

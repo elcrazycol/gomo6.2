@@ -200,7 +200,7 @@ warmQuery(queryClient, queryKey, queryFn, opts)   // TanStack ensureQueryData/pr
   вызовы и их тестовые моки продолжают работать.
 * Переведены на `NavigationLink`: `AppLayout` (лого, `/settings`, быстрые
   результаты поиска), `MobileMenu`, `Index` и `GomoSubs` (через `PrefetchLink`),
-  `MrRandom`, `ModerationNavCard`, `SearchResults`, `Board` (каналы, треды,
+  `ModerationNavCard`, `SearchResults`, `Board` (каналы, треды,
   настройки), `Thread`, `GomoThreadCard`, `Footer`.
 * `prefetchRoutes()` удалён из `App.tsx` (его заменил intent-prefetch).
 * **Отложено** (не критично для навигации): `ThreadCard`/`CompactThreadList`/

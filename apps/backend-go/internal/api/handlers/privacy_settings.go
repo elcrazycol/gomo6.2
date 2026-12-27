@@ -279,7 +279,6 @@ func (h *PrivacySettingsHandler) invalidate(userID string) {
 		"data:/api/v1/user_achievements*",
 		"data:/api/v1/user_awards*",
 		"data:/api/v1/search*",
-		"data:/api/v1/random*",
 		"data:/api/v1/history*",
 		"data:/api/v1/gomosubchat*",
 		"data:/api/v1/users/" + userID + "*",

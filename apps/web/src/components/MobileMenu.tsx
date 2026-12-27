@@ -33,7 +33,6 @@ import { CurrencyIcon } from "@/components/CurrencyIcon";
 import { useProfileCache } from "@/contexts/ProfileCacheContext";
 import { useQuery } from "@tanstack/react-query";
 import { formatDropsLabel } from "@/utils/formatDropsLabel";
-import { MrRandom } from "@/components/MrRandom";
 import { useMessengerStore } from "@/stores/messengerStore";
 import { usePassAttention } from "@/hooks/usePassAttention";
 import { cn } from "@/lib/utils";
@@ -829,9 +828,6 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
 
               </nav>
             )}
-
-            {/* Mr. рандомность */}
-            <MrRandom flat={isModern} />
 
             {/* Подписки */}
             {isModern ? (

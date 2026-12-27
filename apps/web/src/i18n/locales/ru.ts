@@ -118,8 +118,6 @@ const ru: LocaleResources = {
     transNoneDesc: "Мгновенная смена экрана",
     transitionsUnsupported: "Браузер не поддерживает View Transitions — «Наплыв» и «Слайд» будут работать как затухание.",
     transitionsPerfLite: "Устройство в режиме экономии — переходы отключены.",
-    mrRandom: "Mr. рандомность",
-    mrRandomDesc: "Сколько случайных записей показывать в сайдбаре",
     publishButton: "Кнопка публикации",
     publishButtonDesc: "Стиль кнопки «Опубликовать» в редакторе записи",
     pubGradient: "Пилюля с градиентом",

@@ -23,7 +23,6 @@ import {
   type PublishButtonStyle,
 } from "@/lib/publishButtonStyle";
 import { getTransitionStyle, setTransitionStyle as persistTransitionStyle, type TransitionStyle } from "@/lib/viewTransitions";
-import { getMrRandomCount, setMrRandomCount as persistMrRandomCount } from "@/lib/mrRandom";
 import { getProfileViewMode, setProfileViewMode as persistProfileViewMode, type ProfileViewMode } from "@/lib/profileViewMode";
 import {
   DEFAULT_NICKNAME_CLICK_BEHAVIOR,
@@ -51,7 +50,6 @@ export const useAppearanceSettings = (userId?: string | null) => {
   const [publishStyle, setPublishStyleState] = useState<PublishButtonStyle>(getPublishButtonStyle);
   const [headerBehavior, setHeaderBehaviorState] = useState<HeaderBehavior>(getHeaderBehavior);
   const [transitionStyle, setTransitionStyleState] = useState<TransitionStyle>(getTransitionStyle);
-  const [mrRandomCount, setMrRandomCountState] = useState<number>(getMrRandomCount);
   const [profileViewMode, setProfileViewModeState] = useState<ProfileViewMode>(getProfileViewMode);
   const [nicknameClickBehavior, setNicknameClickBehaviorState] = useState<NicknameClickBehavior>(getNicknameClickBehavior);
   const [navigationStyle, setNavigationStyleState] = useState<NavigationStyle>(getNavigationStyle);
@@ -107,11 +105,6 @@ export const useAppearanceSettings = (userId?: string | null) => {
     persistTransitionStyle(next);
   }, []);
 
-  const setMrRandomCount = useCallback((next: number) => {
-    setMrRandomCountState(next);
-    persistMrRandomCount(next);
-  }, []);
-
   const setProfileViewMode = useCallback((next: ProfileViewMode) => {
     setProfileViewModeState(next);
     persistProfileViewMode(next);
@@ -144,14 +137,13 @@ export const useAppearanceSettings = (userId?: string | null) => {
     setPublishStyle("gradient-pill");
     setHeaderBehavior("fixed");
     setTransitionStyle("fade");
-    setMrRandomCount(1);
     setProfileViewMode("social");
     setNicknameClickBehavior(DEFAULT_NICKNAME_CLICK_BEHAVIOR);
     setNavigationStyle(DEFAULT_NAVIGATION_STYLE);
     setStoriesRailHidden(false);
     setAutoplayMode("always");
     toast.success("Внешний вид сброшен к значениям по умолчанию");
-  }, [setColorTheme, setModePref, setPublishStyle, setHeaderBehavior, setTransitionStyle, setMrRandomCount, setProfileViewMode, setNicknameClickBehavior, setNavigationStyle, setStoriesRailHidden, setAutoplayMode]);
+  }, [setColorTheme, setModePref, setPublishStyle, setHeaderBehavior, setTransitionStyle, setProfileViewMode, setNicknameClickBehavior, setNavigationStyle, setStoriesRailHidden, setAutoplayMode]);
 
   return {
     colorTheme,
@@ -160,7 +152,6 @@ export const useAppearanceSettings = (userId?: string | null) => {
     publishStyle,
     headerBehavior,
     transitionStyle,
-    mrRandomCount,
     profileViewMode,
     nicknameClickBehavior,
     navigationStyle,
@@ -173,7 +164,6 @@ export const useAppearanceSettings = (userId?: string | null) => {
     setPublishStyle,
     setHeaderBehavior,
     setTransitionStyle,
-    setMrRandomCount,
     setProfileViewMode,
     setNicknameClickBehavior,
     setNavigationStyle,

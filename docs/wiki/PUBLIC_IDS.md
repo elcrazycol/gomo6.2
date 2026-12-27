@@ -156,7 +156,6 @@ payload'ы, из которых фронт строит ссылки).
 | Payload | Что добавлено |
 |---|---|
 | Поиск | `u.public_id` (люди), `t.public_id` (темы), `t.public_id AS thread_public_id` (посты ищутся, но ссылка ведёт на тред) — `handlers/search.go` |
-| «Mr. рандомность» | `public_id`, `wall_user_public_id`, `post_public_id` у элементов пула — `handlers/random.go` |
 | Избранное | `public_id` + `user_public_id` в обеих ветвях UNION и в скане — `handlers/favorites.go` |
 | История | то же — `handlers/history.go` |
 | Лайкнувшие | `u.public_id` в списке лайков треда — `handlers/likes.go`; `u.public_id` в recent-likers RPC — `rpc/rpc_likes.go` |
@@ -200,7 +199,7 @@ UUID-ссылку, а не в `/profile/undefined`.
 
 Переведены: карточки тредов (`ThreadCard`, `FeedThreadCard`, `GomoThreadCard`,
 `CompactThreadList`, `Board`, шэр-URL треда, `CreateThread`/`CreateGomoThread`),
-`ShareCard`, поиск (люди, темы, попадания по постам — через номер треда), `MrRandom`,
+`ShareCard`, поиск (люди, темы, попадания по постам — через номер треда),
 дропдаун поиска в шапке, авторы комментариев (`ThreadCommentTree`, `WallCommentNode`),
 друзья и заявки в друзья, уведомления (`notificationLink`).
 

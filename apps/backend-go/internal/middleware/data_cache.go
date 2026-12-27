@@ -185,12 +185,6 @@ func DataCacheMiddleware(redisClient *redis.Client, ttl time.Duration) gin.Handl
 			return
 		}
 
-		// Skip caching for «Mr. рандомность» — it must be random on every call.
-		if strings.HasPrefix(path, "/api/v1/random") {
-			c.Next()
-			return
-		}
-
 		// Presence-bearing reads (profiles with online/last_seen, user status,
 		// online list, bulk status) are backed by the live Redis presence store.
 		// Caching them made a user who just came online look offline for the

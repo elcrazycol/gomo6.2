@@ -117,8 +117,6 @@ const en: LocaleResources = {
     transNoneDesc: "Instant screen change",
     transitionsUnsupported: "Your browser does not support View Transitions — Cross-fade and Slide will behave like a fade.",
     transitionsPerfLite: "The device is in power-saving mode — transitions are off.",
-    mrRandom: "Mr. randomness",
-    mrRandomDesc: "How many random posts to show in the sidebar",
     publishButton: "Publish button",
     publishButtonDesc: "The style of the Publish button in the composer",
     pubGradient: "Gradient pill",
