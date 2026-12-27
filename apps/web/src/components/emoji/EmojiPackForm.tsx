@@ -269,12 +269,13 @@ export function EmojiPackForm({ initialData, onSuccess, onCancel, autoIconUrl, k
         />
 
         <div className="pack-identity-main">
-          <label htmlFor="pack-name" className="pack-label">
+          <label htmlFor="pack-name" className="sr-only">
             Название
           </label>
           <input
             id="pack-name"
             className="pack-name-input"
+            placeholder="Название"
             value={name}
             maxLength={100}
             autoFocus={!initialData}

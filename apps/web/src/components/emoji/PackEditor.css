@@ -175,7 +175,7 @@
 
 .pack-identity {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
 }
 
@@ -188,15 +188,14 @@
   height: 64px;
   padding: 0;
   overflow: hidden;
-  border: 1px dashed oklch(var(--border) / 0.65);
-  border-radius: 6px;
+  border: 0;
+  border-radius: 0;
   background: transparent;
   color: oklch(var(--muted-foreground));
   cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease;
+  transition: color 0.15s ease;
 }
 .pack-icon-picker:hover:not(:disabled) {
-  border-color: oklch(var(--primary) / 0.7);
   color: oklch(var(--primary));
 }
 .pack-icon-picker:focus-visible {
