@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily gomo6 Garage media backup to Cloudflare R2
+
+[Timer]
+OnCalendar=*-*-* 03:45:00 UTC
+Persistent=true
+Unit=gomo6-backup-media.service
+
+[Install]
+WantedBy=timers.target

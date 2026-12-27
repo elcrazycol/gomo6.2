@@ -1,0 +1,12 @@
+[Unit]
+Description=Encrypted gomo6 Postgres backup to Cloudflare R2
+Documentation=https://github.com/elcrazycol/gomo6.2/blob/main/docs/wiki/BACKUPS.md
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/gomo6-backup-db
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=15min

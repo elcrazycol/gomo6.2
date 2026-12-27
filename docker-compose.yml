@@ -93,6 +93,10 @@ services:
       # Generated locally from .env; never commit this rendered file.
       - ./.garage.toml:/etc/garage.toml:ro
     command: ["/garage", "-c", "/etc/garage.toml", "server"]
+    ports:
+      # S3 API on loopback only — used by scripts/backup-media-r2.sh and for
+      # manual restores from the host. Never exposed publicly.
+      - "127.0.0.1:3900:3900"
     restart: unless-stopped
 
   garage-init:

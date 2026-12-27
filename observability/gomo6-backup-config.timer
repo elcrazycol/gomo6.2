@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily gomo6 config backup to Cloudflare R2
+
+[Timer]
+OnCalendar=*-*-* 03:40:00 UTC
+Persistent=true
+Unit=gomo6-backup-config.service
+
+[Install]
+WantedBy=timers.target

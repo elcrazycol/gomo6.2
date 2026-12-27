@@ -97,12 +97,14 @@ pre-filled), and every dashboard links to the others plus vmalert/Alertmanager.
 
 ## Alerts (vmalert → Alertmanager → Telegram)
 
-18 rules: availability (`SiteDown`, `BackendDown`, `TLSCertExpiringSoon`),
+24 rules: availability (`SiteDown`, `BackendDown`, `TLSCertExpiringSoon`),
 HTTP (`HighServerErrorRate`, `HighLatencyP95`, `RateLimitSurge`), database/cache
 (`PostgresConnectionsHigh`, `PostgresCacheHitLow`, `PostgresDeadlocks`,
 `RedisEvictions`, `RedisCacheHitLow`), resources (`DBPoolSaturated`,
 `BackgroundTasksDropped`, `DBTxErrors`, `DiskSpaceLow`, `HostMemoryHigh`,
-`HostLoadHigh`) and `Watchdog`.
+`HostLoadHigh`), backups (`BackupFailed`, `BackupStale`, `MediaBackupFailed`,
+`MediaBackupStale`, `ConfigBackupFailed`, `ConfigBackupStale` — see
+[docs/wiki/BACKUPS.md](../docs/wiki/BACKUPS.md)) and `Watchdog`.
 
 **Watchdog** always fires and is delivered once a day (route `severity="none"`,
 24h repeat): if the heartbeat stops arriving, the alerting pipeline itself is
