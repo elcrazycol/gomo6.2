@@ -1,0 +1,366 @@
+/* Profile drops balance → gpay bank card.
+   The card is a fixed dark material tinted by the active theme's primary/accent
+   tokens; everything inside it is white-on-card, so it stays readable across
+   all light/dark themes. */
+
+.drops-card-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  isolation: isolate;
+}
+
+.drops-card-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: oklch(0 0 0 / 0.48);
+  -webkit-backdrop-filter: blur(5px) saturate(1.04);
+  backdrop-filter: blur(5px) saturate(1.04);
+  cursor: pointer;
+}
+
+.drops-card-close {
+  position: absolute;
+  z-index: 4;
+  top: max(12px, calc(env(safe-area-inset-top, 0px) + 8px));
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid oklch(var(--border) / 0.6);
+  border-radius: 999px;
+  background: oklch(var(--card) / 0.78);
+  color: oklch(var(--foreground));
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    transform 0.15s ease;
+}
+.drops-card-close:hover {
+  background: oklch(var(--card));
+}
+.drops-card-close:active {
+  transform: scale(0.94);
+}
+.drops-card-close:focus-visible {
+  outline: 2px solid oklch(var(--ring));
+  outline-offset: 2px;
+}
+
+/* Expansion shell — laid out at the final card box and FLIP-scaled from the
+   balance pill, so the opening is transform-only (no per-frame reflow). */
+.drops-card-shell {
+  position: absolute;
+  z-index: 2;
+  transform-origin: 50% 50%;
+  outline: none;
+  will-change: transform, opacity;
+}
+
+.drops-card {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: clamp(18px, 6.2vw, 26px);
+  color: #fff;
+  isolation: isolate;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  transform-style: preserve-3d;
+  will-change: transform;
+  background:
+    radial-gradient(
+      125% 160% at 8% -12%,
+      color-mix(in oklch, oklch(var(--primary)) 92%, transparent) 0%,
+      transparent 56%
+    ),
+    radial-gradient(
+      115% 150% at 102% 108%,
+      color-mix(in oklch, oklch(var(--accent)) 86%, transparent) 0%,
+      transparent 58%
+    ),
+    linear-gradient(138deg, #272138 0%, #17131f 50%, #0d0b14 100%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.22),
+    inset 0 0 0 1px rgb(255 255 255 / 0.11),
+    0 26px 54px -18px rgb(0 0 0 / 0.68),
+    0 10px 22px -10px rgb(0 0 0 / 0.46);
+}
+.drops-card.is-dragging {
+  cursor: grabbing;
+}
+
+/* Soft brand arcs behind the content. */
+.drops-card::before {
+  content: "";
+  position: absolute;
+  inset: -35%;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      closest-side at 72% 24%,
+      color-mix(in oklch, oklch(var(--primary)) 52%, transparent),
+      transparent 72%
+    ),
+    conic-gradient(
+      from 215deg at 78% 62%,
+      transparent 0deg,
+      rgb(255 255 255 / 0.075) 56deg,
+      transparent 118deg,
+      rgb(255 255 255 / 0.035) 190deg,
+      transparent 260deg
+    );
+  transform: rotate(-7deg);
+}
+
+/* Fine plastic grain over the whole card. */
+.drops-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 140px 140px;
+  mix-blend-mode: overlay;
+  opacity: 0.16;
+}
+
+/* Light follows the tilt across the card face. */
+.drops-card-glare {
+  position: absolute;
+  inset: -1px;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    55% 72% at var(--glare-x, 50%) var(--glare-y, 34%),
+    rgb(255 255 255 / 0.24),
+    transparent 68%
+  );
+  mix-blend-mode: screen;
+  opacity: 0.85;
+}
+
+.drops-card-content {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: clamp(14px, 5vw, 22px);
+  pointer-events: none;
+}
+
+.drops-card-top {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: clamp(8px, 2.8vw, 13px);
+}
+
+.drops-card-brand {
+  font-size: clamp(21px, 6.2vw, 27px);
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.085em;
+  color: #fff;
+  text-shadow:
+    0 1px 0 rgb(255 255 255 / 0.2),
+    0 3px 14px rgb(0 0 0 / 0.32);
+}
+
+.drops-card-chip {
+  width: clamp(31px, 9.2vw, 40px);
+  height: auto;
+  filter: drop-shadow(0 2px 4px rgb(0 0 0 / 0.24));
+}
+
+.drops-card-holder {
+  display: flex;
+  min-width: 0;
+  max-width: 56%;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.drops-card-username {
+  overflow: hidden;
+  color: #fff;
+  font-size: clamp(16px, 4.7vw, 21px);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 2px 12px rgb(0 0 0 / 0.4);
+}
+
+/* The avatar as a die-cut holographic sticker — sitting on the right half,
+   pulled in toward the centre of the card. The anchor owns the static
+   translate/rotation; the inner motion node owns the pop-in transform. */
+.drops-card-sticker-anchor {
+  position: absolute;
+  z-index: 2;
+  top: 48%;
+  right: 11%;
+  width: 31%;
+  aspect-ratio: 1;
+  transform: translateY(-50%) rotate(-7deg);
+  transform-origin: 50% 55%;
+  pointer-events: none;
+}
+.drops-card-sticker {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  padding: clamp(3px, 1.05vw, 4.5px);
+  border-radius: 999px;
+  background: linear-gradient(140deg, #ffffff 0%, #f6f7ff 48%, #e1e7ff 100%);
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 0.55),
+    0 0 0 2px rgb(0 0 0 / 0.1),
+    0 14px 24px -9px rgb(0 0 0 / 0.68),
+    0 4px 9px -2px rgb(0 0 0 / 0.36),
+    inset 0 1px 0 rgb(255 255 255 / 0.95);
+  pointer-events: none;
+}
+/* Iridescent foil rim so the sticker reads as holographic even upright. */
+.drops-card-sticker::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 2px;
+  background: conic-gradient(
+    from var(--holo-angle, 112deg),
+    #ff9ad5,
+    #ffe08a,
+    #9dffdc,
+    #8ed8ff,
+    #c3a2ff,
+    #ff9ad5
+  );
+  filter: hue-rotate(var(--holo-hue, 0deg)) saturate(1.35);
+  opacity: 0.55;
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+.drops-card-sticker::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    125deg,
+    rgb(255 255 255 / 0.55),
+    transparent 32%,
+    transparent 70%,
+    rgb(0 0 0 / 0.12)
+  );
+  mix-blend-mode: soft-light;
+  pointer-events: none;
+}
+
+.drops-card-sticker-face {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 50%;
+  background: #1b1826;
+  isolation: isolate;
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.1);
+}
+.drops-card-sticker-face .user-avatar {
+  width: 100%;
+  height: 100%;
+}
+.drops-card-sticker-face img,
+.drops-card-sticker-face video {
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.drops-card-sticker-foil {
+  position: absolute;
+  inset: -25%;
+  z-index: 1;
+  border-radius: 50%;
+  background-image: linear-gradient(
+    var(--holo-angle, 112deg),
+    #ff8bd8 0%,
+    #ffd66e 14%,
+    #a8ffcf 29%,
+    #7dd9ff 45%,
+    #b996ff 62%,
+    #ff9ad5 78%,
+    #ffd66e 100%
+  );
+  background-size: 280% 280%;
+  background-position: var(--holo-x, 50%) var(--holo-y, 50%);
+  filter: hue-rotate(var(--holo-hue, 0deg)) saturate(1.55) contrast(1.08);
+  mix-blend-mode: color-dodge;
+  opacity: 0.62;
+  pointer-events: none;
+  will-change: background-position, filter;
+}
+
+.drops-card-sticker-gloss {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: 50%;
+  background:
+    linear-gradient(
+      132deg,
+      rgb(255 255 255 / 0.52) 0%,
+      rgb(255 255 255 / 0.1) 28%,
+      transparent 46%
+    ),
+    radial-gradient(
+      72% 62% at var(--holo-x, 50%) var(--holo-y, 34%),
+      rgb(255 255 255 / 0.36),
+      transparent 64%
+    );
+  mix-blend-mode: screen;
+  opacity: 0.58;
+  pointer-events: none;
+  will-change: background-position;
+}
+
+.drops-card-sticker-grain {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: 50%;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 90px 90px;
+  mix-blend-mode: overlay;
+  opacity: 0.42;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drops-card-close {
+    transition: none;
+  }
+}

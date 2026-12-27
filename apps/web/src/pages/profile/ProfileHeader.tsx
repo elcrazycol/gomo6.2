@@ -15,9 +15,8 @@ import { PresenceDot } from "@/components/profile/PresenceDot";
 import { ProfileSocialLinks } from "@/components/profile/ProfileSocialLinks";
 import { badgeRef, type Trophy } from "@/utils/trophies";
 import { UserInlineBadges, UserLevelBadge } from "@/components/UserInlineBadges";
-import { CurrencyIcon } from "@/components/CurrencyIcon";
+import { ProfileDropsCard } from "@/components/profile/ProfileDropsCard";
 import { useProfileSummary } from "@/hooks/useProfileSummary";
-import { formatDropsLabel } from "@/utils/formatDropsLabel";
 import { UserAvatar } from "@/components/UserAvatar";
 import { StoryRing } from "@/components/stories/StoryRing";
 import { useQrDesign } from "@/components/profile/qr/ProfileQrButton";
@@ -497,17 +496,12 @@ export function ProfileHeader({
 
   const dropsBalanceRow =
     dropsBalance !== null ? (
-      <div
-        className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-border/60 bg-surface/60 px-2.5 py-0.5 text-[12px] text-muted-foreground"
-        title="Баланс дропсов"
-        aria-label={`Баланс: ${dropsBalance} ${formatDropsLabel(dropsBalance)}`}
-      >
-        <CurrencyIcon kind="drops" className="h-3.5 w-3.5" />
-        <span className="font-semibold tabular-nums text-foreground">
-          {dropsBalance.toLocaleString("ru-RU")}
-        </span>
-        <span>{formatDropsLabel(dropsBalance)}</span>
-      </div>
+      <ProfileDropsCard
+        balance={dropsBalance}
+        username={profile.username}
+        avatarUrl={avatarUrl}
+        userId={profile.id}
+      />
     ) : null;
 
   const activeFlair = normalizeFlairText(
