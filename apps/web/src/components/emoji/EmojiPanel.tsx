@@ -312,6 +312,16 @@ function fullViewportSize(): { width: number; height: number } {
 }
 
 const KEYBOARD_HEIGHT_STORAGE_KEY = "gomo6:emoji-panel-keyboard-height:v1";
+const PICKER_MODE_STORAGE_KEY = "gomo6:emoji-panel-picker-mode:v1";
+
+function readSavedPickerMode(): "emoji" | "stickers" {
+  try {
+    const saved = window.localStorage.getItem(PICKER_MODE_STORAGE_KEY);
+    return saved === "stickers" ? "stickers" : "emoji";
+  } catch {
+    return "emoji";
+  }
+}
 
 /** Minimum usable slot: a partially-animated keyboard report (or a stale
  *  short saved height) must never collapse the picker into a clipped strip
@@ -379,8 +389,16 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
     () => UNICODE_EMOJIS[0]?.id ?? "smileys",
   );
   const [previewEmoji, setPreviewEmoji] = useState<CustomEmojiItem | null>(null);
-  const [pickerMode, setPickerMode] = useState<"emoji" | "stickers">("emoji");
+  const [pickerMode, setPickerModeState] = useState<"emoji" | "stickers">(readSavedPickerMode);
   const hasStickers = Boolean(onStickerSelect);
+  const setPickerMode = useCallback((mode: "emoji" | "stickers") => {
+    setPickerModeState(mode);
+    try {
+      window.localStorage.setItem(PICKER_MODE_STORAGE_KEY, mode);
+    } catch {
+      // Storage unavailable — the in-session choice still works.
+    }
+  }, []);
 
   // Rotation / viewport changes while the keyboard-slot panel is open must
   // re-clamp the slot instead of leaving a clipped half-height picker.
