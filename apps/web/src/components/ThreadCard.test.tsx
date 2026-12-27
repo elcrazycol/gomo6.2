@@ -377,6 +377,37 @@ describe("ThreadCard", () => {
     });
   });
 
+  it("does not render the legacy image grid when the document already has inline media", async () => {
+    render(
+      <ThreadCardComponent
+        thread={createMockThread({
+          content_json: {
+            type: "doc",
+            content: [
+              {
+                type: "mediaGroup",
+                attrs: { layout: "carousel" },
+                content: [
+                  { type: "mediaBlock", attrs: { attachmentId: "att_1", kind: "image" } },
+                  { type: "mediaBlock", attrs: { attachmentId: "att_2", kind: "image" } },
+                ],
+              },
+            ],
+          },
+          image_urls: ["img1.jpg", "img2.jpg"],
+        })}
+        currentUserId="current-user"
+        currentUsername="currentuser"
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Test Thread Title")).toBeInTheDocument();
+    });
+    expect(screen.queryByAltText("Изображение 1")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Раскрыть" })).not.toBeInTheDocument();
+  });
+
   // ─── Recent posts ───────────────────────────────────────────────────────────
 
   it("shows recent post preview from initialRecentPost prop", async () => {

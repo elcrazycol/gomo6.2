@@ -9,6 +9,20 @@ import (
 	"github.com/gomo6/backend/internal/auth"
 )
 
+// RejectInvalidAuth fails a request whose presented credential was rejected by
+// OptionalAuth (credential expired/rotated, auth_invalid set) instead of
+// letting a public/optional-auth handler answer 200 with guest-shaped data.
+// The client treats the 401 as a cue to refresh the HttpOnly cookie and retry.
+func RejectInvalidAuth() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if c.GetBool("auth_invalid") {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Token expired"})
+			return
+		}
+		c.Next()
+	}
+}
+
 func AuthMiddleware(authService *auth.AuthService) gin.HandlerFunc {
 	return AuthMiddlewareWithDB(authService, nil)
 }

@@ -1157,6 +1157,10 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			120,                                // anonymous: 120 req/min per IP (RPC_RATE_LIMIT_PER_IP)
 		)
 		rpc.Use(middleware.OptionalAuthMiddlewareWithDB(authService, db))
+		// Valid-but-expired/rotated cookies must not downgrade RPC responses to
+		// guest shapes (e.g. my_vote=0 while vote_score still includes the
+		// viewer's own vote). Answer 401 so the API client refreshes and retries.
+		rpc.Use(middleware.RejectInvalidAuth())
 		rpc.Use(middleware.GlobalRateLimitMiddleware(rpcRateLimiter))
 
 		// Public RPC functions

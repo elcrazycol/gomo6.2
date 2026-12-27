@@ -49,8 +49,37 @@
   grid-auto-columns: min(75%, 440px);
   gap: 6px;
   overflow-x: auto;
-  padding-bottom: 4px;
+  padding-bottom: 8px;
   scroll-snap-type: x proximity;
+  /* Slim themed scrollbar (WebKit/Blink); the standard properties fallback
+     for Firefox lives in the @supports block below. */
+}
+.media-group--carousel::-webkit-scrollbar {
+  height: 4px;
+}
+.media-group--carousel::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 0 4px;
+}
+.media-group--carousel::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: oklch(var(--muted-foreground) / 0.38);
+}
+.media-group--carousel::-webkit-scrollbar-thumb:hover {
+  background: oklch(var(--primary) / 0.65);
+}
+.media-group--carousel::-webkit-scrollbar-button,
+.media-group--carousel::-webkit-scrollbar-corner {
+  display: none;
+  width: 0;
+  height: 0;
+  background: transparent;
+}
+@supports not selector(::-webkit-scrollbar) {
+  .media-group--carousel {
+    scrollbar-width: thin;
+    scrollbar-color: oklch(var(--muted-foreground) / 0.32) transparent;
+  }
 }
 .media-group--carousel [data-media-block] {
   width: 100% !important;

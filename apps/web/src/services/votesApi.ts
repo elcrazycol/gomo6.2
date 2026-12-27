@@ -135,6 +135,13 @@ export const votesApi = {
 
   async batch(kind: VoteKind, ids: string[], userId: string | null): Promise<VoteStateWithId[]> {
     if (ids.length === 0) return [];
+    // Optional-auth RPCs answer 200 with guest-shaped my_vote=0 when no
+    // credential is presented. After a reload the in-memory token is empty
+    // while the session lives in HttpOnly cookies — restore it first so a
+    // logged-in viewer's own vote is never cached as 0.
+    if (!apiClient.getToken() && apiClient.getCSRFToken()) {
+      await apiClient.tryRefreshToken();
+    }
     const cfg = batchConfigFor(kind);
     // The authenticated viewer identity comes from the HttpOnly cookie; the
     // user_uuid param is kept for compatibility and ignored server-side.

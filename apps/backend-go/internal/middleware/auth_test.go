@@ -428,3 +428,28 @@ func TestAuthCacheMiddleware_BearerPriorityOverQuery(t *testing.T) {
 		t.Fatal("claims must not be set when query token is present")
 	}
 }
+
+func TestRejectInvalidAuth(t *testing.T) {
+	t.Run("lets a guest request through without the flag", func(t *testing.T) {
+		c, w := newTestContext("GET", "/api/rpc/get_thread_votes_batch", "")
+		RejectInvalidAuth()(c)
+		if w.Code != http.StatusOK {
+			t.Fatalf("expected handler chain to continue, got %d", w.Code)
+		}
+		if c.IsAborted() {
+			t.Fatal("request must not be aborted")
+		}
+	})
+
+	t.Run("answers 401 when OptionalAuth rejected a presented token", func(t *testing.T) {
+		c, w := newTestContext("GET", "/api/rpc/get_thread_votes_batch", "")
+		c.Set("auth_invalid", true)
+		RejectInvalidAuth()(c)
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("expected 401 for invalid presented token, got %d", w.Code)
+		}
+		if !c.IsAborted() {
+			t.Fatal("request must be aborted so handlers cannot return guest data")
+		}
+	})
+}

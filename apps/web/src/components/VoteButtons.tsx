@@ -97,6 +97,10 @@ export const VoteButtons = memo(function VoteButtons({
     up: snapshotUp,
     down: snapshotDown,
   });
+  // One server revalidation per (target, kind, viewer) for no-snapshot
+  // surfaces. Without this guard the cache context identity changes after
+  // every write, re-running the effect and looping force refreshes.
+  const revalidatedRef = useRef<string | null>(null);
   const desiredRef = useRef<VoteValue | null>(null);
   const syncingRef = useRef(false);
   const mountedRef = useRef(true);
@@ -189,6 +193,26 @@ export const VoteButtons = memo(function VoteButtons({
         up: cached.upvotesCount,
         down: cached.downvotesCount,
       };
+      // Feed/wall cards pass a server snapshot; surfaces without one (the
+      // thread page) must not freeze forever on a cached guest/stale my_vote.
+      // Revalidate once the viewer is known and apply the authoritative state.
+      const revalidationKey = `${targetId}:${kind}:${currentUserId ?? ""}`;
+      if (!hasInitialSnapshot && currentUserId && revalidatedRef.current !== revalidationKey) {
+        revalidatedRef.current = revalidationKey;
+        void loadVoteData(targetId, currentUserId, kind, { force: true }).then((data) => {
+          if (!active || mutationInFlight.current) return;
+          setScore(data.voteScore);
+          setMyVote(data.myVote);
+          setUpCount(data.upvotesCount);
+          setDownCount(data.downvotesCount);
+          confirmedRef.current = {
+            score: data.voteScore,
+            vote: data.myVote,
+            up: data.upvotesCount,
+            down: data.downvotesCount,
+          };
+        });
+      }
       return () => {
         active = false;
       };
@@ -202,6 +226,9 @@ export const VoteButtons = memo(function VoteButtons({
       return () => {
         active = false;
       };
+    }
+    if (currentUserId) {
+      revalidatedRef.current = `${targetId}:${kind}:${currentUserId}`;
     }
     void loadVoteData(targetId, currentUserId, kind).then((data) => {
       if (!active || mutationInFlight.current) return;
