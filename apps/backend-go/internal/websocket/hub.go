@@ -734,10 +734,106 @@ func extractRecipientIDs(payload interface{}) []string {
 // user's presence room — there is NO global presence feed. The previous
 // behavior broadcast every user's transition to all connected clients (M2);
 // now a client only receives events for users it actually follows/views.
+//
+// Delivery is also filtered per subscriber against online_visibility /
+// last_seen_visibility: room access only checks online visibility at subscribe
+// time, while an offline delta carries last_seen which may be friends-only or
+// hidden even when online state is public.
 func (h *Hub) broadcastPresenceEvent(payload interface{}, messageBytes []byte) {
-	if userID := extractRoomID(payload, "user_id"); userID != "" {
-		h.BroadcastToRoom(fmt.Sprintf("presence_%s", userID), messageBytes)
+	targetID := extractRoomID(payload, "user_id")
+	if targetID == "" {
+		return
 	}
+	room := fmt.Sprintf("presence_%s", targetID)
+	h.mu.RLock()
+	roomClients := make([]*Client, 0, len(h.rooms[room]))
+	for client := range h.rooms[room] {
+		roomClients = append(roomClients, client)
+	}
+	h.mu.RUnlock()
+	if len(roomClients) == 0 {
+		return
+	}
+
+	payloadMap, _ := payload.(map[string]interface{})
+	_, hasLastSeen := payloadMap["last_seen"]
+	var filteredBytes []byte
+	if hasLastSeen {
+		filteredBytes = stripPresenceLastSeen(messageBytes)
+	}
+
+	var cfg privacy.Config
+	if h.db != nil {
+		var cfgErr error
+		cfg, cfgErr = privacy.GetUserVisibilityConfig(h.db, targetID)
+		if cfgErr != nil {
+			// Fail closed on a privacy lookup failure.
+			return
+		}
+	}
+	for _, client := range roomClients {
+		onlineAllowed := true
+		lastSeenAllowed := true
+		if h.db != nil {
+			if client.UserID != targetID {
+				if blocked, err := privacy.BlockedBy(h.db, targetID, client.UserID); err != nil || blocked {
+					continue
+				}
+				isFriend := false
+				if cfg.OnlineVisibility == privacy.AudienceFriends || cfg.LastSeenVisibility == privacy.AudienceFriends {
+					isFriend = h.areFriends(client.UserID, targetID)
+				}
+				isOwner := false // client != targetID here
+				guest := client.UserID == ""
+				onlineAllowed = !cfg.Anonymous &&
+					privacy.Allows(cfg.OnlineVisibility, isOwner, isFriend, guest)
+				lastSeenAllowed = onlineAllowed && !cfg.Anonymous &&
+					privacy.Allows(cfg.LastSeenVisibility, isOwner, isFriend, guest)
+			}
+		}
+		if !onlineAllowed {
+			continue
+		}
+		out := messageBytes
+		if hasLastSeen && !lastSeenAllowed && filteredBytes != nil {
+			out = filteredBytes
+		}
+		h.mu.Lock()
+		if _, ok := h.rooms[room][client]; ok {
+			if !client.trySend(out) {
+				client.failedSends++
+				log.Printf("[WebSocket] Client %s send buffer full, disconnecting", client.Username)
+				h.removeClientLocked(client)
+			} else {
+				client.failedSends = 0
+			}
+		}
+		h.mu.Unlock()
+	}
+}
+
+// stripPresenceLastSeen removes the sensitive last_seen field from a
+// user_offline envelope while keeping every other field intact.
+func stripPresenceLastSeen(messageBytes []byte) []byte {
+	var envelope map[string]json.RawMessage
+	if err := json.Unmarshal(messageBytes, &envelope); err != nil {
+		return messageBytes
+	}
+	var data map[string]interface{}
+	if err := json.Unmarshal(envelope["data"], &data); err != nil {
+		return messageBytes
+	}
+	delete(data, "last_seen")
+	rawData, err := json.Marshal(data)
+	if err != nil {
+		return messageBytes
+	}
+	envelope["data"] = rawData
+	out, err := json.Marshal(envelope)
+	if err != nil {
+		return messageBytes
+	}
+	return out
 }
 
 // broadcastNowPlayingEvent routes now-playing updates to the user's profile

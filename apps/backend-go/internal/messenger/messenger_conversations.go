@@ -3,6 +3,7 @@ package messenger
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -45,6 +46,33 @@ func withoutServiceIDs(db dbExecutor, ids []string) []string {
 	return out
 }
 
+// Presence privacy predicates for the conversation list. The viewers' own
+// block and the peer's online_visibility / last_seen_visibility audiences are
+// resolved in the same query: a hidden last-seen must never reach the client,
+// even in the chat info panel, and blocking keeps the «давно» disguise.
+const (
+	convPeerBlockedBySQL = `EXISTS (
+		SELECT 1 FROM user_blocks b
+		WHERE b.blocker_id = cm2.user_id AND b.blocked_id = $1
+	)`
+	convPeerFriendSQL = `EXISTS (
+		SELECT 1 FROM friendships f
+		WHERE (f.user1_id = $1 AND f.user2_id = ou.id)
+		   OR (f.user1_id = ou.id AND f.user2_id = $1)
+	)`
+	convOnlineAudienceSQL = `COALESCE(ps_ou.visibility->>'online_visibility',
+		CASE WHEN COALESCE(ps_ou.show_online_status, true) THEN 'everyone' ELSE 'nobody' END)`
+	convLastSeenAudienceSQL = `COALESCE(ps_ou.visibility->>'last_seen_visibility',
+		CASE WHEN COALESCE(ps_ou.show_online_status, true) THEN 'everyone' ELSE 'nobody' END)`
+	convOnlineAllowedSQL = `(NOT ` + convPeerBlockedBySQL + `
+		AND COALESCE(ps_ou.anonymous_mode, false) = false
+		AND (` + convOnlineAudienceSQL + ` = 'everyone'
+			OR (` + convOnlineAudienceSQL + ` = 'friends' AND ` + convPeerFriendSQL + `)))`
+	convLastSeenAllowedSQL = `(` + convOnlineAllowedSQL + `
+		AND (` + convLastSeenAudienceSQL + ` = 'everyone'
+			OR (` + convLastSeenAudienceSQL + ` = 'friends' AND ` + convPeerFriendSQL + `)))`
+)
+
 // ─── List Conversations ─────────────────────────────────────────────────────
 // GET /api/v1/messenger/conversations
 
@@ -63,7 +91,7 @@ func (h *MessengerHandler) ListConversations(c *gin.Context) {
 		return
 	}
 
-	rows, err := h.dbFor(c).Query(`
+	query := fmt.Sprintf(`
 		SELECT
 			c.id, c.last_message_at,
 			-- A block held by the peer erases their side of the chat for this
@@ -71,20 +99,11 @@ func (h *MessengerHandler) ListConversations(c *gin.Context) {
 			-- no unread badge. The blocker keeps seeing the blocked user exactly
 			-- as before (only blocked_by_me flips the composer to the unblock
 			-- panel). Groups are never affected.
-			CASE WHEN NOT c.is_group AND EXISTS (
-				SELECT 1 FROM user_blocks b
-				WHERE b.blocker_id = cm2.user_id AND b.blocked_id = $1
-			) THEN NULL ELSE c.last_message_preview END AS last_message_preview,
+			CASE WHEN NOT c.is_group AND %[1]s THEN NULL ELSE c.last_message_preview END AS last_message_preview,
 			c.last_message_sender_id,
-			CASE WHEN NOT c.is_group AND EXISTS (
-				SELECT 1 FROM user_blocks b
-				WHERE b.blocker_id = cm2.user_id AND b.blocked_id = $1
-			) THEN NULL ELSE c.pinned_message_id END AS pinned_message_id,
+			CASE WHEN NOT c.is_group AND %[1]s THEN NULL ELSE c.pinned_message_id END AS pinned_message_id,
 			c.updated_at,
-			CASE WHEN NOT c.is_group AND EXISTS (
-				SELECT 1 FROM user_blocks b
-				WHERE b.blocker_id = cm2.user_id AND b.blocked_id = $1
-			) THEN 0 ELSE cm.unread_count END AS unread_count,
+			CASE WHEN NOT c.is_group AND %[1]s THEN 0 ELSE cm.unread_count END AS unread_count,
 			cm.is_muted,
 			-- The blocker sees blocked_by_me (composer → unblock panel). The
 			-- blocked side gets no flag at all.
@@ -92,36 +111,23 @@ func (h *MessengerHandler) ListConversations(c *gin.Context) {
 				SELECT 1 FROM user_blocks b
 				WHERE b.blocker_id = $1 AND b.blocked_id = cm2.user_id
 			) THEN true ELSE false END) AS blocked_by_me,
-			-- presence_hidden is true only for the blocked viewer: their peer's
-			-- online state is hidden (server-side) and the client must ignore
-			-- live presence deltas for this chat.
-			(CASE WHEN NOT c.is_group AND EXISTS (
-				SELECT 1 FROM user_blocks b
-				WHERE b.blocker_id = cm2.user_id AND b.blocked_id = $1
-			) THEN true ELSE false END) AS presence_hidden,
+			-- presence_hidden is true when the peer's presence is unavailable:
+			-- blocked, anonymous, or online_visibility hides it. The client
+			-- must ignore live presence deltas for this chat and show no time.
+			(CASE WHEN NOT c.is_group AND NOT %[2]s THEN true ELSE false END) AS presence_hidden,
 			c.is_group, c.group_name, c.group_avatar_url, c.is_notes,
 			COALESCE(c.encryption_mode, 'server') AS encryption_mode,
 			(SELECT COUNT(*) FROM chat_members WHERE conversation_id = c.id) AS member_count,
 			-- 1:1 fields (NULL for groups)
 			ou.id AS other_id, ou.username AS other_username, ou.display_name AS other_display_name,
 			ou.nickname_emoji_id AS other_nickname_emoji_id,
-			CASE WHEN NOT c.is_group AND EXISTS (
-				SELECT 1 FROM user_blocks b
-				WHERE b.blocker_id = cm2.user_id AND b.blocked_id = $1
-			) THEN NULL ELSE ou.avatar_url END AS other_avatar_url,
+			CASE WHEN NOT c.is_group AND %[1]s THEN NULL ELSE ou.avatar_url END AS other_avatar_url,
 			ou.account_number AS other_account_number,
-			CASE WHEN NOT c.is_group AND EXISTS (
-				SELECT 1 FROM user_blocks b
-				WHERE b.blocker_id = cm2.user_id AND b.blocked_id = $1
-			) THEN false ELSE ou.is_online END AS other_is_online,
-			CASE WHEN NOT c.is_group AND EXISTS (
-				SELECT 1 FROM user_blocks b
-				WHERE b.blocker_id = cm2.user_id AND b.blocked_id = $1
-			) THEN (now() - interval '30 days') ELSE ou.last_seen_at END AS other_last_seen_at,
-			CASE WHEN NOT c.is_group AND EXISTS (
-				SELECT 1 FROM user_blocks b
-				WHERE b.blocker_id = cm2.user_id AND b.blocked_id = $1
-			) THEN NULL ELSE cm2.last_read_at END AS other_last_read_at,
+			CASE WHEN NOT c.is_group AND %[2]s THEN ou.is_online ELSE false END AS other_is_online,
+			CASE WHEN NOT c.is_group AND %[1]s THEN (now() - interval '30 days')
+			     WHEN NOT c.is_group AND %[3]s THEN ou.last_seen_at
+			     ELSE NULL END AS other_last_seen_at,
+			CASE WHEN NOT c.is_group AND %[1]s THEN NULL ELSE cm2.last_read_at END AS other_last_read_at,
 			-- MY read line: where the unread messages begin. The client needs it
 			-- to place the "Unread messages" marker and to open a chat there
 			-- instead of at the newest message (Telegram does the same).
@@ -131,9 +137,11 @@ func (h *MessengerHandler) ListConversations(c *gin.Context) {
 		INNER JOIN chat_conversations c ON c.id = cm.conversation_id
 		LEFT JOIN chat_members cm2 ON cm2.conversation_id = cm.conversation_id AND cm2.user_id != $1 AND c.is_group = false
 		LEFT JOIN users ou ON ou.id = cm2.user_id AND c.is_group = false
+		LEFT JOIN privacy_settings ps_ou ON ps_ou.user_id = ou.id
 		WHERE cm.user_id = $1
 		ORDER BY (cm.pinned_at IS NULL), cm.pinned_at DESC, c.last_message_at DESC NULLS LAST
-	`, claims.UserID)
+	`, convPeerBlockedBySQL, convOnlineAllowedSQL, convLastSeenAllowedSQL)
+	rows, err := h.dbFor(c).Query(query, claims.UserID)
 	if err != nil {
 		httpx.ServerError(c, "list conversations", err)
 		return
@@ -287,7 +295,9 @@ func (h *MessengerHandler) ListConversations(c *gin.Context) {
 				}
 				online := st.Online
 				conv.OtherIsOnline = &online
-				if !st.LastSeen.IsZero() {
+				// Never resurrect a hidden last-seen from the Redis overlay:
+				// SQL returned nil when last_seen_visibility did not allow it.
+				if !st.LastSeen.IsZero() && conv.OtherLastSeenAt != nil {
 					seen := st.LastSeen.UTC().Format(time.RFC3339)
 					conv.OtherLastSeenAt = &seen
 				}
