@@ -60,6 +60,23 @@ func (h *GiftsHandler) SetAchievementEngine(e *achievements.Engine) {
 	h.achEngine = e
 }
 
+// notifyProfileChanged refreshes open profiles/wallet widgets after a gift
+// write that changes the sender's drops balance or a user's gifts list.
+// Best-effort: a nil hub or Redis failure never affects the gift write.
+func (h *GiftsHandler) notifyProfileChanged(userIDs ...string) {
+	if h == nil || h.hub == nil {
+		return
+	}
+	for _, userID := range userIDs {
+		if userID == "" {
+			continue
+		}
+		if err := h.hub.PublishProfileUpdated(userID); err != nil {
+			log.Printf("[Gifts] publish profile_updated for %s: %v", userID, err)
+		}
+	}
+}
+
 // SendGift — POST /api/v1/gifts/send (protected)
 //
 // SendGift godoc
@@ -187,6 +204,10 @@ func (h *GiftsHandler) SendGift(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, models.ErrorResponse("Failed to complete transaction"))
 		return
 	}
+
+	// Balance of the sender changed (-price) and the recipient's gifts list
+	// gained a row; refresh open profiles/wallet widgets for both.
+	h.notifyProfileChanged(senderID, recipientID.String())
 
 	// Achievements: the sender sent a gift; the recipient received one.
 	achievements.EmitAchievement(h.achEngine, senderID, achievements.EventGiftSent)

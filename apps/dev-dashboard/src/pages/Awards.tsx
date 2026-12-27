@@ -49,6 +49,7 @@ interface AwardRow {
   origin?: string;
   profile_badge?: boolean;
   image_url?: string | null;
+  grant_after?: string | null;
   level_images?: Record<string, string>;
   achievement_type?: string;
   sort_order?: number;
@@ -143,6 +144,34 @@ function plural(n: number, one: string, few: string, many: string): string {
 function formatPercent(v: number | null): string {
   if (v === null) return "—";
   return `${v.toFixed(1)}%`;
+}
+
+interface BadgeLevel {
+  level: number;
+  threshold?: number;
+}
+
+function levelThreshold(row: AwardRow, level: number): number | undefined {
+  if (!row.levels?.length) return undefined;
+  const found = row.levels.find(
+    (l, i) => (typeof l.level === "number" ? l.level : i + 1) === level,
+  );
+  return typeof found?.threshold === "number" ? found.threshold : undefined;
+}
+
+/** Human-readable threshold shown on a badge art slot instead of just «ур. N». */
+function formatBadgeThreshold(
+  row: Pick<AwardRow, "group_key" | "category">,
+  level: number,
+  threshold: number | undefined,
+): string {
+  if (level <= 0) return "арт";
+  if (typeof threshold !== "number" || !Number.isFinite(threshold)) return `ур. ${level}`;
+  if (row.group_key === "b_tenure" || row.category === "tenure") {
+    const years = Math.max(1, Math.round(threshold / 365));
+    return `${years} ${plural(years, "год", "года", "лет")}`;
+  }
+  return Math.round(threshold).toLocaleString("ru-RU");
 }
 
 // ── Page ────────────────────────────────────────────────────────────────────
@@ -447,6 +476,11 @@ function AwardCard({
   const thumb = award.image_url || null;
   const topRarity = rarityOf(award, 1);
   const isCode = award.origin === "code";
+  const grantAfterDate = award.grant_after ? new Date(award.grant_after) : null;
+  const grantAfterLabel =
+    grantAfterDate && !Number.isNaN(grantAfterDate.getTime())
+      ? grantAfterDate.toLocaleDateString("ru-RU")
+      : null;
 
   return (
     <div className="group flex flex-col rounded-xl border border-border/70 bg-card p-3.5 transition-colors hover:border-border sm:p-4">
@@ -490,6 +524,9 @@ function AwardCard({
               </span>
             ) : (
               <Tag tone="muted">только вручную</Tag>
+            )}
+            {grantAfterLabel && (
+              <Tag tone="warn">не раньше {grantAfterLabel}</Tag>
             )}
             {grants > 0 && (
               <Tag tone="muted">
@@ -573,11 +610,14 @@ function BadgeArtCard({
   const pendingLevelRef = useRef(0);
   const [busyLevel, setBusyLevel] = useState<number | null>(null);
 
-  const levels = row.levels?.length
+  const levels: BadgeLevel[] = row.levels?.length
     ? [...row.levels]
-        .map((l, i) => (typeof l.level === "number" ? l.level : i + 1))
-        .sort((a, b) => a - b)
-    : [0];
+        .map((l, i) => ({
+          level: typeof l.level === "number" ? l.level : i + 1,
+          threshold: typeof l.threshold === "number" ? l.threshold : undefined,
+        }))
+        .sort((a, b) => a.level - b.level)
+    : [{ level: 0 }];
 
   const pick = (level: number) => {
     if (busyLevel !== null) return;
@@ -594,7 +634,8 @@ function BadgeArtCard({
     try {
       const url = await uploadAwardArt(row.group_key, file, level > 0 ? level : undefined);
       if (url) onUploaded(row.group_key, level, url);
-      toast.success(level > 0 ? `Обновлено: ${row.group_key} · ур. ${level}` : `Обновлено: ${row.group_key}`);
+      const label = formatBadgeThreshold(row, level, levelThreshold(row, level));
+      toast.success(level > 0 ? `Обновлено: ${row.group_key} · ${label}` : `Обновлено: ${row.group_key}`);
     } catch (err) {
       toast.error((err as Error).message);
     } finally {
@@ -625,16 +666,21 @@ function BadgeArtCard({
       </div>
 
       <div className="mt-3 grid grid-cols-4 gap-2 sm:grid-cols-5">
-        {levels.map((level) => {
+        {levels.map(({ level, threshold }) => {
           const img = imageFor(level);
           const busy = busyLevel === level;
+          const thresholdLabel = formatBadgeThreshold(row, level, threshold);
           return (
             <button
               key={level}
               type="button"
               onClick={() => pick(level)}
               disabled={busyLevel !== null}
-              title="Заменить изображение"
+              title={
+                level > 0
+                  ? `Заменить арт · уровень ${level} · порог ${thresholdLabel}`
+                  : "Заменить изображение"
+              }
               className="group relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-xl border border-border/70 bg-muted/25 p-1.5 transition-colors hover:border-primary/60 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
             >
               {img ? (
@@ -642,8 +688,8 @@ function BadgeArtCard({
               ) : (
                 <ImageIcon className="h-5 w-5 text-muted-foreground/40" />
               )}
-              <span className="absolute left-1 top-1 rounded-md bg-black/60 px-1.5 py-0.5 text-[9px] font-medium leading-none text-white backdrop-blur-sm">
-                {level > 0 ? `ур. ${level}` : "арт"}
+              <span className="absolute left-1 top-1 whitespace-nowrap rounded-md bg-black/60 px-1.5 py-0.5 text-[9px] font-medium leading-none text-white backdrop-blur-sm">
+                {thresholdLabel}
               </span>
               {busy ? (
                 <span className="absolute inset-0 flex items-center justify-center bg-black/55">
@@ -866,6 +912,22 @@ function isoToLocalInput(iso: string): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
+/** Local YYYY-MM-DD date input → RFC3339 (local midnight); empty stays empty. */
+function dateInputToISO(value: string): string {
+  if (!value) return "";
+  const d = new Date(`${value}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? "" : d.toISOString();
+}
+
+/** RFC3339 timestamp → local YYYY-MM-DD for <input type="date">. */
+function isoToDateInput(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
 /** Default auto window: now → +7 days, as a local datetime-local value. */
 function defaultLocalInput(offsetDays: number): string {
   const d = new Date();
@@ -907,6 +969,9 @@ function AwardEditor({
   const [description, setDescription] = useState(award?.description ?? "");
   const [icon, setIcon] = useState(award?.icon ?? "trophy");
   const [sortOrder, setSortOrder] = useState(award?.sort_order ?? 100);
+  const [grantAfter, setGrantAfter] = useState(
+    award?.grant_after ? isoToDateInput(award.grant_after) : "",
+  );
   const [busy, setBusy] = useState(false);
 
   // Art: current image plus an optional replacement file.
@@ -972,6 +1037,7 @@ function AwardEditor({
             description,
             icon,
             sort_order: sortOrder,
+            grant_after: grantAfter ? dateInputToISO(grantAfter) : "",
           }),
         });
       } else {
@@ -983,6 +1049,7 @@ function AwardEditor({
             description,
             icon,
             sort_order: sortOrder,
+            grant_after: grantAfter ? dateInputToISO(grantAfter) : "",
           }),
         });
         awardKey = created.key;
@@ -1086,6 +1153,25 @@ function AwardEditor({
         </Field>
       </div>
 
+      <Field
+        label="Выдать не раньше"
+        hint="Необязательно. Раньше этой даты бейдж нельзя выдать — ни вручную, ни автоматически."
+      >
+        <div className="flex items-center gap-2">
+          <Input
+            type="date"
+            value={grantAfter}
+            onChange={(e) => setGrantAfter(e.target.value)}
+            className="max-w-[220px]"
+          />
+          {grantAfter && (
+            <Button type="button" size="sm" variant="ghost" onClick={() => setGrantAfter("")}>
+              Очистить
+            </Button>
+          )}
+        </div>
+      </Field>
+
       {/* Art */}
       <Field label="Фотокарточка награды" hint="PNG/JPG/WebP/GIF до 5 МБ. Видна в профиле как есть.">
         <div className="flex flex-col items-start gap-3 sm:flex-row">
@@ -1170,6 +1256,8 @@ function AwardEditor({
               Все условия — одновременно (И), активность считается строго внутри окна.
               Проверка каждый час и кнопкой «Проверить и выдать»; опоздавшая проверка
               всё равно выдаст всем, кто успел. Дата выдачи — момент проверки.
+              Если у бейджа указано «Выдать не раньше», правило начнёт выдавать
+              только с этой даты.
             </p>
           </>
         )}
@@ -1192,6 +1280,14 @@ function GrantModal({
   const [selected, setSelected] = useState<UserHit | null>(null);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
+
+  const grantAfterDate = award.grant_after ? new Date(award.grant_after) : null;
+  const blockedUntil =
+    grantAfterDate &&
+    !Number.isNaN(grantAfterDate.getTime()) &&
+    grantAfterDate.getTime() > Date.now()
+      ? grantAfterDate
+      : null;
 
   useEffect(() => {
     const q = query.trim();
@@ -1240,13 +1336,18 @@ function GrantModal({
           <Button variant="ghost" onClick={onClose} className="w-full sm:w-auto">
             Отмена
           </Button>
-          <Button onClick={grant} disabled={busy || !selected} className="w-full sm:w-auto">
+          <Button onClick={grant} disabled={busy || !selected || Boolean(blockedUntil)} className="w-full sm:w-auto">
             {busy && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
             Выдать
           </Button>
         </>
       }
     >
+      {blockedUntil && (
+        <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+          Выдать можно не раньше {blockedUntil.toLocaleDateString("ru-RU")}.
+        </p>
+      )}
       <Field label="Пользователь">
         {selected ? (
           <div className="flex items-center gap-2 rounded-md border border-border px-3 py-2">

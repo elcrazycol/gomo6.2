@@ -1459,11 +1459,11 @@ const en: LocaleResources = {
     // ── Profile badges (WPD-style collection) ──
     b_tenure: {
       title: "Shelf life",
-      "1": { name: "A month in hell", description: "30 days on the site. The first month is behind you." },
-      "2": { name: "Half a year in hell", description: "180 days on the site. You will get used to it." },
-      "3": { name: "One year in hell", description: "A whole year here. Congratulations, you are officially local." },
-      "4": { name: "Two years in hell", description: "Two years. Still here — that is a diagnosis." },
-      "5": { name: "Three years in hell", description: "Three years on the site. Veteran is a stretch, but we will try." },
+      "1": { name: "One year in hell", description: "365 days on the site. A whole year here — officially local." },
+      "2": { name: "Two years in hell", description: "730 days on the site. Two years and still here." },
+      "3": { name: "Three years in hell", description: "1095 days on the site. Three years — a veteran." },
+      "4": { name: "Four years in hell", description: "1460 days on the site. Four years. Respect." },
+      "5": { name: "Five years in hell", description: "1825 days on the site. Five years on g6. Legend." },
     },
     b_spend_drops: {
       title: "Spending",

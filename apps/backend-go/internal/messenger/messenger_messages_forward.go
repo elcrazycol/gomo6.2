@@ -111,6 +111,13 @@ func (h *MessengerHandler) ForwardMessages(c *gin.Context) {
 		c.JSON(http.StatusForbidden, models.ErrorResponse("Not a member of the source conversation"))
 		return
 	}
+	// A block erases the 1:1 chat for the blocked side: no history, no media
+	// and no forwarding from it. Return the same "not found" shape as erasing
+	// the messages, so the block stays invisible.
+	if sourceAccess.PeerBlockedMe && !sourceAccess.IsGroup && !sourceAccess.IsNotes {
+		c.JSON(http.StatusNotFound, models.ErrorResponse("Message not found"))
+		return
+	}
 	if sourceAccess.IsOpaque() {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse("Encrypted chats cannot be forwarded yet"))
 		return

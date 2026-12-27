@@ -31,7 +31,8 @@ import { HeaderIconButton } from "@/components/HeaderIconButton";
 import { storageUrl } from "@/utils/storage";
 import { CurrencyIcon } from "@/components/CurrencyIcon";
 import { useProfileCache } from "@/contexts/ProfileCacheContext";
-import { useQuery } from "@tanstack/react-query";
+import { PROFILE_CACHE_INVALIDATE_EVENT, profileCacheInvalidateUserId } from "@/utils/profileCacheEvents";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDropsLabel } from "@/utils/formatDropsLabel";
 import { useMessengerStore } from "@/stores/messengerStore";
 import { usePassAttention } from "@/hooks/usePassAttention";
@@ -62,6 +63,12 @@ const unreadCountSelector = (state: ReturnType<typeof useMessengerStore.getState
 
 export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: MobileMenuProps) => {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const { getProfile, loadProfile } = useProfileCache();
+  const getProfileRef = useRef(getProfile);
+  getProfileRef.current = getProfile;
+  const loadProfileRef = useRef(loadProfile);
+  loadProfileRef.current = loadProfile;
   const [open, setOpen] = useState(false);
   // Modern side drawer: live drag state + the short settle animation after a
   // swipe is released. `open` remains the committed/open state used by menu
@@ -74,8 +81,26 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
   const settleTimerRef = useRef<number | null>(null);
   const openRef = useRef(false);
   const draggingRef = useRef(false);
-  const [username, setUsername] = useState<string>("");
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [profileUi, setProfileUi] = useState<{ userId: string | null; username: string; avatarUrl: string | null }>(() => {
+    const cached = user ? getProfile(user.id) : null;
+    return {
+      userId: user?.id ?? null,
+      username: cached?.username ?? "",
+      avatarUrl: cached?.avatarUrl ? storageUrl("post-images", cached.avatarUrl) : null,
+    };
+  });
+  let activeProfileUi = profileUi;
+  if (profileUi.userId !== (user?.id ?? null)) {
+    const cached = user ? getProfile(user.id) : null;
+    activeProfileUi = {
+      userId: user?.id ?? null,
+      username: cached?.username ?? "",
+      avatarUrl: cached?.avatarUrl ? storageUrl("post-images", cached.avatarUrl) : null,
+    };
+    setProfileUi(activeProfileUi);
+  }
+  const username = activeProfileUi.username;
+  const avatarUrl = activeProfileUi.avatarUrl;
   const [joinedSubs, setJoinedSubs] = useState<GomoSubItem[]>([]);
   const navigate = useNavigate();
   const location = useLocation();
@@ -258,19 +283,46 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
 
   // Self username/avatar ride the batched profile loader (one shared
   // /profiles/summary call with every mounted badge) instead of a dedicated
-  // per-mount /profiles request.
-  const { loadProfile } = useProfileCache();
-
+  // per-mount /profiles request. Re-read on scoped profile invalidation and
+  // keep the painted name/avatar on a transient empty response.
   useEffect(() => {
-    if (user) {
-      const loadSelfProfile = async () => {
-        const data = await loadProfile(user.id);
-        if (data.username) setUsername(data.username);
-        setAvatarUrl(storageUrl("post-images", data.avatarUrl ?? null));
-      };
-      loadSelfProfile();
-    }
-  }, [user, loadProfile]);
+    const userId = user?.id;
+    if (!userId) return;
+    let alive = true;
+    const apply = (data: { username?: string; avatarUrl?: string; id?: string } | null | undefined) => {
+      if (!alive || !data) return;
+      if (!data.username && !data.id) return;
+      setProfileUi((prev) =>
+        prev.userId === userId
+          ? {
+              userId,
+              username: data.username || prev.username,
+              avatarUrl: data.avatarUrl ? storageUrl("post-images", data.avatarUrl) : null,
+            }
+          : prev,
+      );
+    };
+    const load = () => {
+      const cached = getProfileRef.current(userId);
+      if (cached) {
+        apply(cached);
+        return;
+      }
+      void loadProfileRef.current(userId).then(apply).catch(() => {});
+    };
+    load();
+    const onInvalidate = (event: Event) => {
+      const changed = profileCacheInvalidateUserId(event);
+      if (changed && changed !== userId) return;
+      load();
+      void queryClient.invalidateQueries({ queryKey: ["user-drops-mobile", userId] });
+    };
+    window.addEventListener(PROFILE_CACHE_INVALIDATE_EVENT, onInvalidate);
+    return () => {
+      alive = false;
+      window.removeEventListener(PROFILE_CACHE_INVALIDATE_EVENT, onInvalidate);
+    };
+  }, [user?.id, queryClient]);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -886,7 +938,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                   "/settings",
                 )}
 
-                {dropsData && (
+                {user && (
                   <button
                     type="button"
                     onClick={() => go("/wallet")}
@@ -897,7 +949,7 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                     </span>
                     <span className="min-w-0 flex-1 truncate">{t('nav.drops')}</span>
                     <span className="text-xs tabular-nums text-muted-foreground">
-                      {dropsData.drops} {formatDropsLabel(dropsData.drops)}
+                      {dropsData ? `${dropsData.drops} ${formatDropsLabel(dropsData.drops)}` : "…"}
                     </span>
                   </button>
                 )}
@@ -935,12 +987,14 @@ export const MobileMenu = ({ user, isModerator, navigationStyle = "modern" }: Mo
                 </NavigationLink>
 
                 {/* Drops */}
-                {dropsData && (
+                {user && (
                   <NavigationLink to="/wallet" onClick={() => closeMenu()} className="block">
                     <Button variant="ghost" className="w-full justify-start relative group hover:translate-x-0.5 transition-transform duration-200 !hover:bg-primary/10 !hover:text-primary">
                       <CurrencyIcon kind="drops" className="w-4 h-4 mr-2" />
                       {t('nav.drops')}
-                      <span className="ml-auto text-sm text-muted-foreground">{dropsData.drops} {formatDropsLabel(dropsData.drops)}</span>
+                      <span className="ml-auto text-sm text-muted-foreground">
+                        {dropsData ? `${dropsData.drops} ${formatDropsLabel(dropsData.drops)}` : "…"}
+                      </span>
                     </Button>
                   </NavigationLink>
                 )}

@@ -215,10 +215,9 @@ export const ChatView = memo(function ChatView({
     () => messages.filter((m) => selectedMessageIds.has(m.id) && !m.is_deleted && !m.deleting),
     [messages, selectedMessageIds],
   );
-  // Telegram rule: in a 1:1/notes chat any selected message can be deleted;
-  // in groups only your own (the server enforces the same boundary).
-  const canDeleteSelected = selectedMessages.length > 0
-    && (!conversation?.is_group || selectedMessages.every((m) => m.sender_user_id === me?.id));
+  // Telegram rule: any member may delete a message (own or peer's) in any
+  // conversation — the server enforces the same boundary.
+  const canDeleteSelected = selectedMessages.length > 0;
 
   const clearSelection = useCallback(() => {
     setSelectedMessageIds(new Set());
@@ -508,6 +507,7 @@ export const ChatView = memo(function ChatView({
     setPreviewCaption("");
     setPreviewCaptionDirty(false);
     setSearchOpen(false);
+    setShowUserInfo(false);
   }, [activeConversationId]);
 
   // A message that disappears (deleted here or on another device) must not stay
@@ -1447,6 +1447,7 @@ export const ChatView = memo(function ChatView({
         lastSeenAt={conversation.other_last_seen_at}
         presenceHidden={conversation.presence_hidden}
         isMuted={conversation.is_muted}
+        blockedByMe={conversation.blocked_by_me}
         onJumpToMessage={handleJumpToMessage}
         isGroup={conversation.is_group}
         groupName={conversation.group_name}

@@ -249,6 +249,20 @@ func TestCanViewStory(t *testing.T) {
 	}
 }
 
+func TestCanViewStory_RequiresLifecycleOrAuthor(t *testing.T) {
+	if !strings.Contains(viewStoryQuery, "expires_at > NOW()") ||
+		!strings.Contains(viewStoryQuery, "is_pinned") ||
+		!strings.Contains(viewStoryQuery, "author_id = $1::uuid") {
+		t.Fatalf("CanViewStory must enforce live/pinned/author lifecycle, got query: %s", viewStoryQuery)
+	}
+	cond := LifecycleCondition("s", "$1")
+	for _, want := range []string{"s.expires_at > NOW()", "s.is_pinned", "s.author_id = $1::uuid"} {
+		if !strings.Contains(cond, want) {
+			t.Fatalf("LifecycleCondition missing %q: %s", want, cond)
+		}
+	}
+}
+
 func TestCanViewStory_AnonymousNeverQueries(t *testing.T) {
 	if ok, _ := CanViewStory(nil, "", story); ok {
 		t.Fatal("anonymous viewers must be denied without a query")

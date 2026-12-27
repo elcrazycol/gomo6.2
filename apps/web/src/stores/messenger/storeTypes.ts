@@ -150,7 +150,7 @@ export type MessengerStore = {
 
   /** Applies a realtime conversation_updated event (encryption switch or a
    *  deleted/edited last message changing the chat-list preview). */
-  applyConversationUpdatedEvent: (event: { conversation_id: string; encryption_mode?: string; preview_changed?: boolean }) => void;
+  applyConversationUpdatedEvent: (event: { conversation_id: string; encryption_mode?: string; preview_changed?: boolean; pins_changed?: boolean }) => void;
 
   // ── Actions (local) ───────────────────────────────────────────────────
   selectConversation: (id: string | null) => void;
@@ -158,7 +158,7 @@ export type MessengerStore = {
   addMessage: (message: MessageView) => void;
   updateMessage: (id: string, updates: Partial<MessageView>) => void;
   removeMessage: (id: string) => void;
-  setTyping: (userId: string, username: string, isTyping: boolean) => void;
+  setTyping: (userId: string, username: string, isTyping: boolean, conversationId?: string) => void;
   /** Live presence for a 1:1 conversation partner: updates onlineUsers and
    * patches the matching conversation's other_is_online / other_last_seen_at
    * so the sidebar dot and the chat header react instantly. */

@@ -326,6 +326,33 @@ describe("ThreadFeed", () => {
     expect(screen.queryByRole("button", { name: /Показать/i })).not.toBeInTheDocument();
   });
 
+  it("keeps already-loaded older pages when a background refresh returns the first page", async () => {
+    // A scrolled list: first 20 rows from the page + an older row loaded later.
+    const firstPage = Array.from({ length: 20 }, (_, index) =>
+      createMockThreadItem({ id: `thread-${index}`, title: `Old title ${index}` }),
+    );
+    const older = createMockThreadItem({ id: "thread-older", title: "Older loaded row" });
+    writeFeedPageCache("current-user", 20, [...firstPage, older], true);
+    // The fresh first page has limit+1 rows (meaning "there are more pages"),
+    // with the first row updated by a profile edit.
+    const fresh = [
+      createMockThreadItem({ id: "thread-0", title: "Updated title" }),
+      ...firstPage.slice(1),
+      createMockThreadItem({ id: "thread-extra", title: "Next page marker" }),
+    ];
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: () => Promise.resolve(makeFeedResponse(fresh)),
+    });
+
+    render(
+      <ThreadFeedComponent currentUserId="current-user" currentUsername="currentuser" />,
+    );
+
+    expect(await screen.findByText("Updated title")).toBeInTheDocument();
+    expect(screen.getByText("Older loaded row")).toBeInTheDocument();
+  });
+
   it("has no pull-to-refresh indicator on touch drag", async () => {
     render(
       <ThreadFeedComponent currentUserId="current-user" currentUsername="currentuser" />,

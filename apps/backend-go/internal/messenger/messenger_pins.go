@@ -7,6 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gomo6/backend/internal/httpx"
 	"github.com/gomo6/backend/internal/models"
+	"github.com/gomo6/backend/internal/websocket"
 )
 
 // maxPinnedMessages caps the pinned list per conversation (Telegram's limit).
@@ -156,6 +157,30 @@ func (h *MessengerHandler) TogglePin(c *gin.Context) {
 	if len(pins) > 0 {
 		legacy = pins[0]
 	}
+
+	// Pins are shared state: every member's pinned strip must update without a
+	// reload. conversation_updated with pins_changed tells clients to refetch
+	// the authoritative pin list (which already filters deleted messages).
+	queueAfterCommit(c, func() {
+		if h.hub == nil {
+			return
+		}
+		publishPool.Go(func() {
+			payload := map[string]interface{}{
+				"conversation_id": conversationID,
+				"pins_changed":    true,
+				"event":           "conversation_updated",
+			}
+			if memberIDs := h.listConversationMemberIDs(conversationID); len(memberIDs) > 0 {
+				payload["recipient_ids"] = memberIDs
+			}
+			_ = h.hub.PublishToRedis(websocket.RedisChannelChat, websocket.RealtimeEvent{
+				Type:    "conversation_updated",
+				Payload: payload,
+			})
+		})
+	})
+
 	c.JSON(http.StatusOK, models.SuccessResponse(gin.H{
 		"pinned":             pinned,
 		"pinned_message_id":  legacy,

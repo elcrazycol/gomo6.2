@@ -19,14 +19,27 @@ import (
 // ladder, idempotent claims, season leaderboard and pass-chest opening.
 // Every endpoint is authenticated (the page is personal).
 type PassHandler struct {
-	db     *sql.DB
-	svc    *activitypass.Service
-	engine *achievements.Engine
-	now    func() time.Time
+	db       *sql.DB
+	svc      *activitypass.Service
+	engine   *achievements.Engine
+	now      func() time.Time
+	onChange func(userID string)
 }
 
 func NewPassHandler(db *sql.DB, svc *activitypass.Service, engine *achievements.Engine) *PassHandler {
 	return &PassHandler{db: db, svc: svc, engine: engine, now: time.Now}
+}
+
+// SetChangeNotifier wires the post-commit realtime hint for mutations that
+// change pass rewards/chests or the drops balance (claims, chest opens).
+func (h *PassHandler) SetChangeNotifier(fn func(userID string)) {
+	h.onChange = fn
+}
+
+func (h *PassHandler) notifyChange(userID string) {
+	if h != nil && h.onChange != nil && userID != "" {
+		h.onChange(userID)
+	}
 }
 
 // passRewardJSON is the public shape of a level reward.
@@ -295,6 +308,7 @@ func (h *PassHandler) Claim(c *gin.Context) {
 	granted, err := h.svc.Claim(ctx, claims.UserID, season.ID, req.Level)
 	switch {
 	case err == nil:
+		h.notifyChange(claims.UserID)
 		c.JSON(http.StatusOK, models.SuccessResponse(gin.H{
 			"granted":   granted,
 			"season_id": season.ID,
@@ -484,6 +498,7 @@ func (h *PassHandler) OpenChest(c *gin.Context) {
 	res, err := h.engine.OpenPassChest(c.Request.Context(), claims.UserID, c.Param("id"))
 	switch err {
 	case nil:
+		h.notifyChange(claims.UserID)
 		c.JSON(http.StatusOK, models.SuccessResponse(res))
 	case achievements.ErrChestUnknown, achievements.ErrChestOpened:
 		c.JSON(http.StatusConflict, models.ErrorResponse(err.Error()))

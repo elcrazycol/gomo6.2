@@ -13,23 +13,36 @@ import {
  * summary lands so nothing blinks away between invalidation and refetch.
  */
 export function useProfileSummary(userId: string | undefined): ProfileSummary | null {
-  const [summary, setSummary] = useState<ProfileSummary | null>(() =>
-    userId ? getCachedProfileSummary(userId) : null,
-  );
+  // Keep the user id next to its summary: when the prop switches to another
+  // user, the render immediately uses THAT user's cached row (or null) instead
+  // of painting the previous user's name/badges/level for a frame.
+  const [state, setState] = useState<{ userId: string | undefined; summary: ProfileSummary | null }>(() => ({
+    userId,
+    summary: userId ? getCachedProfileSummary(userId) : null,
+  }));
+
+  let active = state;
+  if (state.userId !== userId) {
+    active = { userId, summary: userId ? getCachedProfileSummary(userId) : null };
+    setState(active);
+  }
 
   useEffect(() => {
-    if (!userId) {
-      setSummary(null);
-      return;
-    }
+    if (!userId) return;
     let alive = true;
     // Never wipe a painted summary when a transient/guest response resolves
     // null — badge visibility (admin mark, pass level) must not blink while a
     // refresh is in flight or fails. Only a real value replaces the old one.
     const apply = (value: ProfileSummary | null) => {
-      if (alive && value) setSummary(value);
+      if (!alive || !value) return;
+      setState((prev) => {
+        if (prev.userId !== userId) return prev;
+        if (prev.summary === value) return prev;
+        return { userId, summary: value };
+      });
     };
     const refresh = () => {
+      if (!alive) return;
       const cached = getCachedProfileSummary(userId);
       if (cached) {
         apply(cached);
@@ -43,7 +56,9 @@ export function useProfileSummary(userId: string | undefined): ProfileSummary | 
     } else {
       // Different user without cache -> drop the previous user's summary; the
       // same user keeps its painted badges while the invalidation refetches.
-      setSummary((prev) => (prev && prev.id === userId ? prev : null));
+      setState((prev) =>
+        prev.userId === userId ? prev : { userId, summary: null },
+      );
       void requestProfileSummary(userId).then(apply).catch(() => {});
     }
     const unsubscribe = subscribeProfileSummaries(refresh);
@@ -53,5 +68,5 @@ export function useProfileSummary(userId: string | undefined): ProfileSummary | 
     };
   }, [userId]);
 
-  return summary;
+  return active.summary;
 }

@@ -3,6 +3,7 @@ import { BellOff, Gift, Link2, MessageCircle, Pin, StickyNote, UserPlus, Sticker
 import { PentagramLoader } from "@/components/PentagramLoader";
 import { UserBadge } from "@/components/UserBadge";
 import { UserAvatar } from "@/components/UserAvatar";
+import { storageUrl } from "@/utils/storage";
 import { useMessengerStore } from "@/stores/messengerStore";
 import { useLanguageStore } from "@/stores/languageStore";
 import { ConversationListSkeleton } from "@/components/skeletons/ContentSkeletons";
@@ -129,18 +130,26 @@ const ConversationCard = memo(function ConversationCard({
 }: {
   conversation: ConversationView;
   isSelected: boolean;
-  onSelect: () => void;
-  onLongPress?: (point: ConversationActionPoint) => void;
+  onSelect: (id: string) => void;
+  onLongPress?: (conversation: ConversationView, point: ConversationActionPoint) => void;
   isCollapsed: boolean;
   myUserId: string | null;
 }) {
-  const longPress = useConversationLongPress(onLongPress);
+  const handleSelect = useCallback(() => onSelect(conversation.id), [onSelect, conversation.id]);
+  const handleLongPress = useCallback(
+    (point: ConversationActionPoint) => onLongPress?.(conversation, point),
+    [onLongPress, conversation],
+  );
+  const longPress = useConversationLongPress(onLongPress ? handleLongPress : undefined);
   const language = useLanguageStore((state) => state.language);
   void language;
   const prefetchConversation = useMessengerStore((s) => s.prefetchConversation);
   const isOnline = !conversation.is_group && conversation.other_is_online;
   const unread = conversation.unread_count ?? 0;
   const lastMessageIsMine = Boolean(myUserId && conversation.last_message_sender_id === myUserId);
+  const groupAvatarSrc = conversation.is_group
+    ? storageUrl("post-images", conversation.group_avatar_url)
+    : null;
 
   // Real read status for the LAST message (1:1 only): the peer's read line
   // (backend chat_members.other_last_read_at) versus the message time.
@@ -157,7 +166,7 @@ const ConversationCard = memo(function ConversationCard({
     <button
       type="button"
       className={`conversation-card${isSelected ? " is-active" : ""}${unread > 0 ? " has-unread" : ""}`}
-      onClick={onSelect}
+      onClick={handleSelect}
       {...longPress}
       // Warm the last snapshot of this chat while the pointer travels to it, so
       // the click can paint the messages in the same frame (no skeleton).
@@ -169,7 +178,11 @@ const ConversationCard = memo(function ConversationCard({
       <div className="avatar-wrapper">
         <div className="avatar">
           {conversation.is_group ? (
-            <span>{getGroupInitials(conversation.group_name)}</span>
+            groupAvatarSrc ? (
+              <img src={groupAvatarSrc} alt="" className="h-full w-full object-cover" />
+            ) : (
+              <span>{getGroupInitials(conversation.group_name)}</span>
+            )
           ) : conversation.other_avatar_url ? (
             <UserAvatar
               src={conversation.other_avatar_url}
@@ -273,9 +286,15 @@ const NotesCard = memo(function NotesCard({
   creating: boolean;
   myUserId: string | null;
   onOpen: () => void;
-  onLongPress?: (point: ConversationActionPoint) => void;
+  onLongPress?: (notes: ConversationView, point: ConversationActionPoint) => void;
 }) {
-  const longPress = useConversationLongPress(onLongPress);
+  const handleLongPress = useCallback(
+    (point: ConversationActionPoint) => {
+      if (notes) onLongPress?.(notes, point);
+    },
+    [notes, onLongPress],
+  );
+  const longPress = useConversationLongPress(onLongPress && notes ? handleLongPress : undefined);
   const unread = notes?.unread_count ?? 0;
   const lastMessageIsMine = Boolean(myUserId && notes && notes.last_message_sender_id === myUserId);
 
@@ -484,7 +503,7 @@ export const ConversationList = memo(function ConversationList({
                   creating={notesCreating}
                   myUserId={myUserId}
                   onOpen={handleOpenNotes}
-                  onLongPress={notesConversation ? (point) => openActions(notesConversation, point) : undefined}
+                  onLongPress={notesConversation ? openActions : undefined}
                 />
               </ConversationRowWrapper>
             ) : (
@@ -492,8 +511,8 @@ export const ConversationList = memo(function ConversationList({
                 <ConversationCard
                   conversation={item.conversation}
                   isSelected={item.conversation.id === selectedId}
-                  onSelect={() => handleSelect(item.conversation.id)}
-                  onLongPress={(point) => openActions(item.conversation, point)}
+                  onSelect={handleSelect}
+                  onLongPress={openActions}
                   isCollapsed={isCollapsed}
                   myUserId={myUserId}
                 />

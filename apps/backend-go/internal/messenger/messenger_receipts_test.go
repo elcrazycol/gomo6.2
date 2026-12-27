@@ -24,10 +24,8 @@ func TestMarkRead_Success(t *testing.T) {
 	body := MarkReadRequest{MessageID: testMsg1}
 	c, w := testutil.NewPOSTContext("/api/v1/messenger/conversations/10000000-0000-0000-0000-000000000001/read", body, claims, map[string]string{"id": testConv1})
 
-	// Membership check
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM chat_members WHERE conversation_id = \$1 AND user_id = \$2\)`).
-		WithArgs(testConv1, testUser1).
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	// Membership + conversation kind / block state.
+	expectConversationAccess(mock, testConv1, testUser1, testUser2, false, false, false, "server")
 
 	// Verify the message exists in this conversation
 	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM chat_messages WHERE id = \$1 AND conversation_id = \$2\)`).
@@ -64,9 +62,7 @@ func TestMarkRead_MessageNotFound(t *testing.T) {
 	body := MarkReadRequest{MessageID: testMsg999}
 	c, w := testutil.NewPOSTContext("/api/v1/messenger/conversations/10000000-0000-0000-0000-000000000001/read", body, claims, map[string]string{"id": testConv1})
 
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM chat_members WHERE conversation_id = \$1 AND user_id = \$2\)`).
-		WithArgs(testConv1, testUser1).
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	expectConversationAccess(mock, testConv1, testUser1, testUser2, false, false, false, "server")
 
 	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM chat_messages WHERE id = \$1 AND conversation_id = \$2\)`).
 		WithArgs(testMsg999, testConv1).
@@ -98,10 +94,8 @@ func TestMarkRead_ThroughMiddleware(t *testing.T) {
 		WithArgs(claims.UserID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
-	// Membership check (inside the middleware-owned transaction)
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM chat_members WHERE conversation_id = \$1 AND user_id = \$2\)`).
-		WithArgs(testConv1, testUser1).
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	// Conversation access check (inside the middleware-owned transaction)
+	expectConversationAccess(mock, testConv1, testUser1, testUser2, false, false, false, "server")
 
 	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM chat_messages WHERE id = \$1 AND conversation_id = \$2\)`).
 		WithArgs(testMsg1, testConv1).
@@ -157,14 +151,28 @@ func TestMarkRead_NotMember(t *testing.T) {
 	body := MarkReadRequest{MessageID: testMsg1}
 	c, w := testutil.NewPOSTContext("/api/v1/messenger/conversations/10000000-0000-0000-0000-000000000001/read", body, claims, map[string]string{"id": testConv1})
 
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM chat_members.*`).
-		WithArgs(testConv1, testUser1).
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	expectNoConversationAccess(mock, testConv1, testUser1)
 
 	handler.MarkRead(c)
 
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("expected 403, got %d", w.Code)
+	}
+}
+
+func TestMarkRead_BlockedPeerIsSilentNoop(t *testing.T) {
+	handler, mock := setupMessengerHandler(t)
+
+	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
+	body := MarkReadRequest{MessageID: testMsg1}
+	c, w := testutil.NewPOSTContext("/api/v1/messenger/conversations/10000000-0000-0000-0000-000000000001/read", body, claims, map[string]string{"id": testConv1})
+
+	expectConversationAccessPeerBlocked(mock, testConv1, testUser1, testUser2)
+
+	handler.MarkRead(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 no-op for blocked side, got %d: %s", w.Code, w.Body.String())
 	}
 }
 
@@ -177,10 +185,7 @@ func TestMarkDelivered_Success(t *testing.T) {
 	body := map[string]string{"message_id": testMsg1}
 	c, w := testutil.NewPOSTContext("/api/v1/messenger/conversations/10000000-0000-0000-0000-000000000001/delivered", body, claims, map[string]string{"id": testConv1})
 
-	// Membership check (NEW)
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM chat_members WHERE conversation_id = \$1 AND user_id = \$2\)`).
-		WithArgs(testConv1, testUser1).
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	expectConversationAccess(mock, testConv1, testUser1, testUser2, false, false, false, "server")
 
 	// Message sent_at check (now with conversation_id)
 	now := time.Now()
@@ -206,14 +211,28 @@ func TestMarkDelivered_NotMember(t *testing.T) {
 	body := map[string]string{"message_id": testMsg1}
 	c, w := testutil.NewPOSTContext("/api/v1/messenger/conversations/10000000-0000-0000-0000-000000000001/delivered", body, claims, map[string]string{"id": testConv1})
 
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM chat_members.*`).
-		WithArgs(testConv1, testUser1).
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	expectNoConversationAccess(mock, testConv1, testUser1)
 
 	handler.MarkDelivered(c)
 
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("expected 403, got %d", w.Code)
+	}
+}
+
+func TestMarkDelivered_BlockedPeerIsSilentNoop(t *testing.T) {
+	handler, mock := setupMessengerHandler(t)
+
+	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
+	body := map[string]string{"message_id": testMsg1}
+	c, w := testutil.NewPOSTContext("/api/v1/messenger/conversations/10000000-0000-0000-0000-000000000001/delivered", body, claims, map[string]string{"id": testConv1})
+
+	expectConversationAccessPeerBlocked(mock, testConv1, testUser1, testUser2)
+
+	handler.MarkDelivered(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 no-op for blocked side, got %d: %s", w.Code, w.Body.String())
 	}
 }
 
@@ -224,9 +243,7 @@ func TestMarkDelivered_MessageNotFound(t *testing.T) {
 	body := map[string]string{"message_id": testMsg999}
 	c, w := testutil.NewPOSTContext("/api/v1/messenger/conversations/10000000-0000-0000-0000-000000000001/delivered", body, claims, map[string]string{"id": testConv1})
 
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM chat_members WHERE conversation_id = \$1 AND user_id = \$2\)`).
-		WithArgs(testConv1, testUser1).
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	expectConversationAccess(mock, testConv1, testUser1, testUser2, false, false, false, "server")
 
 	mock.ExpectQuery(`SELECT sent_at FROM chat_messages WHERE id = \$1 AND conversation_id = \$2`).
 		WithArgs(testMsg999, testConv1).
@@ -305,9 +322,7 @@ func TestGetReceipts_Success(t *testing.T) {
 	c, w := testutil.NewGETContextWithParams("/api/v1/messenger/conversations/10000000-0000-0000-0000-000000000001/receipts", nil, map[string]string{"id": testConv1})
 	c.Set("claims", claims)
 
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM chat_members WHERE conversation_id = \$1 AND user_id = \$2\)`).
-		WithArgs(testConv1, testUser1).
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+	expectConversationAccess(mock, testConv1, testUser1, testUser2, false, false, false, "server")
 
 	now := time.Now()
 	mock.ExpectQuery(`SELECT r.message_id, r.user_id, r.delivered_at, r.read_at.*FROM chat_receipts r.*INNER JOIN chat_messages m.*WHERE m.conversation_id = \$1`).
@@ -337,14 +352,35 @@ func TestGetReceipts_NotMember(t *testing.T) {
 	c, w := testutil.NewGETContextWithParams("/api/v1/messenger/conversations/10000000-0000-0000-0000-000000000001/receipts", nil, map[string]string{"id": testConv1})
 	c.Set("claims", claims)
 
-	mock.ExpectQuery(`SELECT EXISTS\(SELECT 1 FROM chat_members.*`).
-		WithArgs(testConv1, testUser1).
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	expectNoConversationAccess(mock, testConv1, testUser1)
 
 	handler.GetReceipts(c)
 
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("expected 403, got %d", w.Code)
+	}
+}
+
+func TestGetReceipts_BlockedPeerReturnsEmpty(t *testing.T) {
+	handler, mock := setupMessengerHandler(t)
+
+	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
+	c, w := testutil.NewGETContextWithParams("/api/v1/messenger/conversations/10000000-0000-0000-0000-000000000001/receipts", nil, map[string]string{"id": testConv1})
+	c.Set("claims", claims)
+
+	expectConversationAccessPeerBlocked(mock, testConv1, testUser1, testUser2)
+
+	handler.GetReceipts(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	data, err := stripJSONArray(w.Body.Bytes())
+	if err != nil {
+		t.Fatalf("bad json: %v", err)
+	}
+	if len(data) != 0 {
+		t.Fatalf("expected empty receipts for blocked side, got %v", data)
 	}
 }
 

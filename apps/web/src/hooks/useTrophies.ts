@@ -134,7 +134,7 @@ export function useTrophies(
   // recipient's own row can arrive here.
   useEffect(() => {
     if (!enabled || !userId) return;
-    return eventManager.on("new_notification", (message) => {
+    const offNotification = eventManager.on("new_notification", (message) => {
       const data = message.data as { type?: string; user_id?: string } | undefined;
       if (!data) return;
       if (
@@ -146,6 +146,15 @@ export function useTrophies(
       if (data.user_id && data.user_id !== userId) return;
       void reload();
     });
+    // Re-fetch after a socket outage so unlocks missed while offline appear
+    // without waiting out the TTL or remounting the profile.
+    const offConnected = eventManager.on("connected", () => {
+      void reload();
+    });
+    return () => {
+      offNotification();
+      offConnected();
+    };
   }, [enabled, userId, reload]);
 
   const trophies = useMemo(() => buildTrophies(milestones, awards), [milestones, awards]);

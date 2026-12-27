@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { renderHook, act } from '@testing-library/react';
+import { act, waitFor } from '@testing-library/react';
 import { useNotificationStore } from './notificationStore';
 
 vi.mock('@/integrations/api/client', () => ({
@@ -11,18 +11,54 @@ vi.mock('@/integrations/api/client', () => ({
   },
 }));
 
+const wsHandlers: Record<string, Set<(m: { type?: string; data?: unknown }) => void>> = {};
 vi.mock('@/services/websocket', () => ({
   wsService: {
     subscribeToNotifications: vi.fn(),
-    on: vi.fn().mockReturnValue(() => {}),
+    unsubscribe: vi.fn(),
+    on: (type: string, handler: (m: { type?: string; data?: unknown }) => void) => {
+      (wsHandlers[type] ??= new Set()).add(handler);
+      return () => {
+        wsHandlers[type]?.delete(handler);
+      };
+    },
     connected: false,
   },
 }));
 
+function emitWs(type: string, data: unknown) {
+  wsHandlers[type]?.forEach((handler) => handler({ type, data }));
+}
+
+const notif = (id: string, is_read = false) => ({
+  id,
+  is_read,
+  type: 'test',
+  created_at: new Date().toISOString(),
+  user_id: 'u1',
+  title: 'test',
+  message: 'test',
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 describe('notificationStore', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     useNotificationStore.getState().cleanup();
     vi.clearAllMocks();
+    const { apiClient } = await import('@/integrations/api/client');
+    vi.mocked(apiClient.getNotifications).mockReset().mockResolvedValue({ data: [], has_more: false } as never);
+    vi.mocked(apiClient.getUnreadNotificationsCount).mockReset().mockResolvedValue({ data: { unread_count: 0 } } as never);
+    vi.mocked(apiClient.markNotificationAsRead).mockReset().mockResolvedValue({} as never);
+    vi.mocked(apiClient.markAllNotificationsAsRead).mockReset().mockResolvedValue({} as never);
   });
 
   it('has correct initial state', () => {
@@ -160,5 +196,194 @@ describe('notificationStore', () => {
     });
 
     expect(vi.mocked(apiClient.getUnreadNotificationsCount)).toHaveBeenCalledTimes(2);
+  });
+
+  it('markAsRead rollback keeps notifications delivered over WS while the request was in flight', async () => {
+    const { apiClient } = await import('@/integrations/api/client');
+    const store = useNotificationStore;
+    const pending = deferred<unknown>();
+    vi.mocked(apiClient.getNotifications).mockReturnValue(new Promise(() => {}) as never);
+    vi.mocked(apiClient.getUnreadNotificationsCount).mockReturnValue(new Promise(() => {}));
+    vi.mocked(apiClient.markNotificationAsRead).mockReturnValueOnce(pending.promise as never);
+    store.getState().init('u1');
+    store.setState({ notifications: [notif('n1')], unreadCount: 1 });
+
+    act(() => {
+      store.getState().markAsRead('n1');
+    });
+    expect(store.getState().unreadCount).toBe(0);
+
+    act(() => {
+      emitWs('new_notification', notif('n2'));
+    });
+    expect(store.getState().notifications.map((n) => n.id)).toEqual(['n2', 'n1']);
+    expect(store.getState().unreadCount).toBe(1);
+
+    await act(async () => {
+      pending.reject(new Error('network'));
+      await Promise.resolve();
+    });
+
+    const state = store.getState();
+    expect(state.notifications.map((n) => n.id)).toEqual(expect.arrayContaining(['n1', 'n2']));
+    expect(state.notifications.find((n) => n.id === 'n1')?.is_read).toBe(false);
+    expect(state.notifications.find((n) => n.id === 'n2')?.is_read).toBe(false);
+    expect(state.unreadCount).toBe(2);
+  });
+
+  it('markAllAsRead rollback restores the unread state without erasing a new WS notification', async () => {
+    const { apiClient } = await import('@/integrations/api/client');
+    const store = useNotificationStore;
+    const pending = deferred<unknown>();
+    vi.mocked(apiClient.getNotifications).mockReturnValue(new Promise(() => {}) as never);
+    vi.mocked(apiClient.getUnreadNotificationsCount).mockReturnValue(new Promise(() => {}));
+    vi.mocked(apiClient.markAllNotificationsAsRead).mockReturnValueOnce(pending.promise as never);
+    store.getState().init('u1');
+    store.setState({ notifications: [notif('n1'), notif('n2')], unreadCount: 2 });
+
+    act(() => {
+      store.getState().markAllAsRead();
+    });
+    expect(store.getState().unreadCount).toBe(0);
+
+    act(() => {
+      emitWs('new_notification', notif('n3'));
+    });
+    expect(store.getState().unreadCount).toBe(1);
+
+    await act(async () => {
+      pending.reject(new Error('network'));
+      await Promise.resolve();
+    });
+
+    const state = store.getState();
+    expect(state.notifications.find((n) => n.id === 'n1')?.is_read).toBe(false);
+    expect(state.notifications.find((n) => n.id === 'n2')?.is_read).toBe(false);
+    expect(state.notifications.find((n) => n.id === 'n3')?.is_read).toBe(false);
+    expect(state.unreadCount).toBe(3);
+  });
+
+  it('ignores an in-flight first page from the previous session after cleanup', async () => {
+    const { apiClient } = await import('@/integrations/api/client');
+    const store = useNotificationStore;
+    const oldPage = deferred<unknown>();
+    vi.mocked(apiClient.getNotifications)
+      .mockReturnValueOnce(oldPage.promise as never)
+      .mockResolvedValueOnce({ data: [notif('new-user-row')], has_more: false } as never);
+
+    const oldRequest = store.getState().fetchInitial();
+    store.getState().cleanup();
+    await store.getState().fetchInitial();
+    expect(store.getState().notifications.map((n) => n.id)).toEqual(['new-user-row']);
+
+    await act(async () => {
+      oldPage.resolve({ data: [notif('old-user-row')], has_more: false });
+      await oldRequest;
+    });
+    expect(store.getState().notifications.map((n) => n.id)).toEqual(['new-user-row']);
+  });
+
+  it('ignores an in-flight unread count from the previous session after cleanup', async () => {
+    const { apiClient } = await import('@/integrations/api/client');
+    const store = useNotificationStore;
+    const oldCount = deferred<unknown>();
+    vi.mocked(apiClient.getUnreadNotificationsCount)
+      .mockReturnValueOnce(oldCount.promise as never)
+      .mockResolvedValueOnce({ data: { unread_count: 5 } } as never);
+
+    const oldRequest = store.getState().fetchUnreadCount(true);
+    store.getState().cleanup();
+    await store.getState().fetchUnreadCount(true);
+    expect(store.getState().unreadCount).toBe(5);
+
+    await act(async () => {
+      oldCount.resolve({ data: { unread_count: 99 } });
+      await oldRequest;
+    });
+    expect(store.getState().unreadCount).toBe(5);
+  });
+
+  it('does not apply a WS notification after cleanup', async () => {
+    const store = useNotificationStore;
+    store.getState().init('u1');
+    store.getState().cleanup();
+    act(() => {
+      emitWs('new_notification', notif('late'));
+    });
+    expect(store.getState().notifications).toEqual([]);
+    expect(store.getState().unreadCount).toBe(0);
+  });
+
+  it('does not roll back markAllAsRead into a new session after cleanup', async () => {
+    const { apiClient } = await import('@/integrations/api/client');
+    const store = useNotificationStore;
+    const pending = deferred<unknown>();
+    vi.mocked(apiClient.getNotifications).mockReturnValue(new Promise(() => {}) as never);
+    vi.mocked(apiClient.getUnreadNotificationsCount).mockReturnValue(new Promise(() => {}));
+    vi.mocked(apiClient.markAllNotificationsAsRead).mockReturnValueOnce(pending.promise as never);
+    store.getState().init('u1');
+    store.setState({ notifications: [notif('old')], unreadCount: 1 });
+
+    act(() => {
+      store.getState().markAllAsRead();
+    });
+    store.getState().cleanup();
+    store.setState({ notifications: [notif('fresh')], unreadCount: 1 });
+
+    await act(async () => {
+      pending.reject(new Error('network'));
+      await Promise.resolve();
+    });
+
+    expect(store.getState().notifications.map((n) => n.id)).toEqual(['fresh']);
+    expect(store.getState().notifications[0]?.is_read).toBe(false);
+    expect(store.getState().unreadCount).toBe(1);
+  });
+
+  it('re-reads the badge instead of applying a count that raced a WS notification', async () => {
+    const { apiClient } = await import('@/integrations/api/client');
+    const store = useNotificationStore;
+    const firstCount = deferred<unknown>();
+    vi.mocked(apiClient.getNotifications).mockResolvedValue({ data: [], has_more: false } as never);
+    vi.mocked(apiClient.getUnreadNotificationsCount)
+      .mockReturnValueOnce(firstCount.promise as never)
+      .mockResolvedValue({ data: { unread_count: 1 } } as never);
+
+    act(() => {
+      store.getState().init('u1');
+    });
+    act(() => {
+      emitWs('new_notification', notif('n1'));
+    });
+    expect(store.getState().unreadCount).toBe(1);
+
+    await act(async () => {
+      firstCount.resolve({ data: { unread_count: 0 } });
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(store.getState().unreadCount).toBe(1));
+    expect(vi.mocked(apiClient.getUnreadNotificationsCount).mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('reconciles a double-counted WS notification with the server total', async () => {
+    const { apiClient } = await import('@/integrations/api/client');
+    const store = useNotificationStore;
+    vi.mocked(apiClient.getNotifications).mockResolvedValue({ data: [], has_more: false } as never);
+    vi.mocked(apiClient.getUnreadNotificationsCount).mockResolvedValue({ data: { unread_count: 1 } } as never);
+
+    await act(async () => {
+      store.getState().init('u1');
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(store.getState().unreadCount).toBe(1));
+
+    act(() => {
+      // Same notification the server count already included.
+      emitWs('new_notification', notif('n1'));
+    });
+    expect(store.getState().unreadCount).toBe(2);
+
+    await waitFor(() => expect(store.getState().unreadCount).toBe(1), { timeout: 1500 });
   });
 });

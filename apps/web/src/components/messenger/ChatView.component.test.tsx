@@ -647,11 +647,11 @@ describe("ChatView", () => {
       expect(screen.getByRole("button", { name: "Удалить выбранные сообщения" })).toBeEnabled();
     });
 
-    it("disables bulk delete for someone else's message in a group", () => {
+    it("allows bulk delete for someone else's message in a group", () => {
       mockStore.conversations = [mockConversation({ is_group: true, member_count: 3 })];
       render(<ChatView {...defaultProps} />);
       fireEvent.click(screen.getAllByText("longpress")[0]);
-      expect(screen.getByRole("button", { name: "Удалить выбранные сообщения" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Удалить выбранные сообщения" })).toBeEnabled();
     });
   });
 

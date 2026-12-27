@@ -20,11 +20,11 @@ func (s *stubAwardNotifier) NotifyAwardGranted(userID, awardKey, actor, title st
 func openRuleRows(keys ...string) *sqlmock.Rows {
 	rows := sqlmock.NewRows([]string{"award_key", "active_from", "active_to",
 		"min_wall_posts", "min_threads", "min_likes_given",
-		"min_likes_received", "min_active_days", "created_by"})
+		"min_likes_received", "min_active_days", "created_by", "grant_after"})
 	from := time.Now().Add(-7 * 24 * time.Hour)
 	to := time.Now().Add(7 * 24 * time.Hour)
 	for _, k := range keys {
-		rows.AddRow(k, from, to, 3, 2, 5, 10, 4, "staff-1")
+		rows.AddRow(k, from, to, 3, 2, 5, 10, 4, "staff-1", nil)
 	}
 	return rows
 }
@@ -146,10 +146,10 @@ func TestEvaluateAutoAwards_PastWindowStillGrants(t *testing.T) {
 	e.AwardNotifier = &stubAwardNotifier{}
 	rows := sqlmock.NewRows([]string{"award_key", "active_from", "active_to",
 		"min_wall_posts", "min_threads", "min_likes_given",
-		"min_likes_received", "min_active_days", "created_by"}).
+		"min_likes_received", "min_active_days", "created_by", "grant_after"}).
 		AddRow("hw2025",
 			time.Now().Add(-30*24*time.Hour), time.Now().Add(-23*24*time.Hour),
-			1, 0, 0, 0, 1, "staff-1")
+			1, 0, 0, 0, 1, "staff-1", nil)
 	mock.ExpectQuery("FROM award_auto_rules").WithArgs("hw2025").
 		WillReturnRows(rows)
 	mock.ExpectQuery("INSERT INTO user_awards").
@@ -201,6 +201,57 @@ func TestEvaluateAutoAwards_RegrantAfterRevoke(t *testing.T) {
 	}
 	if len(grants) != 1 || grants[0].UserID != "u9" {
 		t.Errorf("expected re-grant to u9, got %v", grants)
+	}
+}
+
+func TestEvaluateAutoAwards_SkipsBeforeGrantAfter(t *testing.T) {
+	e, mock := newEngine(t)
+	e.AwardNotifier = &stubAwardNotifier{}
+	future := time.Now().Add(24 * time.Hour)
+	rows := sqlmock.NewRows([]string{"award_key", "active_from", "active_to",
+		"min_wall_posts", "min_threads", "min_likes_given",
+		"min_likes_received", "min_active_days", "created_by", "grant_after"}).
+		AddRow("hw2026",
+			time.Now().Add(-time.Hour), time.Now().Add(time.Hour),
+			1, 0, 0, 0, 0, "staff-1", future)
+	mock.ExpectQuery("FROM award_auto_rules").WillReturnRows(rows)
+
+	grants, err := e.EvaluateAutoAwards(context.Background(), "")
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	if len(grants) != 0 {
+		t.Fatalf("expected no grants before grant_after, got %v", grants)
+	}
+}
+
+func TestEvaluateAutoAwards_GrantAfterPassedGrants(t *testing.T) {
+	e, mock := newEngine(t)
+	e.AwardNotifier = &stubAwardNotifier{}
+	past := time.Now().Add(-24 * time.Hour)
+	rows := sqlmock.NewRows([]string{"award_key", "active_from", "active_to",
+		"min_wall_posts", "min_threads", "min_likes_given",
+		"min_likes_received", "min_active_days", "created_by", "grant_after"}).
+		AddRow("hw2026",
+			time.Now().Add(-time.Hour), time.Now().Add(time.Hour),
+			1, 0, 0, 0, 0, "staff-1", past)
+	mock.ExpectQuery("FROM award_auto_rules").WillReturnRows(rows)
+	mock.ExpectQuery("INSERT INTO user_awards").
+		WillReturnRows(sqlmock.NewRows([]string{"user_id", "award_key", "awarded_at"}).
+			AddRow("u1", "hw2026", time.Now()))
+	mock.ExpectQuery("SELECT username FROM users").
+		WithArgs("staff-1").
+		WillReturnRows(sqlmock.NewRows([]string{"username"}).AddRow("ann"))
+	mock.ExpectQuery("SELECT title FROM achievements").
+		WithArgs(sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"title"}).AddRow("Test Award"))
+
+	grants, err := e.EvaluateAutoAwards(context.Background(), "hw2026")
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	if len(grants) != 1 {
+		t.Fatalf("expected 1 grant after grant_after passed, got %v", grants)
 	}
 }
 

@@ -324,6 +324,7 @@ func TestUpdateEncryptionMode_Success(t *testing.T) {
 	c, w := testutil.NewPOSTContext("/api/v1/messenger/conversations/10000000-0000-0000-0000-000000000001/encryption", map[string]string{"mode": "e2e"}, claims, map[string]string{"id": testConv1})
 
 	expectConversationAccess(mock, testConv1, testUser1, testUser2, false, false, false, "server")
+	expectDirectMessageAllowed(mock, testUser1, testUser2)
 	mock.ExpectExec(`UPDATE chat_conversations SET encryption_mode`).
 		WithArgs(testConv1, "e2e").
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -332,6 +333,22 @@ func TestUpdateEncryptionMode_Success(t *testing.T) {
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestUpdateEncryptionMode_BlockedPairForbidden(t *testing.T) {
+	handler, mock := setupMessengerHandler(t)
+
+	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
+	c, w := testutil.NewPOSTContext("/api/v1/messenger/conversations/10000000-0000-0000-0000-000000000001/encryption", map[string]string{"mode": "server"}, claims, map[string]string{"id": testConv1})
+
+	expectConversationAccess(mock, testConv1, testUser1, testUser2, false, false, false, "server")
+	expectDirectMessageBlocked(mock, testUser1, testUser2)
+
+	handler.UpdateEncryptionMode(c)
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for a blocked pair, got %d: %s", w.Code, w.Body.String())
 	}
 }
 

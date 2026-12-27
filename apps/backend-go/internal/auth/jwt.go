@@ -48,9 +48,25 @@ type TokenPair struct {
 	ExpiresIn    int64  `json:"expires_in"` // seconds until access token expires
 }
 
+// OAuthTokenValidator validates an OAuth access token presented as a REST
+// Bearer credential and maps it to first-party claims. It is injected by the
+// router only for the trusted first-party dev-dashboard OAuth client.
+type OAuthTokenValidator func(tokenString string) (*Claims, error)
+
 type AuthService struct {
 	jwtSecret []byte
 	redis     *redis.Client // optional — enables token blacklist and refresh tokens
+	// oauthTokenValidator optionally accepts OAuth access tokens on the REST
+	// surface. Nil by default so OAuth tokens can never act as session tokens
+	// unless the deployment explicitly trusts a first-party OAuth client.
+	oauthTokenValidator OAuthTokenValidator
+}
+
+// SetOAuthTokenValidator installs the trusted first-party OAuth-token bridge.
+// The callback must validate signature/type/expiry/revocation AND restrict the
+// token to an allow-listed first-party OAuth client.
+func (a *AuthService) SetOAuthTokenValidator(v OAuthTokenValidator) {
+	a.oauthTokenValidator = v
 }
 
 func NewAuthService() *AuthService {
@@ -550,6 +566,23 @@ func (a *AuthService) validateClaimsToken(tokenString, expectedType string) (*Cl
 
 	if claims, ok := token.Claims.(*Claims); ok && token.Valid {
 		if claims.TokenType != expectedType {
+			// The dev dashboard authenticates with a first-party OAuth access
+			// token (typ=oauth_access) and uses it as a Bearer credential on
+			// the REST API. Only the explicitly configured allow-listed client
+			// validator may bridge that token into REST claims; every other
+			// OAuth token (and every other token type) stays rejected.
+			if expectedType == TokenTypeAccess &&
+				claims.TokenType == TokenTypeOAuthAccess &&
+				a.oauthTokenValidator != nil {
+				validated, err := a.oauthTokenValidator(tokenString)
+				if err != nil {
+					return nil, err
+				}
+				if validated == nil || validated.UserID == "" {
+					return nil, fmt.Errorf("invalid token")
+				}
+				return validated, nil
+			}
 			return nil, fmt.Errorf("invalid token type")
 		}
 		// Check blacklist (if Redis is available). A Redis failure must not turn

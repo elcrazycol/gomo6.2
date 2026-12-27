@@ -1085,8 +1085,11 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
     if (generation !== conversationLoadGeneration) return;
     const selectedId = get().selectedConversationId;
     set({
-      conversations: convs.map((conversation) => normalizeConversationUnread(conversation, selectedId)),
+      conversations: convs
+        .map((conversation) => normalizeConversationUnread(conversation, selectedId))
+        .sort(compareConversations),
     });
+    conversationsLoadedAt = Date.now();
   },
 
   // ── Load messages ─────────────────────────────────────────────────────
@@ -1151,7 +1154,9 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
         messages: msgs,
         isMessagesLoading: false,
         // Pagination is a property of the server page, not of pending bubbles.
-        hasMoreMessages: !opaqueConversationExists(conversationId) && rawMsgs.length >= 50,
+        // Notes/E2E pages decrypt locally on the client just like plaintext
+        // ones, so their older history must stay reachable too.
+        hasMoreMessages: rawMsgs.length >= 50,
       });
       rememberLatestEventId(conversationId, msgs);
       // Opaque (notes / e2e) content is device-encrypted: never persist it to
@@ -1204,13 +1209,30 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
   // ── Reconnect delta sync ──────────────────────────────────────────────
   syncMessages: async (conversationId: string) => {
     const ownerId = get().me?.id ?? null;
-    const sinceEventId = getLatestEventId(conversationId);
+    const startCursor = getLatestEventId(conversationId);
     try {
-      const raw = await messengerApi.getMessages(conversationId, undefined, sinceEventId);
-      const deltaNotes = await decryptNotesMessages(conversationId, raw);
+      const rawAll: MessageView[] = [];
+      let cursor = startCursor;
+      // The server caps a delta page (default 50). While offline a chat can miss
+      // more than one page, so keep paging by the event cursor until a short
+      // page arrives (bounded so a runaway cursor cannot loop forever).
+      const MAX_DELTA_PAGES = 20;
+      for (let page = 0; page < MAX_DELTA_PAGES; page += 1) {
+        const raw = await messengerApi.getMessages(conversationId, undefined, cursor);
+        if (raw.length === 0) break;
+        rawAll.push(...raw);
+        // Advance the persistent cursor page by page: even if the tab dies
+        // mid-catch-up the next reconnect resumes where this one stopped.
+        rememberLatestEventId(conversationId, raw);
+        const nextCursor = getLatestEventId(conversationId);
+        if (raw.length < 50) break;
+        if (!nextCursor || nextCursor === cursor) break;
+        cursor = nextCursor;
+      }
+      if (rawAll.length === 0) return;
+      const deltaNotes = await decryptNotesMessages(conversationId, rawAll);
       const deltaDecrypted = await decryptE2EMessages(conversationId, deltaNotes);
       if (get().selectedConversationId !== conversationId || get().me?.id !== ownerId) return;
-      if (deltaDecrypted.length === 0) return;
       // A tombstone in the delta is a deletion instruction, not history: the
       // row carries no content, only the id the device must forget.
       for (const message of deltaDecrypted) {
@@ -1904,6 +1926,10 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
     // Save original content for rollback
     const original = get().messages.find((m) => m.id === messageId);
     const originalContent = original?.content ?? content;
+    const isLastMessage = get().messages[get().messages.length - 1]?.id === messageId;
+    const originalConvPreview =
+      get().conversations.find((c) => c.id === selectedConversationId)?.last_message_preview ?? null;
+    const optimisticPreview = isLastMessage ? messengerPlainPreview(content, 80) : null;
 
     // Optimistic update (and the recent-chat snapshot, so a switch back shows
     // the edited text rather than the pre-edit one).
@@ -1912,19 +1938,40 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
         m.id === messageId ? { ...m, content, is_edited: true, edited_at: new Date().toISOString() } : m,
       );
       cacheCurrentMessages(s.me?.id ?? null, selectedConversationId, messages);
-      return { messages };
+      const conversations =
+        optimisticPreview !== null
+          ? s.conversations.map((c) =>
+              c.id === selectedConversationId
+                ? { ...c, last_message_preview: optimisticPreview }
+                : c,
+            )
+          : s.conversations;
+      return { messages, conversations };
     });
 
     try {
       await messengerApi.editMessage(selectedConversationId, messageId, wireContent);
     } catch {
       // Revert to original content on failure
-      set((s) => ({
-        messages: s.messages.map((m) =>
+      set((s) => {
+        const messages = s.messages.map((m) =>
           m.id === messageId ? { ...m, content: originalContent, is_edited: original?.is_edited ?? false, edited_at: original?.edited_at ?? null } : m,
-        ),
-        error: "Не удалось отредактировать сообщение",
-      }));
+        );
+        const stillLast = s.messages[s.messages.length - 1]?.id === messageId;
+        const conversations =
+          optimisticPreview !== null && stillLast
+            ? s.conversations.map((c) =>
+                c.id === selectedConversationId
+                  ? { ...c, last_message_preview: originalConvPreview }
+                  : c,
+              )
+            : s.conversations;
+        return {
+          messages,
+          conversations,
+          error: "Не удалось отредактировать сообщение",
+        };
+      });
     }
   },
 
@@ -1947,7 +1994,19 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       // The request may already be on the wire: the send response will delete
       // the row the server just created instead of showing it again.
       markSendCancelled(local.client_id);
-      set((s) => ({ messages: s.messages.filter((m) => m.id !== messageId) }));
+      set((s) => {
+        const wasLast = s.messages[s.messages.length - 1]?.id === messageId;
+        const messages = s.messages.filter((m) => m.id !== messageId);
+        const conversations =
+          wasLast && s.selectedConversationId === local.conversation_id
+            ? s.conversations.map((c) =>
+                c.id === local.conversation_id
+                  ? { ...c, ...previewAfterRemoval(messages) }
+                  : c,
+              )
+            : s.conversations;
+        return { messages, conversations };
+      });
       return;
     }
 
@@ -2079,7 +2138,13 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
   ensureNotesConversation: async () => {
     try {
       const resp = await messengerApi.getOrCreateNotes();
-      await get().loadConversations();
+      // The notes chat may have just been created on the server: a cached list
+      // (30s TTL) predates it, and selecting an id missing from `conversations`
+      // leaves ChatView showing the empty state. Force a fresh list.
+      await get().loadConversations({ force: true });
+      if (!get().conversations.some((c) => c.id === resp.conversation_id)) {
+        await get().ensureConversation(resp.conversation_id);
+      }
       return resp.conversation_id;
     } catch (e) {
       set({ error: "Не удалось открыть Заметки" });
@@ -2574,18 +2639,29 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       if (!messageId) return;
 
       await messengerApi.deleteMessage(convId, messageId);
+      rememberDeletedMessage(messageId);
       forgetFavoriteNoteId(content);
       setNotePinnedLocally(convId, messageId, false);
+      const ownerId = get().me?.id ?? null;
       set((s) => {
-        if (s.selectedConversationId !== convId) return s;
-        const messages = s.messages.map((m) =>
-          m.id === messageId ? { ...m, is_deleted: true, content: "" } : m,
-        );
-        cacheCurrentMessages(s.me?.id ?? null, convId, messages);
-        return {
-          messages,
-          pinnedNotes: s.pinnedNotes.filter((m) => m.id !== messageId),
-        };
+        const pinnedMessages = s.pinnedMessages.filter((m) => m.id !== messageId);
+        const pinnedNotes = s.pinnedNotes.filter((m) => m.id !== messageId);
+        if (s.selectedConversationId !== convId) {
+          // Background delete: drop the in-memory warm snapshot so opening the
+          // notes chat never paints the message again (the journal also keeps
+          // the persisted cache filtered).
+          evictRecentConversation(ownerId, convId);
+          return { pinnedMessages, pinnedNotes };
+        }
+        const wasLast = s.messages[s.messages.length - 1]?.id === messageId;
+        const messages = s.messages.filter((m) => m.id !== messageId);
+        cacheCurrentMessages(ownerId, convId, messages);
+        const conversations = wasLast
+          ? s.conversations.map((c) =>
+              c.id === convId ? { ...c, ...previewAfterRemoval(messages) } : c,
+            )
+          : s.conversations;
+        return { messages, pinnedNotes, pinnedMessages, conversations };
       });
     } catch {
       // Best-effort — the unfavorite already succeeded.
@@ -2633,26 +2709,32 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       }
 
       const targetMsg = s.messages.find((m) => m.id === event.message_id);
-      const cutoffMs = targetMsg ? Date.parse(targetMsg.sent_at) : Date.parse(readAt);
       const existing = s.receipts.get(event.conversation_id) ?? [];
       const byMsg = new Map<string, ReceiptRow>();
       for (const r of existing) {
         byMsg.set(`${r.message_id}:${r.user_id}`, r);
       }
 
-      for (const m of s.messages) {
-        if (m.sender_user_id === event.user_id || m.is_deleted) continue;
-        if (Number.isFinite(cutoffMs) && Date.parse(m.sent_at) > cutoffMs && m.id !== event.message_id) {
-          continue;
+      // Bulk-apply only when the read-line target is in the loaded window: its
+      // sent_at is the prefix boundary. When the target is outside the window
+      // (older history not loaded yet), falling back to the event timestamp
+      // would mark every newer loaded message as read — false receipts.
+      if (targetMsg) {
+        const cutoffMs = Date.parse(targetMsg.sent_at);
+        for (const m of s.messages) {
+          if (m.sender_user_id === event.user_id || m.is_deleted) continue;
+          if (Number.isFinite(cutoffMs) && Date.parse(m.sent_at) > cutoffMs && m.id !== event.message_id) {
+            continue;
+          }
+          const key = `${m.id}:${event.user_id}`;
+          const prev = byMsg.get(key);
+          byMsg.set(key, {
+            message_id: m.id,
+            user_id: event.user_id,
+            delivered_at: prev?.delivered_at ?? readAt,
+            read_at: prev?.read_at ?? readAt,
+          });
         }
-        const key = `${m.id}:${event.user_id}`;
-        const prev = byMsg.get(key);
-        byMsg.set(key, {
-          message_id: m.id,
-          user_id: event.user_id,
-          delivered_at: prev?.delivered_at ?? readAt,
-          read_at: prev?.read_at ?? readAt,
-        });
       }
       // Also ensure the explicit message_id has a receipt even if not in the current window
       if (event.message_id) {
@@ -2692,26 +2774,28 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
       }
 
       const targetMsg = s.messages.find((m) => m.id === event.message_id);
-      const cutoffMs = targetMsg ? Date.parse(targetMsg.sent_at) : Date.parse(deliveredAt);
       const existing = s.receipts.get(event.conversation_id) ?? [];
       const byMsg = new Map<string, ReceiptRow>();
       for (const r of existing) {
         byMsg.set(`${r.message_id}:${r.user_id}`, r);
       }
 
-      for (const m of s.messages) {
-        if (m.sender_user_id === event.user_id || m.is_deleted) continue;
-        if (Number.isFinite(cutoffMs) && Date.parse(m.sent_at) > cutoffMs && m.id !== event.message_id) {
-          continue;
+      if (targetMsg) {
+        const cutoffMs = Date.parse(targetMsg.sent_at);
+        for (const m of s.messages) {
+          if (m.sender_user_id === event.user_id || m.is_deleted) continue;
+          if (Number.isFinite(cutoffMs) && Date.parse(m.sent_at) > cutoffMs && m.id !== event.message_id) {
+            continue;
+          }
+          const key = `${m.id}:${event.user_id}`;
+          const prev = byMsg.get(key);
+          byMsg.set(key, {
+            message_id: m.id,
+            user_id: event.user_id,
+            delivered_at: prev?.delivered_at ?? deliveredAt,
+            read_at: prev?.read_at ?? null,
+          });
         }
-        const key = `${m.id}:${event.user_id}`;
-        const prev = byMsg.get(key);
-        byMsg.set(key, {
-          message_id: m.id,
-          user_id: event.user_id,
-          delivered_at: prev?.delivered_at ?? deliveredAt,
-          read_at: prev?.read_at ?? null,
-        });
       }
       if (event.message_id) {
         const key = `${event.message_id}:${event.user_id}`;
@@ -2732,6 +2816,9 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
 
   applyConversationUpdatedEvent: (event) => {
     if (!event.conversation_id) return;
+    if (event.pins_changed && get().selectedConversationId === event.conversation_id) {
+      void get().loadPinnedMessages(event.conversation_id);
+    }
     // Both cases need the authoritative snapshot: the encryption mode is
     // security-relevant, and a preview change carries ciphertext the device
     // must decrypt (an event payload would leak the server's stored blob into
@@ -2926,31 +3013,57 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
     }));
   },
 
-  setTyping: (userId, username, isTyping) => {
+  setTyping: (userId, username, isTyping, conversationId) => {
+    const timerKey = `${conversationId ?? ""}:${userId}`;
     if (isTyping) {
-      // Clear any existing timer for this user
-      const existing = typingTimers.get(userId);
+      // Clear any existing timer for this user in this conversation
+      const existing = typingTimers.get(timerKey);
       if (existing) clearTimeout(existing);
 
       // Set new auto-clear timer
       const timer = setTimeout(() => {
-        typingTimers.delete(userId);
-        useMessengerStore.getState().setTyping(userId, username, false);
+        typingTimers.delete(timerKey);
+        useMessengerStore.getState().setTyping(userId, username, false, conversationId);
       }, TYPING_TIMEOUT_MS);
-      typingTimers.set(userId, timer);
+      typingTimers.set(timerKey, timer);
 
       set((s) => ({
-        typingUsers: { ...s.typingUsers, [userId]: { user_id: userId, username, is_typing: true, timestamp: Date.now() } },
+        typingUsers: {
+          ...s.typingUsers,
+          [userId]: {
+            user_id: userId,
+            username,
+            is_typing: true,
+            timestamp: Date.now(),
+            conversation_id: conversationId ?? null,
+          },
+        },
       }));
     } else {
-      // Clear timer and remove typing state
-      const existing = typingTimers.get(userId);
-      if (existing) clearTimeout(existing);
-      typingTimers.delete(userId);
-
-      set((s) => ({
-        typingUsers: Object.fromEntries(Object.entries(s.typingUsers).filter(([id]) => id !== userId)),
-      }));
+      // Clear timer and remove typing state (for this conversation, or any if
+      // the caller did not identify one)
+      for (const [key, timer] of typingTimers) {
+        if (key.endsWith(`:${userId}`) && (!conversationId || key.startsWith(`${conversationId}:`))) {
+          clearTimeout(timer);
+          typingTimers.delete(key);
+        }
+      }
+      set((s) => {
+        const current = s.typingUsers[userId];
+        if (
+          conversationId &&
+          current?.conversation_id &&
+          current.conversation_id !== conversationId
+        ) {
+          // A stale stop from another chat must not clear the current one.
+          return s;
+        }
+        return {
+          typingUsers: Object.fromEntries(
+            Object.entries(s.typingUsers).filter(([id]) => id !== userId),
+          ),
+        };
+      });
     }
   },
 

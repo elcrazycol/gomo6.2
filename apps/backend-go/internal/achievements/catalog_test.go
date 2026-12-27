@@ -80,7 +80,7 @@ func TestDefaultCatalog_FinalBadgeSet(t *testing.T) {
 			}
 		}
 	}
-	expectThresholds("b_tenure", []int{30, 180, 365, 730, 1095})
+	expectThresholds("b_tenure", []int{365, 730, 1095, 1460, 1825})
 	expectThresholds("b_spend_drops", []int{500, 2500, 10000, 50000})
 	expectThresholds("b_emoji_creator", []int{10, 50, 100, 300})
 	expectThresholds("b_badge_count", []int{10, 25, 50, 100, 200})

@@ -367,13 +367,13 @@ func TestDeleteMessage_OpaquePreviewStoredVerbatim(t *testing.T) {
 	blob := "e2e1:p256-aesgcm:QUJDREVGR0g="
 	expectConversationAccess(mock, testConv1, testUser1, "", false, false, false, "e2e")
 	mock.ExpectQuery(`SELECT EXISTS\(\s+SELECT 1 FROM chat_messages`).
-		WithArgs(testMsg1, testConv1, testUser1).
+		WithArgs(testMsg1, testConv1).
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 	mock.ExpectQuery(`SELECT url, meta FROM message_attachments WHERE message_id = \$1`).
 		WithArgs(testMsg1).
 		WillReturnRows(sqlmock.NewRows([]string{"url", "meta"}))
 	mock.ExpectExec(`UPDATE chat_messages\s+SET is_deleted = true,`).
-		WithArgs(testMsg1, testUser1, testConv1).
+		WithArgs(testMsg1, testConv1).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectDeleteCascade(mock, testMsg1)
 
@@ -404,9 +404,6 @@ func TestDeleteMessage_IdempotentOnAlreadyDeleted(t *testing.T) {
 	c.Set("claims", claims)
 
 	expectConversationAccess(mock, testConv1, testUser1, "", false, false, false, "server")
-	mock.ExpectQuery(`SELECT EXISTS\(\s+SELECT 1 FROM chat_messages`).
-		WithArgs(testMsg1, testConv1, testUser1).
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 	mock.ExpectQuery(`SELECT EXISTS\(\s+SELECT 1 FROM chat_messages`).
 		WithArgs(testMsg1, testConv1).
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))

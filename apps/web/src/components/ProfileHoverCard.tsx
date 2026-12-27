@@ -90,6 +90,13 @@ export const ProfileHoverCard = ({ userId, children, disabled = false, showDrops
           ? { queryKey: ["profile-hover", changedUserId] }
           : { queryKey: ["profile-hover"] },
       );
+      // Drops balance is shown on the card and changes through the same
+      // profile invalidations (transfer, gift, pass/daily rewards).
+      queryClient.invalidateQueries(
+        changedUserId
+          ? { queryKey: ["user-drops", changedUserId] }
+          : { queryKey: ["user-drops"] },
+      );
     };
     window.addEventListener("profile-cache:invalidate", handler);
     return () => window.removeEventListener("profile-cache:invalidate", handler);

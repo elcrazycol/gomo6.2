@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, it, expect, vi } from "vitest";
 import { HeaderUsername } from "./HeaderUsername";
@@ -84,5 +84,26 @@ describe("HeaderUsername", () => {
     mockGetProfile.mockReturnValue({ username: "admin", color: "", customization: null });
     render(<HeaderUsername userId="user-1" />);
     expect(screen.getByTestId("admin-badge")).toBeInTheDocument();
+  });
+
+  it("updates the name on profile invalidation and keeps it when the refresh fails", async () => {
+    mockGetProfile.mockReturnValue({ id: "user-1", username: "alice", customization: null });
+    mockLoadProfile.mockResolvedValue({ id: "user-1", username: "bob", customization: null });
+    render(<HeaderUsername userId="user-1" />);
+    expect(screen.getByText("alice")).toBeInTheDocument();
+
+    // Cache dropped by an edit; fetch resolves the new name.
+    mockGetProfile.mockReturnValue(null);
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("profile-cache:invalidate", { detail: { userId: "user-1" } }));
+    });
+    expect(await screen.findByText("bob")).toBeInTheDocument();
+
+    // A transient failure (EMPTY_PROFILE) must not blank the painted name.
+    mockLoadProfile.mockResolvedValue({ username: "", id: undefined });
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("profile-cache:invalidate", { detail: { userId: "user-1" } }));
+    });
+    expect(screen.getByText("bob")).toBeInTheDocument();
   });
 });

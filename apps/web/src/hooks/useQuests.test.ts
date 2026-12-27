@@ -7,24 +7,41 @@ const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);
 
 vi.mock("@/services/eventManager", () => {
-  const handlers = new Set<(m: { data?: unknown }) => void>();
+  const handlers: Record<string, Set<(m: { data?: unknown }) => void>> = {};
   return {
     eventManager: {
-      on: (_type: string, h: (m: { data?: unknown }) => void) => {
-        handlers.add(h);
+      on: (type: string, h: (m: { data?: unknown }) => void) => {
+        (handlers[type] ??= new Set()).add(h);
         return () => {
-          handlers.delete(h);
+          handlers[type]?.delete(h);
         };
       },
-      __emit: (m: { data?: unknown }) => {
-        handlers.forEach((h) => h(m));
+      __emit: (type: string, m: { data?: unknown }) => {
+        handlers[type]?.forEach((h) => h(m));
       },
     },
   };
 });
 
 function emitNotification(data: unknown) {
-  (eventManager as unknown as { __emit: (m: { data?: unknown }) => void }).__emit({ data });
+  (eventManager as unknown as { __emit: (type: string, m: { data?: unknown }) => void }).__emit(
+    "new_notification",
+    { data },
+  );
+}
+
+function emitProgress(data: unknown) {
+  (eventManager as unknown as { __emit: (type: string, m: { data?: unknown }) => void }).__emit(
+    "progress_updated",
+    { data },
+  );
+}
+
+function emitConnected() {
+  (eventManager as unknown as { __emit: (type: string, m: { data?: unknown }) => void }).__emit(
+    "connected",
+    { data: {} },
+  );
 }
 
 const PROGRESS = {
@@ -128,6 +145,42 @@ describe("useQuests", () => {
     act(() => {
       emitNotification({ type: "achievement_unlock", user_id: "u1" });
       emitNotification({ type: "achievement_unlock", user_id: "u1" });
+    });
+    await waitFor(
+      () => expect(mockFetch.mock.calls.filter(([u]) => String(u).includes("/quests/progress")).length).toBe(1),
+      { timeout: 3000 },
+    );
+    unmount();
+  });
+
+  it("reloads on progress_updated for the viewed user without an unlock notification", async () => {
+    const { result, unmount } = renderHook(() => useQuests("u1"));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    mockFetch.mockClear();
+
+    act(() => {
+      emitProgress({ user_id: "someone-else" });
+    });
+    await new Promise((r) => setTimeout(r, 900));
+    expect(mockFetch).not.toHaveBeenCalled();
+
+    act(() => {
+      emitProgress({ user_id: "u1" });
+    });
+    await waitFor(
+      () => expect(mockFetch.mock.calls.filter(([u]) => String(u).includes("/quests/progress")).length).toBe(1),
+      { timeout: 3000 },
+    );
+    unmount();
+  });
+
+  it("reloads after the socket reconnects", async () => {
+    const { result, unmount } = renderHook(() => useQuests("u1"));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    mockFetch.mockClear();
+
+    act(() => {
+      emitConnected();
     });
     await waitFor(
       () => expect(mockFetch.mock.calls.filter(([u]) => String(u).includes("/quests/progress")).length).toBe(1),

@@ -10,6 +10,7 @@ const mockFrom = vi.fn();
 const mockRpc = vi.fn();
 const mockWsService = {
   subscribe: vi.fn(),
+  unsubscribe: vi.fn(),
   on: vi.fn<any, any>(),
 };
 
@@ -649,6 +650,37 @@ describe("ProfileWall", () => {
     });
   });
 
+  it("keeps painted posts visible while a refresh is in flight", async () => {
+    setupApiMocks({
+      posts: [createMockPost({ id: "post-1", content: "Stays visible" })],
+    });
+    const { rerender } = render(
+      <ProfileWallComponent
+        profileUserId="profile-user-1"
+        currentUserId="current-user"
+        currentUsername="currentuser"
+        canPost={true}
+        showWall={true}
+      />
+    );
+    expect(await screen.findByText("Stays visible")).toBeInTheDocument();
+
+    // Refresh triggered by the profile page (e.g. nickname-emoji edit): keep
+    // the current wall on screen until the fresh page arrives.
+    mockFrom.mockReturnValue(makeChain(new Promise<never>(() => {})));
+    rerender(
+      <ProfileWallComponent
+        profileUserId="profile-user-1"
+        currentUserId="current-user"
+        currentUsername="currentuser"
+        canPost={true}
+        showWall={true}
+        refreshKey={1}
+      />
+    );
+    expect(screen.getByText("Stays visible")).toBeInTheDocument();
+  });
+
   // ─── ProfileWall: create form (externally controlled) ───────────────────────
 
   it("shows the create post form when createOpen is true and hides it when closed", async () => {
@@ -773,6 +805,7 @@ describe("ProfileWall", () => {
     expect(unsubscribeNewPost).toHaveBeenCalled();
     expect(unsubscribeUpdatePost).toHaveBeenCalled();
     expect(unsubscribeDeletePost).toHaveBeenCalled();
+    expect(mockWsService.unsubscribe).toHaveBeenCalledWith("profile_wall_profile-user-1");
   });
 
   // ─── ProfileWall: WS new_wall_post event ────────────────────────────────────

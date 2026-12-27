@@ -135,6 +135,7 @@ func (h *Handler) loadCardUser(ctx context.Context, userID string) (*cardUser, e
 	var (
 		u         cardUser
 		avatarURL sql.NullString
+		isService bool
 	)
 	err := h.db.QueryRowContext(ctx, `
 		SELECT id::text, username, COALESCE(display_name, ''), COALESCE(bio, ''), COALESCE(flair, ''),
@@ -142,17 +143,20 @@ func (h *Handler) loadCardUser(ctx context.Context, userID string) (*cardUser, e
 		       COALESCE(is_online, false), COALESCE(is_anonymous, false),
 		       COALESCE(aura, 0)::float8, COALESCE(post_count, 0), COALESCE(thread_count, 0),
 		       COALESCE(wall_post_count, 0), COALESCE(comment_count, 0),
-		       COALESCE(likes_received_count, 0)
+		       COALESCE(likes_received_count, 0), COALESCE(is_service, false)
 		FROM users WHERE id = $1`, userID).
 		Scan(&u.ID, &u.Username, &u.DisplayName, &u.Bio, &u.Flair, &avatarURL, &u.CreatedAt,
 			&u.IsOnline, &u.IsAnonymous, &u.Aura, &u.Posts, &u.Threads,
-			&u.WallPosts, &u.Comments, &u.LikesReceived)
+			&u.WallPosts, &u.Comments, &u.LikesReceived, &isService)
 	if err != nil {
 		return nil, err
 	}
 	if avatarURL.Valid {
 		u.AvatarURL = &avatarURL.String
 	}
+	// The official service account is protected like staff even though it has
+	// no user_roles row: the UI must not offer moderators editing/sanctions.
+	u.IsStaff = isService
 
 	u.Roles = []string{}
 	rows, err := h.db.QueryContext(ctx,
@@ -533,8 +537,9 @@ func (h *Handler) ApplySanction(c *gin.Context) {
 
 	ctx := c.Request.Context()
 
-	// The target must exist and must not be staff — no moderator may sanction
-	// a helper, moderator, curator or admin.
+	// The target must exist and must not be a protected account — no moderator
+	// may sanction a helper, moderator, curator, admin or the official service
+	// account (users.is_service, covered by authz.IsStaff).
 	var exists bool
 	if err := h.db.QueryRowContext(ctx,
 		`SELECT EXISTS(SELECT 1 FROM users WHERE id = $1)`, userID).Scan(&exists); err != nil {

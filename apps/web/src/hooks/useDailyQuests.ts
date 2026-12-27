@@ -70,23 +70,29 @@ export function useDailyQuests(userId: string | undefined) {
   const [autoGranted, setAutoGranted] = useState<DailyReward[]>([]);
   const [loading, setLoading] = useState(Boolean(userId));
   const firstLoad = useRef(true);
+  const loadSeq = useRef(0);
   useEffect(() => {
+    loadSeq.current += 1;
     firstLoad.current = true;
   }, [userId]);
 
   const reload = useCallback(async () => {
     if (!userId) return;
+    const seq = ++loadSeq.current;
     const initial = firstLoad.current;
     if (initial) setLoading(true);
     try {
       const data = await fetchDaily();
+      if (seq !== loadSeq.current) return;
       setDay(data.day ?? "");
       setQuests(data.quests ?? []);
       setUnclaimed(data.unclaimed_count ?? 0);
       setDrops(data.drops ?? 0);
       setAutoGranted(data.auto_granted ?? []);
+    } catch {
+      // Background refresh failure keeps the already painted day/quests.
     } finally {
-      if (initial) {
+      if (initial && seq === loadSeq.current) {
         firstLoad.current = false;
         setLoading(false);
       }
@@ -124,6 +130,7 @@ export function useDailyQuests(userId: string | undefined) {
       if (data?.user_id && data.user_id !== userId) return;
       schedule();
     });
+    const offConnected = eventManager.on("connected", schedule);
     const onVisible = () => {
       if (document.visibilityState === "visible") schedule();
     };
@@ -132,6 +139,7 @@ export function useDailyQuests(userId: string | undefined) {
     return () => {
       off();
       offProgress();
+      offConnected();
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", schedule);
       if (reloadTimer.current) {

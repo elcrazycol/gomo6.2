@@ -73,6 +73,9 @@ export function usePassAttention(userId: string | undefined): PassAttention {
       if (!matchesUser(message)) return;
       refresh();
     });
+    // Events missed while the socket was down never reached the handlers;
+    // reconcile the badge when the connection comes back.
+    const offConnected = wsService.on("connected", () => refresh());
     const onVisible = () => {
       if (document.visibilityState === "visible") refresh();
     };
@@ -84,6 +87,7 @@ export function usePassAttention(userId: string | undefined): PassAttention {
     return () => {
       offNotif();
       offProgress();
+      offConnected();
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("online", onFocus);

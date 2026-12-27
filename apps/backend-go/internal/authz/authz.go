@@ -49,10 +49,21 @@ const (
 	// isModerationReadQuery covers every role that may read the moderation
 	// surface: helpers triage by reading, moderators/admins also act.
 	isModerationReadQuery = `SELECT EXISTS (SELECT 1 FROM user_roles WHERE user_id = $1 AND role IN ('helper', 'moderator', 'admin'))`
-	// isStaffQuery covers every platform-staff role. Staff accounts are not
-	// subject to moderation sanctions: helpers, moderators, curators and admins
-	// are appointed out of band and must never be punishable by each other.
-	isStaffQuery = `SELECT EXISTS (SELECT 1 FROM user_roles WHERE user_id = $1 AND role IN ('helper', 'moderator', 'curator', 'admin'))`
+	// isStaffQuery covers every protected account: platform-staff roles
+	// (helper/moderator/curator/admin) and the official service account
+	// (users.is_service). Neither group may be edited or sanctioned by regular
+	// moderators; the service account usually has no user_roles row at all.
+	isStaffQuery = `SELECT EXISTS (
+		SELECT 1 FROM users u
+		WHERE u.id = $1
+		  AND (
+		    COALESCE(u.is_service, false)
+		    OR EXISTS (
+		      SELECT 1 FROM user_roles r
+		      WHERE r.user_id = u.id AND r.role IN ('helper', 'moderator', 'curator', 'admin')
+		    )
+		  )
+	)`
 )
 
 // IsModerator reports whether userID holds the platform moderator or admin role.
@@ -66,9 +77,10 @@ func HasModerationReadAccess(ctx context.Context, db *sql.DB, userID string) (bo
 	return hasRole(ctx, db, userID, isModerationReadQuery)
 }
 
-// IsStaff reports whether userID holds any platform-staff role: helper,
-// moderator, curator or admin. Used to protect staff accounts from moderation
-// sanctions and to describe staff membership consistently.
+// IsStaff reports whether userID is a protected platform account: a staff
+// role (helper, moderator, curator or admin) or the official service account
+// (users.is_service). Used to protect these accounts from moderation sanctions
+// and profile rewrites, and to describe staff membership consistently.
 func IsStaff(ctx context.Context, db *sql.DB, userID string) (bool, error) {
 	return hasRole(ctx, db, userID, isStaffQuery)
 }

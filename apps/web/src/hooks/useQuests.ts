@@ -128,7 +128,9 @@ export function useQuests(userId: string | undefined): UseQuestsResult {
   const [loading, setLoading] = useState(Boolean(userId));
   // After the first settled load, refreshes are silent background syncs.
   const firstLoad = useRef(true);
+  const loadSeq = useRef(0);
   useEffect(() => {
+    loadSeq.current += 1;
     firstLoad.current = true;
   }, [userId]);
 
@@ -140,18 +142,22 @@ export function useQuests(userId: string | undefined): UseQuestsResult {
 
   const reload = useCallback(async () => {
     if (!userId) return;
+    const seq = ++loadSeq.current;
     const initial = firstLoad.current;
     if (initial) setLoading(true);
     try {
       const data = await fetchProgress(userId);
+      if (seq !== loadSeq.current) return;
       setQuests(data.quests ?? []);
       setChests(data.chests ?? []);
       setDrops(data.drops ?? 0);
       setFrozen(Boolean(data.frozen));
       setRecalcAvailable(Boolean(data.recalc_available));
       setCatalogUpdatedAt(data.catalog_updated_at ?? "");
+    } catch {
+      // Background refresh failure keeps the already painted quest state.
     } finally {
-      if (initial) {
+      if (initial && seq === loadSeq.current) {
         firstLoad.current = false;
         setLoading(false);
       }
@@ -179,12 +185,23 @@ export function useQuests(userId: string | undefined): UseQuestsResult {
 
   useEffect(() => {
     if (!userId) return;
+    const matchesUser = (data: { user_id?: string } | undefined) =>
+      !data?.user_id || data.user_id === userId;
     const off = eventManager.on("new_notification", (message) => {
       const notif = message.data as { type?: string; user_id?: string } | undefined;
       if (!notif || notif.type !== "achievement_unlock") return;
-      if (notif.user_id && notif.user_id !== userId) return;
+      if (!matchesUser(notif)) return;
       scheduleLiveReload();
     });
+    // Progress without a level-up (and daily quest counters that share the
+    // activity sink) changes the bars without writing a notification; the
+    // backend pushes progress_updated after the event commits.
+    const offProgress = eventManager.on("progress_updated", (message) => {
+      const data = message.data as { user_id?: string } | undefined;
+      if (!matchesUser(data)) return;
+      scheduleLiveReload();
+    });
+    const offConnected = eventManager.on("connected", scheduleLiveReload);
     const onVisible = () => {
       if (document.visibilityState === "visible") scheduleLiveReload();
     };
@@ -192,6 +209,8 @@ export function useQuests(userId: string | undefined): UseQuestsResult {
     window.addEventListener("focus", scheduleLiveReload);
     return () => {
       off();
+      offProgress();
+      offConnected();
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", scheduleLiveReload);
       if (reloadTimer.current) {

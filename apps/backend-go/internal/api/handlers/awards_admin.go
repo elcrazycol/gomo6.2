@@ -32,6 +32,21 @@ const maxAwardImageBytes = 5 * 1024 * 1024
 // awardKeyRe is the slug shape of a hand-granted award key.
 var awardKeyRe = regexp.MustCompile(`^[a-z0-9_]{2,64}$`)
 
+// parseGrantAfter parses the optional "grant no earlier than" date (RFC3339).
+// Empty input clears the restriction.
+func parseGrantAfter(raw string) (*time.Time, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	t, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return nil, fmt.Errorf("grant_after must be RFC3339")
+	}
+	t = t.UTC()
+	return &t, nil
+}
+
 // AwardsAdminHandler manages hand-granted awards: the catalog entries
 // (create/edit/delete/artwork) and the grants themselves (grant/revoke).
 // Every mutation is gated on the award-manager gate (curator or admin;
@@ -99,10 +114,20 @@ func (h *AwardsAdminHandler) CreateAward(c *gin.Context) {
 		Icon        string `json:"icon"`
 		ImageURL    string `json:"image_url"`
 		SortOrder   *int   `json:"sort_order"`
+		GrantAfter  string `json:"grant_after"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
 		return
+	}
+	grantAfter, err := parseGrantAfter(req.GrantAfter)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
+		return
+	}
+	var grantAfterArg interface{}
+	if grantAfter != nil {
+		grantAfterArg = *grantAfter
 	}
 
 	key := strings.TrimSpace(req.Key)
@@ -125,23 +150,29 @@ func (h *AwardsAdminHandler) CreateAward(c *gin.Context) {
 		id, title, description, icon, imageURL string
 		order                                  int
 	)
-	err := h.db.QueryRow(`
+	err = h.db.QueryRow(`
 INSERT INTO achievements (id, group_key, name, title, description, category, icon,
                           achievement_type, kind, origin, image_url, hidden, sort_order,
-                          levels, definition_hash, updated_at)
+                          levels, definition_hash, grant_after, updated_at)
 VALUES ($1, $2, $3::text, $3::text, $4, 'awards', $5, 'award', 'award', 'admin', $6, FALSE, $7,
-        '[]'::jsonb, '', NOW())
+        '[]'::jsonb, '', $8, NOW())
 RETURNING id, group_key, title, description, icon, image_url, sort_order`,
 		achievements.GroupID(key), key, req.Title, req.Description, req.Icon, req.ImageURL, sortOrder,
+		grantAfterArg,
 	).Scan(&id, &key, &title, &description, &icon, &imageURL, &order)
 	if err != nil {
 		httpx.ServerError(c, "handler error", err)
 		return
 	}
 
+	var grantAfterOut interface{}
+	if grantAfter != nil {
+		grantAfterOut = grantAfter.UTC().Format(time.RFC3339)
+	}
 	c.JSON(http.StatusCreated, models.SuccessResponse(gin.H{
 		"id": id, "key": key, "title": title, "description": description,
 		"icon": icon, "image_url": imageURL, "sort_order": order, "origin": "admin",
+		"grant_after": grantAfterOut,
 	}))
 }
 
@@ -160,12 +191,26 @@ func (h *AwardsAdminHandler) UpdateAward(c *gin.Context) {
 		Icon        *string `json:"icon"`
 		ImageURL    *string `json:"image_url"`
 		SortOrder   *int    `json:"sort_order"`
+		GrantAfter  *string `json:"grant_after"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
 		return
 	}
 	key := req.Key
+	var grantAfterArg interface{}
+	updateGrantAfter := false
+	if req.GrantAfter != nil {
+		grantAfter, err := parseGrantAfter(*req.GrantAfter)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
+			return
+		}
+		updateGrantAfter = true
+		if grantAfter != nil {
+			grantAfterArg = *grantAfter
+		}
+	}
 
 	var exists bool
 	if err := h.db.QueryRow(
@@ -202,6 +247,9 @@ func (h *AwardsAdminHandler) UpdateAward(c *gin.Context) {
 	}
 	if req.SortOrder != nil {
 		add("sort_order", *req.SortOrder)
+	}
+	if updateGrantAfter {
+		add("grant_after", grantAfterArg)
 	}
 	query += " WHERE group_key = $" + strconv.Itoa(argIndex) + " AND origin = 'admin'"
 	args = append(args, key)
@@ -281,8 +329,9 @@ func (h *AwardsAdminHandler) GrantAward(c *gin.Context) {
 	}
 
 	var kind, awardTitle, awardDescription, awardIcon, awardImageURL, levelImages, rawPerks string
-	if err := h.db.QueryRow(`SELECT kind, COALESCE(title, ''), COALESCE(description, ''), COALESCE(icon, 'sparkles'), COALESCE(image_url, ''), COALESCE(level_images, '{}'::jsonb)::text, COALESCE(perks, '{}'::jsonb)::text FROM achievements WHERE group_key = $1`, req.AwardKey).
-		Scan(&kind, &awardTitle, &awardDescription, &awardIcon, &awardImageURL, &levelImages, &rawPerks); err != nil {
+	var grantAfter sql.NullTime
+	if err := h.db.QueryRow(`SELECT kind, COALESCE(title, ''), COALESCE(description, ''), COALESCE(icon, 'sparkles'), COALESCE(image_url, ''), COALESCE(level_images, '{}'::jsonb)::text, COALESCE(perks, '{}'::jsonb)::text, grant_after FROM achievements WHERE group_key = $1`, req.AwardKey).
+		Scan(&kind, &awardTitle, &awardDescription, &awardIcon, &awardImageURL, &levelImages, &rawPerks, &grantAfter); err != nil {
 		if err == sql.ErrNoRows {
 			c.JSON(http.StatusNotFound, models.ErrorResponse("Award not found"))
 			return
@@ -292,6 +341,11 @@ func (h *AwardsAdminHandler) GrantAward(c *gin.Context) {
 	}
 	if kind != string(achievements.KindAward) {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse("Not a hand-granted award"))
+		return
+	}
+	if grantAfter.Valid && time.Now().UTC().Before(grantAfter.Time.UTC()) {
+		c.JSON(http.StatusUnprocessableEntity, models.ErrorResponse(
+			"Award cannot be granted before "+grantAfter.Time.UTC().Format(time.RFC3339)))
 		return
 	}
 	awardImageURL = resolveBadgeImage(awardImageURL, levelImages, 1)

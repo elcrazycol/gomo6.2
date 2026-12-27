@@ -100,6 +100,22 @@ func (h *QuestsHandler) GetProgress(c *gin.Context) {
 		}
 	}
 
+	// The drops balance has its own audience (drops_visibility, default nobody).
+	// Never expose someone else's wallet to a viewer who may not see it — the
+	// achievements gate above is not enough.
+	showDrops := targetID == viewerID
+	if !showDrops {
+		visibility, err := privacy.ResolveProfileVisibilityBatch(h.db, viewerID, []string{targetID})
+		if err != nil {
+			httpx.ServerError(c, "handler error", err)
+			return
+		}
+		if vis, ok := visibility[targetID]; ok && vis.ShowDropsBalance &&
+			!vis.Blocked && !vis.AnonymousFor(viewerID, targetID) {
+			showDrops = true
+		}
+	}
+
 	var rows *sql.Rows
 	var qerr error
 	rows, qerr = h.db.Query(`
@@ -178,8 +194,13 @@ ORDER BY a.sort_order, a.group_key`, targetID)
 		quests = append(quests, qp)
 	}
 
-	var drops int
-	_ = h.db.QueryRow("SELECT COALESCE(drops, 0) FROM users WHERE id = $1", targetID).Scan(&drops)
+	var drops *int
+	if showDrops {
+		var value int
+		if err := h.db.QueryRow("SELECT COALESCE(drops, 0) FROM users WHERE id = $1", targetID).Scan(&value); err == nil {
+			drops = &value
+		}
+	}
 
 	payload := gin.H{"user_id": targetID, "drops": drops, "unclaimed_count": unclaimed,
 		"recalc_available":   recalcAvailable,

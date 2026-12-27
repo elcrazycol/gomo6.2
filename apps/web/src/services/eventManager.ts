@@ -38,20 +38,17 @@ class EventManager {
       wsService.on("disconnected", this.handleDisconnected),
     );
 
-    // Bridge wsService "new_notification" events to eventManager handlers
+    // Bridge wsService events to eventManager handlers. These bridges are
+    // owned by the manager (not by the consumers): cleanup() must re-create
+    // them on the next session while consumers keep their registrations.
+    const forward = (type: WebSocketMessageType) => (msg: WebSocketMessage) => {
+      this.emitToHandlers(type, msg);
+    };
     this.wsUnsubs.push(
-      wsService.on("new_notification", (msg) => {
-        const handlers = this.handlers.get("new_notification");
-        if (handlers) handlers.forEach(h => h(msg));
-      }),
-    );
-    // Pass/daily progress hints: private, content-free — the user's open
-    // pages refetch /pass/me, /quests/daily and /pass/attention.
-    this.wsUnsubs.push(
-      wsService.on("progress_updated", (msg) => {
-        const handlers = this.handlers.get("progress_updated");
-        if (handlers) handlers.forEach(h => h(msg));
-      }),
+      wsService.on("new_notification", forward("new_notification")),
+      wsService.on("progress_updated", forward("progress_updated")),
+      wsService.on("connected", forward("connected")),
+      wsService.on("disconnected", forward("disconnected")),
     );
 
     // Subscribe to user-level notification room
@@ -72,7 +69,11 @@ class EventManager {
       wsService.unsubscribe(`chat_${convId}`);
     }
 
-    this.handlers.clear();
+    // Do NOT clear `handlers` here: they are owned by mounted components and
+    // stores (useQuests/useDailyQuests/useActivityPass/useTrophies/overlay/
+    // notification store). Clearing them on auth/layout transitions silently
+    // stopped realtime updates for subscriptions that survived the transition;
+    // each consumer removes its own handler in its effect cleanup.
     this.subscribedConversations.clear();
     this.onNotificationCountUpdate = null;
     this.onMessengerCountUpdate = null;
@@ -110,6 +111,18 @@ class EventManager {
     this.handlers.get(type)?.delete(handler);
   }
 
+  private emitToHandlers(type: WebSocketMessageType, message: WebSocketMessage): void {
+    const handlers = this.handlers.get(type);
+    if (!handlers) return;
+    for (const handler of [...handlers]) {
+      try {
+        handler(message);
+      } catch (error) {
+        console.error("[EventManager] Handler error for", type, error);
+      }
+    }
+  }
+
   // ── Store callbacks ────────────────────────────────────────────────────────
 
   setNotificationCallbacks(opts: {
@@ -130,7 +143,7 @@ class EventManager {
   // Call AFTER all stores have registered their callbacks.
 
   startSync(): void {
-    this.syncAll();
+    void this.syncAll(false);
   }
 
   // ── Internal: WS lifecycle ────────────────────────────────────────────────
@@ -153,10 +166,10 @@ class EventManager {
       wsService.subscribeToNotifications(this.userId);
     }
 
-    // Recovery: refetch missed data
-    const timeDisconnected = this.disconnectTimestamp ? Date.now() - this.disconnectTimestamp : 0;
-    const forceFullRefetch = timeDisconnected > 60000;
-    void this.syncAll(forceFullRefetch).then(() => {
+    // Recovery: refetch missed data. Every reconnect is forced so a short
+    // drop does not leave the 15s unread TTL skipping the missed badge update
+    // or the notification list stale.
+    void this.syncAll(true).then(() => {
       // The current conversation is refreshed after the connection is restored.
       // The API has no event cursor yet, so this full active-chat fetch is the
       // authoritative gap recovery path and avoids inventing a client cursor.
@@ -168,28 +181,37 @@ class EventManager {
   // ── Internal: Sync ─────────────────────────────────────────────────────────
 
   private syncInFlight: Promise<void> | null = null;
+  private syncNeedsForce = false;
 
-  private async syncAll(_forceFullRefetch = false): Promise<void> {
+  private async syncAll(force = false): Promise<void> {
+    if (force) this.syncNeedsForce = true;
     if (this.syncInFlight) return this.syncInFlight;
-    this.syncInFlight = this.doSync();
-    try {
-      await this.syncInFlight;
-    } finally {
-      this.syncInFlight = null;
-    }
+
+    this.syncInFlight = (async () => {
+      try {
+        do {
+          const runForce = this.syncNeedsForce;
+          this.syncNeedsForce = false;
+          await this.doSync(runForce);
+        } while (this.syncNeedsForce);
+      } finally {
+        this.syncInFlight = null;
+      }
+    })();
+    return this.syncInFlight;
   }
 
-  private async doSync(): Promise<void> {
+  private async doSync(force: boolean): Promise<void> {
     this.lastSyncTime = Date.now();
 
     try {
-      // Single source of truth for the badge: the notification store owns the
-      // request (in-flight dedupe + 15s TTL), so the bell's own init fetch and
-      // this sync never hit the network twice. Dynamic import: the store
-      // already imports this manager statically, so a static import back
+      // Single source of truth for the badge and list: the notification store
+      // owns the requests (in-flight dedupe + 15s TTL), so the bell's own init
+      // fetch and this sync never hit the network twice. Dynamic import: the
+      // store already imports this manager statically, so a static import back
       // would be a module cycle.
       const { useNotificationStore } = await import("../stores/notificationStore");
-      await useNotificationStore.getState().fetchUnreadCount();
+      await useNotificationStore.getState().syncFromServer(force);
     } catch {
       // Silent
     }
@@ -197,9 +219,12 @@ class EventManager {
     try {
       // TTL-guarded inside the store: right after init (or a recent sync) this
       // reuses the snapshot instead of refetching, but the count callback
-      // still fires so badges stay correct.
+      // still fires so badges stay correct. A reconnect forces a fresh read
+      // so conversations created/read while the socket was down land at once.
       const { useMessengerStore } = await import("../stores/messengerStore");
-      const convs = await useMessengerStore.getState().loadConversations();
+      const convs = await useMessengerStore
+        .getState()
+        .loadConversations(force ? { force: true } : undefined);
       this.onMessengerCountUpdate?.(convs);
     } catch {
       // Silent
@@ -223,7 +248,7 @@ class EventManager {
         this.stopPolling();
         return;
       }
-      await this.syncAll();
+      await this.syncAll(false);
       this.schedulePoll();
     }, 30000);
   }

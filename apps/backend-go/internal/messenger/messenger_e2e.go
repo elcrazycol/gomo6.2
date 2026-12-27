@@ -252,6 +252,9 @@ func (h *MessengerHandler) UpdateEncryptionMode(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse("E2E is only available for 1:1 conversations"))
 		return
 	}
+	if !h.enforceDirectWritePolicy(c, access, claims.UserID) {
+		return
+	}
 	if _, err := h.dbFor(c).Exec(
 		`UPDATE chat_conversations SET encryption_mode = $2, updated_at = NOW() WHERE id = $1`,
 		conversationID, req.Mode,

@@ -326,7 +326,7 @@ class ApiClient {
     // 2FA code, etc.) instead of entering the session-refresh/logout flow —
     // a stale CSRF cookie from an expired session otherwise turned every login
     // attempt into "Session expired" until site data was cleared.
-    const isPublicCredentialCall = /^\/api\/v1\/auth\/(login|register|verify-2fa|refresh|passkey)/.test(endpoint);
+    const isPublicCredentialCall = /^\/api\/v1\/auth\/(login|register|verify-2fa|refresh|webauthn\/login)/.test(endpoint);
     const tokenIsFresh = () =>
       this.tokenExpiresAt != null && Date.now() < this.tokenExpiresAt - 60 * 1000;
     try {
@@ -864,7 +864,7 @@ class ApiClient {
     });
     const data = resp.data as Record<string, unknown> & { token?: string; refresh_token?: string } | null;
     if (data?.token) {
-      this.setTokens(data.token as string, (data.refresh_token as string) || null);
+      this.setTokens(data.token as string, (data.refresh_token as string) || null, { fresh: true });
     }
     return data as unknown as AuthResponse;
   }

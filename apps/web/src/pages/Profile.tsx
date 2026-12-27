@@ -249,8 +249,17 @@ const Profile = () => {
     return cleanup;
   }, [profile?.theme_enabled, profile?.theme_tokens]);
 
+  const profileLoadGenerationRef = useRef(0);
+
   const loadProfile = useCallback(async () => {
+    // Only the newest reload may commit: overlapping invalidations during an
+    // edit used to let an older response land last and flip the username /
+    // avatar / drops back for a frame.
+    const generation = ++profileLoadGenerationRef.current;
+    const isCurrent = () => generation === profileLoadGenerationRef.current;
+
     const sessionAuth = await api.auth.getSession();
+    if (!isCurrent()) return;
     const localSessionUser = sessionAuth.data.session?.user;
 
     // The route parameter is a public number on new links and a UUID on old
@@ -261,6 +270,7 @@ const Profile = () => {
     // within the stale window paints the header instantly and revalidates in
     // the background.
     const profileData = await warmProfilePageRow(localSessionUser?.id, userId ?? "");
+    if (!isCurrent()) return;
 
     const data = profileData;
 
@@ -307,6 +317,7 @@ const Profile = () => {
         getProfileCustomization(profileId),
       ]);
     }
+    if (!isCurrent()) return;
 
     if (data) {
       // Privacy flags for online status, wall and stats. Parsed from the two
@@ -316,6 +327,7 @@ const Profile = () => {
       if (privacyRes) {
         try {
           const privacyJson = await privacyRes.json();
+          if (!isCurrent()) return;
           privacyData = (privacyJson.data ?? null) as ProfilePrivacyData | null;
         } catch {
           privacyData = null;
@@ -371,10 +383,17 @@ const Profile = () => {
 
       // Customization is already fetched in parallel above (the nickname emoji
       // lives on the user profile, not in profile_customization — the latter
-      // is read-scoped to the viewer).
-      setCustomization(customization);
+      // is read-scoped to the viewer). Only overwrite when a real summary row
+      // arrived: a transient failure resolves null and must not strip the
+      // nickname styling / featured badge for a frame.
+      const summary = getCachedProfileSummary(profileId);
+      if (summary) {
+        setCustomization((summary.customization as ProfileCustomization | null) ?? null);
+        setFeaturedBadgeSummary(summary.featured_badge ?? null);
+      } else if (customization) {
+        setCustomization(customization);
+      }
       setNicknameEmojiId((data as { nickname_emoji_id?: string | null }).nickname_emoji_id || null);
-      setFeaturedBadgeSummary(getCachedProfileSummary(profileId)?.featured_badge ?? null);
     }
   }, [userId]);
 

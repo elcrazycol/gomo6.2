@@ -136,7 +136,7 @@ describe("Wrapped page", () => {
       "/profile/42/wall/77",
     );
     expect(screen.getByText("ачивок получено за год")).toBeInTheDocument();
-    expect(screen.getByText("Год в аду")).toBeInTheDocument();
+    expect(screen.getByText("Три года в аду")).toBeInTheDocument();
 
     await user.keyboard("{ArrowRight}");
     expect(await screen.findByText("Дропсы")).toBeInTheDocument();

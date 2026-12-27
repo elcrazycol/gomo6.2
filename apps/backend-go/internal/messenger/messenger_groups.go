@@ -5,11 +5,14 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gomo6/backend/internal/crypto"
 	"github.com/gomo6/backend/internal/httpx"
 	"github.com/gomo6/backend/internal/models"
+	"github.com/gomo6/backend/internal/privacy"
 	"github.com/gomo6/backend/internal/websocket"
 )
 
@@ -119,6 +122,27 @@ func (h *MessengerHandler) CreateGroupConversation(c *gin.Context) {
 		`, convID, id)
 	}
 
+	// Every invited member's chat list must learn about the new group without
+	// a reload (the creator gets the REST response; the others only get WS).
+	queueAfterCommit(c, func() {
+		if h.hub == nil {
+			return
+		}
+		publishPool.Go(func() {
+			payload := map[string]interface{}{
+				"conversation_id": convID,
+				"event":           "group_updated",
+			}
+			if ids := h.listConversationMemberIDs(convID); len(ids) > 0 {
+				payload["recipient_ids"] = ids
+			}
+			_ = h.hub.PublishToRedis(websocket.RedisChannelChat, websocket.RealtimeEvent{
+				Type:    "group_updated",
+				Payload: payload,
+			})
+		})
+	})
+
 	c.JSON(http.StatusOK, models.SuccessResponse(gin.H{
 		"conversation_id": convID,
 		"is_group":        true,
@@ -172,6 +196,27 @@ func (h *MessengerHandler) UpdateGroup(c *gin.Context) {
 	}
 
 	if req.Name != nil {
+		name := strings.TrimSpace(*req.Name)
+		if name == "" {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("Group name is required"))
+			return
+		}
+		if utf8.RuneCountInString(name) > 100 {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("Group name is too long (max 100)"))
+			return
+		}
+		req.Name = &name
+	}
+	if req.AvatarURL != nil {
+		avatar := strings.TrimSpace(*req.AvatarURL)
+		if utf8.RuneCountInString(avatar) > 512 || strings.ContainsAny(avatar, " \t\r\n") {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid avatar_url"))
+			return
+		}
+		req.AvatarURL = &avatar
+	}
+
+	if req.Name != nil {
 		if _, err := h.dbFor(c).Exec(`UPDATE chat_conversations SET group_name = $1, updated_at = NOW() WHERE id = $2`, *req.Name, groupID); err != nil {
 			httpx.ServerError(c, "update group name", err)
 			return
@@ -183,6 +228,25 @@ func (h *MessengerHandler) UpdateGroup(c *gin.Context) {
 			return
 		}
 	}
+
+	queueAfterCommit(c, func() {
+		if h.hub == nil {
+			return
+		}
+		publishPool.Go(func() {
+			payload := map[string]interface{}{
+				"conversation_id": groupID,
+				"event":           "group_updated",
+			}
+			if ids := h.listConversationMemberIDs(groupID); len(ids) > 0 {
+				payload["recipient_ids"] = ids
+			}
+			_ = h.hub.PublishToRedis(websocket.RedisChannelChat, websocket.RealtimeEvent{
+				Type:    "group_updated",
+				Payload: payload,
+			})
+		})
+	})
 
 	c.JSON(http.StatusOK, models.SuccessResponse(gin.H{"updated": true}))
 }
@@ -377,6 +441,28 @@ func (h *MessengerHandler) RemoveGroupMember(c *gin.Context) {
 		h.hub.ForceUnsubscribeFromChatRooms(userID, groupID)
 	}
 
+	// Remaining members refresh their member count / group state; the removed
+	// member's own chat list drops the group on its next refetch.
+	queueAfterCommit(c, func() {
+		if h.hub == nil {
+			return
+		}
+		publishPool.Go(func() {
+			payload := map[string]interface{}{
+				"conversation_id": groupID,
+				"event":           "group_updated",
+			}
+			if ids := h.listConversationMemberIDs(groupID); len(ids) > 0 {
+				payload["recipient_ids"] = ids
+			}
+			_ = h.hub.PublishToRedis(websocket.RedisChannelChat, websocket.RealtimeEvent{
+				Type:    "group_updated",
+				Payload: payload,
+			})
+			_ = h.hub.PublishMessengerRefresh(userID)
+		})
+	})
+
 	c.JSON(http.StatusOK, models.SuccessResponse(gin.H{"removed": true}))
 }
 
@@ -430,6 +516,7 @@ func (h *MessengerHandler) GetGroupMembers(c *gin.Context) {
 	defer rows.Close()
 
 	members := []GroupMemberResponse{}
+	memberIDs := make([]string, 0)
 	for rows.Next() {
 		var m GroupMemberResponse
 		var displayName, nicknameEmojiID, avatarURL, lastSeen sql.NullString
@@ -459,6 +546,79 @@ func (h *MessengerHandler) GetGroupMembers(c *gin.Context) {
 			m.LastSeenAt = &lastSeen.String
 		}
 		members = append(members, m)
+		memberIDs = append(memberIDs, m.UserID)
+	}
+	if err := rows.Err(); err != nil {
+		httpx.ServerError(c, "iterate member rows", err)
+		return
+	}
+	// Close before the privacy resolution query below: sqlmock and strict
+	// single-connection setups must not see two open readers at once.
+	rows.Close()
+
+	if len(members) > 0 {
+		// Presence in a group must follow the same privacy audiences as the
+		// profile, user-status and conversation-list reads: online_visibility,
+		// last_seen_visibility, anonymous_mode and a block held by the target.
+		// Fail closed — never serve raw presence if visibility cannot be resolved.
+		visibility, err := privacy.ResolveProfileVisibilityBatch(h.db, claims.UserID, memberIDs)
+		if err != nil {
+			httpx.ServerError(c, "resolve member presence privacy", err)
+			return
+		}
+		onlineAllowed := make(map[string]bool, len(members))
+		lastSeenAllowed := make(map[string]bool, len(members))
+		for i := range members {
+			id := members[i].UserID
+			vis, ok := visibility[id]
+			onlineOK := ok && !vis.Blocked && !vis.AnonymousFor(claims.UserID, id) &&
+				vis.AllowsFor(vis.Config.OnlineVisibility, claims.UserID, id)
+			lastSeenOK := onlineOK &&
+				vis.AllowsFor(vis.Config.LastSeenVisibility, claims.UserID, id)
+			onlineAllowed[id] = onlineOK
+			lastSeenAllowed[id] = lastSeenOK
+			if !onlineOK {
+				hidden := false
+				members[i].IsOnline = &hidden
+				members[i].LastSeenAt = nil
+				continue
+			}
+			if !lastSeenOK {
+				members[i].LastSeenAt = nil
+			}
+		}
+
+		// Overlay live Redis presence for members whose audience allows it, so
+		// the group panel shows the same fresh state as the conversation list
+		// instead of the debounced DB cache.
+		if h.hub != nil {
+			ids := make([]string, 0, len(members))
+			for _, m := range members {
+				if onlineAllowed[m.UserID] {
+					ids = append(ids, m.UserID)
+				}
+			}
+			if statuses := h.hub.GetPresenceStatuses(ids); len(statuses) > 0 {
+				for i := range members {
+					id := members[i].UserID
+					if !onlineAllowed[id] {
+						continue
+					}
+					st, ok := statuses[id]
+					if !ok {
+						continue
+					}
+					online := st.Online
+					members[i].IsOnline = &online
+					if lastSeenAllowed[id] && !st.LastSeen.IsZero() {
+						seen := st.LastSeen.UTC().Format(time.RFC3339)
+						members[i].LastSeenAt = &seen
+					} else {
+						members[i].LastSeenAt = nil
+					}
+				}
+			}
+		}
 	}
 
 	if members == nil {

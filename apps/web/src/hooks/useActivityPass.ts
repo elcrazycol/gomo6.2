@@ -125,9 +125,13 @@ export function useActivityPass(userId: string | undefined): UseActivityPassResu
   const [noSeason, setNoSeason] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const firstLoad = useRef(true);
+  const hasDataRef = useRef(false);
+  const loadSeq = useRef(0);
 
   useEffect(() => {
+    loadSeq.current += 1;
     firstLoad.current = true;
+    hasDataRef.current = false;
     setMe(null);
     setLeaderboard(null);
     setNoSeason(false);
@@ -136,6 +140,7 @@ export function useActivityPass(userId: string | undefined): UseActivityPassResu
 
   const reload = useCallback(async () => {
     if (!userId) return;
+    const seq = ++loadSeq.current;
     const initial = firstLoad.current;
     if (initial) setLoading(true);
     try {
@@ -143,21 +148,27 @@ export function useActivityPass(userId: string | undefined): UseActivityPassResu
         fetchMe(),
         fetchLeaderboard().catch(() => null),
       ]);
+      if (seq !== loadSeq.current) return;
       setMe(meData);
       setLeaderboard(board);
       setNoSeason(false);
       setError(null);
+      hasDataRef.current = true;
     } catch (err) {
+      if (seq !== loadSeq.current) return;
       if (passErrorStatus(err) === 404) {
+        hasDataRef.current = false;
         setNoSeason(true);
         setMe(null);
         setLeaderboard(null);
         setError(null);
-      } else {
+      } else if (!hasDataRef.current) {
+        // A failed background refresh must keep the painted pass and ladder:
+        // only the cold start (nothing to show yet) lands on the error state.
         setError("load");
       }
     } finally {
-      if (initial) {
+      if (initial && seq === loadSeq.current) {
         firstLoad.current = false;
         setLoading(false);
       }
@@ -187,6 +198,9 @@ export function useActivityPass(userId: string | undefined): UseActivityPassResu
       if (data?.user_id && data.user_id !== userId) return;
       schedule();
     });
+    // A progress hint sent while the socket was down never arrived; reconcile
+    // on reconnect instead of waiting for the next focus event.
+    const offConnected = eventManager.on("connected", schedule);
     const onVisible = () => {
       if (document.visibilityState === "visible") schedule();
     };
@@ -194,6 +208,7 @@ export function useActivityPass(userId: string | undefined): UseActivityPassResu
     window.addEventListener("focus", schedule);
     return () => {
       offProgress();
+      offConnected();
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", schedule);
       if (timer) clearTimeout(timer);

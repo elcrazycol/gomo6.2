@@ -219,6 +219,21 @@ describe("StoryViewer", () => {
     expect(card).toHaveTextContent("Записей: 7");
   });
 
+  it("ignores a malformed non-primitive wrapped year instead of crashing", () => {
+    seed([
+      story({
+        id: "wrap-bad-year",
+        kind: "text",
+        media_key: undefined,
+        text: "Текст",
+        text_style: { preset: "graphite", template: "wrapped", year: { x: 1 } as unknown as number },
+      }),
+    ]);
+    renderViewer();
+    const card = screen.getByTestId("story-wrapped-card");
+    expect(card).toHaveTextContent("Текст");
+  });
+
   it("closes on the close button", () => {
     seed([story()]);
     renderViewer();

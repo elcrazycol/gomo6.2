@@ -96,7 +96,7 @@ func TestIsStaff_ChecksAllStaffRoles(t *testing.T) {
 	}
 	defer db.Close()
 
-	mock.ExpectQuery(`SELECT EXISTS \(SELECT 1 FROM user_roles WHERE user_id = \$1 AND role IN \('helper', 'moderator', 'curator', 'admin'\)\)`).
+	mock.ExpectQuery(`(?s)SELECT EXISTS \(\s*SELECT 1 FROM users u\s+WHERE u\.id = \$1.*u\.is_service.*user_roles r.*role IN \('helper', 'moderator', 'curator', 'admin'\)`).
 		WithArgs("u3").
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 

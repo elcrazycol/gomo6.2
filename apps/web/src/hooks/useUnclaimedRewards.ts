@@ -32,13 +32,26 @@ export function useUnclaimedCount(userId: string | undefined): number {
 
   useEffect(() => {
     if (!userId) return;
+    const refresh = () => invalidateByPrefix(unclaimedKey(userId));
+    const matchesUser = (data: { user_id?: string } | undefined) =>
+      !data?.user_id || data.user_id === userId;
     const off = eventManager.on("new_notification", (message) => {
       const notif = message.data as { type?: string; user_id?: string } | undefined;
       if (!notif || notif.type !== "achievement_unlock") return;
-      if (notif.user_id && notif.user_id !== userId) return;
-      invalidateByPrefix(unclaimedKey(userId));
+      if (!matchesUser(notif)) return;
+      refresh();
     });
-    return off;
+    const offProgress = eventManager.on("progress_updated", (message) => {
+      const data = message.data as { user_id?: string } | undefined;
+      if (!matchesUser(data)) return;
+      refresh();
+    });
+    const offConnected = eventManager.on("connected", refresh);
+    return () => {
+      off();
+      offProgress();
+      offConnected();
+    };
   }, [userId]);
 
   return data ?? 0;

@@ -91,6 +91,18 @@ function resolveStory(state: ReturnType<typeof useStoriesStore.getState>, viewer
 }
 
 /**
+ * A wrapped story's year is normally a number, but the column is legacy-free
+ * JSON and may contain anything. Never pass an object/array to React (it throws
+ * and takes the whole viewer down) — only render primitive, bounded values.
+ */
+function storyYearLabel(style: Story["text_style"] | undefined): string | null {
+  const year = (style as { year?: unknown } | undefined)?.year;
+  if (typeof year === "number" && Number.isFinite(year)) return String(year);
+  if (typeof year === "string" && year.trim() !== "") return year.trim().slice(0, 16);
+  return null;
+}
+
+/**
  * Full-screen stories player. Mounted once at the app root; it renders only
  * while the store has an open viewer, so the feed underneath keeps its scroll
  * position.
@@ -622,9 +634,9 @@ function StoryViewerInner({ viewer }: { viewer: StoryViewerState }) {
                   <Gomo6Mark className="h-5 w-auto shrink-0 text-primary" />
                   <span className="truncate text-sm font-semibold">{t("wrapped.title")}</span>
                 </div>
-                {story.text_style?.year != null && (
+                {storyYearLabel(story.text_style) !== null && (
                   <span className="shrink-0 rounded-full border border-border bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground">
-                    {story.text_style.year}
+                    {storyYearLabel(story.text_style)}
                   </span>
                 )}
               </div>

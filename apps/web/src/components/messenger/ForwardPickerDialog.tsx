@@ -3,6 +3,7 @@ import { Check, Forward, Search } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { UserAvatar } from "@/components/UserAvatar";
 import { useMessengerStore } from "@/stores/messengerStore";
+import { storageUrl } from "@/utils/storage";
 import { getGroupInitials, getInitials } from "./utils";
 import type { ConversationView } from "./types";
 
@@ -130,7 +131,7 @@ export function ForwardPickerDialog({ open, onClose, onSend }: Props) {
                     {conversation.is_group ? (
                       conversation.group_avatar_url ? (
                         <img
-                          src={conversation.group_avatar_url}
+                          src={storageUrl("post-images", conversation.group_avatar_url) || undefined}
                           alt=""
                           className="h-full w-full object-cover"
                         />

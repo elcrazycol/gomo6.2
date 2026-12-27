@@ -504,6 +504,25 @@ func TestLeaveConversation_Success(t *testing.T) {
 	}
 }
 
+func TestLeaveConversation_GroupLastAdminRejected(t *testing.T) {
+	handler, mock := setupMessengerHandler(t)
+
+	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
+	c, w := testutil.NewDELETEContext("/api/v1/messenger/conversations/10000000-0000-0000-0000-000000000001/leave", nil, map[string]string{"id": testConv1})
+	c.Set("claims", claims)
+
+	expectConversationAccess(mock, testConv1, testUser1, "", true, false, false, "server")
+	mock.ExpectQuery(`SELECT\s+EXISTS\(SELECT 1 FROM chat_members WHERE conversation_id = \$1 AND user_id = \$2 AND role = 'admin'\),\s+\(SELECT COUNT\(\*\) FROM chat_members WHERE conversation_id = \$1 AND role = 'admin'\)`).
+		WithArgs(testConv1, testUser1).
+		WillReturnRows(sqlmock.NewRows([]string{"is_admin", "admin_count"}).AddRow(true, 1))
+
+	handler.LeaveConversation(c)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for last admin leaving, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
 func TestLeaveConversation_NotMember(t *testing.T) {
 	handler, mock := setupMessengerHandler(t)
 

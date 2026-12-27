@@ -24,6 +24,41 @@ const publicCustomizationColumns = `username_css, flair_css, profile_badge_text,
 	text_color, theme_color, theme_enabled, theme_tokens, font_family,
 	font_size, layout_type, qr_color, qr_emoji_id, featured_badge`
 
+// applyCustomizationAudience removes every appearance field whose own v2
+// audience denies the viewer. Shared by GetUserCustomization and the batched
+// ProfileSummary response so the two filtering lists can never drift apart.
+func applyCustomizationAudience(row map[string]interface{}, vis privacy.ProfileVisibility, viewerID, userID string) {
+	if row == nil {
+		return
+	}
+	if !vis.AllowsFor(vis.Config.BannerVisibility, viewerID, userID) {
+		delete(row, "background_url")
+		delete(row, "background_variant")
+	}
+	if !vis.AllowsFor(vis.Config.BadgesVisibility, viewerID, userID) {
+		delete(row, "profile_badge_text")
+		delete(row, "profile_badge_css")
+		delete(row, "featured_badge")
+		delete(row, "username_css")
+	}
+	if !vis.AllowsFor(vis.Config.FlairVisibility, viewerID, userID) {
+		delete(row, "flair_css")
+	}
+	if !vis.AllowsFor(vis.Config.ThemeVisibility, viewerID, userID) {
+		delete(row, "theme_enabled")
+		delete(row, "theme_tokens")
+		delete(row, "background_color")
+		delete(row, "card_background")
+		delete(row, "text_color")
+		delete(row, "theme_color")
+		delete(row, "font_family")
+		delete(row, "font_size")
+		delete(row, "layout_type")
+		delete(row, "qr_color")
+		delete(row, "qr_emoji_id")
+	}
+}
+
 // GetUserCustomization returns the public (display) part of a user's profile
 // customization: nickname CSS, badge, and the profile appearance tokens.
 //
@@ -107,33 +142,9 @@ func (h *ProfilesHandler) GetUserCustomization(c *gin.Context) {
 		return
 	}
 	profilepkg.SanitizeProfileCustomizationRow(row)
-	// The public appearance is granular now: the banner, badge and theme each
-	// follow their own audience. The owner always passes.
-	if !vis.AllowsFor(vis.Config.BannerVisibility, viewerID, userID) {
-		delete(row, "background_url")
-	}
-	if !vis.AllowsFor(vis.Config.BadgesVisibility, viewerID, userID) {
-		delete(row, "profile_badge_text")
-		delete(row, "profile_badge_css")
-		delete(row, "featured_badge")
-		delete(row, "username_css")
-	}
-	if !vis.AllowsFor(vis.Config.FlairVisibility, viewerID, userID) {
-		delete(row, "flair_css")
-	}
-	if !vis.AllowsFor(vis.Config.ThemeVisibility, viewerID, userID) {
-		delete(row, "theme_enabled")
-		delete(row, "theme_tokens")
-		delete(row, "background_color")
-		delete(row, "card_background")
-		delete(row, "text_color")
-		delete(row, "theme_color")
-		delete(row, "font_family")
-		delete(row, "font_size")
-		delete(row, "layout_type")
-		delete(row, "qr_color")
-		delete(row, "qr_emoji_id")
-	}
+	// The public appearance is granular now: the banner, badge, theme, flair
+	// each follow their own audience. The owner always passes.
+	applyCustomizationAudience(row, vis, viewerID, userID)
 
 	c.JSON(http.StatusOK, models.SuccessResponse(row))
 }

@@ -129,6 +129,9 @@ export const ProfileWall = ({
   const reduceMotion = useReducedMotion();
   const [posts, setPosts] = useState<WallPost[]>(() => initialPost ? [initialPost] : []);
   const [loading, setLoading] = useState(!initialPost);
+  // The owner whose first page has already settled. Refreshes (pin toggle,
+  // profile edit, re-open) must never blank the wall or replay its entrance.
+  const loadedOwnerRef = useRef<string | null>(null);
   const [internalCreateOpen, setInternalCreateOpen] = useState(false);
   // The create form is controlled from the profile page when
   // onCreateOpenChange is provided; otherwise it keeps its internal state.
@@ -206,6 +209,7 @@ export const ProfileWall = ({
     setPosts(initialPost ? [initialPost] : []);
     setHasMore(false);
     nextCursorRef.current = null;
+    loadedOwnerRef.current = initialPost ? profileUserId : null;
     setLoading(!initialPost);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profileUserId]);
@@ -294,10 +298,12 @@ export const ProfileWall = ({
 
   const loadPosts = useCallback(async () => {
     const ownerAtFetch = lastOwnerRef.current;
+    const firstLoad = loadedOwnerRef.current !== profileUserId;
     try {
       // A post passed by the previous screen is already renderable. Refresh it
-      // in the background without replacing it with a loading skeleton.
-      if (!initialPost) setLoading(true);
+      // in the background without replacing it with a loading skeleton; and a
+      // refresh after the first page must keep the existing wall painted.
+      if (firstLoad && !initialPost) setLoading(true);
       const { posts: fetchedPosts, hasMore: hasMoreData, nextCursor } = await fetchWallPage(null, PAGE_SIZE);
       if (ownerAtFetch !== lastOwnerRef.current) return; // owner switched mid-flight
       nextCursorRef.current = nextCursor;
@@ -312,6 +318,7 @@ export const ProfileWall = ({
         return sortWallPosts([...validNormalized, ...websocketPosts]);
       });
       setHasMore(!focusedPostId && hasMoreData);
+      loadedOwnerRef.current = profileUserId;
     } catch (error) {
       if (ownerAtFetch !== lastOwnerRef.current) return;
       console.error("Error loading wall posts:", error);
@@ -319,7 +326,7 @@ export const ProfileWall = ({
     } finally {
       if (ownerAtFetch === lastOwnerRef.current) setLoading(false);
     }
-  }, [fetchWallPage, focusedPostId, initialPost]);
+  }, [fetchWallPage, focusedPostId, initialPost, profileUserId]);
 
   const loadMorePosts = useCallback(async () => {
     if (loadingMoreRef.current || loading || !hasMoreRef.current) return;
@@ -543,6 +550,9 @@ export const ProfileWall = ({
       unsubscribeNewPost();
       unsubscribeUpdatePost();
       unsubscribeDeletePost();
+      // Leave the wall room on unmount/profile switch: keeping it alive leaked
+      // stale room subscriptions (and re-subscribed them on every reconnect).
+      wsService.unsubscribe(wallRoom);
     };
   }, [profileUserId, currentUserId, wallHidden]);
 
@@ -681,9 +691,10 @@ export const ProfileWall = ({
     );
   }
 
-  if (loading) {
+  if (loading && posts.length === 0) {
     // No skeleton: the header loading bar is the signal, content appears once
-    // the first page has fully loaded.
+    // the first page has fully loaded. Once posts exist, a background refresh
+    // keeps them painted instead of blanking the wall.
     return null;
   }
 
@@ -717,9 +728,9 @@ export const ProfileWall = ({
             <PostStream>
             {posts
               .filter(post => post.id)
-              .map((post, index) => (
+              .map((post) => (
               <motion.div
-                key={`${post.id}-${post.created_at}-${index}`}
+                key={post.id}
                 initial={reduceMotion ? false : { opacity: 0 }}
                 animate={{ opacity: 1 }}
                 transition={CARD_FADE}

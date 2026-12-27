@@ -146,8 +146,9 @@ func (h *Handler) UpdateUserProfile(c *gin.Context) {
 
 	ctx := c.Request.Context()
 
-	// Staff accounts are protected from regular moderators: only admins may
-	// rewrite a helper/moderator/curator/admin profile through this endpoint.
+	// Staff and service accounts are protected from regular moderators: only
+	// admins may rewrite a helper/moderator/curator/admin or users.is_service
+	// profile through this endpoint.
 	isStaff, err := authz.IsStaff(ctx, h.db, userID)
 	if err != nil {
 		httpx.ServerError(c, "check staff role", err)

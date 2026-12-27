@@ -3,6 +3,7 @@ package routes
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -98,6 +99,32 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 
 	// Initialize OAuth service and handlers
 	oauthService := oauth.NewOAuthService(db, authService)
+
+	// The dev dashboard logs in through our own OAuth (PKCE public client) and
+	// uses the issued OAuth access token as a Bearer credential for the REST
+	// API. Token-type separation rejects oauth_access tokens as session tokens
+	// by default; bridge ONLY the allow-listed first-party dev-dashboard client
+	// (checked against the DB-backed token/revocation validator).
+	devDashboardClientID := os.Getenv("DEV_DASHBOARD_CLIENT_ID")
+	if devDashboardClientID == "" {
+		devDashboardClientID = "dev_dashboard"
+	}
+	authService.SetOAuthTokenValidator(func(tokenString string) (*auth.Claims, error) {
+		oauthClaims, err := oauthService.ValidateAccessToken(tokenString)
+		if err != nil {
+			return nil, err
+		}
+		if oauthClaims.ClientID != devDashboardClientID {
+			return nil, fmt.Errorf("oauth token client is not allowed as a REST session")
+		}
+		return &auth.Claims{
+			UserID:           oauthClaims.UserID,
+			Username:         oauthClaims.Username,
+			Domain:           "oauth",
+			TokenType:        auth.TokenTypeOAuthAccess,
+			RegisteredClaims: oauthClaims.RegisteredClaims,
+		}, nil
+	})
 
 	// Seed dev-dashboard OAuth app (public client with PKCE)
 	// This ensures the dev-dashboard can authenticate via OAuth
@@ -214,6 +241,11 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		}
 		if err := wsHub.PublishProgressUpdated(userID); err != nil {
 			logsafe.Printf("[pass] publish daily update for %s failed: %v", userID, err)
+		}
+		// Daily claims/settles also credit drops; refresh the wallet/profile
+		// balance of every open client for this user.
+		if err := wsHub.PublishProfileUpdated(userID); err != nil {
+			logsafe.Printf("[pass] publish daily profile update for %s failed: %v", userID, err)
 		}
 	})
 	go func() {
@@ -385,6 +417,17 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	questsHandler := handlers.NewQuestsHandler(db, achEngine)
 	// Activity Pass surface (season, own progress, claims, leaderboard).
 	passHandler := handlers.NewPassHandler(db, passService, achEngine)
+	passHandler.SetChangeNotifier(func(userID string) {
+		if wsHub == nil || userID == "" {
+			return
+		}
+		if err := wsHub.PublishProgressUpdated(userID); err != nil {
+			logsafe.Printf("[pass] publish claim/chest update for %s failed: %v", userID, err)
+		}
+		if err := wsHub.PublishProfileUpdated(userID); err != nil {
+			logsafe.Printf("[pass] publish claim/chest profile update for %s failed: %v", userID, err)
+		}
+	})
 	emojiPacksHandler := handlers.NewEmojiPacksHandler(db)
 	stickerPacksHandler := handlers.NewStickerPacksHandler(db)
 	var storageHandler *storageHandlers.StorageHandler

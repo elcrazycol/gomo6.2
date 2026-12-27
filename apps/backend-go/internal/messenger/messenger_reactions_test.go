@@ -361,9 +361,9 @@ func TestToggleReaction_ReplacesTheOldestAtTheCeiling(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(maxReactionsPerUser))
 	// At the cap the oldest one the reader holds is evicted (Telegram's model),
 	// not refused.
-	mock.ExpectExec(`DELETE FROM message_reactions\s+WHERE id = \(\s+SELECT id FROM message_reactions\s+WHERE message_id = \$1 AND user_id = \$2\s+ORDER BY created_at ASC\s+LIMIT 1\s+\)`).
+	mock.ExpectQuery(`DELETE FROM message_reactions\s+WHERE id = \(\s+SELECT id FROM message_reactions\s+WHERE message_id = \$1 AND user_id = \$2\s+ORDER BY created_at ASC\s+LIMIT 1\s+\)\s+RETURNING emoji`).
 		WithArgs(testMsg1, testUser1).
-		WillReturnResult(sqlmock.NewResult(0, 1))
+		WillReturnRows(sqlmock.NewRows([]string{"emoji"}).AddRow("👍"))
 	mock.ExpectExec(`INSERT INTO message_reactions`).
 		WithArgs(testMsg1, testConv1, testUser1, "🎉").
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -414,7 +414,7 @@ func TestToggleReaction_SurfacesEvictionFailure(t *testing.T) {
 	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM message_reactions WHERE message_id = \$1 AND user_id = \$2`).
 		WithArgs(testMsg1, testUser1).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(maxReactionsPerUser))
-	mock.ExpectExec(`DELETE FROM message_reactions\s+WHERE id = \(`).
+	mock.ExpectQuery(`DELETE FROM message_reactions\s+WHERE id = \(`).
 		WithArgs(testMsg1, testUser1).
 		WillReturnError(errReactionInsert)
 

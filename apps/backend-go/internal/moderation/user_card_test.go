@@ -15,7 +15,7 @@ import (
 
 const cardUserID = "880e8400-e29b-41d4-a716-446655440000"
 
-const staffRe = `SELECT EXISTS \(SELECT 1 FROM user_roles WHERE user_id = \$1 AND role IN \('helper', 'moderator', 'curator', 'admin'\)\)`
+const staffRe = `(?s)SELECT EXISTS \(\s*SELECT 1 FROM users u\s+WHERE u\.id = \$1.*u\.is_service.*user_roles r.*role IN \('helper', 'moderator', 'curator', 'admin'\)`
 
 // ──────────────────────────── Sanctions ────────────────────────────
 
@@ -193,8 +193,8 @@ func TestGetUserActivity_Success(t *testing.T) {
 func cardUserRow() *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
 		"id", "username", "display_name", "bio", "flair", "avatar_url", "created_at", "is_online", "is_anonymous",
-		"aura", "posts", "threads", "wall_posts", "comments", "likes_received",
-	}).AddRow(cardUserID, "spammer", "Спамер", "био", "флейр", nil, time.Now(), false, false, 0, 5, 1, 2, 3, 0)
+		"aura", "posts", "threads", "wall_posts", "comments", "likes_received", "is_service",
+	}).AddRow(cardUserID, "spammer", "Спамер", "био", "флейр", nil, time.Now(), false, false, 0, 5, 1, 2, 3, 0, false)
 }
 
 func TestGetUserCard_Success(t *testing.T) {
@@ -253,6 +253,62 @@ func TestGetUserCard_Success(t *testing.T) {
 	}
 	if resp.Data.ReportsAgainst.Open != 2 || resp.Data.ReportsAgainst.Total != 3 {
 		t.Fatalf("unexpected reports-against summary: %+v", resp.Data.ReportsAgainst)
+	}
+}
+
+func TestGetUserCard_ServiceAccountMarkedProtected(t *testing.T) {
+	h, mock := setupHandler(t)
+	expectModerationRead(mock, true)
+
+	rows := sqlmock.NewRows([]string{
+		"id", "username", "display_name", "bio", "flair", "avatar_url", "created_at", "is_online", "is_anonymous",
+		"aura", "posts", "threads", "wall_posts", "comments", "likes_received", "is_service",
+	}).AddRow(cardUserID, "autoguy", "AutoGuy", "", "", nil, time.Now(), false, false, 0, 0, 0, 0, 0, 0, true)
+	mock.ExpectQuery(`SELECT id::text, username, COALESCE\(display_name, ''\)`).
+		WithArgs(cardUserID).WillReturnRows(rows)
+	mock.ExpectQuery(`SELECT role FROM user_roles WHERE user_id = \$1 ORDER BY role`).
+		WithArgs(cardUserID).
+		WillReturnRows(sqlmock.NewRows([]string{"role"}))
+	mock.ExpectQuery(`FROM user_sanctions s`).
+		WithArgs(cardUserID).WillReturnRows(sqlmock.NewRows([]string{
+		"id", "kind", "reason", "reason_code", "created_at", "expires_at", "revoked_at",
+		"issuer", "revoker", "active",
+	}))
+	mock.ExpectQuery(`FROM user_mod_notes n`).
+		WithArgs(cardUserID).WillReturnRows(sqlmock.NewRows([]string{"id", "body", "created_at", "author"}))
+	mock.ExpectQuery(`(?s)FROM content_reports r WHERE \(`).
+		WithArgs(cardUserID).
+		WillReturnRows(sqlmock.NewRows([]string{"open", "total"}).AddRow(0, 0))
+	mock.ExpectQuery(`(?s)FROM content_reports r.*target_type = 'user'.*LIMIT \$2`).
+		WithArgs(cardUserID, 10).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "target_type", "target_id", "reporter_id", "category", "reason", "status",
+			"created_at", "reason_code", "resolution_note", "username", "display_name", "avatar_url", "source",
+		}))
+	mock.ExpectQuery(`SELECT COUNT\(\*\) FILTER \(WHERE status = 'open'\)::int, COUNT\(\*\)::int\s*FROM content_reports WHERE reporter_id`).
+		WithArgs(cardUserID).
+		WillReturnRows(sqlmock.NewRows([]string{"open", "total"}).AddRow(0, 0))
+	mock.ExpectQuery(`(?s)FROM content_reports r.*WHERE r\.reporter_id = \$1.*LIMIT \$2`).
+		WithArgs(cardUserID, 10).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "target_type", "target_id", "reporter_id", "category", "reason", "status",
+			"created_at", "reason_code", "resolution_note", "username", "display_name", "avatar_url", "source",
+		}))
+
+	c, w := newGETContext("/api/v1/moderation/users/"+cardUserID, claimsFor("u1"))
+	c.Params = []gin.Param{{Key: "id", Value: cardUserID}}
+	h.GetUserCard(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d (body: %s)", w.Code, w.Body.String())
+	}
+	var resp struct {
+		Data userCardResponse `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("bad JSON: %v", err)
+	}
+	if !resp.Data.User.IsStaff || len(resp.Data.User.Roles) != 0 {
+		t.Fatalf("service account must be marked protected without roles: %+v", resp.Data.User)
 	}
 }
 

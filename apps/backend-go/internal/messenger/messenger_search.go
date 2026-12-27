@@ -75,9 +75,7 @@ func (h *MessengerHandler) SearchMessages(c *gin.Context) {
 		if n > maxSearchLimit {
 			n = maxSearchLimit
 		}
-		if n < limit {
-			limit = n
-		}
+		limit = n
 	}
 	tokens := strings.Fields(strings.ToLower(query))
 	if len(tokens) == 0 {

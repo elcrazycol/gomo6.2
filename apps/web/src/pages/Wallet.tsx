@@ -9,6 +9,7 @@ import { WalletReceiveDialog } from "@/components/wallet/WalletReceiveDialog";
 import { TransactionItem, TransactionItemData } from "@/components/TransactionItem";
 import { TransactionDetail } from "@/components/TransactionDetail";
 import "./Wallet.css";
+import { PROFILE_CACHE_INVALIDATE_EVENT, profileCacheInvalidateUserId } from "@/utils/profileCacheEvents";
 
 type FilterType = "all" | "transfer_send" | "transfer_receive" | "reward" | "gift" | "bots" | "clawback";
 
@@ -136,6 +137,20 @@ export default function Wallet() {
     void fetchTransactions();
   }, [fetchTransactions]);
 
+  // Balance changes (transfer, gift, pass/daily reward, bot payment) arrive as
+  // profile-cache invalidations from the realtime bridge; refetch quietly so
+  // the wallet does not stay stale until a remount.
+  useEffect(() => {
+    const onInvalidate = (event: Event) => {
+      const changed = profileCacheInvalidateUserId(event);
+      if (changed && user?.id && changed !== user.id) return;
+      void fetchWallet();
+      void fetchTransactions();
+    };
+    window.addEventListener(PROFILE_CACHE_INVALIDATE_EVENT, onInvalidate);
+    return () => window.removeEventListener(PROFILE_CACHE_INVALIDATE_EVENT, onInvalidate);
+  }, [user?.id, fetchWallet, fetchTransactions]);
+
   const handleTransferSuccess = () => {
     void fetchWallet();
     void fetchTransactions();
@@ -205,7 +220,7 @@ export default function Wallet() {
           ))}
         </div>
 
-        {loading ? (
+        {loading && transactions.length === 0 ? (
           <div className="wallet-tx-card wallet-history-skeleton" aria-label="Загрузка истории">
             {[0, 1, 2, 3].map((i) => (
               <div key={i} className="wallet-skeleton-row" aria-hidden="true">

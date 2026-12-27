@@ -196,7 +196,60 @@ var (
 	errMediaKey       = errors.New("invalid media key")
 	errVideoTooLong   = errors.New("video too long")
 	errStyleTooBig    = errors.New("text style too large")
+	errInvalidStyle   = errors.New("invalid text style")
 )
+
+// storyTextStyle is the closed server-side schema for stories.text_style. The
+// server stores and echoes this blob verbatim; validating it as a typed struct
+// (and re-marshalling) prevents arbitrary JSON from reaching StoryViewer —
+// e.g. a non-numeric `year` object used to crash React.
+type storyTextStyle struct {
+	Preset   string `json:"preset,omitempty"`
+	Align    string `json:"align,omitempty"`
+	Template string `json:"template,omitempty"`
+	Year     *int   `json:"year,omitempty"`
+}
+
+var (
+	validTextStylePresets = map[string]struct{}{
+		"sunset": {}, "violet": {}, "mint": {}, "sun": {}, "graphite": {}, "neon": {},
+	}
+	validTextStyleAligns = map[string]struct{}{
+		"left": {}, "center": {}, "right": {},
+	}
+	validTextStyleTemplates = map[string]struct{}{
+		"": {}, "wrapped": {},
+	}
+)
+
+func normalizeTextStyle(raw []byte) ([]byte, error) {
+	var style storyTextStyle
+	if err := json.Unmarshal(raw, &style); err != nil {
+		return nil, errInvalidStyle
+	}
+	if style.Preset != "" {
+		if _, ok := validTextStylePresets[style.Preset]; !ok {
+			return nil, errInvalidStyle
+		}
+	}
+	if style.Align != "" {
+		if _, ok := validTextStyleAligns[style.Align]; !ok {
+			return nil, errInvalidStyle
+		}
+	}
+	if _, ok := validTextStyleTemplates[style.Template]; !ok {
+		return nil, errInvalidStyle
+	}
+	if style.Year != nil {
+		if *style.Year < 2000 || *style.Year > 2100 {
+			return nil, errInvalidStyle
+		}
+		if style.Template != "wrapped" {
+			return nil, errInvalidStyle
+		}
+	}
+	return json.Marshal(style)
+}
 
 // trimText removes surrounding whitespace without allocating when nothing
 // needs trimming.

@@ -484,6 +484,25 @@ func (h *MessengerHandler) LeaveConversation(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, models.ErrorResponse("Notes conversation cannot be left"))
 		return
 	}
+	// A group cannot lose its last admin via the leave endpoint either: the
+	// group would be left with members but nobody able to manage it.
+	if access.IsGroup {
+		var isAdmin bool
+		var adminCount int
+		err := h.dbFor(c).QueryRow(`
+			SELECT
+				EXISTS(SELECT 1 FROM chat_members WHERE conversation_id = $1 AND user_id = $2 AND role = 'admin'),
+				(SELECT COUNT(*) FROM chat_members WHERE conversation_id = $1 AND role = 'admin')
+		`, conversationID, claims.UserID).Scan(&isAdmin, &adminCount)
+		if err != nil {
+			httpx.ServerError(c, "check group admin", err)
+			return
+		}
+		if isAdmin && adminCount <= 1 {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("Cannot leave the group as the last admin"))
+			return
+		}
+	}
 
 	result, err := h.dbFor(c).Exec(
 		"DELETE FROM chat_members WHERE conversation_id = $1 AND user_id = $2",

@@ -246,6 +246,7 @@ export type TypingUser = {
   username: string;
   is_typing: boolean;
   timestamp: number;
+  conversation_id?: string | null;
 };
 
 export type GroupMember = {

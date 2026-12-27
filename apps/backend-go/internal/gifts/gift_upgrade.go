@@ -58,6 +58,9 @@ func (h *GiftsHandler) UpgradeGift(c *gin.Context) {
 		cache.InvalidateByPattern(h.redis, "data:/api/v1/user_gifts*")
 		cache.InvalidateByPattern(h.redis, "data:/api/v1/gift_catalog*")
 	}
+	// The upgrade deducts drops and changes the gift record: refresh open
+	// wallet/profile/gift views in realtime.
+	h.notifyProfileChanged(claims.UserID)
 
 	c.JSON(http.StatusOK, models.SuccessResponse(resp))
 }

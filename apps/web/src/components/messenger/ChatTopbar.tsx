@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { ArrowLeft, StickyNote } from "lucide-react";
 import { UserBadge } from "@/components/UserBadge";
 import { UserAvatar } from "@/components/UserAvatar";
+import { storageUrl } from "@/utils/storage";
 import type { ConversationView } from "./types";
 import type { MessengerConnectionStatus } from "@/hooks/useMessengerConnection";
 import { formatPresence, getGroupInitials, getInitials } from "./utils";
@@ -143,6 +144,12 @@ export function ChatTopbar({
                 <div className="avatar notes-avatar">
                   <span className="notes-avatar-icon"><StickyNote size={18} strokeWidth={2.1} /></span>
                 </div>
+              ) : conversation.is_group && conversation.group_avatar_url ? (
+                <img
+                  src={storageUrl("post-images", conversation.group_avatar_url) || undefined}
+                  alt=""
+                  className="h-full w-full object-cover"
+                />
               ) : (
                 <span>{getGroupInitials(conversation.group_name)}</span>
               )}

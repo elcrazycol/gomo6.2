@@ -1936,6 +1936,43 @@ func (h *Hub) RevokeProfileVisibility(viewerID, targetID string) {
 	}
 }
 
+// filterPresenceForViewer applies the target's privacy audiences, anonymous
+// mode and a block held by the target to a presence pair. It is the single
+// gate for direct presence snapshots so they can never bypass the REST rules.
+// A block returns the «был(а) давно» disguise; lookup errors fail closed.
+func (h *Hub) filterPresenceForViewer(viewerID, targetID string, online bool, lastSeen time.Time) (bool, time.Time) {
+	if h.db == nil || targetID == "" {
+		return online, lastSeen
+	}
+	blocked, err := privacy.BlockedBy(h.db, targetID, viewerID)
+	if err != nil {
+		return false, time.Time{}
+	}
+	if blocked {
+		return false, time.Now().UTC().Add(-blockedPresenceAge)
+	}
+	cfg, err := privacy.GetUserVisibilityConfig(h.db, targetID)
+	if err != nil {
+		return false, time.Time{}
+	}
+	isOwner := viewerID != "" && viewerID == targetID
+	friend := false
+	if !isOwner && (cfg.OnlineVisibility == privacy.AudienceFriends || cfg.LastSeenVisibility == privacy.AudienceFriends) {
+		friend = h.areFriends(viewerID, targetID)
+	}
+	guest := viewerID == ""
+	anonymous := cfg.Anonymous && !isOwner
+	onlineAllowed := !anonymous && privacy.Allows(cfg.OnlineVisibility, isOwner, friend, guest)
+	lastSeenAllowed := onlineAllowed && privacy.Allows(cfg.LastSeenVisibility, isOwner, friend, guest)
+	if !onlineAllowed {
+		online = false
+	}
+	if !lastSeenAllowed {
+		lastSeen = time.Time{}
+	}
+	return online, lastSeen
+}
+
 // SendPresenceSnapshotToUser delivers a presence_snapshot for targetID to every
 // live connection of viewerID. Used right after a block/unblock flips what the
 // viewer may see, so an open chat header/profile updates without navigation.
@@ -1944,6 +1981,9 @@ func (h *Hub) SendPresenceSnapshotToUser(viewerID, targetID string, online bool,
 	if h == nil || viewerID == "" || targetID == "" {
 		return
 	}
+	// The unblock path used to pass the raw presence straight through, which
+	// leaked online/last_seen even when the target's privacy hid them.
+	online, lastSeen = h.filterPresenceForViewer(viewerID, targetID, online, lastSeen)
 	data := map[string]interface{}{
 		"user_id":   targetID,
 		"is_online": online,
@@ -2004,32 +2044,7 @@ func (h *Hub) SendPresenceSnapshot(client *Client, userID string) {
 		return
 	}
 	online, lastSeen := h.GetPresenceStatus(userID)
-	if h.db != nil {
-		// A block held by the target outranks every other rule: the viewer sees
-		// a long-gone account, never the real activity time.
-		blocked := false
-		if b, err := privacy.BlockedBy(h.db, userID, client.UserID); err == nil && b {
-			blocked = true
-			online = false
-			lastSeen = time.Now().UTC().Add(-blockedPresenceAge)
-		}
-		if !blocked {
-			if cfg, err := privacy.GetUserVisibilityConfig(h.db, userID); err == nil {
-				isOwner := client.UserID == userID
-				friend := false
-				if !isOwner && (cfg.OnlineVisibility == privacy.AudienceFriends || cfg.LastSeenVisibility == privacy.AudienceFriends) {
-					friend = h.areFriends(client.UserID, userID)
-				}
-				onlineAllowed := privacy.Allows(cfg.OnlineVisibility, isOwner, friend, client.UserID == "")
-				if !onlineAllowed {
-					online = false
-				}
-				if !onlineAllowed || !privacy.Allows(cfg.LastSeenVisibility, isOwner, friend, client.UserID == "") {
-					lastSeen = time.Time{}
-				}
-			}
-		}
-	}
+	online, lastSeen = h.filterPresenceForViewer(client.UserID, userID, online, lastSeen)
 	data := map[string]interface{}{
 		"user_id":   userID,
 		"is_online": online,

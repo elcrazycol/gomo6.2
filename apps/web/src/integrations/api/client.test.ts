@@ -944,6 +944,44 @@ describe("ApiClient", () => {
       expect(apiClient.getRefreshToken()).toBe("pk-refresh");
     });
 
+    it("finishPasskeyLogin does not enter the refresh flow on 401 with a stale CSRF cookie", async () => {
+      apiClient.clearToken();
+      document.cookie = "gomo6_csrf=stale; path=/";
+      const fetchMock = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ success: false, error: "Authentication failed" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+      global.fetch = fetchMock as typeof fetch;
+
+      await expect(
+        apiClient.finishPasskeyLogin("sess-1", { id: "cred-1" }),
+      ).rejects.toThrow("Authentication failed");
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls[0][0]).toContain("/api/v1/auth/webauthn/login/finish");
+      document.cookie = "gomo6_csrf=; max-age=0; path=/";
+    });
+
+    it("finishPasskeyLogin resets expired-session refresh state like a fresh login", async () => {
+      (apiClient as any).currentUserPromise = Promise.resolve(null);
+      (apiClient as any).currentUserCacheTime = Date.now();
+      (apiClient as any).lastRefreshAuthFailed = true;
+      (apiClient as any).lastRefreshAt = Date.now();
+      mockFetch({
+        success: true,
+        data: { token: "pk-token", refresh_token: "pk-refresh" },
+      });
+
+      await apiClient.finishPasskeyLogin("sess-1", { id: "cred-1" });
+
+      expect((apiClient as any).currentUserPromise).toBeNull();
+      expect((apiClient as any).currentUserCacheTime).toBe(0);
+      expect((apiClient as any).lastRefreshAuthFailed).toBe(false);
+      expect((apiClient as any).lastRefreshAt).toBe(0);
+    });
+
     it("listPasskeys returns credentials array", async () => {
       mockFetch({
         success: true,

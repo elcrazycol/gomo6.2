@@ -18,6 +18,12 @@ import { invalidateProfileSummary } from "@/utils/profileSummaryLoader";
  */
 export function useProfileRealtimeInvalidation(): void {
   useEffect(() => {
+    // The feed room carries profile_updated / new_post / new_thread. App.tsx
+    // only subscribed once at boot; after an auth teardown (wsService.disconnect
+    // clears rooms) the next login would otherwise stay without these events
+    // until a full page reload. Idempotent: subscribe() just records the room.
+    wsService.subscribeToFeed();
+
     const offProfile = wsService.on("profile_updated", (message) => {
       // The server puts the changed user's id in the payload. Passing it
       // through scopes the invalidation to that profile, so a single client's
@@ -35,9 +41,25 @@ export function useProfileRealtimeInvalidation(): void {
       if (changedUserId) invalidateProfileSummary(changedUserId);
       else dispatchProfileCacheInvalidate();
     });
+
+    // Reconnect after a real outage: events sent while the socket was down
+    // (profile edits, progress hints) were never delivered, so drop the caches
+    // once the connection is back.
+    let missedWhileDisconnected = false;
+    const offDisconnected = wsService.on("disconnected", () => {
+      missedWhileDisconnected = true;
+    });
+    const offConnected = wsService.on("connected", () => {
+      if (!missedWhileDisconnected) return;
+      missedWhileDisconnected = false;
+      dispatchProfileCacheInvalidate();
+    });
+
     return () => {
       offProfile();
       offProgress();
+      offDisconnected();
+      offConnected();
     };
   }, []);
 
