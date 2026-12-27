@@ -327,6 +327,8 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	// Sanction notifications ("почему меня забанили") go through the shared
 	// notification service.
 	moderationHandler.SetNotifier(notifService)
+	// Moderated username/nickname/avatar edits refresh the search document.
+	moderationHandler.SetSearchIndexer(searchIndexer)
 
 	// Auto-signals: a scan of the activity ledger (bursts) and the content tables
 	// (duplicates) files system reports for a human to review — it never
@@ -925,6 +927,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			protected.DELETE("/moderation/users/:id/notes/:noteId", moderatorOrAdminMiddleware(db), moderationHandler.DeleteUserNote)
 			protected.POST("/moderation/users/:id/sanctions", moderatorOrAdminMiddleware(db), moderationHandler.ApplySanction)
 			protected.DELETE("/moderation/users/:id/sanctions/:sanctionId", moderatorOrAdminMiddleware(db), moderationHandler.RevokeSanction)
+			protected.PATCH("/moderation/users/:id/profile", moderatorOrAdminMiddleware(db), moderationHandler.UpdateUserProfile)
 
 			// Drops
 			protected.GET("/user/drops", dropsHandler.GetDropsBalance)

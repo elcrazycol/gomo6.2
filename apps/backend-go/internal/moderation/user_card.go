@@ -31,6 +31,8 @@ type cardUser struct {
 	ID            string     `json:"id"`
 	Username      string     `json:"username"`
 	DisplayName   string     `json:"display_name,omitempty"`
+	Bio           string     `json:"bio,omitempty"`
+	Flair         string     `json:"flair,omitempty"`
 	AvatarURL     *string    `json:"avatar_url,omitempty"`
 	CreatedAt     *time.Time `json:"created_at"`
 	IsOnline      bool       `json:"is_online"`
@@ -135,13 +137,14 @@ func (h *Handler) loadCardUser(ctx context.Context, userID string) (*cardUser, e
 		avatarURL sql.NullString
 	)
 	err := h.db.QueryRowContext(ctx, `
-		SELECT id::text, username, COALESCE(display_name, ''), avatar_url, created_at,
+		SELECT id::text, username, COALESCE(display_name, ''), COALESCE(bio, ''), COALESCE(flair, ''),
+		       avatar_url, created_at,
 		       COALESCE(is_online, false), COALESCE(is_anonymous, false),
 		       COALESCE(aura, 0)::float8, COALESCE(post_count, 0), COALESCE(thread_count, 0),
 		       COALESCE(wall_post_count, 0), COALESCE(comment_count, 0),
 		       COALESCE(likes_received_count, 0)
 		FROM users WHERE id = $1`, userID).
-		Scan(&u.ID, &u.Username, &u.DisplayName, &avatarURL, &u.CreatedAt,
+		Scan(&u.ID, &u.Username, &u.DisplayName, &u.Bio, &u.Flair, &avatarURL, &u.CreatedAt,
 			&u.IsOnline, &u.IsAnonymous, &u.Aura, &u.Posts, &u.Threads,
 			&u.WallPosts, &u.Comments, &u.LikesReceived)
 	if err != nil {

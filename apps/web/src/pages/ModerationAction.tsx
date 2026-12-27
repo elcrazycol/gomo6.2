@@ -19,6 +19,8 @@ interface ActionItem {
   link?: string;
   reason_code?: string | null;
   note?: string | null;
+  old_value?: string | null;
+  new_value?: string | null;
   moderator: string;
   created_at?: string;
 }
@@ -129,6 +131,20 @@ const ModerationAction = () => {
               )}
             </div>
             {action.reason_code && <p className="text-xs text-muted-foreground">Код: {action.reason_code}</p>}
+            {(action.old_value != null || action.new_value != null) && (
+              <div className="grid gap-2 sm:grid-cols-2">
+                <div className="rounded-lg border border-border/50 bg-background/60 px-3 py-2">
+                  <div className="text-[11px] text-muted-foreground">Было</div>
+                  <p className="mt-0.5 whitespace-pre-wrap break-words">{action.old_value || "—"}</p>
+                </div>
+                <div className="rounded-lg border border-border/50 bg-background/60 px-3 py-2">
+                  <div className="text-[11px] text-muted-foreground">Стало</div>
+                  <p className="mt-0.5 whitespace-pre-wrap break-words">
+                    {action.new_value === "" ? "очищено" : action.new_value || "—"}
+                  </p>
+                </div>
+              </div>
+            )}
             {action.note && <p className="whitespace-pre-wrap break-words">{action.note}</p>}
           </div>
         </section>

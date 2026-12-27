@@ -192,9 +192,9 @@ func TestGetUserActivity_Success(t *testing.T) {
 
 func cardUserRow() *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
-		"id", "username", "display_name", "avatar_url", "created_at", "is_online", "is_anonymous",
+		"id", "username", "display_name", "bio", "flair", "avatar_url", "created_at", "is_online", "is_anonymous",
 		"aura", "posts", "threads", "wall_posts", "comments", "likes_received",
-	}).AddRow(cardUserID, "spammer", "Спамер", nil, time.Now(), false, false, 0, 5, 1, 2, 3, 0)
+	}).AddRow(cardUserID, "spammer", "Спамер", "био", "флейр", nil, time.Now(), false, false, 0, 5, 1, 2, 3, 0)
 }
 
 func TestGetUserCard_Success(t *testing.T) {
@@ -247,6 +247,9 @@ func TestGetUserCard_Success(t *testing.T) {
 	}
 	if resp.Data.User.Username != "spammer" || resp.Data.User.IsStaff {
 		t.Fatalf("unexpected card user: %+v", resp.Data.User)
+	}
+	if resp.Data.User.Bio != "био" || resp.Data.User.Flair != "флейр" {
+		t.Fatalf("expected bio/flair on the card, got %+v", resp.Data.User)
 	}
 	if resp.Data.ReportsAgainst.Open != 2 || resp.Data.ReportsAgainst.Total != 3 {
 		t.Fatalf("unexpected reports-against summary: %+v", resp.Data.ReportsAgainst)

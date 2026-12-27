@@ -47,6 +47,11 @@ export const ACTION_LABELS: Record<string, string> = {
   role_revoked: "Роль снята",
   appeal_accepted: "Апелляция принята",
   appeal_rejected: "Апелляция отклонена",
+  edit_username: "Изменён юзернейм",
+  edit_display_name: "Изменён никнейм",
+  edit_bio: "Изменено описание профиля",
+  edit_flair: "Изменён флейр",
+  edit_avatar: "Изменён аватар",
 };
 
 /** Canonical action values offered in the audit filter (old aliases omitted). */
@@ -65,6 +70,11 @@ export const ACTION_FILTER_VALUES = [
   "role_revoked",
   "appeal_accepted",
   "appeal_rejected",
+  "edit_username",
+  "edit_display_name",
+  "edit_bio",
+  "edit_flair",
+  "edit_avatar",
 ];
 
 /** Moderator delete path per target type, when one exists. */

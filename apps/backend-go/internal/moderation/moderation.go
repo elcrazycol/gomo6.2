@@ -22,6 +22,7 @@ import (
 
 	"github.com/gomo6/backend/internal/authz"
 	"github.com/gomo6/backend/internal/notifications"
+	"github.com/gomo6/backend/internal/search"
 	"github.com/gomo6/backend/internal/websocket"
 	"github.com/redis/go-redis/v9"
 )
@@ -145,10 +146,11 @@ var targetPreviewQuery = map[string]string{
 
 // Handler serves the moderation REST surface.
 type Handler struct {
-	db    *sql.DB
-	redis *redis.Client
-	hub   *websocket.Hub
-	notif *notifications.Service
+	db            *sql.DB
+	redis         *redis.Client
+	hub           *websocket.Hub
+	notif         *notifications.Service
+	searchIndexer *search.Indexer
 }
 
 // NewHandler wires the moderation handler. redis/hub may be nil in tests —
@@ -161,6 +163,13 @@ func NewHandler(db *sql.DB, redis *redis.Client, hub *websocket.Hub) *Handler {
 // user why they were applied. Nil disables that delivery path.
 func (h *Handler) SetNotifier(n *notifications.Service) {
 	h.notif = n
+}
+
+// SetSearchIndexer injects the best-effort search indexer so moderated
+// username/nickname/avatar changes refresh the user's Meilisearch document.
+// Nil disables search sync.
+func (h *Handler) SetSearchIndexer(idx *search.Indexer) {
+	h.searchIndexer = idx
 }
 
 // ReportItem is one report as seen in the moderation queue, with the reporter's
