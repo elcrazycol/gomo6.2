@@ -5,6 +5,7 @@ import { MentionLink } from "@/components/MentionLink";
 import { MediaBlockRenderer } from "@/components/editor/media/MediaBlockView";
 import { JustifiedGallery } from "@/components/editor/media/JustifiedGallery";
 import { CompareGallery } from "@/components/editor/media/CompareSlider";
+import { MediaCarousel } from "@/components/editor/media/MediaCarousel";
 import { mediaGroupLayoutClass } from "@/components/editor/media/mediaLayout";
 import { isZeroWidthText, toMediaBlockAttrs, toMediaGroupAttrs } from "@/components/editor/media/mediaSchema";
 import { LinkCardView } from "@/components/editor/link/LinkCardView";
@@ -254,6 +255,9 @@ const renderNode = (
             </CompareGallery>
           );
         }
+      }
+      if (groupAttrs.layout === "carousel") {
+        return <MediaCarousel key={key}>{children}</MediaCarousel>;
       }
       const layoutClass =
         groupAttrs.layout === "compare" ? mediaGroupLayoutClass("grid") : mediaGroupLayoutClass(groupAttrs.layout);
