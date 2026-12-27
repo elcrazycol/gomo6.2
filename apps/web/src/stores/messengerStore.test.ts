@@ -45,6 +45,7 @@ vi.mock("@/services/messengerApi", () => ({
     putDeviceKey: vi.fn(),
     deleteDeviceKey: vi.fn(),
     updateEncryptionMode: vi.fn(),
+    forwardMessages: vi.fn().mockResolvedValue([]),
   },
 }));
 
@@ -1675,6 +1676,52 @@ describe("messengerStore", () => {
         type: "sticker",
         payload: stickerPayload,
       });
+    });
+
+    it("forwards a decrypted note into a regular chat with forward metadata", async () => {
+      const target = mockConv({ id: "conv-target", is_notes: false, other_user_id: "u2", other_username: "bob" });
+      useMessengerStore.setState({
+        me: { id: "u1", username: "alice" },
+        selectedConversationId: "notes-1",
+        conversations: [notesConv(), target],
+        messages: [
+          mockMsg({
+            id: "note-msg-1",
+            conversation_id: "notes-1",
+            sender_user_id: "u1",
+            content: "секретная мысль",
+            sent_at: "2026-01-02T03:04:05Z",
+          }),
+        ],
+      });
+      vi.mocked(messengerApi.sendMessage).mockImplementation(
+        async (convId, content, clientId, parentId, attachments, options) =>
+          mockMsg({
+            id: "srv-forwarded",
+            conversation_id: convId!,
+            client_id: clientId!,
+            content,
+            type: options?.type,
+            payload: options?.payload,
+            attachments,
+          }),
+      );
+
+      const forwarded = await useMessengerStore.getState().forwardMessages("notes-1", "conv-target", ["note-msg-1"]);
+
+      expect(messengerApi.forwardMessages).not.toHaveBeenCalled();
+      expect(messengerApi.sendMessage).toHaveBeenCalledTimes(1);
+      const call = vi.mocked(messengerApi.sendMessage).mock.calls[0]!;
+      expect(call[0]).toBe("conv-target");
+      expect(call[1]).toBe("секретная мысль");
+      expect(call[5]).toMatchObject({
+        payload: expect.objectContaining({
+          forward_from: expect.objectContaining({ id: "u1", username: "alice" }),
+          forward_from_chat_id: "notes-1",
+          forward_from_message_id: "note-msg-1",
+        }),
+      });
+      expect(forwarded).toHaveLength(1);
     });
 
     it("keeps plaintext attachment/sticker previews in notes without showing locked", async () => {

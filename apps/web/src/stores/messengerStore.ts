@@ -1772,6 +1772,60 @@ export const useMessengerStore = create<MessengerStore>((set, get) => ({
   // ── Forward messages ──────────────────────────────────────────────────
   forwardMessages: async (sourceConversationId: string, targetConversationId: string, messageIds: string[]) => {
     if (!sourceConversationId || !targetConversationId || messageIds.length === 0) return [];
+
+    // Notes are client-side E2E: the server cannot read their ciphertext, so
+    // forwarding re-sends the locally decrypted content through the normal
+    // send path (which encrypts for the target conversation as needed).
+    const sourceConv = get().conversations.find((c) => c.id === sourceConversationId);
+    if (sourceConv?.is_notes) {
+      const known = new Map(
+        get().messages
+          .filter((m) => m.conversation_id === sourceConversationId)
+          .map((m) => [m.id, m] as const),
+      );
+      const missing = messageIds.filter((id) => !known.has(id));
+      if (missing.length > 0) {
+        try {
+          const raw = await messengerApi.getMessagesByIds(sourceConversationId, missing);
+          const decrypted = await decryptNotesMessages(sourceConversationId, raw);
+          for (const msg of decrypted) known.set(msg.id, msg);
+        } catch {
+          // Missing ids cannot be forwarded; fall through with what we have.
+        }
+      }
+      const selected = messageIds
+        .map((id) => known.get(id))
+        .filter((m): m is MessageView => Boolean(m && !m.is_deleted));
+      if (selected.length === 0) return [];
+      const me = get().me;
+      const meId = me?.id ?? "";
+      const username = me?.username ?? "";
+      const results: MessageView[] = [];
+      for (const msg of selected) {
+        const clientId = `f${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+        const forwardPayload = {
+          ...(msg.payload ?? {}),
+          forward_from: { id: meId, username, is_bot: false, first_name: username },
+          forward_from_message_id: msg.id,
+          forward_from_chat_id: sourceConversationId,
+          forward_date: Math.floor(Date.parse(msg.sent_at) / 1000) || Math.floor(Date.now() / 1000),
+        };
+        const sent = await get().sendMessage(
+          msg.content,
+          clientId,
+          undefined,
+          msg.attachments,
+          targetConversationId,
+          { type: msg.type, payload: forwardPayload },
+        );
+        if (sent) {
+          const created = get().messages.find((m) => m.client_id === clientId || m.id === sent);
+          results.push(created ?? { ...msg, id: sent, client_id: clientId, localStatus: "sent" });
+        }
+      }
+      return results;
+    }
+
     const stamp = Date.now().toString(36);
     const clientIds = messageIds.map((_, index) => `f${stamp}_${index}_${Math.random().toString(36).slice(2, 8)}`);
     const forwarded = await messengerApi.forwardMessages(
