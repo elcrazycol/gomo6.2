@@ -101,6 +101,10 @@ const Profile = () => {
   const peekWarmRow = () => peekWarmedProfilePageRow(userId ?? "");
   const [profile, setProfile] = useState<Profile | null>(() => peekWarmRow());
   const [avatarUrl, setAvatarUrl] = useState<string | null>(() => peekWarmRow()?.avatar_url ?? null);
+  // True only when the avatar is deliberately hidden by privacy (server strips
+  // avatar_url for non-friends). A fresh account with no upload keeps the
+  // generated avatar circle visible.
+  const [avatarHidden, setAvatarHidden] = useState(false);
   const [lastSeen, setLastSeen] = useState<string | null>(() => {
     const row = peekWarmRow();
     return row?.last_seen ?? row?.last_seen_at ?? null;
@@ -336,6 +340,7 @@ const Profile = () => {
           });
         }
         setPrivateProfile(privacyData.private_profile ?? false);
+        setAvatarHidden(!isOwnProfileBySession && Boolean(privacyData.private_hide_avatar));
         setPrivateHideWall(privacyData.private_hide_wall ?? false);
         setPrivateHideThreads(privacyData.private_hide_threads ?? true);
         setPrivateHideStats(privacyData.private_hide_stats ?? false);
@@ -967,7 +972,7 @@ const Profile = () => {
       profile={profile}
       isOwnProfile={isOwnProfile}
       isEditing={editing.isEditing}
-      avatarVisible={Boolean(avatarUrl)}
+      avatarVisible={Boolean(avatarUrl) || !avatarHidden}
       avatarUrl={avatarUrl}
       avatarUploading={editing.avatarUploading}
       avatarUploadPercent={editing.avatarUploadPercent}
@@ -1162,7 +1167,7 @@ const Profile = () => {
                       <ForumProfilePanel
                         profile={profile}
                         isOwnProfile={isOwnProfile}
-                        avatarVisible={Boolean(avatarUrl)}
+                        avatarVisible={Boolean(avatarUrl) || !avatarHidden}
                         avatarUrl={avatarUrl}
                         currentUser={currentUser}
                         canViewSubscriptions={canViewSection(privateHideFriends)}

@@ -522,6 +522,16 @@ describe("Profile", () => {
     });
   });
 
+  it("shows the generated avatar circle on a fresh own account with no uploaded avatar", async () => {
+    setupOwnProfile();
+    renderWithProviders(<ProfileComponent />);
+
+    await waitFor(() => {
+      expect(screen.getByText("testuser")).toBeInTheDocument();
+    });
+    expect(document.querySelectorAll(".user-avatar").length).toBeGreaterThan(0);
+  });
+
   it("hides avatar and stats on a foreign public profile with hide toggles for a non-friend", async () => {
     // Production case: public profile, private_hide_avatar + private_hide_stats,
     // viewer is a non-friend. The server strips avatar_url and the counters, and
