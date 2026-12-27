@@ -275,6 +275,24 @@ describe("EmojiPanel", () => {
     expect(screen.getByRole("tab", { name: "Недавние" })).toBeInTheDocument();
   });
 
+  it("clamps a partial keyboard height or stale short saved height to a usable minimum", async () => {
+    kb.reset();
+    kb.state.isTouch = true;
+    window.localStorage.setItem("gomo6:emoji-panel-keyboard-height:v1", "160");
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <EmojiPanel dockSheet onEmojiSelect={vi.fn()}>
+          <button type="button">😀</button>
+        </EmojiPanel>
+      </MemoryRouter>,
+    );
+    await user.click(screen.getByTestId("emoji-panel-trigger"));
+    const overlay = screen.getByTestId("emoji-panel-overlay");
+    // 34% of jsdom's 768px viewport = 261px, not the stale 160px strip.
+    expect(parseInt(overlay.style.height, 10)).toBeGreaterThanOrEqual(220);
+  });
+
   it("cancels a queued panel open if the user returns focus to the editor", async () => {
     kb.setOpen(true, 320);
     const user = userEvent.setup();

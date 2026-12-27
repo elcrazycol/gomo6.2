@@ -313,22 +313,30 @@ function fullViewportSize(): { width: number; height: number } {
 
 const KEYBOARD_HEIGHT_STORAGE_KEY = "gomo6:emoji-panel-keyboard-height:v1";
 
+/** Minimum usable slot: a partially-animated keyboard report (or a stale
+ *  short saved height) must never collapse the picker into a clipped strip
+ *  that hides the emoji/sticker switcher. */
+function minSlotHeight(viewportHeight: number): number {
+  return Math.min(320, Math.max(220, Math.round(viewportHeight * 0.34)));
+}
+
 function clampSlotHeight(height: number, viewportHeight: number): number {
-  const max = Math.max(180, Math.round(viewportHeight * 0.7));
-  return Math.max(Math.min(180, max), Math.min(Math.round(height), max));
+  const max = Math.max(180, Math.round(viewportHeight * 0.72));
+  const min = Math.min(max, minSlotHeight(viewportHeight));
+  return Math.max(min, Math.min(Math.round(height), max));
 }
 
 /** Real keyboard height when open; otherwise the last one seen / 40% guess. */
 function resolveKeyboardSlotHeight(keyboardHeight: number, keyboardOpen: boolean): number {
   const vh = typeof window !== "undefined" ? window.innerHeight || 0 : 0;
   if (keyboardOpen && keyboardHeight >= 120) {
-    const height = Math.round(keyboardHeight);
+    const height = clampSlotHeight(keyboardHeight, vh);
     try {
       window.localStorage.setItem(KEYBOARD_HEIGHT_STORAGE_KEY, String(height));
     } catch {
       // ignore storage failures
     }
-    return clampSlotHeight(height, vh);
+    return height;
   }
   let saved = 0;
   try {
@@ -373,6 +381,22 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
   const [previewEmoji, setPreviewEmoji] = useState<CustomEmojiItem | null>(null);
   const [pickerMode, setPickerMode] = useState<"emoji" | "stickers">("emoji");
   const hasStickers = Boolean(onStickerSelect);
+
+  // Rotation / viewport changes while the keyboard-slot panel is open must
+  // re-clamp the slot instead of leaving a clipped half-height picker.
+  useEffect(() => {
+    if (!open || !keyboardMode) return;
+    const recalc = () => {
+      const kb = getMobileKeyboardState();
+      setSlotHeight(resolveKeyboardSlotHeight(kb.keyboardHeight, kb.isOpen));
+    };
+    window.addEventListener("resize", recalc);
+    window.addEventListener("orientationchange", recalc);
+    return () => {
+      window.removeEventListener("resize", recalc);
+      window.removeEventListener("orientationchange", recalc);
+    };
+  }, [open, keyboardMode]);
 
   const panelRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
