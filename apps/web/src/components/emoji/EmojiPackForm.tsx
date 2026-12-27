@@ -275,7 +275,6 @@ export function EmojiPackForm({ initialData, onSuccess, onCancel, autoIconUrl, k
           <input
             id="pack-name"
             className="pack-name-input"
-            placeholder={config.defaultNamePlaceholder}
             value={name}
             maxLength={100}
             autoFocus={!initialData}
