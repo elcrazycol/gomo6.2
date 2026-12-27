@@ -125,13 +125,20 @@ class ApiClient {
     this.setTokens(token, this.refreshToken);
   }
 
-  setTokens(accessToken: string, refreshToken: string | null) {
+  setTokens(accessToken: string, refreshToken: string | null, opts?: { fresh?: boolean }) {
     this.token = accessToken;
     this.refreshToken = refreshToken || null;
     // Never persist access or refresh tokens in Web Storage. The backend also
     // sets HttpOnly cookies for browser sessions.
     const payload = decodeJwtPayload(accessToken);
     this.tokenExpiresAt = (payload?.exp && typeof payload.exp === 'number') ? payload.exp * 1000 : null;
+    // A fresh session must not inherit the 30s cached `null` user, the dead
+    // refresh flag or the refresh cooldown from the expired session — those
+    // made login bounce straight back to /auth until the user cleared storage.
+    this.currentUserPromise = null;
+    this.currentUserCacheTime = 0;
+    this.lastRefreshAuthFailed = false;
+    if (opts?.fresh) this.lastRefreshAt = 0;
   }
 
   clearToken() {
@@ -145,6 +152,9 @@ class ApiClient {
     this.cachedUser = null;
     this.currentUserPromise = null;
     this.currentUserCacheTime = 0;
+    this.lastRefreshAuthFailed = false;
+    this.lastRefreshAt = 0;
+    this.refreshPromise = null;
     removeLegacyStoredTokens();
   }
 
@@ -312,6 +322,11 @@ class ApiClient {
     };
 
     const hadAuth = Boolean(this.token || this.getCSRFToken());
+    // Public credential endpoints must return their own 401 (wrong password,
+    // 2FA code, etc.) instead of entering the session-refresh/logout flow —
+    // a stale CSRF cookie from an expired session otherwise turned every login
+    // attempt into "Session expired" until site data was cleared.
+    const isPublicCredentialCall = /^\/api\/v1\/auth\/(login|register|verify-2fa|refresh|passkey)/.test(endpoint);
     const tokenIsFresh = () =>
       this.tokenExpiresAt != null && Date.now() < this.tokenExpiresAt - 60 * 1000;
     try {
@@ -320,7 +335,7 @@ class ApiClient {
       const err = error as Error & { status?: number };
       // A public login/register request must surface its own 401. Refresh is
       // only meaningful when this request already had a browser or bearer session.
-      if (err.status === 401 && hadAuth) {
+      if (err.status === 401 && hadAuth && !isPublicCredentialCall) {
         const tokenAtCatch = this.token;
         let refreshedToken = await this.tryRefreshToken();
         // Refresh + retry, with a bounded second chance. The SECOND (forced)
@@ -387,7 +402,7 @@ class ApiClient {
 
     const data = response.data as Record<string, unknown> | null;
     if (data) {
-      this.setTokens(data.token as string, (data.refresh_token as string) || null);
+      this.setTokens(data.token as string, (data.refresh_token as string) || null, { fresh: true });
     }
 
     return data as unknown as AuthResponse;
@@ -416,7 +431,7 @@ class ApiClient {
     if (data) {
       // Only set tokens if 2FA is not needed (full token pair)
       if (!data.needs_2fa) {
-        this.setTokens(data.token as string, (data.refresh_token as string) || null);
+        this.setTokens(data.token as string, (data.refresh_token as string) || null, { fresh: true });
       }
     }
 
@@ -439,7 +454,7 @@ class ApiClient {
 
     const data = response.data as Record<string, unknown> | null;
     if (data) {
-      this.setTokens(data.token as string, (data.refresh_token as string) || null);
+      this.setTokens(data.token as string, (data.refresh_token as string) || null, { fresh: true });
     }
 
     return data as unknown as AuthResponse & { device_token?: string };

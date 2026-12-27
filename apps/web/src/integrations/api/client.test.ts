@@ -86,6 +86,28 @@ describe("ApiClient", () => {
       expect(apiClient.getRefreshToken()).toBe("old-refresh");
     });
 
+    it("setTokens resets cached user and dead-refresh state for a fresh login", () => {
+      (apiClient as any).currentUserPromise = Promise.resolve(null);
+      (apiClient as any).currentUserCacheTime = Date.now();
+      (apiClient as any).lastRefreshAuthFailed = true;
+      (apiClient as any).lastRefreshAt = Date.now();
+
+      apiClient.setTokens("test-token", "test-refresh", { fresh: true });
+
+      expect((apiClient as any).currentUserPromise).toBeNull();
+      expect((apiClient as any).currentUserCacheTime).toBe(0);
+      expect((apiClient as any).lastRefreshAuthFailed).toBe(false);
+      expect((apiClient as any).lastRefreshAt).toBe(0);
+    });
+
+    it("clearTokens clears dead-refresh state too", () => {
+      (apiClient as any).lastRefreshAuthFailed = true;
+      (apiClient as any).lastRefreshAt = Date.now();
+      apiClient.clearTokens();
+      expect((apiClient as any).lastRefreshAuthFailed).toBe(false);
+      expect((apiClient as any).lastRefreshAt).toBe(0);
+    });
+
     it("clearToken clears both tokens", () => {
       apiClient.setTokens("access", "refresh");
       apiClient.clearToken();
