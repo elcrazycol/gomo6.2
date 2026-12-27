@@ -872,6 +872,21 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			protected.POST("/moderation/tags/:id/reject", adminOnlyMiddleware(db), tagsHandler.RejectTag)
 			protected.POST("/moderation/tags/:id/merge", adminOnlyMiddleware(db), tagsHandler.MergeTag)
 
+			// Admin tag dictionary editor (dev-dashboard «Теги»): full list,
+			// arbitrary alias / primary swap, unlink, rename and block/unblock.
+			// Every mutation is transactional, audited and refreshes caches,
+			// thread tag snapshots and the Meilisearch thread documents.
+			adminTags := protected.Group("/admin/tags")
+			adminTags.Use(adminOnlyMiddleware(db))
+			{
+				adminTags.GET("", tagsHandler.AdminListTags)
+				adminTags.PATCH("/:id", tagsHandler.UpdateTag)
+				adminTags.POST("/:id/alias", tagsHandler.AliasTag)
+				adminTags.POST("/:id/unlink", tagsHandler.UnlinkTag)
+				adminTags.POST("/:id/block", tagsHandler.BlockTag)
+				adminTags.POST("/:id/unblock", tagsHandler.UnblockTag)
+			}
+
 			protected.GET("/moderation/stats", moderationReadMiddleware(db), moderationHandler.GetStats)
 			protected.GET("/moderation/actions", moderationReadMiddleware(db), moderationHandler.ListActions)
 			// One audit entry in full.

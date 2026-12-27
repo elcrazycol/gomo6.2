@@ -10,6 +10,7 @@ import GiftAdmin from "./pages/Gifts";
 import Service from "./pages/Service";
 import Awards from "./pages/Awards";
 import Chests from "./pages/Chests";
+import TagsAdmin from "./pages/Tags";
 import Login from "./pages/Login";
 import Callback from "./pages/Callback";
 import Bots from "./pages/Bots";
@@ -200,6 +201,16 @@ const App = () => {
                 <AuthGuard>
                   <AppLayout>
                     <Chests />
+                  </AppLayout>
+                </AuthGuard>
+              }
+            />
+            <Route
+              path="/tags"
+              element={
+                <AuthGuard>
+                  <AppLayout>
+                    <TagsAdmin />
                   </AppLayout>
                 </AuthGuard>
               }

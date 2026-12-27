@@ -11,6 +11,7 @@ export const TARGET_LABELS: Record<string, string> = {
   profile_avatar: "Аватар профиля",
   profile_bio: "Описание профиля",
   profile_flair: "Флейр профиля",
+  tag: "Тег",
 };
 
 export const SANCTION_LABELS: Record<string, string> = {
@@ -52,6 +53,12 @@ export const ACTION_LABELS: Record<string, string> = {
   edit_bio: "Изменено описание профиля",
   edit_flair: "Изменён флейр",
   edit_avatar: "Изменён аватар",
+  tag_alias: "Тег сделан алиасом",
+  tag_repoint: "Основной тег изменён",
+  tag_unlink: "Алиас снят",
+  tag_rename: "Тег переименован",
+  tag_block: "Тег заблокирован",
+  tag_unblock: "Тег разблокирован",
 };
 
 /** Canonical action values offered in the audit filter (old aliases omitted). */
@@ -75,6 +82,12 @@ export const ACTION_FILTER_VALUES = [
   "edit_bio",
   "edit_flair",
   "edit_avatar",
+  "tag_alias",
+  "tag_repoint",
+  "tag_unlink",
+  "tag_rename",
+  "tag_block",
+  "tag_unblock",
 ];
 
 /** Moderator delete path per target type, when one exists. */
