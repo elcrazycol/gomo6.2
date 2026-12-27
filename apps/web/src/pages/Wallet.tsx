@@ -1,13 +1,14 @@
-import { useState, useEffect, useCallback } from "react";
-import { ArrowRight, Copy, Check } from "lucide-react";
-import { toast } from "sonner";
+import { useState, useEffect, useCallback, useMemo } from "react";
+import { ArrowUpRight, Coins, QrCode } from "lucide-react";
+
 import { api } from "@/integrations/api/compat";
+import { useAuth } from "@/hooks/useAuth";
 import { TransferDialog } from "@/components/TransferDialog";
-import { CurrencyIcon } from "@/components/CurrencyIcon";
+import { WalletCard } from "@/components/wallet/WalletCard";
+import { WalletReceiveDialog } from "@/components/wallet/WalletReceiveDialog";
 import { TransactionItem, TransactionItemData } from "@/components/TransactionItem";
 import { TransactionDetail } from "@/components/TransactionDetail";
-import { formatDropsLabel } from "@/utils/formatDropsLabel";
-import { Button } from "@/components/ui/button";
+import "./Wallet.css";
 
 type FilterType = "all" | "transfer_send" | "transfer_receive" | "reward" | "gift" | "bots" | "clawback";
 
@@ -25,10 +26,54 @@ const FILTERS: { key: FilterType; label: string; types?: string }[] = [
   { key: "clawback", label: "Списания", types: "quest_clawback,gem_clawback" },
 ];
 
+interface DayGroup {
+  key: string;
+  label: string;
+  items: TransactionItemData[];
+}
+
+function dayKey(date: Date): string {
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+}
+
+function dayLabel(dateStr: string): string {
+  const date = new Date(dateStr);
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const day = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const diffDays = Math.round((today.getTime() - day.getTime()) / 86_400_000);
+  if (diffDays === 0) return "Сегодня";
+  if (diffDays === 1) return "Вчера";
+  return date.toLocaleDateString("ru-RU", {
+    day: "numeric",
+    month: "long",
+    ...(date.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}),
+  });
+}
+
+function groupTransactionsByDay(transactions: TransactionItemData[]): DayGroup[] {
+  const groups: DayGroup[] = [];
+  const index = new Map<string, DayGroup>();
+  for (const tx of transactions) {
+    const date = new Date(tx.created_at);
+    const key = dayKey(date);
+    let group = index.get(key);
+    if (!group) {
+      group = { key, label: dayLabel(tx.created_at), items: [] };
+      index.set(key, group);
+      groups.push(group);
+    }
+    group.items.push(tx);
+  }
+  return groups;
+}
+
 export default function Wallet() {
+  const { user } = useAuth();
   const [address, setAddress] = useState("");
   const [dropsBalance, setDropsBalance] = useState(0);
-  const [copied, setCopied] = useState(false);
+  const [walletLoading, setWalletLoading] = useState(true);
+  const [receiveOpen, setReceiveOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
   const [selectedTx, setSelectedTx] = useState<TransactionItemData | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
@@ -53,10 +98,15 @@ export default function Wallet() {
         setAddress(data.data.address);
         setDropsBalance(data.data.drops ?? 0);
       }
-    } catch { /* silent */ }
+    } catch {
+      /* silent */
+    } finally {
+      setWalletLoading(false);
+    }
   }, []);
 
   const fetchTransactions = useCallback(async () => {
+    setLoading(true);
     try {
       const token = await getToken();
       if (!token) return;
@@ -71,85 +121,84 @@ export default function Wallet() {
       if (data.success) {
         setTransactions(data.data || []);
       }
-    } catch { /* silent */ }
+    } catch {
+      /* silent */
+    } finally {
+      setLoading(false);
+    }
   }, [activeFilter]);
 
   useEffect(() => {
-    setLoading(true);
-    Promise.all([fetchWallet(), fetchTransactions()]).finally(() => setLoading(false));
-  }, [fetchWallet, fetchTransactions]);
+    void fetchWallet();
+  }, [fetchWallet]);
 
-  const handleCopy = async () => {
-    if (!address) return;
-    await navigator.clipboard.writeText(address);
-    setCopied(true);
-    toast.success("Адрес скопирован");
-    setTimeout(() => setCopied(false), 2000);
-  };
+  useEffect(() => {
+    void fetchTransactions();
+  }, [fetchTransactions]);
 
   const handleTransferSuccess = () => {
-    fetchWallet();
-    fetchTransactions();
+    void fetchWallet();
+    void fetchTransactions();
   };
 
+  const groupedTransactions = useMemo(
+    () => groupTransactionsByDay(transactions),
+    [transactions],
+  );
+
+  const activeFilterLabel = FILTERS.find((f) => f.key === activeFilter)?.label ?? "Все";
+
   return (
-    <div className="max-w-lg mx-auto px-4 py-6 space-y-6">
-      {/* Balance Card */}
-      <div className="bg-surface border border-border rounded-xl p-6">
-        <div className="flex items-center gap-2 text-muted-foreground text-sm mb-2">
-          <CurrencyIcon kind="drops" className="w-4 h-4" />
-          Баланс дропсов
-        </div>
-        <p className="text-3xl font-bold tracking-tight">
-          {dropsBalance.toLocaleString("ru-RU")}{" "}
-          <span className="text-base font-normal text-muted-foreground">
-            {formatDropsLabel(dropsBalance)}
-          </span>
-        </p>
+    <div className="wallet-page mx-auto w-full max-w-md px-4 pb-24 pt-5">
+      <header className="mb-5">
+        <h1 className="text-[28px] font-black leading-none tracking-[-0.06em]">gpay</h1>
+      </header>
 
-        {/* Wallet address */}
-        {address && (
-          <div className="flex items-center gap-2 mt-3 text-sm">
-            <code className="font-mono text-muted-foreground bg-muted px-2 py-1 rounded">{address}</code>
-            <button
-              type="button"
-              onClick={handleCopy}
-              className="p-1 rounded-md hover:bg-muted transition-colors"
-              title="Копировать адрес"
-            >
-              {copied ? <Check className="w-4 h-4 text-green-500" /> : <Copy className="w-4 h-4 text-muted-foreground" />}
-            </button>
-          </div>
-        )}
+      <WalletCard
+        balance={dropsBalance}
+        address={address}
+        user={user}
+        loading={walletLoading}
+      />
 
-        <div className="mt-4">
-          <Button
-            onClick={() => setTransferOpen(true)}
-            variant="default"
-            size="lg"
-            className="flex w-full items-center justify-center gap-2"
-          >
-            <ArrowRight className="w-4 h-4" />
-            Отправить дропсы
-          </Button>
-        </div>
+      <div className="wallet-actions">
+        <button
+          type="button"
+          className="wallet-action wallet-action--receive"
+          onClick={() => setReceiveOpen(true)}
+        >
+          <QrCode aria-hidden="true" />
+          Получить
+        </button>
+        <button
+          type="button"
+          className="wallet-action wallet-action--send"
+          onClick={() => setTransferOpen(true)}
+        >
+          <ArrowUpRight aria-hidden="true" />
+          Отправить
+        </button>
       </div>
 
-      {/* Transaction History */}
-      <div>
-        <h2 className="text-lg font-semibold mb-3">История операций</h2>
+      <section className="wallet-history" aria-labelledby="wallet-history-title">
+        <div className="wallet-history-head">
+          <h2 id="wallet-history-title" className="wallet-history-title">
+            История операций
+          </h2>
+          {!loading && transactions.length > 0 && (
+            <span className="wallet-history-count">{transactions.length}</span>
+          )}
+        </div>
 
-        <div className="flex gap-1 bg-muted rounded-lg p-1 mb-4 overflow-x-auto">
+        <div className="wallet-filters" role="tablist" aria-label="Фильтр операций">
           {FILTERS.map((f) => (
             <button
               key={f.key}
               type="button"
+              role="tab"
+              aria-selected={activeFilter === f.key}
               onClick={() => setActiveFilter(f.key)}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                activeFilter === f.key
-                  ? "bg-background shadow-sm text-foreground"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
+              className="wallet-filter"
             >
               {f.label}
             </button>
@@ -157,25 +206,58 @@ export default function Wallet() {
         </div>
 
         {loading ? (
-          <div className="text-center py-8 text-muted-foreground text-sm">Загрузка...</div>
-        ) : transactions.length === 0 ? (
-          <div className="text-center py-8 text-muted-foreground text-sm">
-            {activeFilter === "all" ? "Пока нет операций" : "Нет операций этого типа"}
-          </div>
-        ) : (
-          <div className="divide-y divide-border">
-            {transactions.map((tx) => (
-              <TransactionItem
-                key={tx.id}
-                transaction={tx}
-                onSelect={(t) => { setSelectedTx(t); setDetailOpen(true); }}
-              />
+          <div className="wallet-tx-card wallet-history-skeleton" aria-label="Загрузка истории">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="wallet-skeleton-row" aria-hidden="true">
+                <span className="wallet-skeleton-icon" />
+                <span className="wallet-skeleton-lines">
+                  <span className="wallet-skeleton-line is-title" />
+                  <span className="wallet-skeleton-line is-sub" />
+                </span>
+                <span className="wallet-skeleton-amount" />
+              </div>
             ))}
           </div>
+        ) : transactions.length === 0 ? (
+          <div className="wallet-empty">
+            <span className="wallet-empty-icon" aria-hidden="true">
+              <Coins />
+            </span>
+            <span className="wallet-empty-title">
+              {activeFilter === "all" ? "Пока нет операций" : "Нет операций этого типа"}
+            </span>
+            <span className="wallet-empty-text">
+              {activeFilter === "all"
+                ? "Здесь появится история переводов, наград и подарков."
+                : `В категории «${activeFilterLabel}» пока пусто.`}
+            </span>
+          </div>
+        ) : (
+          groupedTransactions.map((group) => (
+            <div key={group.key} className="wallet-tx-group">
+              <div className="wallet-tx-day">{group.label}</div>
+              <div className="wallet-tx-card">
+                {group.items.map((tx) => (
+                  <TransactionItem
+                    key={tx.id}
+                    transaction={tx}
+                    onSelect={(t) => {
+                      setSelectedTx(t);
+                      setDetailOpen(true);
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+          ))
         )}
-      </div>
+      </section>
 
-      {/* Dialogs */}
+      <WalletReceiveDialog
+        open={receiveOpen}
+        onOpenChange={setReceiveOpen}
+        address={address}
+      />
       <TransferDialog
         open={transferOpen}
         onOpenChange={setTransferOpen}

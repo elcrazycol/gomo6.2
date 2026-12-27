@@ -96,34 +96,41 @@ export function TransactionItem({ transaction, onSelect }: TransactionItemProps)
   const isPositive = transaction.amount > 0;
   const currency = txCurrency(transaction);
   const showCurrencyIcon = Boolean(config.currency) || transaction.currency != null;
+  const unit = formatTxAmountLabel(transaction.type, transaction.amount, transaction.currency);
 
   return (
     <button
       type="button"
       onClick={() => onSelect?.(transaction)}
-      className="w-full flex items-center gap-3 py-3 px-1 text-left hover:bg-muted/50 transition-colors rounded-md cursor-pointer"
+      className="wallet-tx-row"
+      data-testid="wallet-tx-row"
     >
-      <div className={`w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 ${
-        isPositive ? "bg-green-500/10" : "bg-red-500/10"
-      }`}>
+      <span className={`wallet-tx-icon ${isPositive ? "is-positive" : "is-negative"}`}>
         {showCurrencyIcon ? (
-          <CurrencyIcon kind={currency} className="w-4 h-4" />
+          <CurrencyIcon kind={currency} className="h-[18px] w-[18px]" />
         ) : (
-          Icon && <Icon className={`w-4 h-4 ${config.color}`} />
+          Icon && <Icon className="h-[18px] w-[18px]" />
         )}
-      </div>
-      <div className="flex-1 min-w-0">
-        <div className="text-sm font-medium truncate">{config.label}</div>
-        {transaction.description && (
-          <div className="text-xs text-muted-foreground truncate">{transaction.description}</div>
-        )}
-      </div>
-      <div className="text-right flex-shrink-0">
-        <div className={`text-sm font-semibold ${isPositive ? "text-green-400" : "text-red-400"}`}>
-          {isPositive ? "+" : ""}{transaction.amount} {formatTxAmountLabel(transaction.type, transaction.amount, transaction.currency)}
-        </div>
-        <div className="text-xs text-muted-foreground">{formatRelativeTime(transaction.created_at)}</div>
-      </div>
+      </span>
+      <span className="wallet-tx-main">
+        <span className="wallet-tx-title">{config.label}</span>
+        <span className="wallet-tx-sub">
+          <span>{formatRelativeTime(transaction.created_at)}</span>
+          {transaction.description && (
+            <>
+              <span className="wallet-tx-dot" aria-hidden="true">·</span>
+              <span className="wallet-tx-desc">{transaction.description}</span>
+            </>
+          )}
+        </span>
+      </span>
+      <span className="wallet-tx-side">
+        <span className={`wallet-tx-amount ${isPositive ? "is-positive" : "is-negative"}`}>
+          {isPositive ? "+" : ""}
+          {transaction.amount.toLocaleString("ru-RU")}
+        </span>
+        <span className="wallet-tx-unit">{unit}</span>
+      </span>
     </button>
   );
 }
