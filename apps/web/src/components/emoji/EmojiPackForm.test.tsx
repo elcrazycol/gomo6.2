@@ -333,7 +333,7 @@ describe("EmojiPackForm icon handling", () => {
     renderForm({ kind: "sticker", autoIconUrl: "/auto/icon.webp" });
     expect(screen.getByAltText("Иконка пака")).toHaveAttribute("src", "/auto/icon.webp");
     expect(
-      screen.getByText(/Сейчас используется первый эмодзи пака/),
+      screen.getByText(/Сейчас используется первый стикер пака/),
     ).toBeInTheDocument();
 
     act(() => {

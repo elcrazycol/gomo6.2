@@ -4,10 +4,9 @@ import { toast } from 'sonner';
 import { api } from '@/integrations/api/compat';
 import { removeFile, storageUrl, uploadFile } from '@/utils/storage';
 import { processEmojiImage } from '@/utils/emojiCompression';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { PACK_KIND_CONFIG, type PackKind } from '@/lib/assetPacks';
+import './PackEditor.css';
 
 interface EmojiPackFormProps {
   initialData?: {
@@ -240,148 +239,137 @@ export function EmojiPackForm({ initialData, onSuccess, onCancel, autoIconUrl, k
   const busy = saving || iconProcessing;
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-start gap-3">
+    <div className="pack-form">
+      <div className="pack-identity">
         <button
           type="button"
           onClick={() => iconInputRef.current?.click()}
           disabled={busy}
           title="Выбрать иконку пака"
           aria-label="Выбрать иконку пака"
-          className="relative grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-md border border-dashed border-border/80 bg-muted/15 text-muted-foreground transition-colors hover:border-primary/50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:opacity-50"
+          className="pack-icon-picker"
         >
-          <input
-            ref={iconInputRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp,image/gif"
-            className="hidden"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (file) void handleIconFile(file);
-            }}
-          />
           {iconProcessing ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
+            <Loader2 className="animate-spin" />
           ) : shownIconPreview ? (
-            <img
-              src={shownIconPreview}
-              alt="Иконка пака"
-              className="h-full w-full object-contain p-1"
-              draggable={false}
-            />
+            <img src={shownIconPreview} alt="Иконка пака" draggable={false} />
           ) : (
-            <ImagePlus className="h-5 w-5" strokeWidth={1.7} />
+            <ImagePlus strokeWidth={1.7} />
           )}
         </button>
-        <div className="min-w-0 flex-1 pt-0.5">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <p className="text-sm font-medium">Иконка пака</p>
-            <span className="text-[11px] text-muted-foreground">необязательно</span>
-            {iconPreview && (
-              <button
-                type="button"
-                onClick={removeIcon}
-                disabled={saving}
-                className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground transition-colors hover:text-destructive disabled:opacity-50"
-              >
-                <X className="h-3 w-3" />
-                убрать
-              </button>
-            )}
-          </div>
-          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-            {shownIconPreview && !iconPreview
-              ? 'Сейчас используется первый эмодзи пака. Нажмите на квадрат, чтобы выбрать свою иконку.'
-              : 'Необязательно. Если не выбрать — иконкой станет первый эмодзи пака.'}
-          </p>
-        </div>
-      </div>
+        <input
+          ref={iconInputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif"
+          className="hidden"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) void handleIconFile(file);
+          }}
+        />
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-1.5">
-          <Label htmlFor="pack-name" className="text-xs font-medium text-muted-foreground">
+        <div className="pack-identity-main">
+          <label htmlFor="pack-name" className="pack-label">
             Название
-          </Label>
-          <Input
+          </label>
+          <input
             id="pack-name"
+            className="pack-name-input"
             placeholder={config.defaultNamePlaceholder}
             value={name}
             maxLength={100}
             autoFocus={!initialData}
             onChange={(event) => handleNameChange(event.target.value)}
             disabled={saving}
-            className="h-10 rounded-md border-border/70 bg-muted/15 text-base focus-visible:ring-primary/40 focus-visible:ring-offset-0 md:text-sm"
           />
+          {iconPreview && (
+            <button
+              type="button"
+              onClick={removeIcon}
+              disabled={saving}
+              className="pack-icon-remove"
+            >
+              <X aria-hidden="true" />
+              убрать
+            </button>
+          )}
         </div>
+      </div>
 
-        <div className="space-y-1.5">
-          <Label htmlFor="pack-slug" className="text-xs font-medium text-muted-foreground">
+      <p className="pack-icon-hint">
+        {shownIconPreview && !iconPreview
+          ? `Сейчас используется первый ${kind === 'sticker' ? 'стикер' : 'эмодзи'} пака. Нажмите на квадрат, чтобы выбрать свою иконку.`
+          : `Необязательно. Если не выбрать — иконкой станет первый ${kind === 'sticker' ? 'стикер' : 'эмодзи'} пака.`}
+      </p>
+
+      <div className="pack-form-fields">
+        <div className="pack-field">
+          <label htmlFor="pack-slug" className="pack-label">
             Ссылка
-          </Label>
-          <div className="flex h-10 items-center gap-1 rounded-md border border-border/70 bg-muted/15 px-3 focus-within:border-primary/50">
-            <span className="shrink-0 text-xs text-muted-foreground">{config.slugSuffix}</span>
+          </label>
+          <div className="pack-slug-box">
+            <span className="pack-slug-prefix">{config.slugSuffix}</span>
             <input
               id="pack-slug"
+              className="pack-slug-input"
               placeholder={config.slugPlaceholder}
               value={slug}
               onChange={(event) => handleSlugChange(event.target.value)}
               disabled={saving}
-              className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/60"
             />
           </div>
         </div>
-      </div>
 
-      <div className="space-y-1.5">
-        <Label htmlFor="pack-desc" className="text-xs font-medium text-muted-foreground">
-          Описание
-        </Label>
-        <textarea
-          id="pack-desc"
-          placeholder="Пара слов о паке — необязательно"
-          value={description}
-          maxLength={500}
-          rows={2}
-          onChange={(event) => setDescription(event.target.value)}
-          disabled={saving}
-          className="flex min-h-[64px] w-full resize-none rounded-md border border-border/70 bg-muted/15 px-3 py-2 text-base outline-none placeholder:text-muted-foreground/70 focus-visible:border-primary/50 disabled:opacity-50 md:text-sm"
-        />
-      </div>
+        <div className="pack-field">
+          <label htmlFor="pack-desc" className="pack-label">
+            Описание
+          </label>
+          <textarea
+            id="pack-desc"
+            className="pack-desc-input"
+            placeholder="Пара слов о паке — необязательно"
+            value={description}
+            maxLength={500}
+            rows={2}
+            onChange={(event) => setDescription(event.target.value)}
+            disabled={saving}
+          />
+        </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/50 pt-3">
-        <div className="flex items-center gap-2.5">
+        <div className="pack-public-row">
+          <div className="pack-public-copy">
+            <span className="pack-public-title">Публичный пак</span>
+            <span className="pack-public-sub">Виден в каталоге и по ссылке</span>
+          </div>
           <Switch
             checked={isPublic}
             onCheckedChange={setIsPublic}
             disabled={saving}
             aria-label="Публичный пак"
           />
-          <div>
-            <p className="text-sm font-medium">Публичный пак</p>
-            <p className="text-xs text-muted-foreground">Виден в каталоге и по ссылке</p>
-          </div>
         </div>
-        <div className="flex items-center gap-1.5">
-          {onCancel && (
-            <button
-              type="button"
-              onClick={onCancel}
-              disabled={saving}
-              className="inline-flex h-9 items-center rounded-md px-3 text-sm text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
-            >
-              Отмена
-            </button>
-          )}
+      </div>
+
+      <div className="pack-form-actions">
+        {onCancel && (
           <button
             type="button"
-            onClick={() => void handleSubmit()}
-            disabled={busy || !name.trim()}
-            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-md bg-primary px-4 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
+            onClick={onCancel}
+            disabled={saving}
+            className="pack-cancel"
           >
-            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-            {initialData ? 'Сохранить' : 'Создать пак'}
+            Отмена
           </button>
-        </div>
+        )}
+        <button
+          type="button"
+          onClick={() => void handleSubmit()}
+          disabled={busy || !name.trim()}
+          className="pack-submit"
+        >
+          {saving && <Loader2 className="animate-spin" />}
+          {initialData ? 'Сохранить' : 'Создать пак'}
+        </button>
       </div>
     </div>
   );

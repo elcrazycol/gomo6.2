@@ -61,6 +61,23 @@ describe("StickerPickerPane", () => {
     });
   });
 
+  it("adds a plus on the right of the tabs that opens the stickers page", () => {
+    const onNavigate = vi.fn();
+    render(
+      <MemoryRouter>
+        <StickerPickerPane onSelect={vi.fn()} onNavigate={onNavigate} />
+      </MemoryRouter>,
+    );
+
+    const tabs = screen.getByRole("tablist", { name: "Стикеры" });
+    const plus = screen.getByRole("link", { name: "Стикер-паки" });
+    expect(plus).toHaveAttribute("href", "/stickers");
+    expect(tabs.nextElementSibling).toBe(plus);
+    expect(plus.querySelector("svg")).toBeInTheDocument();
+    fireEvent.click(plus);
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+  });
+
   it("opens a centred preview on long press and closes it on release", async () => {
     vi.useFakeTimers();
     try {

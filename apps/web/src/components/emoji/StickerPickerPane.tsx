@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { Clock, PackagePlus } from "lucide-react";
+import { Clock, PackagePlus, Plus } from "lucide-react";
 import { useStickerData } from "@/contexts/StickerDataContext";
 import type { EmojiPackData } from "@/contexts/EmojiDataContext";
 import { storageUrl } from "@/utils/storage";
@@ -234,13 +234,14 @@ const StickerPickerPane = memo(function StickerPickerPane({ onSelect, onNavigate
     <div className="flex min-h-0 flex-1 flex-col">
       {hasAnyContent && (
         <>
-          <div
-            role="tablist"
-            aria-label="Стикеры"
-            data-emoji-panel-scroll
-            className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border/40 px-1.5 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          >
-            {tabs.map((tab) => {
+          <div className="flex shrink-0 items-center gap-0.5 border-b border-border/40 pr-1">
+            <div
+              role="tablist"
+              aria-label="Стикеры"
+              data-emoji-panel-scroll
+              className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto px-1.5 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
+              {tabs.map((tab) => {
               const active = tab.id === activeTab?.id;
               const firstSticker = tab.pack?.emojis?.[0];
               return (
@@ -275,7 +276,17 @@ const StickerPickerPane = memo(function StickerPickerPane({ onSelect, onNavigate
                   )}
                 </button>
               );
-            })}
+              })}
+            </div>
+            <Link
+              to="/stickers"
+              onClick={onNavigate}
+              title="Стикер-паки"
+              aria-label="Стикер-паки"
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors duration-100 hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            >
+              <Plus className="h-4 w-4" strokeWidth={1.8} />
+            </Link>
           </div>
 
           <div className="flex shrink-0 items-baseline justify-between gap-2 px-2.5 pb-0.5 pt-1.5">
