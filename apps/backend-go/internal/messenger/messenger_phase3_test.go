@@ -407,6 +407,9 @@ func TestDeleteMessage_IdempotentOnAlreadyDeleted(t *testing.T) {
 	mock.ExpectQuery(`SELECT EXISTS\(\s+SELECT 1 FROM chat_messages`).
 		WithArgs(testMsg1, testConv1, testUser1).
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	mock.ExpectQuery(`SELECT EXISTS\(\s+SELECT 1 FROM chat_messages`).
+		WithArgs(testMsg1, testConv1).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 
 	handler.DeleteMessage(c)
 

@@ -567,16 +567,16 @@ func TestDeleteMessage_ClearsPreviewWhenConversationBecomesEmpty(t *testing.T) {
 	}
 }
 
-func TestDeleteMessage_CannotDeleteSomeoneElsesMessage(t *testing.T) {
+func TestDeleteMessage_CannotDeleteSomeoneElsesMessageInGroup(t *testing.T) {
 	handler, mock := setupMessengerHandler(t)
 
 	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
 	c, w := testutil.NewDELETEContext("/api/v1/messenger/conversations/10000000-0000-0000-0000-000000000001/messages/20000000-0000-0000-0000-000000000002", nil, map[string]string{"id": testConv1, "msgId": testMsg2})
 	c.Set("claims", claims)
 
-	expectConversationAccess(mock, testConv1, testUser1, "", false, false, false, "server")
+	expectConversationAccess(mock, testConv1, testUser1, "", true, false, false, "server")
 
-	// The message exists but belongs to the peer.
+	// The message exists but belongs to another group member.
 	mock.ExpectQuery(`SELECT EXISTS\(\s+SELECT 1 FROM chat_messages`).
 		WithArgs(testMsg2, testConv1, testUser1).
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
@@ -584,7 +584,48 @@ func TestDeleteMessage_CannotDeleteSomeoneElsesMessage(t *testing.T) {
 	handler.DeleteMessage(c)
 
 	if w.Code != http.StatusNotFound {
-		t.Fatalf("expected 404 for someone else's message, got %d", w.Code)
+		t.Fatalf("expected 404 for someone else's message in a group, got %d", w.Code)
+	}
+}
+
+func TestDeleteMessage_PeerMessageInPrivateChat(t *testing.T) {
+	handler, mock := setupMessengerHandler(t)
+
+	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
+	c, w := testutil.NewDELETEContext("/api/v1/messenger/conversations/10000000-0000-0000-0000-000000000001/messages/20000000-0000-0000-0000-000000000002", nil, map[string]string{"id": testConv1, "msgId": testMsg2})
+	c.Set("claims", claims)
+
+	expectConversationAccess(mock, testConv1, testUser1, testUser2, false, false, false, "server")
+
+	// Not the sender, but a 1:1 chat allows deleting the peer's message.
+	mock.ExpectQuery(`SELECT EXISTS\(\s+SELECT 1 FROM chat_messages`).
+		WithArgs(testMsg2, testConv1, testUser1).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	mock.ExpectQuery(`SELECT EXISTS\(\s+SELECT 1 FROM chat_messages`).
+		WithArgs(testMsg2, testConv1).
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
+
+	mock.ExpectQuery(`SELECT url, meta FROM message_attachments WHERE message_id = \$1`).
+		WithArgs(testMsg2).
+		WillReturnRows(sqlmock.NewRows([]string{"url", "meta"}))
+	mock.ExpectExec(`(?s)UPDATE chat_messages\s+SET is_deleted = true,.*WHERE id = \$1\s+AND is_deleted = false\s+AND conversation_id = \$2`).
+		WithArgs(testMsg2, testConv1).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	expectDeleteCascade(mock, testMsg2)
+
+	mock.ExpectQuery(`SELECT content, sent_at, sender_user_id\s+FROM chat_messages`).
+		WithArgs(testConv1).
+		WillReturnRows(sqlmock.NewRows([]string{"content", "sent_at", "sender_user_id"}).
+			AddRow("ciphertext-of-older", time.Now().Add(-time.Minute), testUser1))
+	mock.ExpectExec(`UPDATE chat_conversations\s+SET last_message_preview = \$1`).
+		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), testUser1, testConv1).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+
+	handler.DeleteMessage(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 deleting peer message in 1:1, got %d: %s", w.Code, w.Body.String())
 	}
 }
 

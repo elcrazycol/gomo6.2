@@ -961,7 +961,7 @@ describe("MessageBubble", () => {
     expect(screen.getByText("Удалить")).toBeInTheDocument();
   });
 
-  it("hides Edit and Delete for other user's messages", async () => {
+  it("allows deleting other user's messages but hides Edit", async () => {
     renderInChat(
       <MessageBubble
         message={createMessage()}
@@ -972,7 +972,7 @@ describe("MessageBubble", () => {
     fireEvent.contextMenu(screen.getByText("Hello, world!"));
     await screen.findByText("Ответить");
     expect(screen.queryByText("Редактировать")).not.toBeInTheDocument();
-    expect(screen.queryByText("Удалить")).not.toBeInTheDocument();
+    expect(screen.getByText("Удалить")).toBeInTheDocument();
   });
 
   it("plays the delete exit when the message is leaving", () => {

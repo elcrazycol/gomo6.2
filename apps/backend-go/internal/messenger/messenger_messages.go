@@ -443,22 +443,36 @@ func (h *MessengerHandler) DeleteMessage(c *gin.Context) {
 		return
 	}
 
-	// The caller must be a member; the message must be theirs and alive. One
-	// access query answers membership + conversation kind/encryption mode.
+	// The caller must be a member; the message must be alive. In a private
+	// 1:1 chat (including an E2E one) either participant may delete any
+	// message, matching Telegram's "delete for both sides"; in groups/service
+	// threads only the sender may delete (notes are self-chat anyway).
 	access := h.requireMember(c, conversationID, claims.UserID)
 	if access == nil {
 		return
 	}
 
-	var canDelete bool
+	var canDeleteOwn bool
 	if err := h.dbFor(c).QueryRow(`
 		SELECT EXISTS(
 			SELECT 1 FROM chat_messages
 			WHERE id = $1 AND conversation_id = $2 AND sender_user_id = $3 AND is_deleted = false
 		)
-	`, messageID, conversationID, claims.UserID).Scan(&canDelete); err != nil {
+	`, messageID, conversationID, claims.UserID).Scan(&canDeleteOwn); err != nil {
 		httpx.ServerError(c, "check message ownership", err)
 		return
+	}
+	canDelete := canDeleteOwn
+	if !canDelete && !access.IsGroup && !access.IsService && !access.IsNotes {
+		if err := h.dbFor(c).QueryRow(`
+			SELECT EXISTS(
+				SELECT 1 FROM chat_messages
+				WHERE id = $1 AND conversation_id = $2 AND is_deleted = false
+			)
+		`, messageID, conversationID).Scan(&canDelete); err != nil {
+			httpx.ServerError(c, "check peer message", err)
+			return
+		}
 	}
 	if !canDelete {
 		c.JSON(http.StatusNotFound, models.ErrorResponse("Message not found or already deleted"))
@@ -479,7 +493,9 @@ func (h *MessengerHandler) DeleteMessage(c *gin.Context) {
 	// go; the row keeps nothing but its identity and the new event_id that
 	// tells reconnecting devices to drop the message. No client ever renders a
 	// tombstone — history pages filter these rows out entirely.
-	result, err := h.dbFor(c).Exec(`
+	var result sql.Result
+	if canDeleteOwn {
+		result, err = h.dbFor(c).Exec(`
 		UPDATE chat_messages
 		SET is_deleted = true,
 		    content = '',
@@ -497,6 +513,25 @@ func (h *MessengerHandler) DeleteMessage(c *gin.Context) {
 		  AND is_deleted = false
 		  AND conversation_id = $3
 	`, messageID, claims.UserID, conversationID)
+	} else {
+		result, err = h.dbFor(c).Exec(`
+		UPDATE chat_messages
+		SET is_deleted = true,
+		    content = '',
+		    notes_meta = NULL,
+		    enc_v = 0,
+		    enc_alg = NULL,
+		    payload = NULL,
+		    type = 'text',
+		    is_edited = false,
+		    edited_at = NULL,
+		    parent_message_id = NULL,
+		    event_id = nextval('chat_messages_event_id_seq')
+		WHERE id = $1
+		  AND is_deleted = false
+		  AND conversation_id = $2
+	`, messageID, conversationID)
+	}
 	if err != nil {
 		httpx.ServerError(c, "delete message", err)
 		return

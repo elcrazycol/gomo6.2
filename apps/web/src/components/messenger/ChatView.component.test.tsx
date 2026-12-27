@@ -641,7 +641,14 @@ describe("ChatView", () => {
       });
     });
 
-    it("disables bulk delete when a selected message belongs to someone else", () => {
+    it("allows deleting someone else's message in a 1:1 chat", () => {
+      render(<ChatView {...defaultProps} />);
+      fireEvent.click(screen.getAllByText("longpress")[0]);
+      expect(screen.getByRole("button", { name: "Удалить выбранные сообщения" })).toBeEnabled();
+    });
+
+    it("disables bulk delete for someone else's message in a group", () => {
+      mockStore.conversations = [mockConversation({ is_group: true, member_count: 3 })];
       render(<ChatView {...defaultProps} />);
       fireEvent.click(screen.getAllByText("longpress")[0]);
       expect(screen.getByRole("button", { name: "Удалить выбранные сообщения" })).toBeDisabled();

@@ -1123,9 +1123,9 @@ export const MessageBubble = memo(function MessageBubble({
               </button>
             )}
             <div className="msg-action-sep" role="separator" />
-            {isMine && !message.is_deleted && (
+            {!message.is_deleted && (
               <>
-                {!isStickerMessage && (
+                {isMine && !isStickerMessage && (
                   <button type="button" role="menuitem" className="msg-action-item" onClick={() => { dismissMenu({ animate: true }); onEdit(message.id, message.content); }}>
                     <Pencil size={15} /><span>Редактировать</span>
                   </button>
