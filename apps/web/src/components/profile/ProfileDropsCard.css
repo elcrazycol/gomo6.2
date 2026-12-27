@@ -224,44 +224,12 @@
   position: relative;
   width: 100%;
   height: 100%;
-  padding: clamp(3px, 1.05vw, 4.5px);
-  /* Square avatar sticker with softly rounded die-cut corners. */
-  border-radius: 22%;
-  background: linear-gradient(140deg, #ffffff 0%, #f6f7ff 48%, #e1e7ff 100%);
+  /* Raw square avatar sticker: no die-cut border, no rounded corners. */
+  border-radius: 0;
+  background: transparent;
   box-shadow:
-    0 0 0 1px rgb(255 255 255 / 0.55),
-    0 0 0 2px rgb(0 0 0 / 0.1),
-    0 14px 24px -9px rgb(0 0 0 / 0.68),
-    0 4px 9px -2px rgb(0 0 0 / 0.36),
-    inset 0 1px 0 rgb(255 255 255 / 0.95);
-  pointer-events: none;
-}
-/* Iridescent foil rim so the sticker reads as holographic even upright. */
-.drops-card-sticker::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  padding: 2px;
-  background: conic-gradient(
-    from var(--holo-angle, 112deg),
-    #ff9ad5,
-    #ffe08a,
-    #9dffdc,
-    #8ed8ff,
-    #c3a2ff,
-    #ff9ad5
-  );
-  filter: hue-rotate(var(--holo-hue, 0deg)) saturate(1.35);
-  opacity: 0.55;
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  mask-composite: exclude;
+    0 16px 26px -10px rgb(0 0 0 / 0.62),
+    0 5px 12px -4px rgb(0 0 0 / 0.32);
   pointer-events: none;
 }
 .drops-card-sticker::after {
@@ -285,10 +253,9 @@
   width: 100%;
   height: 100%;
   overflow: hidden;
-  border-radius: 22%;
+  border-radius: 0;
   background: #1b1826;
   isolation: isolate;
-  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.1);
 }
 .drops-card-sticker-face .user-avatar {
   width: 100%;
