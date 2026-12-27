@@ -142,14 +142,13 @@ describe("ProfileDropsCard", () => {
     vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue(rect(140, 250, 121, 24));
     fireEvent.click(trigger);
     const dialog = await screen.findByRole("dialog");
-    await waitFor(() => expect(screen.getByText("У вас: 100 дропсов")).toBeInTheDocument());
+    await waitFor(() => expect(requestMock).toHaveBeenCalledWith("/api/v1/drops/wallet", expect.anything()));
 
-    fireEvent.change(screen.getByTestId("drops-cheque-input"), { target: { value: "25" } });
-    fireEvent.click(screen.getByTestId("drops-cheque"));
-    const leaf = screen.getByTestId("drops-cheque");
-    fireEvent.pointerDown(leaf, { pointerId: 1, pointerType: "mouse", button: 0, clientX: 200, clientY: 500 });
-    fireEvent.pointerMove(leaf, { pointerId: 1, pointerType: "mouse", button: 0, clientX: 200, clientY: 360 });
-    fireEvent.pointerUp(leaf, { pointerId: 1, pointerType: "mouse", button: 0, clientX: 200, clientY: 360 });
+    fireEvent.change(screen.getByTestId("drops-transfer-input"), { target: { value: "25" } });
+    const pill = screen.getByTestId("drops-transfer-pill");
+    fireEvent.pointerDown(pill, { pointerId: 1, pointerType: "mouse", button: 0, clientX: 200, clientY: 500 });
+    fireEvent.pointerMove(pill, { pointerId: 1, pointerType: "mouse", button: 0, clientX: 200, clientY: 380 });
+    fireEvent.pointerUp(pill, { pointerId: 1, pointerType: "mouse", button: 0, clientX: 200, clientY: 380 });
 
     await waitFor(() =>
       expect(dialog.querySelector(".drops-card-balance")).toHaveTextContent(/154\s*дропса/),
@@ -181,14 +180,13 @@ describe("ProfileDropsCard", () => {
     vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue(rect(140, 250, 121, 24));
     fireEvent.click(trigger);
     const dialog = await screen.findByRole("dialog");
-    await waitFor(() => expect(screen.getByText("У вас: 100 дропсов")).toBeInTheDocument());
+    await waitFor(() => expect(requestMock).toHaveBeenCalledWith("/api/v1/drops/wallet", expect.anything()));
 
-    fireEvent.change(screen.getByTestId("drops-cheque-input"), { target: { value: "5" } });
-    fireEvent.click(screen.getByTestId("drops-cheque"));
-    const leaf = screen.getByTestId("drops-cheque");
-    fireEvent.pointerDown(leaf, { pointerId: 1, pointerType: "mouse", button: 0, clientX: 200, clientY: 500 });
-    fireEvent.pointerMove(leaf, { pointerId: 1, pointerType: "mouse", button: 0, clientX: 200, clientY: 360 });
-    fireEvent.pointerUp(leaf, { pointerId: 1, pointerType: "mouse", button: 0, clientX: 200, clientY: 360 });
+    fireEvent.change(screen.getByTestId("drops-transfer-input"), { target: { value: "5" } });
+    const pill = screen.getByTestId("drops-transfer-pill");
+    fireEvent.pointerDown(pill, { pointerId: 1, pointerType: "mouse", button: 0, clientX: 200, clientY: 500 });
+    fireEvent.pointerMove(pill, { pointerId: 1, pointerType: "mouse", button: 0, clientX: 200, clientY: 380 });
+    fireEvent.pointerUp(pill, { pointerId: 1, pointerType: "mouse", button: 0, clientX: 200, clientY: 380 });
     await waitFor(() =>
       expect(requestMock).toHaveBeenCalledWith(
         "/api/v1/drops/transfer",

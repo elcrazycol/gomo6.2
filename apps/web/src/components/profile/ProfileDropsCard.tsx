@@ -18,7 +18,7 @@ import { SPRING, springFor } from "@/lib/motion";
 import { toViewportRect, type ViewportRect } from "@/utils/domRect";
 import { formatDropsLabel } from "@/utils/formatDropsLabel";
 import { dispatchProfileCacheInvalidate } from "@/utils/profileCustomization";
-import { DropsCheckbook } from "./DropsCheckbook";
+import { DropsTransferInput } from "./DropsTransferInput";
 import "./ProfileDropsCard.css";
 
 const CARD_ASPECT = 1.6;
@@ -527,7 +527,7 @@ function DropsBankCardDialog({
       </motion.div>
 
       {viewerUserId && (
-        <DropsCheckbook
+        <DropsTransferInput
           recipientUsername={username}
           viewerUserId={viewerUserId}
           isOwnProfile={isOwnProfile}
