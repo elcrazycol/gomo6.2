@@ -15,6 +15,7 @@ import (
 	"github.com/gomo6/backend/internal/auth"
 	"github.com/gomo6/backend/internal/httpx"
 	"github.com/gomo6/backend/internal/logsafe"
+	"github.com/gomo6/backend/internal/messenger/notify"
 	"github.com/gomo6/backend/internal/models"
 	"github.com/gomo6/backend/internal/push"
 	"github.com/gomo6/backend/internal/richmsg"
@@ -564,7 +565,7 @@ func updateConversationPreview(c *gin.Context, tx *sql.Tx, conversationID string
 		encryptedPreview = previewContent
 	} else {
 		var encErr error
-		encryptedPreview, encErr = EncryptContentForConversation(conversationID, previewContent)
+		encryptedPreview, encErr = EncryptPreviewForConversation(conversationID, previewContent)
 		if encErr != nil {
 			httpx.ServerError(c, "encrypt preview", encErr)
 			return false
@@ -596,7 +597,7 @@ func scheduleMessageSideEffects(h *MessengerHandler, conversationID string, clai
 		h.enqueueBotMessage(conversationID, claims, msg, cleanContent)
 	}
 	if h.hub != nil {
-		publishPool.Go(func() { h.broadcastNewMessage(conversationID, msg, claims, opaque) })
+		h.bgGo(func() { h.broadcastNewMessage(conversationID, msg, claims, opaque) })
 	}
 	if opaque && !isE2E {
 		return
@@ -617,26 +618,15 @@ func scheduleMessageSideEffects(h *MessengerHandler, conversationID string, clai
 		// Never leak opaque ciphertext into a push notification.
 		body = messagePushBody("", hasAttachments)
 	}
-	publishPool.Go(func() {
+	h.bgGo(func() {
 		h.deliverMessagePush(context.Background(), conversationID, claims.UserID, claims.Username, body)
 	})
-} // messagePushBody builds the short human-readable push body for a message:
-// the plaintext when present, otherwise a placeholder for an attachment-only
-// message. Truncated so a long message never floods the OS notification.
+}
+
+// messagePushBody keeps the historical package helper, delegating formatting
+// to the pure notify package.
 func messagePushBody(content string, hasAttachments bool) string {
-	const max = 140
-	trimmed := strings.TrimSpace(content)
-	runes := []rune(trimmed)
-	if len(runes) > max {
-		trimmed = string(runes[:max]) + "…"
-	}
-	if trimmed == "" && hasAttachments {
-		return "📎 Вложение"
-	}
-	if trimmed == "" {
-		return "Новое сообщение"
-	}
-	return trimmed
+	return notify.MessageBody(content, hasAttachments)
 }
 
 // deliverMessagePush sends a Web Push to every conversation member except the
@@ -652,7 +642,7 @@ func (h *MessengerHandler) deliverMessagePush(ctx context.Context, conversationI
 
 	// Other, non-muted members only. The sender gets nothing (they already see
 	// the message); muted conversations stay quiet for the recipient.
-	rows, err := h.db.QueryContext(ctx, `
+	rows, err := h.lookupDB().QueryContext(ctx, `
 		SELECT user_id FROM chat_members
 		WHERE conversation_id = $1 AND user_id != $2 AND COALESCE(is_muted, false) = false
 	`, conversationID, senderID)

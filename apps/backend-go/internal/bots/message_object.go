@@ -30,7 +30,7 @@ func (s *Service) loadReplyMessageObject(ctx context.Context, conversationID, me
 		return nil
 	}
 	plain := content
-	if dec, decErr := crypto.DecryptForConversation(conversationID, content); decErr == nil {
+	if dec, decErr := crypto.DecryptMessageContent(conversationID, "", content); decErr == nil {
 		plain = dec
 	} else if dec, decErr = crypto.DecryptMaster(content); decErr == nil {
 		plain = dec

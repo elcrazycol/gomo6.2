@@ -42,7 +42,7 @@ func (h *MessengerHandler) InlineQuery(c *gin.Context) {
 		return
 	}
 	var botID string
-	err := h.db.QueryRowContext(c.Request.Context(), `
+	err := h.lookupDB().QueryRowContext(c.Request.Context(), `
 		SELECT id FROM bots WHERE username = $1 AND is_active = true
 	`, username).Scan(&botID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -84,7 +84,7 @@ func (h *MessengerHandler) InlineQuery(c *gin.Context) {
 		var nextOffset string
 		var cacheTime int
 		var isPersonal, answered bool
-		err := h.db.QueryRowContext(c.Request.Context(), `
+		err := h.lookupDB().QueryRowContext(c.Request.Context(), `
 			SELECT results, next_offset, cache_time, is_personal, answered_at IS NOT NULL
 			FROM bot_inline_queries WHERE id = $1
 		`, queryID).Scan(&results, &nextOffset, &cacheTime, &isPersonal, &answered)
@@ -153,7 +153,7 @@ func (h *MessengerHandler) SendInlineResult(c *gin.Context) {
 	}
 	var botID, botUserID, botUsername, inlineQueryText string
 	var resultsRaw []byte
-	err := h.db.QueryRowContext(c.Request.Context(), `
+	err := h.lookupDB().QueryRowContext(c.Request.Context(), `
 		SELECT q.bot_id::text, b.user_id::text, b.username, q.query, q.results
 		FROM bot_inline_queries q
 		JOIN bots b ON b.id = q.bot_id AND b.is_active = true

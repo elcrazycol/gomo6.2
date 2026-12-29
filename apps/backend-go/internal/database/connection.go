@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"os"
+	"strings"
 	"time"
 
 	_ "github.com/lib/pq"
@@ -20,6 +22,26 @@ const (
 	dbConnMaxLifetime     = 30 * time.Minute
 	dbConnMaxIdleTime     = 5 * time.Minute
 )
+
+// OpenPool opens a bounded connection pool to an explicit PostgreSQL URL
+// without running migrations. Used for the privileged system/maintenance pool
+// (from MIGRATION_DATABASE_URL/SYSTEM_DATABASE_URL) while the request pool
+// connects as the least-privilege NOSUPERUSER NOBYPASSRLS role.
+func OpenPool(databaseURL string) (*sql.DB, error) {
+	db, err := sql.Open("postgres", databaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("failed to open database: %w", err)
+	}
+	db.SetMaxOpenConns(10)
+	db.SetMaxIdleConns(5)
+	db.SetConnMaxLifetime(dbConnMaxLifetime)
+	db.SetConnMaxIdleTime(dbConnMaxIdleTime)
+	if err := db.Ping(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("failed to ping database: %w", err)
+	}
+	return db, nil
+}
 
 func InitDB() (*sql.DB, error) {
 	// For now, use environment variable or default
@@ -48,7 +70,29 @@ func InitDB() (*sql.DB, error) {
 		return nil, fmt.Errorf("failed to ping database: %w", err)
 	}
 
-	if err := RunMigrations(db); err != nil {
+	// Verify RLS posture of the application role. We do this before running
+	// migrations so a misconfigured production role is visible immediately in
+	// the startup log (strict mode fails before serving traffic).
+	logRLSPosture(db)
+
+	// Migrations may require DDL privileges the runtime role intentionally does
+	// not have (NOSUPERUSER/NOBYPASSRLS app role). When MIGRATION_DATABASE_URL is
+	// set, run them through that owner connection and keep the app connection
+	// least-privileged.
+	if migrationURL := strings.TrimSpace(os.Getenv("MIGRATION_DATABASE_URL")); migrationURL != "" && migrationURL != databaseURL {
+		migrationDB, mErr := sql.Open("postgres", migrationURL)
+		if mErr != nil {
+			return nil, fmt.Errorf("failed to open migration database: %w", mErr)
+		}
+		migrationDB.SetMaxOpenConns(2)
+		defer migrationDB.Close()
+		if mErr := migrationDB.Ping(); mErr != nil {
+			return nil, fmt.Errorf("failed to ping migration database: %w", mErr)
+		}
+		if mErr := RunMigrations(migrationDB); mErr != nil {
+			return nil, fmt.Errorf("migration failed: %w", mErr)
+		}
+	} else if err := RunMigrations(db); err != nil {
 		return nil, fmt.Errorf("migration failed: %w", err)
 	}
 

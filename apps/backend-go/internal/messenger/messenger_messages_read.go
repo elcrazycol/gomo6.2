@@ -303,10 +303,7 @@ func scanMessageRow(rows *sql.Rows, conversationID string, isNotes, isE2E bool) 
 		// Try per-conversation key first, fall back to master key (for legacy
 		// messages). If decryption fails, replace the ciphertext with a
 		// placeholder — the encrypted blob must never be returned to the client.
-		decrypted, decErr := decryptContentForConversation(conversationID, encryptedContent.String)
-		if decErr != nil {
-			decrypted, decErr = decryptContent(encryptedContent.String)
-		}
+		decrypted, decErr := decryptAndVerifyContent(conversationID, encryptedContent.String)
 		if decErr == nil {
 			msg.Content = decrypted
 		} else {

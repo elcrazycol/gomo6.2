@@ -125,7 +125,7 @@
   background: transparent;
   overflow: visible;
   width: fit-content;
-  max-width: min(70%, 220px);
+  max-width: min(72%, 240px);
 }
 
 .message-bubble.is-sticker-bubble .message-content-sticker {
@@ -135,8 +135,8 @@
 
 .msg-sticker-image {
   display: block;
-  width: 160px;
-  height: 160px;
+  width: 184px;
+  height: 184px;
   max-width: 100%;
   object-fit: contain;
   user-select: none;

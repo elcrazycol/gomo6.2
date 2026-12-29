@@ -11,6 +11,7 @@ import (
 	"github.com/gomo6/backend/internal/crud"
 	"github.com/gomo6/backend/internal/httpx"
 	"github.com/gomo6/backend/internal/models"
+	"github.com/google/uuid"
 	"github.com/lib/pq"
 )
 
@@ -285,6 +286,56 @@ func (h *StickerPacksHandler) GetPackBySlug(c *gin.Context) {
 		}
 	}
 
+	c.JSON(http.StatusOK, models.SuccessResponse(pack))
+}
+
+// GetPackByID godoc
+// @Summary      Get sticker pack by id (sticker messages embed pack_id)
+// @Router       /sticker_packs/by-id/{id} [get]
+func (h *StickerPacksHandler) GetPackByID(c *gin.Context) {
+	packID := strings.TrimSpace(c.Param("id"))
+	if _, err := uuid.Parse(packID); err != nil {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("invalid pack id"))
+		return
+	}
+	var pack StickerPackWithStickers
+	err := h.db.QueryRow(`
+		SELECT p.id, p.name, p.slug, p.description, p.icon_url, p.author_id,
+			COALESCE(u.username, ''), p.sticker_count, p.subscriber_count, p.is_public,
+			p.created_at, p.updated_at
+		FROM sticker_packs p
+		LEFT JOIN users u ON u.id = p.author_id
+		WHERE p.id = $1
+	`, packID).Scan(
+		&pack.ID, &pack.Name, &pack.Slug, &pack.Description, &pack.IconURL,
+		&pack.AuthorID, &pack.AuthorUsername, &pack.StickerCount, &pack.SubscriberCount, &pack.IsPublic,
+		&pack.CreatedAt, &pack.UpdatedAt,
+	)
+	if err == sql.ErrNoRows {
+		c.JSON(http.StatusNotFound, models.ErrorResponse("pack not found"))
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, models.ErrorResponse("database error"))
+		return
+	}
+	if !pack.IsPublic {
+		claims, ok := httpx.BearerClaims(c)
+		if !ok {
+			c.JSON(http.StatusNotFound, models.ErrorResponse("pack not found"))
+			return
+		}
+		visible, visErr := stickerPackVisibleTo(h.db, pack.ID, claims.UserID)
+		if visErr != nil || !visible {
+			c.JSON(http.StatusNotFound, models.ErrorResponse("pack not found"))
+			return
+		}
+	}
+	stickersByPack := loadStickersForPacks(h.db, []string{pack.ID})
+	pack.Stickers = stickersByPack[pack.ID]
+	if pack.Stickers == nil {
+		pack.Stickers = []StickerData{}
+	}
 	c.JSON(http.StatusOK, models.SuccessResponse(pack))
 }
 

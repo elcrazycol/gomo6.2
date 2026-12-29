@@ -218,13 +218,31 @@ services:
       start_period: 30s
       retries: 5
     environment:
-      DATABASE_URL: postgres://gomo6:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/gomo6?sslmode=disable
+      # Runtime connection. APP_DATABASE_URL lets the VPS run as the
+      # least-privilege gomo6_app role (NOSUPERUSER NOBYPASSRLS) created by
+      # scripts/setup-db-role.sh; unset keeps the historical owner URL.
+      DATABASE_URL: ${APP_DATABASE_URL:-postgres://gomo6:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/gomo6?sslmode=disable}
+      # Optional owner connection used only to apply migrations (DDL) when the
+      # runtime role is least-privileged.
+      MIGRATION_DATABASE_URL: ${MIGRATION_DATABASE_URL:-}
+      SYSTEM_DATABASE_URL: ${SYSTEM_DATABASE_URL:-}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       # HMAC key for rate-limit buckets: client IPs are never stored raw.
       # Optional — falls back to JWT_SECRET when unset.
       IP_HASH_SECRET: ${IP_HASH_SECRET:-}
       MESSENGER_ENCRYPTION_KEY: ${MESSENGER_ENCRYPTION_KEY:?Set MESSENGER_ENCRYPTION_KEY in .env}
+      # Optional keyring for rotation: "old=<hex>,new=<hex>" + active id.
+      # When empty the single MESSENGER_ENCRYPTION_KEY is used as key id
+      # MESSENGER_ENCRYPTION_KEY_ID (default k1).
+      MESSENGER_ENCRYPTION_KEYS: ${MESSENGER_ENCRYPTION_KEYS:-}
+      MESSENGER_ENCRYPTION_KEY_ID: ${MESSENGER_ENCRYPTION_KEY_ID:-k1}
+      # 1:1 client-side E2E is experimental and frozen until the server-trusted
+      # path is finalized; keep false in production.
+      MESSENGER_E2E_EXPERIMENTAL: ${MESSENGER_E2E_EXPERIMENTAL:-false}
+      # Fail startup when the database role bypasses RLS (superuser/BYPASSRLS).
+      REQUIRE_NON_SUPERUSER_DB: ${REQUIRE_NON_SUPERUSER_DB:-false}
+      ALLOW_SUPERUSER_DB: ${ALLOW_SUPERUSER_DB:-false}
       SERVER_DOMAIN: ${DOMAIN:-localhost}
       DOMAIN: ${DOMAIN:-localhost}
       FEDERATION_KEY: ${FEDERATION_KEY:?FEDERATION_KEY is required}

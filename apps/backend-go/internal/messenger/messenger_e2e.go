@@ -6,62 +6,34 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/gomo6/backend/internal/httpx"
+	"github.com/gomo6/backend/internal/messenger/e2e"
+	"github.com/gomo6/backend/internal/messenger/httpapi"
+	"github.com/gomo6/backend/internal/messenger/model"
 	"github.com/gomo6/backend/internal/models"
 	"github.com/gomo6/backend/internal/websocket"
 )
 
-// ─── E2E envelope ─────────────────────────────────────────────────────────────
-// Wire format (opaque to the server): `e2e1:<alg>:<base64(iv || ciphertext)>`.
-// The conversation id + sender id are bound as AAD on the client, so the
-// server only checks the shape here and never attempts to decrypt.
+// requireE2EExperimental writes 403 and returns false when the experimental
+// 1:1 E2E endpoints are disabled (see e2e.ExperimentalEnabled).
+func requireE2EExperimental(c *gin.Context) bool {
+	if e2e.ExperimentalEnabled() {
+		return true
+	}
+	c.JSON(http.StatusForbidden, models.ErrorResponse("E2E encryption is experimental and disabled"))
+	return false
+}
 
-// parseE2EEnvelope splits an `e2e1:<alg>:<b64>` payload into its algorithm and
-// body. Returns ok=false when the shape is wrong.
+// parseE2EEnvelope / validateE2EPayload wrap the isolated e2e contract.
 func parseE2EEnvelope(content string) (alg, body string, ok bool) {
-	if !strings.HasPrefix(content, e2eContentMarker) {
-		return "", "", false
-	}
-	rest := strings.TrimPrefix(content, e2eContentMarker)
-	alg, body, found := strings.Cut(rest, ":")
-	if !found || alg == "" || body == "" {
-		return "", "", false
-	}
-	if alg != e2eAlgP256AESGCM {
-		return "", "", false
-	}
-	return alg, body, true
+	return e2e.ParseEnvelope(content)
 }
 
-// validateE2EPayload checks the shape + size of an opaque E2E blob.
 func validateE2EPayload(content string) error {
-	alg, body, ok := parseE2EEnvelope(content)
-	if !ok || alg == "" || body == "" {
-		return errInvalidE2EPayload
-	}
-	if len(content) > maxE2EContentLen {
-		return errE2EPayloadTooLarge
-	}
-	return nil
+	return e2e.ValidatePayload(content)
 }
 
-// ─── Device key directory ────────────────────────────────────────────────────
-// Public identity keys for E2E handshakes. Private keys never leave the device.
-
-// DeviceKeyResponse is one public identity key.
-type DeviceKeyResponse struct {
-	UserID    string `json:"user_id"`
-	DeviceID  string `json:"device_id"`
-	PublicKey string `json:"public_key"`
-	Alg       string `json:"alg"`
-	UpdatedAt string `json:"updated_at"`
-}
-
-// PutDeviceKeyRequest is the PUT body for publishing a device public key.
-type PutDeviceKeyRequest struct {
-	DeviceID  string `json:"device_id" binding:"required,min=1,max=128"`
-	PublicKey string `json:"public_key" binding:"required,min=32,max=4096"`
-	Alg       string `json:"alg" binding:"omitempty,oneof=p256-aesgcm"`
-}
+type DeviceKeyResponse = model.DeviceKeyResponse
+type PutDeviceKeyRequest = model.PutDeviceKeyRequest
 
 // UpdateEncryptionModeRequest toggles a 1:1 conversation between server-side
 // and client-side E2E encryption.
@@ -70,8 +42,8 @@ type UpdateEncryptionModeRequest struct {
 }
 
 var (
-	errInvalidE2EPayload  = errMsg("Invalid E2E payload")
-	errE2EPayloadTooLarge = errMsg("E2E payload too large")
+	errInvalidE2EPayload  = e2e.ErrInvalidPayload
+	errE2EPayloadTooLarge = e2e.ErrPayloadTooLarge
 )
 
 type errMsg string
@@ -92,133 +64,53 @@ func validateDeviceKey(deviceID, publicKey string) error {
 // PutDeviceKey publishes (upserts) the caller's device public key.
 // PUT /api/v1/messenger/keys
 func (h *MessengerHandler) PutDeviceKey(c *gin.Context) {
+	if !requireE2EExperimental(c) {
+		return
+	}
 	claims := ensureAuth(c)
 	if claims == nil {
 		return
 	}
-	var req PutDeviceKeyRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse("device_id and public_key are required"))
-		return
-	}
-	req.DeviceID = strings.TrimSpace(req.DeviceID)
-	req.PublicKey = strings.TrimSpace(req.PublicKey)
-	if err := validateDeviceKey(req.DeviceID, req.PublicKey); err != nil {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
-		return
-	}
-	alg := req.Alg
-	if alg == "" {
-		alg = e2eAlgP256AESGCM
-	}
-	var updatedAt string
-	err := h.dbFor(c).QueryRow(`
-		INSERT INTO messenger_device_keys (user_id, device_id, public_key, alg, updated_at)
-		VALUES ($1, $2, $3, $4, NOW())
-		ON CONFLICT (user_id, device_id)
-		DO UPDATE SET public_key = EXCLUDED.public_key, alg = EXCLUDED.alg, updated_at = NOW()
-		RETURNING updated_at
-	`, claims.UserID, req.DeviceID, req.PublicKey, alg).Scan(&updatedAt)
-	if err != nil {
-		httpx.ServerError(c, "put device key", err)
-		return
-	}
-	c.JSON(http.StatusOK, models.SuccessResponse(DeviceKeyResponse{
-		UserID:    claims.UserID,
-		DeviceID:  req.DeviceID,
-		PublicKey: req.PublicKey,
-		Alg:       alg,
-		UpdatedAt: updatedAt,
-	}))
+	httpapi.PutDeviceKey(c, h.dbFor(c), claims.UserID)
 }
 
 // ListMyKeys returns the caller's own published device keys.
 // GET /api/v1/messenger/keys
 func (h *MessengerHandler) ListMyKeys(c *gin.Context) {
+	if !requireE2EExperimental(c) {
+		return
+	}
 	claims := ensureAuth(c)
 	if claims == nil {
 		return
 	}
-	keys, err := h.listDeviceKeys(c, claims.UserID)
-	if err != nil {
-		httpx.ServerError(c, "list device keys", err)
-		return
-	}
-	c.JSON(http.StatusOK, models.SuccessResponse(keys))
+	httpapi.ListDeviceKeys(c, h.dbFor(c), claims.UserID)
 }
 
 // GetUserKeys returns the public device keys of another user (handshake).
 // GET /api/v1/messenger/users/:userId/keys
 func (h *MessengerHandler) GetUserKeys(c *gin.Context) {
+	if !requireE2EExperimental(c) {
+		return
+	}
 	claims := ensureAuth(c)
 	if claims == nil {
 		return
 	}
-	userID := c.Param("userId")
-	if !isUUID(userID) {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid user_id"))
-		return
-	}
-	keys, err := h.listDeviceKeys(c, userID)
-	if err != nil {
-		httpx.ServerError(c, "get user keys", err)
-		return
-	}
-	c.JSON(http.StatusOK, models.SuccessResponse(keys))
+	httpapi.GetUserKeys(c, h.dbFor(c), c.Param("userId"))
 }
 
 // DeleteDeviceKey removes one of the caller's device keys.
 // DELETE /api/v1/messenger/keys/:deviceId
 func (h *MessengerHandler) DeleteDeviceKey(c *gin.Context) {
+	if !requireE2EExperimental(c) {
+		return
+	}
 	claims := ensureAuth(c)
 	if claims == nil {
 		return
 	}
-	deviceID := c.Param("deviceId")
-	if strings.TrimSpace(deviceID) == "" {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid device_id"))
-		return
-	}
-	result, err := h.dbFor(c).Exec(
-		`DELETE FROM messenger_device_keys WHERE user_id = $1 AND device_id = $2`,
-		claims.UserID, deviceID,
-	)
-	if err != nil {
-		httpx.ServerError(c, "delete device key", err)
-		return
-	}
-	rows, _ := result.RowsAffected()
-	if rows == 0 {
-		c.JSON(http.StatusNotFound, models.ErrorResponse("Device key not found"))
-		return
-	}
-	c.JSON(http.StatusOK, models.SuccessResponse(gin.H{"deleted": true}))
-}
-
-// listDeviceKeys reads public keys for a user, newest first.
-func (h *MessengerHandler) listDeviceKeys(c *gin.Context, userID string) ([]DeviceKeyResponse, error) {
-	rows, err := h.dbFor(c).Query(`
-		SELECT user_id, device_id, public_key, alg, updated_at
-		FROM messenger_device_keys
-		WHERE user_id = $1
-		ORDER BY updated_at DESC
-	`, userID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	keys := []DeviceKeyResponse{}
-	for rows.Next() {
-		var k DeviceKeyResponse
-		if err := rows.Scan(&k.UserID, &k.DeviceID, &k.PublicKey, &k.Alg, &k.UpdatedAt); err != nil {
-			return nil, err
-		}
-		keys = append(keys, k)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return keys, nil
+	httpapi.DeleteDeviceKey(c, h.dbFor(c), claims.UserID, c.Param("deviceId"))
 }
 
 // UpdateEncryptionMode switches a 1:1 conversation between server-side and
@@ -226,6 +118,9 @@ func (h *MessengerHandler) listDeviceKeys(c *gin.Context, userID string) ([]Devi
 // are rejected: E2E is a 1:1-only mode in this contract.
 // POST /api/v1/messenger/conversations/:id/encryption
 func (h *MessengerHandler) UpdateEncryptionMode(c *gin.Context) {
+	if !requireE2EExperimental(c) {
+		return
+	}
 	claims := ensureAuth(c)
 	if claims == nil {
 		return

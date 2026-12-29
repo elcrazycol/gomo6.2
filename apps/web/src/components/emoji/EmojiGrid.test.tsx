@@ -182,4 +182,37 @@ describe("EmojiGrid", () => {
     expect(container.querySelector(".grid-cols-3")).not.toBeNull();
     expect(screen.getByRole("button").getAttribute("title")).toBe("Кастомный эмодзи");
   });
+
+  it("switches the centred preview when the finger slides to another tile", () => {
+    vi.useFakeTimers();
+    const originalElementFromPoint = document.elementFromPoint;
+    try {
+      renderGrid();
+      const first = screen.getByRole("button", { name: "Кот" });
+      const second = screen.getByRole("button", { name: "Пёс" });
+      Object.defineProperty(document, "elementFromPoint", {
+        configurable: true,
+        value: () => second,
+      });
+      fireEvent.pointerDown(first, { pointerId: 11, pointerType: "touch", clientX: 10, clientY: 10 });
+      act(() => {
+        vi.advanceTimersByTime(420);
+      });
+      expect(screen.getByTestId("emoji-preview-overlay").querySelector("img")?.getAttribute("src")).toContain(
+        "/storage/v1/object/emojis/u/p/cat.webp",
+      );
+      fireEvent.pointerMove(window, { pointerId: 11, pointerType: "touch", clientX: 120, clientY: 10 });
+      expect(screen.getByTestId("emoji-preview-overlay").querySelector("img")?.getAttribute("src")).toContain(
+        "/storage/v1/object/emojis/u/p/dog.webp",
+      );
+      fireEvent.pointerUp(window, { pointerId: 11, pointerType: "touch", clientX: 120, clientY: 10 });
+      expect(screen.queryByTestId("emoji-preview-overlay")).toBeNull();
+    } finally {
+      Object.defineProperty(document, "elementFromPoint", {
+        configurable: true,
+        value: originalElementFromPoint,
+      });
+      vi.useRealTimers();
+    }
+  });
 });

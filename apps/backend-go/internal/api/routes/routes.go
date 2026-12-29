@@ -23,6 +23,7 @@ import (
 
 	"github.com/gomo6/backend/internal/config"
 	"github.com/gomo6/backend/internal/crudengine"
+	"github.com/gomo6/backend/internal/database"
 	"github.com/gomo6/backend/internal/drops"
 	"github.com/gomo6/backend/internal/gifts"
 	"github.com/gomo6/backend/internal/gomosubchat"
@@ -50,6 +51,23 @@ import (
 )
 
 func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *websocket.Hub) {
+	// The request pool may connect as the least-privilege NOSUPERUSER
+	// NOBYPASSRLS role. Server-side lookups/background jobs/bot bridge use a
+	// separate privileged pool when MIGRATION_DATABASE_URL/SYSTEM_DATABASE_URL
+	// is configured; otherwise they share the request pool (dev/tests).
+	systemDB := db
+	systemURL := strings.TrimSpace(os.Getenv("SYSTEM_DATABASE_URL"))
+	if systemURL == "" {
+		systemURL = strings.TrimSpace(os.Getenv("MIGRATION_DATABASE_URL"))
+	}
+	if systemURL != "" && systemURL != strings.TrimSpace(os.Getenv("DATABASE_URL")) {
+		if sdb, err := database.OpenPool(systemURL); err == nil {
+			systemDB = sdb
+			log.Printf("[Routes] privileged system DB pool enabled")
+		} else {
+			log.Printf("[Routes] WARNING: system DB pool unavailable (%v); falling back to request pool", err)
+		}
+	}
 	// Lightweight per-route request/latency/error metrics for every handler
 	// registered below (admin-only at GET /api/v1/metrics).
 	router.Use(middleware.MetricsMiddleware())
@@ -337,8 +355,9 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	sidebarTabsHandler := handlers.NewSidebarTabsHandler(db)
 	userSettingsHandler := handlers.NewUserSettingsHandler(db)
 	messengerHandler := messenger.NewMessengerHandler(db, wsHub)
+	messengerHandler.SetSystemDB(systemDB)
 	messengerHandler.SetRedis(redis)
-	botsService := bots.NewService(db, redis)
+	botsService := bots.NewService(systemDB, redis)
 	botsService.SetHub(wsHub)
 	messengerHandler.SetBotUpdates(botsService)
 	// Login alerts through the @gomo6 service thread (phase 1 notifications).
@@ -407,7 +426,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		}
 	}
 	dropsHandler.SetBalanceNotifier(balanceNotifier)
-	botDropsService := drops.NewBotDropsService(db)
+	botDropsService := drops.NewBotDropsService(systemDB)
 	botDropsService.SetBalanceNotifier(balanceNotifier)
 	botDropsService.SetPaymentNotifier(func(ctx context.Context, botID string, payment drops.BotPayment) {
 		if err := botsService.EnqueueUpdate(ctx, botID, "drops_payment", map[string]any{"drops_payment": payment}); err != nil {
@@ -443,7 +462,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		log.Printf("Warning: failed to initialize storage client: %v", err)
 		storageHandler = nil
 	} else {
-		storageHandler = storageHandlers.NewStorageHandler(storageClient, db)
+		storageHandler = storageHandlers.NewStorageHandler(storageClient, systemDB)
 		storageHandler.StartOrphanCleanup()
 	}
 	messengerHandler.SetStorage(storageClient)
@@ -749,9 +768,11 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			// public catalog, the by-slug public gate and the guest emoji resolver.
 			genericRead.GET("/emoji_packs/catalog", emojiPacksHandler.GetCatalog)
 			genericRead.GET("/emoji_packs/by-slug/:slug", emojiPacksHandler.GetPackBySlug)
+			genericRead.GET("/emoji_packs/by-id/:id", emojiPacksHandler.GetPackByID)
 			genericRead.POST("/custom_emojis/resolve", emojiPacksHandler.ResolveEmojis)
 			genericRead.GET("/sticker_packs/catalog", stickerPacksHandler.GetCatalog)
 			genericRead.GET("/sticker_packs/by-slug/:slug", stickerPacksHandler.GetPackBySlug)
+			genericRead.GET("/sticker_packs/by-id/:id", stickerPacksHandler.GetPackByID)
 		}
 
 		genericProtected := rest.Group("")
@@ -1551,7 +1572,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	if witchUsername == "" {
 		witchUsername = "witchhutbot"
 	}
-	witchHutHandler := handlers.NewWitchHutHandler(db, botsService, searchIndexer)
+	witchHutHandler := handlers.NewWitchHutHandler(systemDB, botsService, searchIndexer)
 	witchHutHandler.SetStorage(storageClient)
 	witchHut := api.Group("/witchhut")
 	witchHut.Use(middleware.BotAuthMiddleware(db, redis), handlers.RequireBotUsername(witchUsername))

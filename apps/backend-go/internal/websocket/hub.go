@@ -867,7 +867,7 @@ func decryptChatPayloadForBroadcast(payload map[string]interface{}, message Mess
 	decrypted := ""
 	var err error
 	if conversationID != "" {
-		decrypted, err = crypto.DecryptForConversation(conversationID, enc)
+		decrypted, err = crypto.DecryptMessageContent(conversationID, "", enc)
 	}
 	if err != nil {
 		decrypted, err = crypto.DecryptMaster(enc)

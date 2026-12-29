@@ -394,3 +394,31 @@ func TestUpdateEncryptionMode_NotMember(t *testing.T) {
 		t.Fatalf("expected 403, got %d", w.Code)
 	}
 }
+
+func TestUpdateEncryptionMode_DisabledByDefault(t *testing.T) {
+	t.Setenv("MESSENGER_E2E_EXPERIMENTAL", "")
+	handler, _ := setupMessengerHandler(t)
+
+	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
+	c, w := testutil.NewPOSTContext("/api/v1/messenger/conversations/10000000-0000-0000-0000-000000000001/encryption", map[string]string{"mode": "e2e"}, claims, map[string]string{"id": testConv1})
+
+	handler.UpdateEncryptionMode(c)
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 while E2E is disabled, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestPutDeviceKey_DisabledByDefault(t *testing.T) {
+	t.Setenv("MESSENGER_E2E_EXPERIMENTAL", "")
+	handler, _ := setupMessengerHandler(t)
+
+	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
+	c, w := testutil.NewPOSTContext("/api/v1/messenger/keys", map[string]string{"device_id": "d1", "public_key": "k"}, claims, nil)
+
+	handler.PutDeviceKey(c)
+
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 while E2E is disabled, got %d: %s", w.Code, w.Body.String())
+	}
+}

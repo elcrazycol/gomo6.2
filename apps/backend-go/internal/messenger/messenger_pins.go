@@ -165,7 +165,7 @@ func (h *MessengerHandler) TogglePin(c *gin.Context) {
 		if h.hub == nil {
 			return
 		}
-		publishPool.Go(func() {
+		h.bgGo(func() {
 			payload := map[string]interface{}{
 				"conversation_id": conversationID,
 				"pins_changed":    true,

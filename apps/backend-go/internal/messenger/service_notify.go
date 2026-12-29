@@ -39,7 +39,7 @@ func (h *MessengerHandler) SendServiceNotification(serviceID, recipientID, text 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 
-	tx, err := h.db.BeginTx(ctx, nil)
+	tx, err := h.lookupDB().BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("service notify: begin: %w", err)
 	}
@@ -75,7 +75,7 @@ func (h *MessengerHandler) SendServiceNotification(serviceID, recipientID, text 
 		return fmt.Errorf("service notify: insert: %w", err)
 	}
 
-	preview, err := EncryptContentForConversation(convID, truncatePreview(text))
+	preview, err := EncryptPreviewForConversation(convID, truncatePreview(text))
 	if err != nil {
 		return fmt.Errorf("service notify: encrypt preview: %w", err)
 	}
@@ -110,13 +110,13 @@ func (h *MessengerHandler) SendServiceNotification(serviceID, recipientID, text 
 			"encrypted_content": encrypted,
 			"recipient_ids":     []string{recipientID},
 		}
-		publishPool.Go(func() {
+		h.bgGo(func() {
 			if err := h.hub.PublishNewChatMessage(payload); err != nil {
 				log.Printf("[Messenger] service notify broadcast error: %v", err)
 			}
 		})
 	}
-	publishPool.Go(func() {
+	h.bgGo(func() {
 		h.deliverMessagePush(context.Background(), convID, serviceID, "gomo6", messagePushBody(text, false))
 	})
 	return nil

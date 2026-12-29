@@ -607,12 +607,12 @@
   }
 
   .message-bubble.is-sticker-bubble {
-    max-width: 78%;
+    max-width: 82%;
   }
 
   .msg-sticker-image {
-    width: 132px;
-    height: 132px;
+    width: 152px;
+    height: 152px;
   }
 
   /* An album is a fixed-ratio block, not a hugging photo: keep its width

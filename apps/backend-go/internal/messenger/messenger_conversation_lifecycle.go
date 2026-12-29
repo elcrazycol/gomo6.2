@@ -102,6 +102,10 @@ func (h *MessengerHandler) DeleteConversation(c *gin.Context) {
 	if access == nil {
 		return
 	}
+	if c.Query("scope") != "all" {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("Confirm scope=all to delete for every participant"))
+		return
+	}
 	if !h.groupDeletePolicy(c, access, claims.UserID) {
 		return
 	}
@@ -130,12 +134,12 @@ func (h *MessengerHandler) DeleteConversation(c *gin.Context) {
 
 	queueAfterCommit(c, func() {
 		if len(storageKeys) > 0 {
-			publishPool.Go(func() { h.deleteStorageObjects(storageKeys) })
+			h.bgGo(func() { h.deleteStorageObjects(storageKeys) })
 		}
 		if h.hub == nil {
 			return
 		}
-		publishPool.Go(func() {
+		h.bgGo(func() {
 			for _, userID := range memberIDs {
 				h.hub.ForceUnsubscribeFromChatRooms(userID, conversationID)
 				_ = h.hub.PublishMessengerRefresh(userID)
@@ -161,6 +165,10 @@ func (h *MessengerHandler) ClearHistory(c *gin.Context) {
 	}
 	access := h.requireMember(c, conversationID, claims.UserID)
 	if access == nil {
+		return
+	}
+	if c.Query("scope") != "all" {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("Confirm scope=all to delete for every participant"))
 		return
 	}
 	if !h.groupDeletePolicy(c, access, claims.UserID) {
@@ -211,12 +219,12 @@ func (h *MessengerHandler) ClearHistory(c *gin.Context) {
 
 	queueAfterCommit(c, func() {
 		if len(storageKeys) > 0 {
-			publishPool.Go(func() { h.deleteStorageObjects(storageKeys) })
+			h.bgGo(func() { h.deleteStorageObjects(storageKeys) })
 		}
 		if h.hub == nil {
 			return
 		}
-		publishPool.Go(func() {
+		h.bgGo(func() {
 			for _, userID := range memberIDs {
 				_ = h.hub.PublishMessengerRefresh(userID)
 			}

@@ -1,5 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Clock, PackagePlus, Plus } from "lucide-react";
 import { useStickerData } from "@/contexts/StickerDataContext";
@@ -7,6 +6,8 @@ import type { EmojiPackData } from "@/contexts/EmojiDataContext";
 import { storageUrl } from "@/utils/storage";
 import { cn } from "@/lib/utils";
 import { addRecentSticker, getRecentStickers, subscribeRecentStickers } from "@/lib/recentStickers";
+import { usePreviewLongPress } from "./usePreviewLongPress";
+import { EmojiPreviewOverlay } from "./EmojiPreviewOverlay";
 
 export interface PickedSticker {
   stickerId: string;
@@ -24,9 +25,6 @@ interface StickerPickerPaneProps {
   onNavigate?: () => void;
 }
 
-const STICKER_PREVIEW_DELAY_MS = 420;
-const STICKER_PREVIEW_MOVE_PX = 8;
-
 interface StickerItem {
   key: string;
   sticker: PickedSticker;
@@ -35,99 +33,25 @@ interface StickerItem {
 const StickerTile = memo(function StickerTile({
   item,
   onPick,
-  onPreview,
+  onPointerDown,
+  consumePreviewClick,
 }: {
   item: StickerItem;
   onPick: (sticker: PickedSticker) => void;
-  onPreview: (sticker: PickedSticker | null) => void;
+  onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => void;
+  consumePreviewClick: () => boolean;
 }) {
-  const timerRef = useRef<number | null>(null);
-  const listenersRef = useRef<{
-    move: (event: PointerEvent) => void;
-    end: (event: PointerEvent) => void;
-  } | null>(null);
-  const pressRef = useRef<{ x: number; y: number; pointerId: number | undefined } | null>(null);
-  const longPressFiredRef = useRef(false);
-  const previewingRef = useRef(false);
-
-  const finishPreview = useCallback(() => {
-    if (!previewingRef.current) return;
-    previewingRef.current = false;
-    onPreview(null);
-  }, [onPreview]);
-
-  const cancelPress = useCallback(
-    (hidePreview: boolean) => {
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current);
-        timerRef.current = null;
-      }
-      const listeners = listenersRef.current;
-      if (listeners) {
-        window.removeEventListener("pointermove", listeners.move);
-        window.removeEventListener("pointerup", listeners.end);
-        window.removeEventListener("pointercancel", listeners.end);
-        listenersRef.current = null;
-      }
-      pressRef.current = null;
-      if (hidePreview) finishPreview();
-    },
-    [finishPreview],
-  );
-
-  useEffect(() => () => cancelPress(true), [cancelPress]);
-
-  const handlePointerDown = useCallback(
-    (event: React.PointerEvent<HTMLButtonElement>) => {
-      if (event.pointerType === "mouse" && event.button !== 0) return;
-      longPressFiredRef.current = false;
-      cancelPress(true);
-      const pointerId = event.pointerId;
-      const startX = event.clientX;
-      const startY = event.clientY;
-      pressRef.current = { x: startX, y: startY, pointerId };
-
-      const move = (moveEvent: PointerEvent) => {
-        if (moveEvent.pointerId !== pointerId) return;
-        if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) > STICKER_PREVIEW_MOVE_PX) {
-          cancelPress(true);
-        }
-      };
-      const end = (endEvent: PointerEvent) => {
-        if (endEvent.pointerId !== pointerId) return;
-        cancelPress(true);
-      };
-      listenersRef.current = { move, end };
-      window.addEventListener("pointermove", move, { passive: true });
-      window.addEventListener("pointerup", end);
-      window.addEventListener("pointercancel", end);
-
-      timerRef.current = window.setTimeout(() => {
-        timerRef.current = null;
-        if (!pressRef.current) return;
-        longPressFiredRef.current = true;
-        previewingRef.current = true;
-        onPreview(item.sticker);
-      }, STICKER_PREVIEW_DELAY_MS);
-    },
-    [cancelPress, item.sticker, onPreview],
-  );
-
-  const handleClick = useCallback(() => {
-    if (longPressFiredRef.current) {
-      longPressFiredRef.current = false;
-      return;
-    }
-    onPick(item.sticker);
-  }, [item.sticker, onPick]);
-
   return (
     <button
       type="button"
+      data-preview-key={item.key}
       title={item.sticker.name}
       aria-label={item.sticker.name}
-      onClick={handleClick}
-      onPointerDown={handlePointerDown}
+      onClick={() => {
+        if (consumePreviewClick()) return;
+        onPick(item.sticker);
+      }}
+      onPointerDown={onPointerDown}
       onContextMenu={(event) => event.preventDefault()}
       style={{ WebkitTouchCallout: "none" }}
       className="grid aspect-square w-full place-items-center rounded-lg p-1.5 transition-colors duration-100 hover:bg-foreground/[0.07] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
@@ -148,7 +72,6 @@ const StickerPickerPane = memo(function StickerPickerPane({ onSelect, onNavigate
   const { subscribedPacks, ownedPacks, isLoading } = useStickerData();
   const [activeTabId, setActiveTabId] = useState<string>("recent");
   const [recent, setRecent] = useState(() => getRecentStickers());
-  const [previewSticker, setPreviewSticker] = useState<PickedSticker | null>(null);
 
   useEffect(() => subscribeRecentStickers(() => setRecent(getRecentStickers())), []);
 
@@ -213,20 +136,25 @@ const StickerPickerPane = memo(function StickerPickerPane({ onSelect, onNavigate
   }, [tabs]);
 
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
-  const activeItems = activeTab
-    ? activeTab.id === "recent"
+  const activeItems = useMemo<StickerItem[]>(() => {
+    if (!activeTab) return [];
+    return activeTab.id === "recent"
       ? recentItems
-      : packItemsById.get(activeTab.id) ?? []
-    : [];
+      : packItemsById.get(activeTab.id) ?? [];
+  }, [activeTab, recentItems, packItemsById]);
+  const itemsByKey = useMemo(() => {
+    const map = new Map<string, PickedSticker>();
+    for (const item of activeItems) map.set(item.key, item.sticker);
+    return map;
+  }, [activeItems]);
+  const preview = usePreviewLongPress<PickedSticker>({
+    lookup: useCallback((key: string) => itemsByKey.get(key) ?? null, [itemsByKey]),
+  });
 
   const handlePick = useCallback((sticker: PickedSticker) => {
     addRecentSticker(sticker);
     onSelect(sticker);
   }, [onSelect]);
-
-  const handlePreview = useCallback((sticker: PickedSticker | null) => {
-    setPreviewSticker(sticker);
-  }, []);
 
   const hasAnyContent = packs.length > 0 || recentItems.length > 0;
 
@@ -340,27 +268,24 @@ const StickerPickerPane = memo(function StickerPickerPane({ onSelect, onNavigate
         ) : (
           <div className="grid grid-cols-4 gap-1 sm:grid-cols-5">
             {activeItems.map((item) => (
-              <StickerTile key={item.key} item={item} onPick={handlePick} onPreview={handlePreview} />
+              <StickerTile
+                key={item.key}
+                item={item}
+                onPick={handlePick}
+                onPointerDown={(event) => preview.startPress(event, item.key)}
+                consumePreviewClick={preview.consumeClick}
+              />
             ))}
           </div>
         )}
       </div>
 
-      {previewSticker && createPortal(
-        <div
-          data-testid="sticker-preview-overlay"
-          aria-hidden="true"
-          className="pointer-events-none fixed inset-0 z-[170] flex items-center justify-center p-6 select-none"
-        >
-          <div className="emoji-preview-backdrop-in absolute inset-0 bg-black/45 backdrop-blur-md" />
-          <img
-            src={previewSticker.url}
-            alt=""
-            draggable={false}
-            className="emoji-preview-image-in relative h-[min(52vmin,280px)] w-[min(52vmin,280px)] select-none object-contain drop-shadow-2xl"
-          />
-        </div>,
-        document.body,
+      {preview.preview && (
+        <EmojiPreviewOverlay
+          testId="sticker-preview-overlay"
+          src={preview.preview.url}
+          previewKey={preview.previewKey ?? preview.preview.stickerId}
+        />
       )}
     </div>
   );

@@ -16,6 +16,7 @@ import (
 	"github.com/gomo6/backend/internal/auth"
 	"github.com/gomo6/backend/internal/bots"
 	"github.com/gomo6/backend/internal/httpx"
+	"github.com/gomo6/backend/internal/messenger/botwire"
 	"github.com/gomo6/backend/internal/models"
 	"github.com/gomo6/backend/internal/privacy"
 	"github.com/gomo6/backend/internal/richmsg"
@@ -23,47 +24,16 @@ import (
 	"github.com/google/uuid"
 )
 
-// BotAPIError is a messenger handler failure translated for the Bot API layer.
-type BotAPIError struct {
-	Status      int
-	Description string
-}
-
-func (e *BotAPIError) Error() string { return e.Description }
-
-// BotChatInfo is the getChat result for a 1:1 conversation.
-type BotChatInfo struct {
-	ID          string
-	Type        string
-	UserID      string
-	Username    string
-	DisplayName string
-	AvatarURL   string
-	IsOnline    bool
-}
+// BotAPIError / BotChatInfo are aliases to the isolated botwire contract so
+// internal/botapi keeps using messenger.BotAPIError / messenger.BotChatInfo.
+type BotAPIError = botwire.APIError
+type BotChatInfo = botwire.ChatInfo
 
 // SetBotUpdates wires the bot update queue into messenger side effects.
 func (h *MessengerHandler) SetBotUpdates(s *bots.Service) { h.botUpdates = s }
 
 func botAttachmentObjects(atts []Attachment) []map[string]any {
-	if len(atts) == 0 {
-		return nil
-	}
-	out := make([]map[string]any, 0, len(atts))
-	for _, att := range atts {
-		obj := map[string]any{
-			"file_id": att.ID,
-			"type":    att.Type,
-			"name":    att.Name,
-			"size":    att.Size,
-			"mime":    att.Mime,
-		}
-		if att.Meta != nil && *att.Meta != "" {
-			obj["meta"] = *att.Meta
-		}
-		out = append(out, obj)
-	}
-	return out
+	return botwire.AttachmentObjects(atts)
 }
 
 func (h *MessengerHandler) enqueueBotMessage(conversationID string, claims *auth.Claims, msg MessageResponse, cleanContent string) {
@@ -87,7 +57,7 @@ func (h *MessengerHandler) enqueueBotMessage(conversationID string, claims *auth
 		Payload:        msg.Payload,
 		Attachments:    botAttachmentObjects(msg.Attachments),
 	}
-	publishPool.Go(func() {
+	h.bgGo(func() {
 		if err := h.botUpdates.EnqueueMessageEvent(context.Background(), ev); err != nil {
 			// Best effort: a bot update failure must never break a user send.
 			return
@@ -110,7 +80,7 @@ func (h *MessengerHandler) enqueueBotEdited(conversationID string, claims *auth.
 		SentAt:         time.Now().UTC(),
 		EditedAt:       &editedAt,
 	}
-	publishPool.Go(func() {
+	h.bgGo(func() {
 		_ = h.botUpdates.EnqueueMessageEvent(context.Background(), ev)
 	})
 }
@@ -126,7 +96,7 @@ func (h *MessengerHandler) enqueueBotDeleted(conversationID string, claims *auth
 		UpdateType:     "message_deleted",
 		MessageID:      messageID,
 	}
-	publishPool.Go(func() {
+	h.bgGo(func() {
 		_ = h.botUpdates.EnqueueMessageEvent(context.Background(), ev)
 	})
 }
@@ -134,7 +104,7 @@ func (h *MessengerHandler) enqueueBotDeleted(conversationID string, claims *auth
 // checkBotPrivateChat enforces the 1:1-only policy and membership for a bot.
 func (h *MessengerHandler) checkBotPrivateChat(ctx context.Context, botUserID, conversationID string) error {
 	var isGroup, isNotes, isService, isMember bool
-	err := h.db.QueryRowContext(ctx, `
+	err := h.lookupDB().QueryRowContext(ctx, `
 		SELECT COALESCE(c.is_group, false), COALESCE(c.is_notes, false), COALESCE(c.is_service, false),
 		       EXISTS(SELECT 1 FROM chat_members WHERE conversation_id = c.id AND user_id = $2)
 		FROM chat_conversations c WHERE c.id = $1
@@ -194,6 +164,10 @@ func (h *MessengerHandler) invokeBotHandlerOpts(
 	c.Params = params
 	c.Set("claims", &auth.Claims{UserID: userID, Username: username})
 	c.Set("is_bot", true)
+	// The Bot API bridge invokes messenger handlers in-process outside the
+	// route middleware; route their DB access through the system pool so they
+	// are not blocked by RLS (they carry their own explicit membership checks).
+	c.Set("messenger_system_db", true)
 	for key, enabled := range flags {
 		if enabled {
 			c.Set(key, true)
@@ -219,21 +193,9 @@ func (h *MessengerHandler) invokeBotHandlerOpts(
 }
 
 func decodeMessageResponse(resp *models.APIResponse) (*MessageResponse, error) {
-	if resp == nil || resp.Data == nil {
-		return nil, errors.New("empty messenger response")
-	}
-	raw, err := json.Marshal(resp.Data)
-	if err != nil {
-		return nil, err
-	}
-	var msg MessageResponse
-	if err := json.Unmarshal(raw, &msg); err != nil {
-		return nil, err
-	}
-	return &msg, nil
+	return botwire.DecodeMessageResponse(resp)
 }
 
-// BotSendMessage sends a text message from the bot into an existing 1:1 chat.
 func (h *MessengerHandler) BotSendMessage(ctx context.Context, botUserID, botUsername, conversationID, content string, replyTo *string, clientID string, replyMarkup json.RawMessage) (*MessageResponse, error) {
 	if !isUUID(conversationID) {
 		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "invalid chat_id"}
@@ -375,7 +337,7 @@ func (h *MessengerHandler) BotSendInlineMessage(ctx context.Context, botUserID, 
 		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "invalid chat_id"}
 	}
 	var isGroup, isNotes, isService bool
-	err := h.db.QueryRowContext(ctx, `
+	err := h.lookupDB().QueryRowContext(ctx, `
 		SELECT COALESCE(is_group, false), COALESCE(is_notes, false), COALESCE(is_service, false)
 		FROM chat_conversations WHERE id = $1
 	`, conversationID).Scan(&isGroup, &isNotes, &isService)
@@ -469,7 +431,7 @@ func (h *MessengerHandler) BotGetChat(ctx context.Context, botUserID, conversati
 	var isGroup, isNotes, isService bool
 	var peerID, username, displayName, avatar sql.NullString
 	var online sql.NullBool
-	err := h.db.QueryRowContext(ctx, `
+	err := h.lookupDB().QueryRowContext(ctx, `
 		SELECT COALESCE(c.is_group, false), COALESCE(c.is_notes, false), COALESCE(c.is_service, false),
 		       u.id::text, u.username, u.display_name, u.avatar_url, u.is_online
 		FROM chat_conversations c
@@ -576,7 +538,7 @@ func (h *MessengerHandler) GetConversationBotInfo(c *gin.Context) {
 	}
 	var info BotInfoResponse
 	var raw []byte
-	err := h.db.QueryRowContext(c.Request.Context(), `
+	err := h.lookupDB().QueryRowContext(c.Request.Context(), `
 		SELECT b.username, COALESCE(b.display_name, ''), COALESCE(b.description, ''), COALESCE(b.commands, '[]'::jsonb)
 		FROM chat_conversations c
 		JOIN chat_members peer ON peer.conversation_id = c.id AND peer.user_id <> $2

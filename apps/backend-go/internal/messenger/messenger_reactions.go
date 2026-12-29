@@ -33,26 +33,6 @@ const (
 	maxReactionBytes = 48
 )
 
-// ReactionUser is one person behind a chip, for the "who reacted" affordance.
-type ReactionUser struct {
-	ID       string `json:"id"`
-	Username string `json:"username"`
-}
-
-// ReactionSummary is one chip: an emoji, how many people chose it and whether
-// the viewer is one of them (`mine` is viewer-specific and is therefore never
-// broadcast — realtime carries deltas instead).
-type ReactionSummary struct {
-	Emoji string         `json:"emoji"`
-	Count int            `json:"count"`
-	Mine  bool           `json:"mine"`
-	Users []ReactionUser `json:"users"`
-	// MineAt is when the VIEWER chose this emoji (RFC3339). It is what the
-	// per-message cap evicts by, so the client can predict the eviction exactly
-	// instead of guessing.
-	MineAt *string `json:"mine_at,omitempty"`
-}
-
 // validReactionEmoji accepts a single, printable emoji-ish grapheme and rejects
 // control characters, whitespace and anything long enough to break the chip.
 func validReactionEmoji(emoji string) bool {
@@ -263,14 +243,14 @@ func (h *MessengerHandler) ToggleReaction(c *gin.Context) {
 	}
 
 	queueAfterCommit(c, func() {
-		publishPool.Go(func() {
+		h.bgGo(func() {
 			if evictedEmoji != "" {
 				h.broadcastReaction(conversationID, messageID, evictedEmoji, claims.UserID, claims.Username, "remove")
 			}
 			h.broadcastReaction(conversationID, messageID, emoji, claims.UserID, claims.Username, action)
 		})
 		if h.botUpdates != nil {
-			publishPool.Go(func() {
+			h.bgGo(func() {
 				_ = h.botUpdates.EnqueueMessageReaction(context.Background(), conversationID, messageID, claims.UserID, claims.Username, emoji, action == "add")
 			})
 		}

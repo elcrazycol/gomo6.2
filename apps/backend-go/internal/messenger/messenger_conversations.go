@@ -191,13 +191,10 @@ func (h *MessengerHandler) ListConversations(c *gin.Context) {
 				// the owning device can decrypt it locally.
 				conv.LastMessagePreview = &preview.String
 			} else {
-				// Try per-conversation key first, fall back to master key. If decryption
-				// fails, replace the ciphertext with a placeholder — the encrypted blob
-				// must never be returned to the client.
-				decrypted, err := decryptContentForConversation(conv.ID, preview.String)
-				if err != nil {
-					decrypted, err = decryptContent(preview.String)
-				}
+				// Try the preview purpose key (v3), then legacy per-conversation and
+				// master-key ciphertexts. If decryption fails, replace the ciphertext
+				// with a placeholder — the encrypted blob must never be returned.
+				decrypted, err := decryptPreviewForConversation(conv.ID, preview.String)
 				if err == nil {
 					conv.LastMessagePreview = &decrypted
 				} else {
@@ -401,7 +398,7 @@ func (h *MessengerHandler) GetOrCreateConversation(c *gin.Context) {
 
 	if isNewConversation && h.botUpdates != nil {
 		queueAfterCommit(c, func() {
-			publishPool.Go(func() {
+			h.bgGo(func() {
 				_ = h.botUpdates.EnqueueMyChatMember(context.Background(), convID, req.UserID, claims.UserID, claims.Username, true)
 			})
 		})
@@ -528,14 +525,14 @@ func (h *MessengerHandler) LeaveConversation(c *gin.Context) {
 
 	queueAfterCommit(c, func() {
 		if h.botUpdates != nil && access.OtherUserID != "" {
-			publishPool.Go(func() {
+			h.bgGo(func() {
 				_ = h.botUpdates.EnqueueMyChatMember(context.Background(), conversationID, access.OtherUserID, claims.UserID, claims.Username, false)
 			})
 		}
 		if h.hub == nil {
 			return
 		}
-		publishPool.Go(func() {
+		h.bgGo(func() {
 			payload := map[string]interface{}{
 				"conversation_id": conversationID,
 				"user_id":         claims.UserID,

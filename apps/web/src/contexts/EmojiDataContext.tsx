@@ -551,6 +551,10 @@ export const EmojiDataProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   );
 };
 
+/** Context-free read for components that also render outside the app shell
+ *  (tests, standalone previews): returns null instead of throwing. */
+export const useOptionalEmojiData = () => useContext(EmojiDataContext);
+
 export const useEmojiData = () => {
   const context = useContext(EmojiDataContext);
   if (!context) {

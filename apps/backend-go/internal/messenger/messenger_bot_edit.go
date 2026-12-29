@@ -71,7 +71,7 @@ func (h *MessengerHandler) botEditMessage(ctx context.Context, botUserID, botUse
 		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "nothing to edit"}
 	}
 
-	tx, err := h.db.BeginTx(ctx, nil)
+	tx, err := h.lookupDB().BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +219,7 @@ func (h *MessengerHandler) botEditMessage(ctx context.Context, botUserID, botUse
 		h.broadcastMessageEditedWith(messageID, plainContent, conversationID, false, false, 0, "", json.RawMessage(broadcastPayload), newAttachments, true, patch.MediaChanged)
 	}
 	if len(oldKeys) > 0 {
-		publishPool.Go(func() { h.deleteStorageObjects(oldKeys) })
+		h.bgGo(func() { h.deleteStorageObjects(oldKeys) })
 	}
 
 	return h.BotGetMessage(ctx, botUserID, botUsername, conversationID, messageID)

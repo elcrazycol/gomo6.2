@@ -54,7 +54,9 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 ENV CGO_ENABLED=0 GOMEMLIMIT=256MiB
 RUN --mount=type=cache,target=/root/.cache/go-build \
     GOOS=$TARGETOS GOARCH=$TARGETARCH go build -mod=vendor -trimpath -ldflags="-s -w -X main.version=$VERSION -X main.commit=$GIT_COMMIT" -o main cmd/server/main.go && \
-    GOOS=$TARGETOS GOARCH=$TARGETARCH go build -mod=vendor -trimpath -ldflags="-s -w" -o reindex cmd/reindex/main.go
+    GOOS=$TARGETOS GOARCH=$TARGETARCH go build -mod=vendor -trimpath -ldflags="-s -w" -o reindex cmd/reindex/main.go && \
+    GOOS=$TARGETOS GOARCH=$TARGETARCH go build -mod=vendor -trimpath -ldflags="-s -w" -o reencrypt-messenger cmd/reencrypt-messenger/main.go && \
+    GOOS=$TARGETOS GOARCH=$TARGETARCH go build -mod=vendor -trimpath -ldflags="-s -w" -o messenger-retention cmd/messenger-retention/main.go
 
 # ---- Runtime stage: VPS arch ------------------------------------------------
 FROM --platform=$TARGETPLATFORM alpine:3.23
@@ -68,6 +70,8 @@ WORKDIR /app
 
 COPY --from=builder /app/main .
 COPY --from=builder /app/reindex .
+COPY --from=builder /app/reencrypt-messenger .
+COPY --from=builder /app/messenger-retention .
 COPY --from=builder /app/.env .env
 COPY --from=builder /app/docs ./docs
 COPY --from=builder /app/migrations ./migrations
