@@ -119,7 +119,7 @@ func PutNotesKey(c *gin.Context, db store.Executor, userID string) {
 	updatedAt, err := service.SaveNotesKey(db, userID, payload)
 	if err != nil {
 		msg := err.Error()
-		if strings.HasPrefix(msg, "Invalid encrypted") || strings.HasPrefix(msg, "notes key payload") {
+		if strings.HasPrefix(msg, "invalid encrypted") || strings.HasPrefix(msg, "notes key payload") {
 			c.JSON(http.StatusBadRequest, models.ErrorResponse(msg))
 			return
 		}

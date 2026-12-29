@@ -213,26 +213,22 @@ func reencryptAttachments(progress int) error {
 		return err
 	}
 	total, changed, failed := 0, 0, 0
-	for {
-		// ForEachObject streams all objects in the private uploads bucket.
-		err := client.ForEachObject(context.Background(), "uploads", "", func(obj storage.ListedObject) error {
-			total++
-			did, rerr := client.ReencryptObject("uploads", obj.Key)
-			if rerr != nil {
-				failed++
-				log.Printf("attachment %s: %v", obj.Key, rerr)
-			} else if did {
-				changed++
-			}
-			if progress > 0 && total%progress == 0 {
-				log.Printf("attachments: scanned=%d reencrypted=%d failed=%d", total, changed, failed)
-			}
-			return nil
-		})
-		if err != nil {
-			return err
+	// ForEachObject streams all objects in the private uploads bucket.
+	if err := client.ForEachObject(context.Background(), "uploads", "", func(obj storage.ListedObject) error {
+		total++
+		did, rerr := client.ReencryptObject("uploads", obj.Key)
+		if rerr != nil {
+			failed++
+			log.Printf("attachment %s: %v", obj.Key, rerr)
+		} else if did {
+			changed++
 		}
-		break
+		if progress > 0 && total%progress == 0 {
+			log.Printf("attachments: scanned=%d reencrypted=%d failed=%d", total, changed, failed)
+		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	log.Printf("attachments: scanned=%d reencrypted=%d failed=%d", total, changed, failed)
 	if failed > 0 {

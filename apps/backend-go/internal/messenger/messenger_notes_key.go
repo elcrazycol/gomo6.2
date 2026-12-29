@@ -17,9 +17,6 @@ type PutNotesKeyRequest = model.PutNotesKeyRequest
 // passphrase (and a separate recovery code) and stores only the opaque wrapped
 // blob here. The server never sees the passphrase, recovery code or DEK.
 
-// notesKeyMarker prefixes the opaque client-encrypted key backup blob.
-const notesKeyMarker = service.NotesKeyMarker
-
 // maxNotesKeyLen caps the wrapped key backup. The payload is a small JSON
 // object wrapped with base64 + AES-GCM overhead — this is generous slack.
 const maxNotesKeyLen = service.MaxNotesKeyLen

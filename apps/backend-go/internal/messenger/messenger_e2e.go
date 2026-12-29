@@ -2,7 +2,6 @@ package messenger
 
 import (
 	"net/http"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gomo6/backend/internal/httpx"
@@ -39,26 +38,6 @@ type PutDeviceKeyRequest = model.PutDeviceKeyRequest
 // and client-side E2E encryption.
 type UpdateEncryptionModeRequest struct {
 	Mode string `json:"mode" binding:"required,oneof=server e2e"`
-}
-
-var (
-	errInvalidE2EPayload  = e2e.ErrInvalidPayload
-	errE2EPayloadTooLarge = e2e.ErrPayloadTooLarge
-)
-
-type errMsg string
-
-func (e errMsg) Error() string { return string(e) }
-
-// validateDeviceKey checks shape constraints not covered by binding tags.
-func validateDeviceKey(deviceID, publicKey string) error {
-	if strings.TrimSpace(deviceID) == "" || strings.TrimSpace(publicKey) == "" {
-		return errMsg("device_id and public_key are required")
-	}
-	if strings.ContainsAny(deviceID, " \t\n\r") {
-		return errMsg("invalid device_id")
-	}
-	return nil
 }
 
 // PutDeviceKey publishes (upserts) the caller's device public key.

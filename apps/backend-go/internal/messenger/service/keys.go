@@ -49,7 +49,7 @@ func DeleteDeviceKey(db store.Executor, userID, deviceID string) (int64, error) 
 func SaveNotesKey(db store.Executor, userID, payload string) (string, error) {
 	payload = strings.TrimSpace(payload)
 	if !strings.HasPrefix(payload, NotesKeyMarker) {
-		return "", fmt.Errorf("Invalid encrypted notes key payload")
+		return "", fmt.Errorf("invalid encrypted notes key payload")
 	}
 	if len(payload) > MaxNotesKeyLen {
 		return "", fmt.Errorf("notes key payload too large")
