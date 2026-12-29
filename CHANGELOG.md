@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.56.0](https://github.com/elcrazycol/gomo6.2/compare/v2.55.0...v2.56.0) (2026-12-29)
+
+
+### Features
+
+* **messenger:** harden security, split modules and add pack sheets ([#717](https://github.com/elcrazycol/gomo6.2/issues/717)) ([ca7653c](https://github.com/elcrazycol/gomo6.2/commit/ca7653c83ca56fad4b68f50d646872cf7dd8b343))
+
 ## [2.55.0](https://github.com/elcrazycol/gomo6.2/compare/v2.54.0...v2.55.0) (2026-12-27)
 
 
