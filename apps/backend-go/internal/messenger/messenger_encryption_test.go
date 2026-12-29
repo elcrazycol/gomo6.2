@@ -2,58 +2,29 @@ package messenger
 
 import (
 	"encoding/hex"
-	"os"
 	"strings"
 	"testing"
 
 	"github.com/gomo6/backend/internal/crypto"
 )
 
-func initEncryptionKey() {
-	key := os.Getenv("MESSENGER_ENCRYPTION_KEY")
-	if key == "" {
-		key = os.Getenv("ENCRYPTION_KEY")
-	}
-	if key != "" {
-		// Support both raw 32-byte keys and 64-char hex keys in tests
-		k, err := crypto.ParseMessengerKey(key)
-		if err != nil {
-			// Fallback for test keys that might be padded/truncated by old helpers
-			k = []byte(key)
-			if len(k) < 32 {
-				padded := make([]byte, 32)
-				copy(padded, k)
-				k = padded
-			} else if len(k) > 32 {
-				k = k[:32]
-			}
-		}
-		messengerEncryptionKey = k
-	} else {
-		messengerEncryptionKey = nil
-	}
-}
-
 func TestEncryptDecryptRoundTrip(t *testing.T) {
-	key := "0123456789abcdef0123456789abcdef" // 32 bytes
-	os.Setenv("MESSENGER_ENCRYPTION_KEY", key)
-	defer os.Unsetenv("MESSENGER_ENCRYPTION_KEY")
-
-	initEncryptionKey()
-	defer func() { messengerEncryptionKey = nil }()
+	t.Setenv("MESSENGER_ENCRYPTION_KEY", "0123456789abcdef0123456789abcdef")
 
 	plaintext := "Hello, World! Привет мир! 🎉"
-	encrypted, err := crypto.EncryptMaster(plaintext)
+	encrypted, err := EncryptContentForConversation("conv-1", plaintext)
 	if err != nil {
-		t.Fatalf("crypto.EncryptMaster failed: %v", err)
+		t.Fatalf("EncryptContentForConversation failed: %v", err)
 	}
 	if encrypted == plaintext {
 		t.Fatal("encrypted text should differ from plaintext")
 	}
-
-	decrypted, err := crypto.DecryptMaster(encrypted)
+	if !crypto.IsEnvelope(encrypted) {
+		t.Fatalf("expected v3 envelope, got %q", encrypted)
+	}
+	decrypted, err := decryptAndVerifyContent("conv-1", encrypted)
 	if err != nil {
-		t.Fatalf("crypto.DecryptMaster failed: %v", err)
+		t.Fatalf("decrypt failed: %v", err)
 	}
 	if decrypted != plaintext {
 		t.Errorf("decrypted %q, want %q", decrypted, plaintext)
@@ -74,7 +45,6 @@ func TestParseMessengerKey(t *testing.T) {
 		{"65 chars", strings.Repeat("a", 65), 0, true},
 		{"invalid hex 64 chars", strings.Repeat("g", 64), 0, true},
 	}
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := crypto.ParseMessengerKey(tt.key)
@@ -96,166 +66,58 @@ func TestParseMessengerKey(t *testing.T) {
 
 func TestEncryptWithHexKey(t *testing.T) {
 	rawKey := "0123456789abcdef0123456789abcdef"
-	hexKey := hex.EncodeToString([]byte(rawKey))
-	os.Setenv("MESSENGER_ENCRYPTION_KEY", hexKey)
-	defer os.Unsetenv("MESSENGER_ENCRYPTION_KEY")
+	t.Setenv("MESSENGER_ENCRYPTION_KEY", hex.EncodeToString([]byte(rawKey)))
 
-	loadEncryptionKey()
-	defer func() { messengerEncryptionKey = nil }()
-
-	plaintext := "hex key test"
-	encrypted, err := crypto.EncryptMaster(plaintext)
+	encrypted, err := EncryptContentForConversation("conv-hex", "hex key test")
 	if err != nil {
-		t.Fatalf("crypto.EncryptMaster failed: %v", err)
+		t.Fatalf("encrypt failed: %v", err)
 	}
-	if encrypted == plaintext {
-		t.Fatal("encrypted text should differ from plaintext")
-	}
-
-	decrypted, err := crypto.DecryptMaster(encrypted)
+	decrypted, err := decryptAndVerifyContent("conv-hex", encrypted)
 	if err != nil {
-		t.Fatalf("crypto.DecryptMaster failed: %v", err)
+		t.Fatalf("decrypt failed: %v", err)
 	}
-	if decrypted != plaintext {
-		t.Errorf("decrypted %q, want %q", decrypted, plaintext)
+	if decrypted != "hex key test" {
+		t.Errorf("decrypted %q, want hex key test", decrypted)
 	}
 }
 
-func TestEncryptWithoutKey(t *testing.T) {
-	os.Unsetenv("MESSENGER_ENCRYPTION_KEY")
-	os.Unsetenv("ENCRYPTION_KEY")
-	initEncryptionKey()
-
-	plaintext := "plaintext message"
-	_, err := crypto.EncryptMaster(plaintext)
-	// With mandatory key, encryption should fail if key is nil
-	// (the key is set by init() from the package, so we need to unset it after)
-	// This test verifies the function doesn't panic
-	if err == nil && messengerEncryptionKey == nil {
-		t.Log("crypto.EncryptMaster without key returned no error (key loaded from env)")
-	}
-}
-
-func TestDecryptWithoutKey(t *testing.T) {
-	os.Unsetenv("MESSENGER_ENCRYPTION_KEY")
-	os.Unsetenv("ENCRYPTION_KEY")
-	initEncryptionKey()
-
-	// When key is nil, crypto.DecryptMaster returns error
-	result, err := crypto.DecryptMaster("some data")
-	if messengerEncryptionKey == nil {
-		if err == nil {
-			t.Error("without key, should return error")
-		}
-	} else {
-		if err != nil {
-			t.Logf("crypto.DecryptMaster with key returned error: %v", err)
-		}
-		_ = result
+func TestEncryptWithoutKeyFails(t *testing.T) {
+	t.Setenv("MESSENGER_ENCRYPTION_KEY", "")
+	t.Setenv("ENCRYPTION_KEY", "")
+	t.Setenv("MESSENGER_ENCRYPTION_KEYS", "")
+	t.Setenv("MESSENGER_ENCRYPTION_KEY_ID", "")
+	if _, err := EncryptContentForConversation("conv-none", "x"); err == nil {
+		t.Fatal("encryption without a key must fail")
 	}
 }
 
 func TestDecryptEmptyString(t *testing.T) {
-	os.Unsetenv("MESSENGER_ENCRYPTION_KEY")
-	os.Unsetenv("ENCRYPTION_KEY")
-	initEncryptionKey()
-
-	result, err := crypto.DecryptMaster("")
-	if err != nil {
-		t.Fatalf("crypto.DecryptMaster failed: %v", err)
-	}
-	if result != "" {
-		t.Errorf("empty string should return empty, got %q", result)
+	t.Setenv("MESSENGER_ENCRYPTION_KEY", "0123456789abcdef0123456789abcdef")
+	msg := &MessageResponse{Content: ""}
+	decryptMessageContent("conv-1", msg)
+	if msg.Content != "" {
+		t.Fatalf("empty content must stay empty, got %q", msg.Content)
 	}
 }
 
-func TestDecryptNonEncryptedData(t *testing.T) {
-	key := "0123456789abcdef0123456789abcdef"
-	os.Setenv("MESSENGER_ENCRYPTION_KEY", key)
-	defer os.Unsetenv("MESSENGER_ENCRYPTION_KEY")
-
-	initEncryptionKey()
-	defer func() { messengerEncryptionKey = nil }()
-
-	// With mandatory key, non-encrypted data returns error (not passthrough)
-	_, err := crypto.DecryptMaster("short")
-	if err == nil {
-		t.Error("non-encrypted data should return error, not passthrough")
-	}
-}
-
-func TestEncryptWithFallbackKey(t *testing.T) {
-	os.Unsetenv("MESSENGER_ENCRYPTION_KEY")
-	os.Setenv("ENCRYPTION_KEY", "0123456789abcdef0123456789abcdef")
-	defer os.Unsetenv("ENCRYPTION_KEY")
-
-	initEncryptionKey()
-	defer func() { messengerEncryptionKey = nil }()
-
-	plaintext := "fallback key test"
-	encrypted, err := crypto.EncryptMaster(plaintext)
-	if err != nil {
-		t.Fatalf("crypto.EncryptMaster failed: %v", err)
-	}
-	if encrypted == plaintext {
-		t.Fatal("encrypted text should differ from plaintext")
-	}
-}
-
-func TestEncryptKeyPadding(t *testing.T) {
-	os.Setenv("MESSENGER_ENCRYPTION_KEY", "0123456789abcdef")
-	defer os.Unsetenv("MESSENGER_ENCRYPTION_KEY")
-
-	initEncryptionKey()
-	defer func() { messengerEncryptionKey = nil }()
-
-	// The handlers-side loader pads short legacy keys up to 32 bytes; crypto
-	// itself requires exactly 32 raw bytes or 64 hex chars and must reject the
-	// short env key on its own. Pass the padded key explicitly so the test
-	// never depends on key state loaded by an earlier test.
-	if len(messengerEncryptionKey) != 32 {
-		t.Fatalf("expected the 16-byte key padded to 32 bytes, got %d", len(messengerEncryptionKey))
-	}
-
-	plaintext := "pad test"
-	encrypted, err := crypto.Encrypt(messengerEncryptionKey, plaintext)
-	if err != nil {
-		t.Fatalf("crypto.Encrypt failed: %v", err)
-	}
-
-	decrypted, err := crypto.Decrypt(messengerEncryptionKey, encrypted)
-	if err != nil {
-		t.Fatalf("crypto.Decrypt failed: %v", err)
-	}
-	if decrypted != plaintext {
-		t.Errorf("decrypted %q, want %q", decrypted, plaintext)
+func TestDecryptNonEncryptedDataReturnsPlaceholder(t *testing.T) {
+	t.Setenv("MESSENGER_ENCRYPTION_KEY", "0123456789abcdef0123456789abcdef")
+	msg := &MessageResponse{Content: "short", ConversationID: "conv-1"}
+	decryptMessageContent("conv-1", msg)
+	if msg.Content != crypto.DecryptionFailedPlaceholder {
+		t.Fatalf("expected placeholder, got %q", msg.Content)
 	}
 }
 
 func TestEncryptDecryptMultipleMessages(t *testing.T) {
-	key := "0123456789abcdef0123456789abcdef"
-	os.Setenv("MESSENGER_ENCRYPTION_KEY", key)
-	defer os.Unsetenv("MESSENGER_ENCRYPTION_KEY")
-
-	initEncryptionKey()
-	defer func() { messengerEncryptionKey = nil }()
-
-	messages := []string{
-		"",
-		"a",
-		"Hello!",
-		string(make([]byte, 4096)),
-		"Unicode: привет мир 🎉",
-	}
+	t.Setenv("MESSENGER_ENCRYPTION_KEY", "0123456789abcdef0123456789abcdef")
+	messages := []string{"", "a", "Hello!", strings.Repeat("x", 4096), "Unicode: привет мир 🎉"}
 	for i, msg := range messages {
-		enc, err := crypto.EncryptMaster(msg)
+		enc, err := EncryptContentForConversation("conv-multi", msg)
 		if err != nil {
 			t.Fatalf("encrypt[%d] failed: %v", i, err)
 		}
-		if msg != "" && enc == msg {
-			t.Errorf("encrypt[%d]: encrypted same as plaintext", i)
-		}
-		dec, err := crypto.DecryptMaster(enc)
+		dec, err := decryptAndVerifyContent("conv-multi", enc)
 		if err != nil {
 			t.Fatalf("decrypt[%d] failed: %v", i, err)
 		}
@@ -266,15 +128,9 @@ func TestEncryptDecryptMultipleMessages(t *testing.T) {
 }
 
 func TestEncryptDifferentNonces(t *testing.T) {
-	key := "0123456789abcdef0123456789abcdef"
-	os.Setenv("MESSENGER_ENCRYPTION_KEY", key)
-	defer os.Unsetenv("MESSENGER_ENCRYPTION_KEY")
-
-	initEncryptionKey()
-	defer func() { messengerEncryptionKey = nil }()
-
-	enc1, _ := crypto.EncryptMaster("same message")
-	enc2, _ := crypto.EncryptMaster("same message")
+	t.Setenv("MESSENGER_ENCRYPTION_KEY", "0123456789abcdef0123456789abcdef")
+	enc1, _ := EncryptContentForConversation("conv-nonce", "same message")
+	enc2, _ := EncryptContentForConversation("conv-nonce", "same message")
 	if enc1 == enc2 {
 		t.Error("two encryptions of same text should produce different ciphertexts (random nonce)")
 	}
@@ -283,34 +139,20 @@ func TestEncryptDifferentNonces(t *testing.T) {
 // ─── decryptMessageContent: never leak ciphertext ──────────────────────────
 
 func TestDecryptMessageContent_Success(t *testing.T) {
-	key := "0123456789abcdef0123456789abcdef"
-	os.Setenv("MESSENGER_ENCRYPTION_KEY", key)
-	defer os.Unsetenv("MESSENGER_ENCRYPTION_KEY")
-
-	initEncryptionKey()
-	defer func() { messengerEncryptionKey = nil }()
-
-	plaintext := "secret message"
-	encrypted, err := crypto.EncryptForConversation("conv-1", plaintext)
+	t.Setenv("MESSENGER_ENCRYPTION_KEY", "0123456789abcdef0123456789abcdef")
+	encrypted, err := EncryptContentForConversation("conv-1", "secret message")
 	if err != nil {
 		t.Fatalf("encrypt: %v", err)
 	}
-
 	msg := &MessageResponse{Content: encrypted}
 	decryptMessageContent("conv-1", msg)
-	if msg.Content != plaintext {
-		t.Errorf("expected decrypted %q, got %q", plaintext, msg.Content)
+	if msg.Content != "secret message" {
+		t.Errorf("expected decrypted message, got %q", msg.Content)
 	}
 }
 
 func TestDecryptMessageContent_NoCiphertextLeak(t *testing.T) {
-	key := "0123456789abcdef0123456789abcdef"
-	os.Setenv("MESSENGER_ENCRYPTION_KEY", key)
-	defer os.Unsetenv("MESSENGER_ENCRYPTION_KEY")
-
-	initEncryptionKey()
-	defer func() { messengerEncryptionKey = nil }()
-
+	t.Setenv("MESSENGER_ENCRYPTION_KEY", "0123456789abcdef0123456789abcdef")
 	ciphertext := "not-a-valid-ciphertext!"
 	msg := &MessageResponse{Content: ciphertext}
 	decryptMessageContent("conv-1", msg)
@@ -323,13 +165,6 @@ func TestDecryptMessageContent_NoCiphertextLeak(t *testing.T) {
 }
 
 func TestDecryptMessageContent_DeletedMessageUntouched(t *testing.T) {
-	key := "0123456789abcdef0123456789abcdef"
-	os.Setenv("MESSENGER_ENCRYPTION_KEY", key)
-	defer os.Unsetenv("MESSENGER_ENCRYPTION_KEY")
-
-	initEncryptionKey()
-	defer func() { messengerEncryptionKey = nil }()
-
 	msg := &MessageResponse{Content: "raw-ciphertext", IsDeleted: true}
 	decryptMessageContent("conv-1", msg)
 	if msg.Content != "raw-ciphertext" {

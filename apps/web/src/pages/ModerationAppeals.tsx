@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { apiClient } from "@/integrations/api/client";
 import { useModeratorGate } from "@/hooks/useModeratorGate";
+import { notifyModerationCountersChanged } from "@/hooks/useModerationCounters";
 import { wsService } from "@/services/websocket";
 import { Button } from "@/components/ui/button";
 import { ModerationShell } from "@/components/moderation/ModerationShell";
@@ -87,6 +88,7 @@ const ModerationAppeals = () => {
       toast.success(accept ? "Апелляция принята, санкция снята" : "Апелляция отклонена");
       setDecision(null);
       setNote("");
+      notifyModerationCountersChanged();
       await load();
     } catch (err) {
       const e = err as { code?: string; message?: string };

@@ -17,6 +17,7 @@ import { MyPosts } from "@/components/MyPosts";
 import { HistoryView } from "@/components/HistoryView";
 import { FavoritesView } from "@/components/FavoritesView";
 import { ModerationNavCard } from "@/components/ModerationNavCard";
+import { SupportLinks } from "@/components/SupportLinks";
 import { CreateFab } from "@/components/CreateFab";
 import { Spotlight } from "@/components/Spotlight";
 import { usePendingView } from "@/hooks/usePendingView";
@@ -388,7 +389,10 @@ const Index = () => {
                 </div>
               </nav>
 
-              {/* Moderation entry point — helpers, moderators and admins only. */}
+              {/* Compact support entry points (the freed Mr. Random slot). */}
+              <SupportLinks />
+
+              {/* Moderation entry point — staff (and developer bug-ticket queue). */}
               <ModerationNavCard />
             </div>
           </div>

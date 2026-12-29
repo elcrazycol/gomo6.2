@@ -366,6 +366,7 @@ func TestDeleteMessage_OpaquePreviewStoredVerbatim(t *testing.T) {
 
 	blob := "e2e1:p256-aesgcm:QUJDREVGR0g="
 	expectConversationAccess(mock, testConv1, testUser1, "", false, false, false, "e2e")
+	expectMessageAuthor(mock, testMsg1, testConv1, testUser1, true)
 	mock.ExpectQuery(`SELECT EXISTS\(\s+SELECT 1 FROM chat_messages`).
 		WithArgs(testMsg1, testConv1).
 		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
@@ -404,9 +405,9 @@ func TestDeleteMessage_IdempotentOnAlreadyDeleted(t *testing.T) {
 	c.Set("claims", claims)
 
 	expectConversationAccess(mock, testConv1, testUser1, "", false, false, false, "server")
-	mock.ExpectQuery(`SELECT EXISTS\(\s+SELECT 1 FROM chat_messages`).
-		WithArgs(testMsg1, testConv1).
-		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
+	mock.ExpectQuery(`SELECT sender_user_id = \$3\s+FROM chat_messages\s+WHERE id = \$1 AND conversation_id = \$2 AND is_deleted = false`).
+		WithArgs(testMsg1, testConv1, testUser1).
+		WillReturnRows(sqlmock.NewRows([]string{"is_author"}))
 
 	handler.DeleteMessage(c)
 

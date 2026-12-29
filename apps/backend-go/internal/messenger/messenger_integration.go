@@ -43,7 +43,7 @@ func (h *MessengerHandler) DeliverIntegrationMessage(
 		msgType = "system"
 	}
 
-	tx, err := h.db.BeginTx(ctx, nil)
+	tx, err := h.lookupDB().BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +134,7 @@ func (h *MessengerHandler) DeliverIntegrationMessage(
 		return nil, fmt.Errorf("integration message: insert: %w", err)
 	}
 
-	preview, err := EncryptContentForConversation(convID, truncatePreview(content))
+	preview, err := EncryptPreviewForConversation(convID, truncatePreview(content))
 	if err != nil {
 		return nil, fmt.Errorf("integration message: encrypt preview: %w", err)
 	}
@@ -187,7 +187,7 @@ func (h *MessengerHandler) DeliverIntegrationMessage(
 		if msg.Payload != nil {
 			frame["payload"] = msg.Payload
 		}
-		publishPool.Go(func() {
+		h.bgGo(func() {
 			if err := h.hub.PublishNewChatMessage(frame); err != nil {
 				// Persistence already succeeded; realtime delivery is best effort.
 				_ = err

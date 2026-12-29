@@ -14,6 +14,7 @@ import (
 	"github.com/gomo6/backend/internal/httpx"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gomo6/backend/internal/messenger/realtime"
 	"github.com/gomo6/backend/internal/models"
 	"github.com/gomo6/backend/internal/storage"
 	"github.com/gomo6/backend/internal/websocket"
@@ -224,7 +225,7 @@ func (h *MessengerHandler) EditMessage(c *gin.Context) {
 			h.enqueueBotEdited(conversationID, claims, messageID, req.Content)
 		}
 		if h.hub != nil {
-			publishPool.Go(func() {
+			h.bgGo(func() {
 				h.broadcastMessageEdited(messageID, req.Content, conversationID, isNotes, isE2E, encV, encAlg)
 				if previewChanged {
 					// The chat list mirrors the newest message; every member's
@@ -409,7 +410,7 @@ func (h *MessengerHandler) UpdateNotesMeta(c *gin.Context) {
 
 	queueAfterCommit(c, func() {
 		if h.hub != nil {
-			publishPool.Go(func() { h.broadcastMessageNotesMeta(messageID, conversationID, req.Meta) })
+			h.bgGo(func() { h.broadcastMessageNotesMeta(messageID, conversationID, req.Meta) })
 		}
 	})
 
@@ -420,15 +421,7 @@ func (h *MessengerHandler) broadcastMessageNotesMeta(msgID, conversationID, meta
 	// Forward the client ciphertext verbatim — the hub passes payloads without
 	// "encrypted_content" through unchanged, and other devices of the owner
 	// decrypt it locally.
-	payload := map[string]interface{}{
-		"id":              msgID,
-		"conversation_id": conversationID,
-		"notes_meta":      meta,
-		"event":           "message_notes_meta",
-	}
-	if memberIDs := h.listConversationMemberIDs(conversationID); len(memberIDs) > 0 {
-		payload["recipient_ids"] = memberIDs
-	}
+	payload := realtime.MessageNotesMeta(conversationID, msgID, meta, h.listConversationMemberIDs(conversationID))
 	if err := h.hub.PublishToRedis(websocket.RedisChannelChat, websocket.RealtimeEvent{
 		Type:    "message_notes_meta",
 		Payload: payload,
@@ -464,12 +457,34 @@ func (h *MessengerHandler) DeleteMessage(c *gin.Context) {
 		return
 	}
 
-	// Any member of the conversation may delete any live message in it — own or
-	// peer's — in 1:1, E2E, groups, service threads and notes alike. The only
-	// requirements are membership (requireMember) and a live row in this chat.
+	// Membership is required first. In a private 1:1 / E2E chat only the
+	// author may delete a message for everyone: a recipient cannot silently
+	// destroy the sender's history (the composer UI does not offer that either).
+	// Groups keep the moderation-style rule (any member may remove a message),
+	// and notes/service threads are single-account/system surfaces.
 	access := h.requireMember(c, conversationID, claims.UserID)
 	if access == nil {
 		return
+	}
+	if !access.IsGroup && !access.IsNotes && !access.IsService {
+		var isAuthor bool
+		err := h.dbFor(c).QueryRow(`
+			SELECT sender_user_id = $3
+			FROM chat_messages
+			WHERE id = $1 AND conversation_id = $2 AND is_deleted = false
+		`, messageID, conversationID, claims.UserID).Scan(&isAuthor)
+		if err == sql.ErrNoRows {
+			c.JSON(http.StatusNotFound, models.ErrorResponse("Message not found or already deleted"))
+			return
+		}
+		if err != nil {
+			httpx.ServerError(c, "check message author", err)
+			return
+		}
+		if !isAuthor {
+			c.JSON(http.StatusForbidden, models.ErrorResponse("Only the sender can delete this message"))
+			return
+		}
 	}
 
 	var canDelete bool
@@ -513,7 +528,8 @@ func (h *MessengerHandler) DeleteMessage(c *gin.Context) {
 		    is_edited = false,
 		    edited_at = NULL,
 		    parent_message_id = NULL,
-		    event_id = nextval('chat_messages_event_id_seq')
+		    event_id = nextval('chat_messages_event_id_seq'),
+		    deleted_at = NOW()
 		WHERE id = $1
 		  AND is_deleted = false
 		  AND conversation_id = $2
@@ -554,20 +570,14 @@ func (h *MessengerHandler) DeleteMessage(c *gin.Context) {
 		// Storage cleanup is bounded and best-effort: the message is already
 		// gone, and a failed object delete only leaves an unreachable file.
 		if len(storageKeys) > 0 {
-			publishPool.Go(func() { h.deleteStorageObjects(storageKeys) })
+			h.bgGo(func() { h.deleteStorageObjects(storageKeys) })
 		}
 		if h.hub == nil {
 			return
 		}
-		publishPool.Go(func() {
-			payload := map[string]interface{}{
-				"id":              messageID,
-				"conversation_id": conversationID,
-				"event":           "message_deleted",
-			}
-			if memberIDs := h.listConversationMemberIDs(conversationID); len(memberIDs) > 0 {
-				payload["recipient_ids"] = memberIDs
-			}
+		h.bgGo(func() {
+			memberIDs := h.listConversationMemberIDs(conversationID)
+			payload := realtime.MessageDeleted(conversationID, messageID, memberIDs)
 			if err := h.hub.PublishToRedis(websocket.RedisChannelChat, websocket.RealtimeEvent{
 				Type:    "message_deleted",
 				Payload: payload,
@@ -576,14 +586,7 @@ func (h *MessengerHandler) DeleteMessage(c *gin.Context) {
 				return
 			}
 			// The conversation list must drop the deleted preview too.
-			updated := map[string]interface{}{
-				"conversation_id": conversationID,
-				"preview_changed": true,
-				"event":           "conversation_updated",
-			}
-			if memberIDs := h.listConversationMemberIDs(conversationID); len(memberIDs) > 0 {
-				updated["recipient_ids"] = memberIDs
-			}
+			updated := realtime.ConversationUpdated(conversationID, map[string]interface{}{"preview_changed": true}, memberIDs)
 			if err := h.hub.PublishToRedis(websocket.RedisChannelChat, websocket.RealtimeEvent{
 				Type:    "conversation_updated",
 				Payload: updated,

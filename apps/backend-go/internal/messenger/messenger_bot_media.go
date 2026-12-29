@@ -55,7 +55,7 @@ func (h *MessengerHandler) BotResolveFileID(ctx context.Context, botUserID, file
 	}
 	var att BotExistingAttachment
 	var meta sql.NullString
-	err := h.db.QueryRowContext(ctx, `
+	err := h.lookupDB().QueryRowContext(ctx, `
 		SELECT a.id::text, a.url, a.type, a.name, a.size, a.mime, a.meta
 		FROM message_attachments a
 		JOIN chat_messages m ON m.id = a.message_id AND m.is_deleted = false

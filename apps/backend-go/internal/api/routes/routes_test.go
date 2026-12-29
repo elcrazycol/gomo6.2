@@ -337,9 +337,11 @@ var expectedRoutes = []string{
 	"GET /api/v1/user_settings_changes/*path",
 	"GET /api/v1/emoji_packs/catalog",
 	"GET /api/v1/emoji_packs/by-slug/:slug",
+	"GET /api/v1/emoji_packs/by-id/:id",
 	"POST /api/v1/custom_emojis/resolve",
 	"GET /api/v1/sticker_packs/catalog",
 	"GET /api/v1/sticker_packs/by-slug/:slug",
+	"GET /api/v1/sticker_packs/by-id/:id",
 	"GET /api/v1/emoji_packs",
 	"GET /api/v1/custom_emojis",
 	"GET /api/v1/user_emoji_subscriptions",
@@ -521,6 +523,15 @@ var expectedRoutes = []string{
 	"DELETE /api/v1/stories/:id/reaction",
 
 	// Content moderation
+	// Support tickets
+	"POST /api/v1/tickets",
+	"GET /api/v1/tickets",
+	"GET /api/v1/tickets/:id",
+	"POST /api/v1/tickets/:id/messages",
+	"POST /api/v1/tickets/:id/close",
+	"POST /api/v1/tickets/:id/reopen",
+	"GET /api/v1/moderation/counters",
+	"GET /api/v1/moderation/tickets",
 	"POST /api/v1/moderation/reports",
 	"GET /api/v1/moderation/reports",
 	"GET /api/v1/moderation/reports/:id",

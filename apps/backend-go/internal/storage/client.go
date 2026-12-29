@@ -183,8 +183,9 @@ func (s *StorageClient) UploadFile(bucket, key string, data []byte, contentType 
 }
 
 // UploadFileEncrypted encrypts data before storing. Used for messenger attachments.
+// The v3 object envelope binds the ciphertext to the bucket + object key.
 func (s *StorageClient) UploadFileEncrypted(bucket, key string, data []byte, contentType string) (*FileInfo, error) {
-	encrypted, err := crypto.EncryptBytes(data)
+	encrypted, err := crypto.EncryptAttachment(bucket, key, data)
 	if err != nil {
 		return nil, fmt.Errorf("encrypt attachment: %w", err)
 	}
@@ -192,20 +193,44 @@ func (s *StorageClient) UploadFileEncrypted(bucket, key string, data []byte, con
 }
 
 // GetFileEncrypted downloads and decrypts an object. Used for messenger attachments.
+// Decryption failures are errors (never a raw-byte fallback): an object that is
+// not a valid v3 envelope or a legacy authenticated ciphertext is not served.
 func (s *StorageClient) GetFileEncrypted(bucket, key string) ([]byte, string, error) {
 	data, contentType, err := s.GetFile(bucket, key)
 	if err != nil {
 		return nil, "", err
 	}
-	decrypted, err := crypto.DecryptBytes(data)
+	decrypted, err := crypto.DecryptAttachment(bucket, key, data)
 	if err != nil {
-		// Objects uploaded before attachment encryption are still readable.
-		// Log the fallback so malformed/new ciphertext is observable instead of
-		// silently looking like a valid download.
-		logsafe.Printf("storage: serving legacy/plain attachment %s/%s after decrypt failure: %v", bucket, key, err)
-		return data, contentType, nil
+		logsafe.Printf("storage: refusing attachment %s/%s: %v", bucket, key, err)
+		return nil, "", fmt.Errorf("decrypt attachment: %w", err)
 	}
 	return decrypted, contentType, nil
+}
+
+// ReencryptObject re-encrypts one messenger attachment object with the active
+// keyring key. It returns changed=false when the object already uses the active
+// key. Decryption failures are returned, never stored back.
+func (s *StorageClient) ReencryptObject(bucket, key string) (bool, error) {
+	raw, contentType, err := s.GetFile(bucket, key)
+	if err != nil {
+		return false, err
+	}
+	if crypto.AttachmentKeyID(raw) == crypto.ActiveKeyID() {
+		return false, nil
+	}
+	plain, err := crypto.DecryptAttachment(bucket, key, raw)
+	if err != nil {
+		return false, err
+	}
+	encrypted, err := crypto.EncryptAttachment(bucket, key, plain)
+	if err != nil {
+		return false, err
+	}
+	if _, err := s.UploadFile(bucket, key, encrypted, contentType); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // ListedObject is a single object returned to a maintenance callback.

@@ -1,8 +1,9 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { memo, useCallback, useEffect, useMemo } from 'react';
 import { EmojiData } from '@/contexts/EmojiDataContext';
 import { storageUrl } from '@/utils/storage';
 import { Trash2 } from 'lucide-react';
+import { usePreviewLongPress } from './usePreviewLongPress';
+import { EmojiPreviewOverlay } from './EmojiPreviewOverlay';
 
 interface EmojiGridProps {
   emojis: EmojiData[];
@@ -18,95 +19,21 @@ interface EmojiGridProps {
 }
 
 /** Long-press opens a big centred preview instead of firing the tile action. */
-const EMOJI_PREVIEW_DELAY_MS = 420;
-const EMOJI_PREVIEW_MOVE_PX = 8;
-
 function EmojiGridTile({
   emoji,
   variant,
   onClick,
   onRemove,
-  onPreview,
+  onPointerDown,
+  consumePreviewClick,
 }: {
   emoji: EmojiData;
   variant: 'emoji' | 'sticker';
   onClick?: () => void;
   onRemove?: () => void;
-  onPreview: (emoji: EmojiData | null) => void;
+  onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => void;
+  consumePreviewClick: () => boolean;
 }) {
-  const timerRef = useRef<number | null>(null);
-  const listenersRef = useRef<{
-    move: (event: PointerEvent) => void;
-    end: (event: PointerEvent) => void;
-  } | null>(null);
-  const pressRef = useRef<{ x: number; y: number; pointerId: number | undefined } | null>(null);
-  const longPressFiredRef = useRef(false);
-  const previewingRef = useRef(false);
-
-  const finishPreview = useCallback(() => {
-    if (!previewingRef.current) return;
-    previewingRef.current = false;
-    onPreview(null);
-  }, [onPreview]);
-
-  const cancelPress = useCallback(
-    (hidePreview: boolean) => {
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current);
-        timerRef.current = null;
-      }
-      const listeners = listenersRef.current;
-      if (listeners) {
-        window.removeEventListener('pointermove', listeners.move);
-        window.removeEventListener('pointerup', listeners.end);
-        window.removeEventListener('pointercancel', listeners.end);
-        listenersRef.current = null;
-      }
-      pressRef.current = null;
-      if (hidePreview) finishPreview();
-    },
-    [finishPreview],
-  );
-
-  useEffect(() => () => cancelPress(true), [cancelPress]);
-
-  const handlePointerDown = useCallback(
-    (event: React.PointerEvent<HTMLButtonElement>) => {
-      if (event.pointerType === 'mouse' && event.button !== 0) return;
-      longPressFiredRef.current = false;
-      cancelPress(true);
-
-      const pointerId = event.pointerId;
-      const startX = event.clientX;
-      const startY = event.clientY;
-      pressRef.current = { x: startX, y: startY, pointerId };
-
-      const move = (moveEvent: PointerEvent) => {
-        if (moveEvent.pointerId !== pointerId) return;
-        if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) > EMOJI_PREVIEW_MOVE_PX) {
-          cancelPress(true);
-        }
-      };
-      const end = (endEvent: PointerEvent) => {
-        if (endEvent.pointerId !== pointerId) return;
-        cancelPress(true);
-      };
-      listenersRef.current = { move, end };
-      window.addEventListener('pointermove', move, { passive: true });
-      window.addEventListener('pointerup', end);
-      window.addEventListener('pointercancel', end);
-
-      timerRef.current = window.setTimeout(() => {
-        timerRef.current = null;
-        if (!pressRef.current) return;
-        longPressFiredRef.current = true;
-        previewingRef.current = true;
-        onPreview(emoji);
-      }, EMOJI_PREVIEW_DELAY_MS);
-    },
-    [cancelPress, emoji, onPreview],
-  );
-
   const title = (emoji.unicode_triggers || []).join(' ') || emoji.name || 'Кастомный эмодзи';
   const content = (
     <>
@@ -139,22 +66,15 @@ function EmojiGridTile({
     variant === 'sticker' ? 'rounded-lg p-1.5' : 'rounded-md p-1'
   }`;
 
-  const handleClick = () => {
-    if (longPressFiredRef.current) {
-      longPressFiredRef.current = false;
-      return;
-    }
-    onClick?.();
-  };
-
   return (
     <button
       type="button"
+      data-preview-key={emoji.id}
       className={className}
       title={title}
       aria-label={emoji.name || title}
-      onClick={onClick ? handleClick : undefined}
-      onPointerDown={handlePointerDown}
+      onClick={onClick ? () => { if (consumePreviewClick()) return; onClick(); } : undefined}
+      onPointerDown={onPointerDown}
       onContextMenu={(event) => event.preventDefault()}
       style={{ WebkitTouchCallout: 'none' }}
     >
@@ -168,16 +88,25 @@ const Tile = memo(function Tile({
   variant,
   onClick,
   onRemove,
-  onPreview,
+  onPointerDown,
+  consumePreviewClick,
 }: {
   emoji: EmojiData;
   variant: 'emoji' | 'sticker';
   onClick?: () => void;
   onRemove?: () => void;
-  onPreview: (emoji: EmojiData | null) => void;
+  onPointerDown: (event: React.PointerEvent<HTMLButtonElement>) => void;
+  consumePreviewClick: () => boolean;
 }) {
   return (
-    <EmojiGridTile emoji={emoji} variant={variant} onClick={onClick} onRemove={onRemove} onPreview={onPreview} />
+    <EmojiGridTile
+      emoji={emoji}
+      variant={variant}
+      onClick={onClick}
+      onRemove={onRemove}
+      onPointerDown={onPointerDown}
+      consumePreviewClick={consumePreviewClick}
+    />
   );
 });
 
@@ -194,17 +123,21 @@ export function EmojiGrid({
   const gridColumns = columnsClassName ?? (variant === 'sticker'
     ? 'grid-cols-4 sm:grid-cols-5'
     : 'grid-cols-8 sm:grid-cols-10 md:grid-cols-12');
-  const [previewEmoji, setPreviewEmoji] = useState<EmojiData | null>(null);
-  const handlePreview = useCallback((emoji: EmojiData | null) => {
-    setPreviewEmoji(emoji);
-  }, []);
-
+  const emojisByKey = useMemo(() => {
+    const map = new Map<string, EmojiData>();
+    for (const emoji of emojis) map.set(emoji.id, emoji);
+    return map;
+  }, [emojis]);
+  const preview = usePreviewLongPress<EmojiData>({
+    lookup: useCallback((key: string) => emojisByKey.get(key) ?? null, [emojisByKey]),
+  });
+  const clearPreview = preview.clear;
   useEffect(() => {
-    if (!previewEmoji) return;
-    const clear = () => setPreviewEmoji(null);
+    if (!preview.preview) return;
+    const clear = () => clearPreview();
     window.addEventListener('scroll', clear, { passive: true });
     return () => window.removeEventListener('scroll', clear);
-  }, [previewEmoji]);
+  }, [preview.preview, clearPreview]);
 
   if (emojis.length === 0) {
     return (
@@ -214,24 +147,13 @@ export function EmojiGrid({
     );
   }
 
-  const previewOverlay = previewEmoji
-    ? createPortal(
-        <div
-          data-testid="emoji-preview-overlay"
-          aria-hidden="true"
-          className="pointer-events-none fixed inset-0 z-[170] flex items-center justify-center p-6 select-none"
-        >
-          <div className="emoji-preview-backdrop-in absolute inset-0 bg-black/45 backdrop-blur-md" />
-          <img
-            src={storageUrl('emojis', previewEmoji.image_url) || ''}
-            alt=""
-            draggable={false}
-            className="emoji-preview-image-in relative h-[min(52vmin,280px)] w-[min(52vmin,280px)] select-none object-contain drop-shadow-2xl"
-          />
-        </div>,
-        document.body,
-      )
-    : null;
+  const previewOverlay = preview.preview ? (
+    <EmojiPreviewOverlay
+      testId="emoji-preview-overlay"
+      src={storageUrl('emojis', preview.preview.image_url) || ''}
+      previewKey={preview.previewKey ?? preview.preview.id}
+    />
+  ) : null;
 
   return (
     <>
@@ -252,7 +174,8 @@ export function EmojiGrid({
                   : undefined
               }
               onRemove={onRemove ? () => onRemove(emoji.id) : undefined}
-              onPreview={handlePreview}
+              onPointerDown={(event) => preview.startPress(event, emoji.id)}
+              consumePreviewClick={preview.consumeClick}
             />
           );
         })}

@@ -24,7 +24,7 @@ func expectConversationAttachmentKeys(mock sqlmock.Sqlmock, convID string) {
 func TestDeleteConversation_Success(t *testing.T) {
 	handler, mock := setupMessengerHandler(t)
 	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
-	c, w := testutil.NewDELETEContext("/api/v1/messenger/conversations/"+testConv1, nil, map[string]string{"id": testConv1})
+	c, w := testutil.NewDELETEContext("/api/v1/messenger/conversations/"+testConv1, map[string]string{"scope": "all"}, map[string]string{"id": testConv1})
 	c.Set("claims", claims)
 
 	expectConversationAccess(mock, testConv1, testUser1, testUser2, false, false, false, "server")
@@ -47,7 +47,7 @@ func TestDeleteConversation_Success(t *testing.T) {
 func TestDeleteConversation_NotMember(t *testing.T) {
 	handler, mock := setupMessengerHandler(t)
 	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
-	c, w := testutil.NewDELETEContext("/api/v1/messenger/conversations/"+testConv1, nil, map[string]string{"id": testConv1})
+	c, w := testutil.NewDELETEContext("/api/v1/messenger/conversations/"+testConv1, map[string]string{"scope": "all"}, map[string]string{"id": testConv1})
 	c.Set("claims", claims)
 
 	expectNoConversationAccess(mock, testConv1, testUser1)
@@ -62,7 +62,7 @@ func TestDeleteConversation_NotMember(t *testing.T) {
 func TestDeleteConversation_GroupRequiresAdmin(t *testing.T) {
 	handler, mock := setupMessengerHandler(t)
 	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
-	c, w := testutil.NewDELETEContext("/api/v1/messenger/conversations/"+testConv1, nil, map[string]string{"id": testConv1})
+	c, w := testutil.NewDELETEContext("/api/v1/messenger/conversations/"+testConv1, map[string]string{"scope": "all"}, map[string]string{"id": testConv1})
 	c.Set("claims", claims)
 
 	expectConversationAccess(mock, testConv1, testUser1, "", true, false, false, "server")
@@ -79,7 +79,7 @@ func TestDeleteConversation_GroupRequiresAdmin(t *testing.T) {
 
 func TestDeleteConversation_Unauthenticated(t *testing.T) {
 	handler, _ := setupMessengerHandler(t)
-	c, w := testutil.NewDELETEContext("/api/v1/messenger/conversations/"+testConv1, nil, map[string]string{"id": testConv1})
+	c, w := testutil.NewDELETEContext("/api/v1/messenger/conversations/"+testConv1, map[string]string{"scope": "all"}, map[string]string{"id": testConv1})
 	handler.DeleteConversation(c)
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("expected 401, got %d", w.Code)
@@ -89,7 +89,7 @@ func TestDeleteConversation_Unauthenticated(t *testing.T) {
 func TestClearHistory_Success(t *testing.T) {
 	handler, mock := setupMessengerHandler(t)
 	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
-	c, w := testutil.NewDELETEContext("/api/v1/messenger/conversations/"+testConv1+"/messages", nil, map[string]string{"id": testConv1})
+	c, w := testutil.NewDELETEContext("/api/v1/messenger/conversations/"+testConv1+"/messages", map[string]string{"scope": "all"}, map[string]string{"id": testConv1})
 	c.Set("claims", claims)
 
 	expectConversationAccess(mock, testConv1, testUser1, testUser2, false, false, false, "server")
@@ -118,7 +118,7 @@ func TestClearHistory_Success(t *testing.T) {
 func TestClearHistory_NotMember(t *testing.T) {
 	handler, mock := setupMessengerHandler(t)
 	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
-	c, w := testutil.NewDELETEContext("/api/v1/messenger/conversations/"+testConv1+"/messages", nil, map[string]string{"id": testConv1})
+	c, w := testutil.NewDELETEContext("/api/v1/messenger/conversations/"+testConv1+"/messages", map[string]string{"scope": "all"}, map[string]string{"id": testConv1})
 	c.Set("claims", claims)
 
 	expectNoConversationAccess(mock, testConv1, testUser1)
@@ -127,5 +127,29 @@ func TestClearHistory_NotMember(t *testing.T) {
 
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("expected 403, got %d", w.Code)
+	}
+}
+
+func TestDeleteConversation_RequiresExplicitScopeAll(t *testing.T) {
+	handler, mock := setupMessengerHandler(t)
+	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
+	c, w := testutil.NewDELETEContext("/api/v1/messenger/conversations/"+testConv1, nil, map[string]string{"id": testConv1})
+	c.Set("claims", claims)
+	expectConversationAccess(mock, testConv1, testUser1, testUser2, false, false, false, "server")
+	handler.DeleteConversation(c)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 without scope=all, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestClearHistory_RequiresExplicitScopeAll(t *testing.T) {
+	handler, mock := setupMessengerHandler(t)
+	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
+	c, w := testutil.NewDELETEContext("/api/v1/messenger/conversations/"+testConv1+"/messages", nil, map[string]string{"id": testConv1})
+	c.Set("claims", claims)
+	expectConversationAccess(mock, testConv1, testUser1, testUser2, false, false, false, "server")
+	handler.ClearHistory(c)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 without scope=all, got %d: %s", w.Code, w.Body.String())
 	}
 }

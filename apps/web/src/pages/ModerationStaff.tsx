@@ -21,13 +21,15 @@ const ROLE_NAMES: Record<string, string> = {
   helper: "Наблюдатель",
   moderator: "Модератор",
   curator: "Куратор наград",
+  developer: "Разработчик",
   admin: "Администратор",
 };
 
 const ROLE_HINTS: Record<string, string> = {
   helper: "только читает очередь, журнал и карточки — без действий",
-  moderator: "разбирает жалобы, удаляет нарушающий контент, выдаёт санкции",
+  moderator: "разбирает жалобы, удаляет нарушающий контент, выдаёт санкции; ведёт обращения к администрации",
   curator: "управляет каталогом наград; контент не модерирует",
+  developer: "разбирает тикеты о багах; может открывать закрытые тикеты",
   admin: "управляет сайтом и ролями; назначается вручную в БД",
 };
 
@@ -127,6 +129,7 @@ const ModerationStaff = () => {
                 <SelectItem value="helper">helper — только чтение</SelectItem>
                 <SelectItem value="moderator">moderator</SelectItem>
                 <SelectItem value="curator">curator — награды</SelectItem>
+                <SelectItem value="developer">developer — баги</SelectItem>
               </SelectContent>
             </Select>
             <Button size="sm" className="gap-1.5" onClick={grant} disabled={busy === "grant"}>

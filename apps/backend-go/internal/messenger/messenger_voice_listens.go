@@ -95,7 +95,7 @@ func (h *MessengerHandler) MarkVoiceListened(c *gin.Context) {
 	}
 
 	queueAfterCommit(c, func() {
-		publishPool.Go(func() {
+		h.bgGo(func() {
 			h.broadcastVoiceListened(conversationID, messageID, claims.UserID)
 		})
 	})

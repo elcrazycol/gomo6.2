@@ -166,7 +166,7 @@ func (h *MessengerHandler) MarkRead(c *gin.Context) {
 		if h.hub == nil {
 			return
 		}
-		publishPool.Go(func() {
+		h.bgGo(func() {
 			nowISO := time.Now().UTC().Format(time.RFC3339Nano)
 			payload := map[string]interface{}{
 				"conversation_id": conversationID,
@@ -269,7 +269,7 @@ func (h *MessengerHandler) MarkDelivered(c *gin.Context) {
 		if h.hub == nil {
 			return
 		}
-		publishPool.Go(func() {
+		h.bgGo(func() {
 			payload := map[string]interface{}{
 				"conversation_id": conversationID,
 				"user_id":         claims.UserID,

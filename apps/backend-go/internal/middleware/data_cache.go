@@ -159,7 +159,8 @@ func DataCacheMiddleware(redisClient *redis.Client, ttl time.Duration) gin.Handl
 		// saw "Санкций не было" for two minutes after issuing a warning. The
 		// surface is moderator-only and low-traffic, so nothing is lost by not
 		// caching it at all.
-		if strings.HasPrefix(path, "/api/v1/moderation") {
+		if strings.HasPrefix(path, "/api/v1/moderation") ||
+			strings.HasPrefix(path, "/api/v1/tickets") {
 			c.Next()
 			return
 		}

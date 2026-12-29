@@ -30,6 +30,7 @@ var uiManagedRoles = map[string]bool{
 	authz.RoleHelper:    true,
 	authz.RoleModerator: true,
 	authz.RoleCurator:   true,
+	authz.RoleDeveloper: true,
 }
 
 // ListStaff — GET /api/v1/moderation/staff.
@@ -43,7 +44,7 @@ func (h *Handler) ListStaff(c *gin.Context) {
 		       array_agg(r.role ORDER BY r.role)
 		FROM user_roles r
 		JOIN users u ON u.id = r.user_id
-		WHERE r.role IN ('helper', 'moderator', 'curator', 'admin')
+		WHERE r.role IN ('helper', 'moderator', 'curator', 'developer', 'admin')
 		GROUP BY u.id, u.username, u.display_name, u.avatar_url
 		ORDER BY u.username`)
 	if err != nil {
@@ -65,7 +66,8 @@ func (h *Handler) ListStaff(c *gin.Context) {
 }
 
 // GrantRole — POST /api/v1/moderation/staff {username|user_id, role}.
-// Admin only. Grants 'helper', 'moderator' or 'admin' and records the audit row.
+// Admin only. Grants 'helper', 'moderator', 'curator' or 'developer' and records
+// the audit row.
 func (h *Handler) GrantRole(c *gin.Context) {
 	claims := h.requireAdmin(c)
 	if claims == nil {

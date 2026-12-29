@@ -18,6 +18,8 @@ import { HeaderUsername } from "@/components/HeaderUsername";
 import { HeaderIconButton, HeaderIconLink } from "@/components/HeaderIconButton";
 import { InkBar } from "@/components/ui/ink-bar";
 import { usePassAttention } from "@/hooks/usePassAttention";
+import { useModerationCounters } from "@/hooks/useModerationCounters";
+import { UnreadBadge } from "@/components/UnreadBadge";
 import { Footer } from "@/components/Footer";
 import { CookieBanner } from "@/components/CookieBanner";
 import { GuestSignupBanner } from "@/components/GuestSignupBanner";
@@ -123,6 +125,12 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
   const passAttention = usePassAttention(user?.id);
   const { loadProfile } = useProfileCache();
   const [isModerator, setIsModerator] = useState(false);
+  // Ticket-only staff (developer/curator) get the moderation entry pointing
+  // straight at /moderation/tickets; helpers/moderators/admins keep the full area.
+  const [isTicketOnlyStaff, setIsTicketOnlyStaff] = useState(false);
+  const canAccessModeration = Boolean(user) && (isModerator || isTicketOnlyStaff);
+  const moderationCounters = useModerationCounters(canAccessModeration);
+  const moderationTo = isTicketOnlyStaff && !isModerator ? "/moderation/tickets" : "/moderation";
   const [isHeaderVisible, setIsHeaderVisible] = useState(true);
   // "fixed" (default) keeps the header on screen; "auto-hide" lets it slide
   // away on scroll-down. Read once from localStorage, then kept live by the
@@ -1189,6 +1197,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
   useEffect(() => {
     if (!user?.id) {
       setIsModerator(false);
+      setIsTicketOnlyStaff(false);
       return;
     }
     let alive = true;
@@ -1210,6 +1219,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
       setIsModerator(
         isAdmin || roles.some((r) => r === "helper" || r === "moderator" || r === "admin"),
       );
+      setIsTicketOnlyStaff(roles.includes("developer") || roles.includes("curator"));
     });
     return () => {
       alive = false;
@@ -1715,13 +1725,18 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
                 <Settings className="h-4 w-4" />
               </HeaderIconLink>
             </div>
-            {user && isModerator && (
+            {user && (isModerator || isTicketOnlyStaff) && (
               <div className="hidden lg:block">
                 <HeaderIconLink
-                  to="/moderation"
+                  to={moderationTo}
                   label={t('nav.moderation')}
                   title={t('nav.moderation')}
                   active={location.pathname.startsWith("/moderation")}
+                  badge={
+                    (moderationCounters?.total ?? 0) > 0 ? (
+                      <UnreadBadge count={moderationCounters?.total ?? 0} />
+                    ) : undefined
+                  }
                 >
                   <Gavel className="h-4 w-4" />
                 </HeaderIconLink>
@@ -1771,7 +1786,7 @@ export const AppLayout = ({ children }: AppLayoutProps) => {
             )}
             {/* The login CTA lives inside the menu's profile block, so guests
                 get the hamburger instead of a separate header button. */}
-            <MobileMenu user={user} isModerator={isModerator} navigationStyle={navigationStyle} />
+            <MobileMenu user={user} isModerator={isModerator} isTicketOnlyStaff={isTicketOnlyStaff} navigationStyle={navigationStyle} />
           </InkBar>
           </motion.div>
         </div>

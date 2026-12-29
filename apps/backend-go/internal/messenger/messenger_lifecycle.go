@@ -72,10 +72,7 @@ func (h *MessengerHandler) refreshConversationPreview(c *gin.Context, conversati
 
 	preview := content
 	if !opaque {
-		plain, derr := decryptContentForConversation(conversationID, content)
-		if derr != nil {
-			plain, derr = decryptContent(content)
-		}
+		plain, derr := decryptAndVerifyContent(conversationID, content)
 		if derr == nil {
 			if richText := richmsg.PlainTextFromContent(plain); richText != "" {
 				plain = richText
@@ -86,7 +83,7 @@ func (h *MessengerHandler) refreshConversationPreview(c *gin.Context, conversati
 			// read path renders its neutral placeholder, never plaintext.
 			preview = content
 		} else {
-			enc, eerr := EncryptContentForConversation(conversationID, truncatePreview(plain))
+			enc, eerr := EncryptPreviewForConversation(conversationID, truncatePreview(plain))
 			if eerr != nil {
 				return eerr
 			}
@@ -209,9 +206,9 @@ func (h *MessengerHandler) deleteStorageObjects(keys []string) {
 	for _, key := range keys {
 		// Forwarded/copied messages share the same storage object; never delete
 		// bytes another attachment row still points at.
-		if h.db != nil {
+		if h.lookupDB() != nil {
 			var referenced bool
-			if err := h.db.QueryRow(`
+			if err := h.lookupDB().QueryRow(`
 				SELECT EXISTS(
 					SELECT 1 FROM message_attachments
 					WHERE url = $1 OR COALESCE(meta->>'preview_key', '') = $1

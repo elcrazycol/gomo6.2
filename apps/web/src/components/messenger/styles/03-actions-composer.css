@@ -64,6 +64,18 @@
 .msg-action-item:focus-visible { background: oklch(var(--muted)); }
 .msg-action-item:active { background: oklch(var(--muted)); }
 
+/* Secondary, compact row: just «N наборов» at the bottom of the menu. */
+.msg-action-item-emoji-packs {
+  min-height: 0;
+  padding: 5px 10px;
+  font-size: 13px;
+  color: oklch(var(--muted-foreground));
+}
+.msg-action-item-emoji-packs:hover,
+.msg-action-item-emoji-packs:focus-visible {
+  color: oklch(var(--foreground));
+}
+
 .msg-action-item-danger { color: oklch(var(--destructive)); }
 .msg-action-item-danger svg { color: oklch(var(--destructive)); }
 .msg-action-item-danger:hover,
@@ -1593,4 +1605,3 @@
   from { opacity: 0; }
   to { opacity: 1; }
 }
-

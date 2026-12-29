@@ -27,9 +27,12 @@ import (
 //   DATABASE_URL=postgres://... MESSENGER_ENCRYPTION_KEY=<existing-key> go run cmd/migrate-encrypt/main.go
 
 func main() {
-	dbURL := os.Getenv("DATABASE_URL")
+	dbURL := os.Getenv("MIGRATION_DATABASE_URL")
 	if dbURL == "" {
-		log.Fatal("DATABASE_URL is required")
+		dbURL = os.Getenv("DATABASE_URL")
+	}
+	if dbURL == "" {
+		log.Fatal("DATABASE_URL (or MIGRATION_DATABASE_URL) is required")
 	}
 	keyHex := os.Getenv("MESSENGER_ENCRYPTION_KEY")
 	if keyHex == "" {
@@ -72,8 +75,12 @@ func main() {
 	log.Println("Migration complete!")
 }
 
-// isEncrypted checks if content is already encrypted (valid base64 that decodes to >= nonceSize).
+// isEncrypted checks if content is already encrypted: a v3 envelope, an
+// opaque client E2E payload, or legacy raw base64 ciphertext.
 func isEncrypted(content string, key []byte) bool {
+	if crypto.IsEnvelope(content) || strings.HasPrefix(content, "e2enote1:") || strings.HasPrefix(content, "e2e1:") {
+		return true
+	}
 	ciphertext, err := base64.RawStdEncoding.DecodeString(content)
 	if err != nil {
 		return false

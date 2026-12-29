@@ -117,6 +117,7 @@ const ModerationPosts = lazyWithRetry(() => import("./pages/ModerationPosts"));
 const ModerationAudit = lazyWithRetry(() => import("./pages/ModerationAudit"));
 const ModerationUser = lazyWithRetry(() => import("./pages/ModerationUser"));
 const ModerationAppeals = lazyWithRetry(() => import("./pages/ModerationAppeals"));
+const ModerationTickets = lazyWithRetry(() => import("./pages/ModerationTickets"));
 const ModerationStaff = lazyWithRetry(() => import("./pages/ModerationStaff"));
 const ModerationTags = lazyWithRetry(() => import("./pages/ModerationTags"));
 const ModerationFeedStats = lazyWithRetry(() => import("./pages/ModerationFeedStats"));
@@ -124,6 +125,7 @@ const TagFeed = lazyWithRetry(() => import("./pages/TagFeed"));
 const ModerationReport = lazyWithRetry(() => import("./pages/ModerationReport"));
 const ModerationAction = lazyWithRetry(() => import("./pages/ModerationAction"));
 const Appeals = lazyWithRetry(() => import("./pages/Appeals"));
+const Tickets = lazyWithRetry(() => import("./pages/Tickets"));
 const EmojiPacks = lazyWithRetry(() => import("./pages/EmojiPacks"));
 const EmojiPackDetail = lazyWithRetry(() => import("./pages/EmojiPackDetail"));
 const EmojiPackCreate = lazyWithRetry(() => import("./pages/EmojiPackCreate"));
@@ -442,10 +444,16 @@ function AppRoutes() {
           <Route path="moderation/actions/:actionId" element={<AuthGuard><LazyPage component={ModerationAction} /></AuthGuard>} />
           <Route path="moderation/users/:userId" element={<AuthGuard><LazyPage component={ModerationUser} /></AuthGuard>} />
           <Route path="moderation/appeals" element={<AuthGuard><LazyPage component={ModerationAppeals} /></AuthGuard>} />
+          <Route path="moderation/tickets" element={<AuthGuard><LazyPage component={ModerationTickets} /></AuthGuard>} />
           <Route path="moderation/staff" element={<AuthGuard><LazyPage component={ModerationStaff} /></AuthGuard>} />
           <Route path="moderation/tags" element={<AuthGuard><LazyPage component={ModerationTags} /></AuthGuard>} />
           <Route path="moderation/feed-stats" element={<AuthGuard><LazyPage component={ModerationFeedStats} /></AuthGuard>} />
           <Route path="appeals" element={<AuthGuard><LazyPage component={Appeals} /></AuthGuard>} />
+          <Route path="tickets" element={<Navigate to="/tickets/bugs" replace />} />
+          <Route path="tickets/bugs" element={<AuthGuard><LazyPage component={Tickets} /></AuthGuard>} />
+          <Route path="tickets/bugs/:ticketId" element={<AuthGuard><LazyPage component={Tickets} /></AuthGuard>} />
+          <Route path="tickets/admin" element={<AuthGuard><LazyPage component={Tickets} /></AuthGuard>} />
+          <Route path="tickets/admin/:ticketId" element={<AuthGuard><LazyPage component={Tickets} /></AuthGuard>} />
           {/* Legacy URL — the queue lives at /moderation/reports now. */}
           <Route path="moderation/posts" element={<Navigate to="/moderation/reports" replace />} />
           <Route path="emojis" element={<LazyPage component={EmojiPacks} />} />

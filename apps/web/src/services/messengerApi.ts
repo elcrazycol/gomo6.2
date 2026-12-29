@@ -284,14 +284,14 @@ export const messengerApi = {
   // ── Conversation lifecycle ───────────────────────────────────────────
   /** Delete the conversation for every member (gone from both sides). */
   async deleteConversation(conversationId: string): Promise<{ deleted: boolean }> {
-    return req(`/conversations/${conversationId}`, {
+    return req(`/conversations/${conversationId}?scope=all`, {
       method: "DELETE",
     });
   },
 
   /** Remove all messages but keep the conversation itself (empty chat). */
   async clearConversationHistory(conversationId: string): Promise<{ cleared: boolean }> {
-    return req(`/conversations/${conversationId}/messages`, {
+    return req(`/conversations/${conversationId}/messages?scope=all`, {
       method: "DELETE",
     });
   },

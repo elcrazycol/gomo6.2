@@ -9,8 +9,9 @@ import type { MessageView } from "./types";
 // Emoji messages resolve their images through the shared emoji data context;
 // a bare Map keeps them on the neutral inline-placeholder path so the bubble
 // layout can be asserted without a provider + network.
-const { mockHaptics } = vi.hoisted(() => ({
+const { mockHaptics, mockOptionalEmojiData } = vi.hoisted(() => ({
   mockHaptics: { tick: vi.fn(), success: vi.fn() },
+  mockOptionalEmojiData: { value: null as any },
 }));
 
 vi.mock("@/lib/haptics", () => ({
@@ -24,11 +25,13 @@ vi.mock("@/contexts/EmojiDataContext", () => ({
     failedEmojiIds: new Set(),
     resolveEmojis: async () => undefined,
   }),
+  useOptionalEmojiData: () => mockOptionalEmojiData.value,
 }));
 
 beforeEach(() => {
   localStorage.clear();
   __resetAttachmentRatioCacheForTests();
+  mockOptionalEmojiData.value = null;
   mockHaptics.tick.mockClear();
   mockHaptics.success.mockClear();
 });
@@ -222,6 +225,87 @@ describe("MessageBubble — tap menu and selection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Перейти к сообщению" }));
     expect(onJumpToMessage).toHaveBeenCalledWith("q1");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("shows a clickable custom-emoji pack row at the bottom of the action menu", async () => {
+    const onOpenEmojiPacks = vi.fn();
+    mockOptionalEmojiData.value = {
+      allEmojis: new Map([
+        ["e1", { id: "e1", pack_id: "pack-1", name: "e1", image_url: "e1.webp", is_animated: false, unicode_triggers: [] }],
+        ["e2", { id: "e2", pack_id: "pack-2", name: "e2", image_url: "e2.webp", is_animated: false, unicode_triggers: [] }],
+      ]),
+      failedEmojiIds: new Set<string>(),
+      resolveEmojis: vi.fn().mockResolvedValue(undefined),
+    };
+    renderInChat(
+      <MessageBubble
+        message={createMessage({ content: "Привет [e:e1] [e:e2]" })}
+        {...defaultProps}
+        onOpenEmojiPacks={onOpenEmojiPacks}
+      />,
+    );
+
+    fireEvent.contextMenu(document.querySelector(".message-bubble")!);
+    const menu = await screen.findByRole("menu");
+    const packRow = await screen.findByRole("menuitem", {
+      name: "2 эмодзи-набора",
+    });
+    const items = Array.from(menu.querySelectorAll('[role="menuitem"]'));
+    expect(items[items.length - 1]).toBe(packRow);
+
+    fireEvent.click(packRow);
+    expect(onOpenEmojiPacks).toHaveBeenCalledWith(["pack-1", "pack-2"]);
+  });
+
+  it("opens the sticker pack sheet on a tap on a sticker message", () => {
+    const onOpenStickerPack = vi.fn();
+    renderInChat(
+      <MessageBubble
+        message={createMessage({
+          type: "sticker",
+          content: "",
+          payload: {
+            sticker_id: "sticker-1",
+            pack_id: "pack-1",
+            image_url: "cat.webp",
+            name: "Кот",
+          },
+        })}
+        {...defaultProps}
+        onOpenStickerPack={onOpenStickerPack}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("img", { name: "Кот" }));
+    expect(onOpenStickerPack).toHaveBeenCalledWith("pack-1");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("toggles selection instead of opening the pack when tapping a sticker in selection mode", () => {
+    const onOpenStickerPack = vi.fn();
+    const onToggleSelect = vi.fn();
+    renderInChat(
+      <MessageBubble
+        message={createMessage({
+          type: "sticker",
+          content: "",
+          payload: {
+            sticker_id: "sticker-1",
+            pack_id: "pack-1",
+            image_url: "cat.webp",
+            name: "Кот",
+          },
+        })}
+        {...defaultProps}
+        selectionMode
+        onToggleSelect={onToggleSelect}
+        onOpenStickerPack={onOpenStickerPack}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("img", { name: "Кот" }));
+    expect(onToggleSelect).toHaveBeenCalledWith("msg-1");
+    expect(onOpenStickerPack).not.toHaveBeenCalled();
   });
 
   it("enters selection mode on a long press instead of opening the menu", () => {

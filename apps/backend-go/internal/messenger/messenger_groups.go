@@ -128,7 +128,7 @@ func (h *MessengerHandler) CreateGroupConversation(c *gin.Context) {
 		if h.hub == nil {
 			return
 		}
-		publishPool.Go(func() {
+		h.bgGo(func() {
 			payload := map[string]interface{}{
 				"conversation_id": convID,
 				"event":           "group_updated",
@@ -233,7 +233,7 @@ func (h *MessengerHandler) UpdateGroup(c *gin.Context) {
 		if h.hub == nil {
 			return
 		}
-		publishPool.Go(func() {
+		h.bgGo(func() {
 			payload := map[string]interface{}{
 				"conversation_id": groupID,
 				"event":           "group_updated",
@@ -362,7 +362,7 @@ func (h *MessengerHandler) AddGroupMembers(c *gin.Context) {
 		if h.hub == nil {
 			return
 		}
-		publishPool.Go(func() {
+		h.bgGo(func() {
 			payload := map[string]interface{}{
 				"conversation_id": groupID,
 				"event":           "group_updated",
@@ -447,7 +447,7 @@ func (h *MessengerHandler) RemoveGroupMember(c *gin.Context) {
 		if h.hub == nil {
 			return
 		}
-		publishPool.Go(func() {
+		h.bgGo(func() {
 			payload := map[string]interface{}{
 				"conversation_id": groupID,
 				"event":           "group_updated",

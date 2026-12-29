@@ -74,9 +74,11 @@ groups:
           description: "За 10 минут серверные ошибки превысили 5% запросов."
 
       - alert: HighLatencyP95
+        # Bot long-poll (/api/v1/bot/*) legitimately holds requests 15-25s;
+        # it is not user-facing latency and used to keep this rule firing.
         expr: |
           histogram_quantile(0.95,
-            sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 1
+            sum by (le) (rate(http_request_duration_seconds_bucket{route!~"POST /api/v1/bot/.*"}[5m]))) > 1
         for: 10m
         labels:
           severity: warning
@@ -211,3 +213,69 @@ groups:
         annotations:
           summary: "Высокий load average"
           description: "Load на ядро выше 2 пятнадцать минут."
+
+  # ── Backups ───────────────────────────────────────────────────────────────
+  # Metrics are written by scripts/backup-db-r2.sh into node-exporter's
+  # textfile directory (/var/lib/gomo6-node-exporter/backups.prom).
+  - name: backup
+    interval: 60s
+    rules:
+      - alert: BackupFailed
+        expr: gomo6_backup_last_attempt_success == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Бэкап БД не удался"
+          description: "Последняя попытка бэкапа в R2 завершилась ошибкой — смотри journalctl -u gomo6-backup."
+
+      - alert: BackupStale
+        expr: |
+          (time() - max(gomo6_backup_last_success_timestamp_seconds)) > 26 * 3600
+            or absent(gomo6_backup_last_success_timestamp_seconds)
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Нет свежего бэкапа БД (> 26 ч)"
+          description: "Успешного бэкапа в R2 не было больше суток (или метрика пропала) — проверь таймер gomo6-backup."
+
+      - alert: MediaBackupFailed
+        expr: gomo6_backup_media_last_attempt_success == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Бэкап медиа не удался"
+          description: "Последняя синхронизация Garage → R2 упала — смотри journalctl -u gomo6-backup-media."
+
+      - alert: MediaBackupStale
+        expr: |
+          (time() - max(gomo6_backup_media_last_success_timestamp_seconds)) > 26 * 3600
+            or absent(gomo6_backup_media_last_success_timestamp_seconds)
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Нет свежего бэкапа медиа (> 26 ч)"
+          description: "Синхронизация Garage → R2 не проходила больше суток (или метрика пропала) — проверь таймер gomo6-backup-media."
+
+      - alert: ConfigBackupFailed
+        expr: gomo6_backup_config_last_attempt_success == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Бэкап конфигов не удался"
+          description: "Архивация конфигов в R2 упала — смотри journalctl -u gomo6-backup-config."
+
+      - alert: ConfigBackupStale
+        expr: |
+          (time() - max(gomo6_backup_config_last_success_timestamp_seconds)) > 26 * 3600
+            or absent(gomo6_backup_config_last_success_timestamp_seconds)
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Нет свежего бэкапа конфигов (> 26 ч)"
+          description: "Архив конфигов в R2 не обновлялся больше суток (или метрика пропала) — проверь таймер gomo6-backup-config."

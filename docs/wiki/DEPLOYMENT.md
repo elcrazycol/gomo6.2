@@ -121,6 +121,18 @@ ssh root@VPS 'cd /root/gomo6.2 && grep -q "^MEILI_MASTER_KEY=." .env || echo "ME
 ssh root@VPS 'cd /root/gomo6.2 && docker compose config >/dev/null && echo "compose OK"'
 ```
 
+## Усиление мессенджера (выполнить один раз после выката)
+
+После деплоя образа backend с v3-шифрованием и RLS-ролью выполните на VPS
+[runbook `MESSENGER_HARDENING_ROLLOUT.md`](MESSENGER_HARDENING_ROLLOUT.md):
+`bash scripts/vps-messenger-hardening.sh`, затем перезапуск backend и
+`docker compose run --rm -T backend ./reencrypt-messenger` (и `-attachments`).
+Скрипт создаёт роль `gomo6_app` (NOSUPERUSER NOBYPASSRLS), дописывает
+`APP_DATABASE_URL` / `MIGRATION_DATABASE_URL` / `REQUIRE_NON_SUPERUSER_DB=true` /
+keyring в `.env`.
+
+См. также [архитектуру мессенджера](MESSENGER_ARCHITECTURE.md).
+
 ## Индексы поиска
 
 Индекс объявлен расходным: он живёт в Meilisearch и пересобирается из Postgres.

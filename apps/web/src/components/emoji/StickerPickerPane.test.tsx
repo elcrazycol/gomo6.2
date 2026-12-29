@@ -103,4 +103,45 @@ describe("StickerPickerPane", () => {
       vi.useRealTimers();
     }
   });
+
+  it("switches the preview while the finger slides across stickers without releasing", async () => {
+    vi.useFakeTimers();
+    const originalElementFromPoint = document.elementFromPoint;
+    try {
+      render(
+        <MemoryRouter>
+          <StickerPickerPane onSelect={vi.fn()} />
+        </MemoryRouter>,
+      );
+      fireEvent.click(screen.getByRole("tab", { name: "Котики" }));
+      const first = screen.getByRole("button", { name: "Кот" });
+      const second = screen.getByRole("button", { name: "Кошка" });
+      Object.defineProperty(document, "elementFromPoint", {
+        configurable: true,
+        value: () => second,
+      });
+
+      fireEvent.pointerDown(first, { pointerId: 7, pointerType: "touch", clientX: 10, clientY: 10 });
+      act(() => {
+        vi.advanceTimersByTime(420);
+      });
+      let img = screen.getByTestId("sticker-preview-overlay").querySelector("img");
+      expect(img?.getAttribute("src")).toContain("u1/pack-1/a.webp");
+
+      // The finger moves over the second sticker without lifting: the preview
+      // swaps to it and stays open instead of dismissing.
+      fireEvent.pointerMove(window, { pointerId: 7, pointerType: "touch", clientX: 140, clientY: 20 });
+      img = screen.getByTestId("sticker-preview-overlay").querySelector("img");
+      expect(img?.getAttribute("src")).toContain("u1/pack-1/b.webp");
+
+      fireEvent.pointerUp(window, { pointerId: 7, pointerType: "touch", clientX: 140, clientY: 20 });
+      expect(screen.queryByTestId("sticker-preview-overlay")).toBeNull();
+    } finally {
+      Object.defineProperty(document, "elementFromPoint", {
+        configurable: true,
+        value: originalElementFromPoint,
+      });
+      vi.useRealTimers();
+    }
+  });
 });

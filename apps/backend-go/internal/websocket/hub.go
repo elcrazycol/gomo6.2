@@ -94,6 +94,10 @@ const (
 	MessageTypeNewReport = "new_report"
 	// A fresh sanction appeal — same room, so the appeals queue updates live.
 	MessageTypeNewAppeal = "new_appeal"
+	// Support ticket events (new ticket / reply / close / reopen) — same
+	// moderation room, payload carries ids and kind only, never ticket text.
+	MessageTypeNewTicket     = "new_ticket"
+	MessageTypeTicketUpdated = "ticket_updated"
 
 	// A profile edit (display name, avatar, nickname style, badge...). It fans
 	// out to the public feed room because a nickname can appear in any feed,
@@ -619,8 +623,8 @@ func (h *Hub) dispatchRealtimeBroadcast(eventType string, payload interface{}, m
 			h.BroadcastToRoom(fmt.Sprintf("messenger_user_%s", userID), messageBytes)
 		}
 
-	case MessageTypeNewReport, MessageTypeNewAppeal:
-		// Scoped to the moderation room — only moderator clients subscribe.
+	case MessageTypeNewReport, MessageTypeNewAppeal, MessageTypeNewTicket, MessageTypeTicketUpdated:
+		// Scoped to the moderation room — only staff clients subscribe.
 		h.BroadcastToRoom("moderation", messageBytes)
 
 	case MessageTypeProfileUpdated:
@@ -863,7 +867,7 @@ func decryptChatPayloadForBroadcast(payload map[string]interface{}, message Mess
 	decrypted := ""
 	var err error
 	if conversationID != "" {
-		decrypted, err = crypto.DecryptForConversation(conversationID, enc)
+		decrypted, err = crypto.DecryptMessageContent(conversationID, "", enc)
 	}
 	if err != nil {
 		decrypted, err = crypto.DecryptMaster(enc)
@@ -1027,9 +1031,9 @@ func (h *Hub) canAccessRoom(userID, room string) bool {
 	case room == "feed":
 		return true
 	case room == "moderation":
-		// Only platform moderators/admins receive moderation events — reports
-		// carry reporter identities and content excerpts.
-		return h.isModerator(userID)
+		// Only platform staff receive moderation events — reports carry
+		// reporter identities and content excerpts; ticket events carry ids.
+		return h.hasModerationRoomAccess(userID)
 	case strings.HasPrefix(room, "profile_wall_"):
 		targetID := strings.TrimPrefix(room, "profile_wall_")
 		return targetID != "" && h.canViewWallRoom(userID, targetID)
@@ -1205,9 +1209,10 @@ func (h *Hub) areFriends(userID, targetID string) bool {
 	return friend
 }
 
-// isModerator reports whether userID holds the platform 'moderator' or
-// 'admin' role. Gates the moderation realtime room; nil DB fails closed.
-func (h *Hub) isModerator(userID string) bool {
+// hasModerationRoomAccess reports whether userID is platform staff allowed to
+// receive moderation-room events (helper/moderator/curator/developer/admin).
+// Gates the moderation realtime room; nil DB fails closed.
+func (h *Hub) hasModerationRoomAccess(userID string) bool {
 	if h.db == nil || userID == "" {
 		return false
 	}
@@ -1215,12 +1220,12 @@ func (h *Hub) isModerator(userID string) bool {
 	// pin the connection indefinitely.
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	ok, err := authz.IsModerator(ctx, h.db, userID)
+	roles, err := authz.LoadRoles(ctx, h.db, userID)
 	if err != nil {
-		log.Printf("[WebSocket] moderator check error: %v", err)
+		log.Printf("[WebSocket] moderation role check error: %v", err)
 		return false
 	}
-	return ok
+	return roles.IsStaff()
 }
 
 // StoriesRoom is the public lifecycle room of a story owner: the personal room
@@ -1629,6 +1634,24 @@ func (h *Hub) PublishNewAppeal(appeal interface{}) error {
 	event := RealtimeEvent{
 		Type:    MessageTypeNewAppeal,
 		Payload: appeal,
+	}
+	return h.PublishToRedis(RedisChannelModeration, event)
+}
+
+// PublishNewTicket announces a freshly created support ticket to staff.
+func (h *Hub) PublishNewTicket(ticket interface{}) error {
+	event := RealtimeEvent{
+		Type:    MessageTypeNewTicket,
+		Payload: ticket,
+	}
+	return h.PublishToRedis(RedisChannelModeration, event)
+}
+
+// PublishTicketUpdated announces a ticket reply/close/reopen to staff.
+func (h *Hub) PublishTicketUpdated(ticket interface{}) error {
+	event := RealtimeEvent{
+		Type:    MessageTypeTicketUpdated,
+		Payload: ticket,
 	}
 	return h.PublishToRedis(RedisChannelModeration, event)
 }

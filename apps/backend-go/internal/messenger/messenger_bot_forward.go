@@ -31,7 +31,7 @@ func (h *MessengerHandler) BotCopyMessage(ctx context.Context, botUserID, botUse
 	var sentAt sql.NullTime
 	var senderID, senderUsername, senderDisplayName string
 	var senderIsBot, senderShowForward bool
-	err := h.db.QueryRowContext(ctx, `
+	err := h.lookupDB().QueryRowContext(ctx, `
 		SELECT m.content, m.type, m.payload, m.sent_at,
 		       m.sender_user_id::text, u.username, COALESCE(u.display_name, ''),
 		       EXISTS(SELECT 1 FROM bots b WHERE b.user_id = u.id AND b.is_active = true),
@@ -55,7 +55,7 @@ func (h *MessengerHandler) BotCopyMessage(ctx context.Context, botUserID, botUse
 		plainContent = dec
 	}
 
-	rows, err := h.db.QueryContext(ctx, `
+	rows, err := h.lookupDB().QueryContext(ctx, `
 		SELECT url, type, name, size, mime, meta
 		FROM message_attachments
 		WHERE message_id = $1

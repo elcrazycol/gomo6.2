@@ -44,6 +44,15 @@ func (h *AuthHandler) Refresh(c *gin.Context) {
 		return
 	}
 
+	// A dead session must not leave stale auth cookies (especially the
+	// HttpOnly refresh cookie and the readable CSRF hint) in the browser,
+	// otherwise every subsequent request triggers another doomed refresh
+	// loop and the UI never settles into a clean logged-out state.
+	fail := func(status int, msg string) {
+		middleware.ClearAuthCookies(c)
+		c.JSON(status, models.ErrorResponse(msg))
+	}
+
 	var req struct {
 		RefreshToken  string `json:"refresh_token"`
 		IncludeTokens bool   `json:"include_tokens,omitempty"`
@@ -55,7 +64,7 @@ func (h *AuthHandler) Refresh(c *gin.Context) {
 		req.RefreshToken = cookieToken
 	}
 	if req.RefreshToken == "" {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse("refresh_token is required"))
+		fail(http.StatusBadRequest, "refresh_token is required")
 		return
 	}
 
@@ -77,12 +86,12 @@ func (h *AuthHandler) Refresh(c *gin.Context) {
 	if claims == nil {
 		userID, err := c.Cookie(middleware.RefreshUserCookie)
 		if err != nil || userID == "" {
-			c.JSON(http.StatusUnauthorized, models.ErrorResponse("Not authenticated"))
+			fail(http.StatusUnauthorized, "Not authenticated")
 			return
 		}
 		claims = &auth.Claims{UserID: userID}
 		if err := h.db.QueryRow(`SELECT username, domain FROM users WHERE id = $1`, userID).Scan(&claims.Username, &claims.Domain); err != nil {
-			c.JSON(http.StatusUnauthorized, models.ErrorResponse("Not authenticated"))
+			fail(http.StatusUnauthorized, "Not authenticated")
 			return
 		}
 	}
@@ -126,12 +135,12 @@ func (h *AuthHandler) Refresh(c *gin.Context) {
 			if pair == nil && errors.Is(err, auth.ErrRefreshTokenNotFound) {
 				fresh, genErr := h.authService.GenerateTokenPair(claims.UserID, claims.Username, claims.Domain, row.ID)
 				if genErr != nil {
-					c.JSON(http.StatusUnauthorized, models.ErrorResponse("Invalid or expired refresh token. Please log in again."))
+					fail(http.StatusUnauthorized, "Invalid or expired refresh token. Please log in again.")
 					return
 				}
 				pair = fresh
 			} else if pair == nil {
-				c.JSON(http.StatusUnauthorized, models.ErrorResponse("Invalid or expired refresh token. Please log in again."))
+				fail(http.StatusUnauthorized, "Invalid or expired refresh token. Please log in again.")
 				return
 			}
 		}
@@ -155,7 +164,7 @@ func (h *AuthHandler) Refresh(c *gin.Context) {
 				// revoked concurrently. Fail closed instead of handing out a fresh
 				// identity for a dead device.
 				h.authService.DeleteRefreshTokenByHash(claims.UserID, sha256hex(pair.RefreshToken))
-				c.JSON(http.StatusUnauthorized, models.ErrorResponse("Session has been revoked. Please log in again."))
+				fail(http.StatusUnauthorized, "Session has been revoked. Please log in again.")
 				return
 			}
 		}
@@ -168,12 +177,12 @@ func (h *AuthHandler) Refresh(c *gin.Context) {
 			currentHash := sha256hex(current)
 			grow, growErr := findSessionByRefreshHash(h.db, claims.UserID, currentHash)
 			if growErr != nil {
-				c.JSON(http.StatusUnauthorized, models.ErrorResponse("Invalid or expired refresh token. Please log in again."))
+				fail(http.StatusUnauthorized, "Invalid or expired refresh token. Please log in again.")
 				return
 			}
 			issued, err := h.authService.IssueAccessToken(claims.UserID, claims.Username, claims.Domain, grow.ID)
 			if err != nil {
-				c.JSON(http.StatusUnauthorized, models.ErrorResponse("Invalid or expired refresh token. Please log in again."))
+				fail(http.StatusUnauthorized, "Invalid or expired refresh token. Please log in again.")
 				return
 			}
 			pair = &auth.TokenPair{
@@ -195,7 +204,7 @@ func (h *AuthHandler) Refresh(c *gin.Context) {
 				WHERE id = $2 AND user_id = $3`, pair.AccessJTI, grow.ID, claims.UserID)
 		} else if h.authService.IsRefreshTokenReused(claims.UserID, req.RefreshToken) {
 			revokeEverything()
-			c.JSON(http.StatusUnauthorized, models.ErrorResponse("Invalid or expired refresh token. Please log in again."))
+			fail(http.StatusUnauthorized, "Invalid or expired refresh token. Please log in again.")
 			return
 		} else {
 			// Legacy rowless session (Redis record exists, DB row predates
@@ -203,7 +212,7 @@ func (h *AuthHandler) Refresh(c *gin.Context) {
 			// record for the PRESENTED token — minting a session for an
 			// unknown token would be session forging via the user cookie.
 			if !h.authService.ValidateRefreshToken(claims.UserID, req.RefreshToken) {
-				c.JSON(http.StatusUnauthorized, models.ErrorResponse("Invalid or expired refresh token. Please log in again."))
+				fail(http.StatusUnauthorized, "Invalid or expired refresh token. Please log in again.")
 				return
 			}
 			rotated, err := h.authService.RefreshAccessToken(claims.UserID, claims.Username, claims.Domain, newSessionID(), req.RefreshToken)
@@ -211,7 +220,7 @@ func (h *AuthHandler) Refresh(c *gin.Context) {
 				if errors.Is(err, auth.ErrRefreshTokenReused) {
 					revokeEverything()
 				}
-				c.JSON(http.StatusUnauthorized, models.ErrorResponse("Invalid or expired refresh token. Please log in again."))
+				fail(http.StatusUnauthorized, "Invalid or expired refresh token. Please log in again.")
 				return
 			}
 			pair = rotated

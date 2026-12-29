@@ -12,6 +12,17 @@ const { mockReadThrough, mockListProps } = vi.hoisted(() => ({
 
 const { mockNavigate } = vi.hoisted(() => ({ mockNavigate: vi.fn() }));
 
+vi.mock("@/components/emoji/PackPreviewSheet", () => ({
+  PackPreviewSheet: (props: any) => (
+    <div
+      data-testid="pack-preview-sheet"
+      data-kind={props.kind}
+      data-pack-ids={props.packIds.join(",")}
+      data-open={String(props.open)}
+    />
+  ),
+}));
+
 vi.mock("react-router-dom", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-router-dom")>();
   return { ...actual, useNavigate: () => mockNavigate };
@@ -178,6 +189,8 @@ vi.mock("./MessageBubble", () => ({
     isSelected,
     onToggleSelect,
     onStartSelection,
+    onOpenStickerPack,
+    onOpenEmojiPacks,
   }: any) => (
     <div
       data-testid={`message-bubble-${message.id}`}
@@ -190,6 +203,8 @@ vi.mock("./MessageBubble", () => ({
       <button onClick={() => onDelete(message.id)}>delete</button>
       <button onClick={() => onStartSelection?.(message.id)}>longpress</button>
       <button onClick={() => onToggleSelect?.(message.id)}>toggle-select</button>
+      <button onClick={() => onOpenStickerPack?.("sp-1")}>open-sticker-pack</button>
+      <button onClick={() => onOpenEmojiPacks?.(["pack-1", "pack-2"])}>open-emoji-packs</button>
     </div>
   ),
 }));
@@ -652,6 +667,32 @@ describe("ChatView", () => {
       render(<ChatView {...defaultProps} />);
       fireEvent.click(screen.getAllByText("longpress")[0]);
       expect(screen.getByRole("button", { name: "Удалить выбранные сообщения" })).toBeEnabled();
+    });
+  });
+
+  describe("pack sheets", () => {
+    beforeEach(() => {
+      mockStore.me = { id: "me-1", username: "me" };
+      mockStore.conversations = [mockConversation()];
+      mockStore.selectedConversationId = "conv-1";
+      mockStore.messages = [mockMessage()];
+    });
+
+    it("opens the emoji packs sheet from the message action menu row", () => {
+      render(<ChatView {...defaultProps} />);
+      fireEvent.click(screen.getByText("open-emoji-packs"));
+      const sheet = screen.getByTestId("pack-preview-sheet");
+      expect(sheet).toHaveAttribute("data-kind", "emoji");
+      expect(sheet).toHaveAttribute("data-pack-ids", "pack-1,pack-2");
+      expect(sheet).toHaveAttribute("data-open", "true");
+    });
+
+    it("opens the sticker pack sheet from a sticker message", () => {
+      render(<ChatView {...defaultProps} />);
+      fireEvent.click(screen.getByText("open-sticker-pack"));
+      const sheet = screen.getByTestId("pack-preview-sheet");
+      expect(sheet).toHaveAttribute("data-kind", "sticker");
+      expect(sheet).toHaveAttribute("data-pack-ids", "sp-1");
     });
   });
 

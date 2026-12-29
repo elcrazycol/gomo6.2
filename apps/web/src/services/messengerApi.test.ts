@@ -328,7 +328,7 @@ describe("messengerApi", () => {
       const result = await messengerApi.deleteConversation("conv-1");
       expect(result).toEqual({ deleted: true });
       expect(global.fetch).toHaveBeenCalledWith(
-        "/api/v1/messenger/conversations/conv-1",
+        "/api/v1/messenger/conversations/conv-1?scope=all",
         expect.objectContaining({ method: "DELETE" }),
       );
     });
@@ -338,7 +338,7 @@ describe("messengerApi", () => {
       const result = await messengerApi.clearConversationHistory("conv-1");
       expect(result).toEqual({ cleared: true });
       expect(global.fetch).toHaveBeenCalledWith(
-        "/api/v1/messenger/conversations/conv-1/messages",
+        "/api/v1/messenger/conversations/conv-1/messages?scope=all",
         expect.objectContaining({ method: "DELETE" }),
       );
     });

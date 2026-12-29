@@ -155,7 +155,18 @@ class ApiClient {
     this.lastRefreshAuthFailed = false;
     this.lastRefreshAt = 0;
     this.refreshPromise = null;
+    this.clearCSRFCookie();
     removeLegacyStoredTokens();
+  }
+
+  // The CSRF cookie is the only readable session hint. When the backend clears
+  // the HttpOnly session cookies (or a refresh is rejected), drop the readable
+  // hint too so every component on the page stops treating the dead session as
+  // live and firing another doomed /auth/refresh request.
+  private clearCSRFCookie() {
+    if (typeof document === 'undefined') return;
+    document.cookie = 'gomo6_csrf=; Path=/; Max-Age=0; SameSite=Strict';
+    document.cookie = 'gomo6_csrf=; Path=/; Max-Age=0';
   }
 
   getToken(): string | null {
@@ -200,7 +211,7 @@ class ApiClient {
     // A FORCED refresh skips the cooldown: it is the recovery path after a
     // concurrent refresh (another tab) blacklisted our just-issued token, and
     // waiting out 10s would strand the user on a logout screen.
-    if (!force && this.lastRefreshAt && Date.now() - this.lastRefreshAt < 10 * 1000 && this.token) {
+    if (!force && this.lastRefreshAt && Date.now() - this.lastRefreshAt < 10 * 1000) {
       return this.token;
     }
 
@@ -231,6 +242,7 @@ class ApiClient {
         // server problem — keep the current session instead of logging out.
         if (res.status === 401 || res.status === 403) {
           this.lastRefreshAuthFailed = true;
+          this.clearCSRFCookie();
           return null;
         }
         if (!res.ok) {

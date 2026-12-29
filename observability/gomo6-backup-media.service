@@ -1,0 +1,12 @@
+[Unit]
+Description=Mirror gomo6 Garage media buckets to Cloudflare R2
+Documentation=https://github.com/elcrazycol/gomo6.2/blob/main/docs/wiki/BACKUPS.md
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/gomo6-backup-media
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=30min

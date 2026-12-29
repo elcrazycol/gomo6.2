@@ -37,7 +37,7 @@ describe("ModerationDashboard", () => {
     render(<ModerationDashboard />);
 
     await waitFor(() => {
-      expect(screen.getByText("7")).toBeInTheDocument();
+      expect(screen.getAllByText("7").length).toBeGreaterThan(0);
     });
     expect(screen.getByText("1 ч 30 мин")).toBeInTheDocument();
     expect(screen.getByText("12 мин")).toBeInTheDocument();
