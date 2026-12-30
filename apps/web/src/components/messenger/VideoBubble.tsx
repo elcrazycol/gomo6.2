@@ -41,7 +41,13 @@ export function VideoBubble({ attachment, onReady }: BubbleProps) {
   const poster = useAttachmentSource(attachment, videoPosterKey(attachment), true);
   const [started, setStarted] = useState(false);
   const clip = useAttachmentSource(attachment, attachment.url, started);
-  const showClipRing = useDelayedFlag(clip.loading && !clip.ready);
+  // `useAttachmentSource` hands back a cached blob URL even when it was not
+  // asked to load (`enabled=false`), because the bytes are already on device.
+  // For a clip that is exactly the trap: re-entering a chat mounted a <video>
+  // with the cached src and `autoPlay` — playing the video on every visit
+  // without a tap. The player exists only after the reader pressed play.
+  const clipUrl = started ? clip.url : null;
+  const showClipRing = useDelayedFlag(started && clip.loading && !clip.ready);
   const showPosterRing = useDelayedFlag(poster.loading && !poster.ready);
 
   useEffect(() => {
@@ -64,10 +70,10 @@ export function VideoBubble({ attachment, onReady }: BubbleProps) {
         />
       )}
 
-      {clip.url ? (
+      {clipUrl ? (
         <video
           className="msg-video-player"
-          src={clip.url}
+          src={clipUrl}
           controls
           autoPlay
           playsInline
@@ -79,7 +85,7 @@ export function VideoBubble({ attachment, onReady }: BubbleProps) {
         </button>
       )}
 
-      {duration !== null && !clip.url && (
+      {duration !== null && !clipUrl && (
         <span className="msg-video-duration">{formatClipDuration(duration)}</span>
       )}
 
