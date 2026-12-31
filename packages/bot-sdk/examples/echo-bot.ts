@@ -1198,6 +1198,36 @@ bot.on("update", async (update) => {
   }
 });
 
+void bot.setMyCommands({
+  commands: [
+    { command: "start", description: "Приветствие и клавиатура бота" },
+    { command: "help", description: "Список всех команд" },
+    { command: "rich", description: "Rich-пост из Markdown" },
+    { command: "richv2", description: "Редактируемый rich-пост (v2)" },
+    { command: "thinking", description: "Rich-блок thinking" },
+    { command: "math", description: "Math-рендер формул" },
+    { command: "richmedia", description: "Фото и документ внутри rich" },
+    { command: "draft", description: "Стриминг текстового черновика" },
+    { command: "stream", description: "Стриминг rich-черновика со «Стоп»" },
+    { command: "keyboard", description: "Inline-кнопки v2 (copy/style/disabled/deep-link)" },
+    { command: "force", description: "force_reply + плейсхолдер" },
+    { command: "request", description: "request_user + one_time_keyboard" },
+    { command: "tasks", description: "Чек-лист с кнопкой" },
+    { command: "table", description: "Таблица и цитата" },
+    { command: "gallery", description: "Галерея изображений" },
+    { command: "html", description: "Rich-пост из HTML" },
+    { command: "buttons", description: "Все стили кнопок в теле" },
+    { command: "album", description: "Альбом из трёх фото" },
+    { command: "blackjack", description: "Игра в 21 на дропсы" },
+    { command: "photo", description: "Фото с HTML-подписью" },
+    { command: "sticker", description: "Стикер из каталога" },
+    { command: "emoji", description: "Кастомный эмодзи" },
+    { command: "entities", description: "Форматирование через entities" },
+    { command: "time", description: "Время сервера" },
+    { command: "hide", description: "Убрать клавиатуру" },
+  ],
+}).catch((err) => console.error("[demo-bot] setMyCommands failed:", (err as Error).message));
+
 console.log("[demo-bot] polling started");
 void loadCatalog().then(() => {
   console.log("[demo-bot] catalog:", { stickerId, emojiId });

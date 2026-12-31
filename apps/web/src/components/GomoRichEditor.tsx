@@ -537,6 +537,25 @@ export const GomoRichEditor = forwardRef<GomoRichEditorHandle, GomoRichEditorPro
     },
   });
 
+  // Keep the placeholder in sync when the parent changes it without remounting
+  // the editor (e.g. a bot's `force_reply` / `input_field_placeholder` arrives
+  // while the composer is already open).
+  useEffect(() => {
+    if (!editor) return;
+    const ext = editor.extensionManager.extensions.find((e) => e.name === "placeholder");
+    if (ext) {
+      (ext.options as { placeholder?: string }).placeholder = placeholder;
+    }
+    try {
+      editor.view.dispatch(editor.state.tr);
+    } catch {
+      // The view can be mid-teardown during unmount.
+    }
+    editorContainerRef.current
+      ?.querySelectorAll<HTMLElement>(".ProseMirror p")
+      .forEach((p) => p.setAttribute("data-placeholder", placeholder));
+  }, [editor, placeholder]);
+
   useEffect(() => {
     if (editor && autoFocus) {
       const el = editorContainerRef.current;

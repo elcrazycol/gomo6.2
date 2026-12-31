@@ -450,17 +450,28 @@ export const ChatView = memo(function ChatView({
     placeholder: string;
   } | null>(() => {
     if (!conversation || conversation.is_notes || conversation.is_group) return null;
+    let userRepliedAfter = false;
     for (let i = messages.length - 1; i >= 0; i -= 1) {
       const msg = messages[i];
-      if (msg.sender_user_id === me?.id) continue;
+      if (msg.sender_user_id === me?.id) {
+        userRepliedAfter = true;
+        continue;
+      }
       const markup = replyMarkupOf(msg);
       if (!markup) continue;
       if (markup.remove_keyboard) return null;
       const placeholder = markup.input_field_placeholder?.trim() ?? "";
       if (markup.force_reply) {
-        return { messageId: msg.id, markup: null, forceReply: true, placeholder: placeholder || "Напиши ответ боту…" };
+        // force_reply is one-shot: once the user has sent a message after it,
+        // the hint (and placeholder) must disappear.
+        return userRepliedAfter
+          ? null
+          : { messageId: msg.id, markup: null, forceReply: true, placeholder: placeholder || "Напиши ответ боту…" };
       }
       if (markup.reply_keyboard && markup.reply_keyboard.length > 0) {
+        // A one-time keyboard is spent as soon as the user sends any message
+        // after it (including a request_user pick), even across reloads.
+        if (markup.one_time_keyboard && userRepliedAfter) return null;
         return { messageId: msg.id, markup, forceReply: false, placeholder };
       }
     }
@@ -474,7 +485,18 @@ export const ChatView = memo(function ChatView({
     return state.markup;
   }, [botKeyboardState, dismissedKeyboardId]);
 
-  const botComposerPlaceholder = botKeyboardState?.placeholder || undefined;
+  const keyboardPlaceholder = (() => {
+    const state = botKeyboardState;
+    if (!state) return undefined;
+    if (
+      state.markup?.one_time_keyboard
+      && dismissedKeyboardId === state.messageId
+    ) {
+      return undefined;
+    }
+    return state.placeholder || undefined;
+  })();
+  const botComposerPlaceholder = keyboardPlaceholder;
 
   // 1:1 chat with a *_bot peer (backend enforces the username suffix).
   const isBotChat = Boolean(
@@ -1419,10 +1441,11 @@ export const ChatView = memo(function ChatView({
             renderVersion={renderVersion}
             messagesOverride={messages}
             unreadBoundaryAt={unreadBoundaryRef.current?.at}
+            trailing={selectedBotDraft && !searchOpen
+              ? <BotDraftBubble draft={selectedBotDraft} onStop={handleStopBotDraft} />
+              : null}
+            trailingKey={selectedBotDraft ? `${selectedBotDraft.draftId}:${selectedBotDraft.updatedAt}` : null}
           />
-        )}
-        {selectedBotDraft && !searchOpen && (
-          <BotDraftBubble draft={selectedBotDraft} onStop={handleStopBotDraft} />
         )}
       </div>
 

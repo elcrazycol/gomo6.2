@@ -42,6 +42,12 @@ export interface MessageListProps {
    * `memoUnreadDividerBeforeIdRef`.
    */
   unreadBoundaryAt?: string | null;
+  /** Ephemeral trailing content (bot streaming draft) rendered as the last row
+   *  inside the scroller so it scrolls with the history like a normal bubble. */
+  trailing?: ReactNode;
+  /** Changes when trailing content grows/changes so the scroll writer keeps the
+   *  tail pinned while following. */
+  trailingKey?: string | number | null;
 }
 
 export type RenderMessage = MessageListProps["renderMessage"];

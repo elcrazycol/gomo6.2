@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Check, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
+import { copyTextToClipboard } from "@/utils/clipboard";
 import { openBotDropsPayment } from "@/utils/botDropsPayment";
 
 export type InlineKeyboardButton = {
@@ -34,11 +35,15 @@ export function MessageInlineKeyboard({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   if (!keyboard || keyboard.length === 0) return null;
   const copyText = (key: string, text: string) => {
-    navigator.clipboard?.writeText(text).then(() => {
+    void copyTextToClipboard(text).then((ok) => {
+      if (!ok) {
+        toast.error("Не удалось скопировать");
+        return;
+      }
       setCopiedKey(key);
       toast.success("Скопировано");
       window.setTimeout(() => setCopiedKey((current) => (current === key ? null : current)), 1500);
-    }).catch(() => toast.error("Не удалось скопировать"));
+    });
   };
   return (
     <div className="msg-inline-keyboard" role="group" aria-label="Кнопки бота">

@@ -1,6 +1,8 @@
 import { memo, useCallback, useState, type CSSProperties } from "react";
 import { ExternalLink, FileText } from "lucide-react";
 import { openBotDropsPayment } from "@/utils/botDropsPayment";
+import { copyTextToClipboard } from "@/utils/clipboard";
+import { toast } from "sonner";
 import { MessengerRichText } from "./MessengerRichText";
 import { formatFileSize } from "./core/display";
 import { MathFormula } from "./core/miniMath";
@@ -69,10 +71,15 @@ function RichButtons({
 }) {
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const copy = useCallback((text: string, index: number) => {
-    navigator.clipboard?.writeText(text).then(() => {
+    void copyTextToClipboard(text).then((ok) => {
+      if (!ok) {
+        toast.error("Не удалось скопировать");
+        return;
+      }
       setCopiedIndex(index);
+      toast.success("Скопировано");
       window.setTimeout(() => setCopiedIndex((current) => (current === index ? null : current)), 1500);
-    }).catch(() => {});
+    });
   }, []);
 
   const buttons = block.buttons ?? [];

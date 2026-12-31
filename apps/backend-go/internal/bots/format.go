@@ -11,7 +11,7 @@ import (
 )
 
 var (
-	wireTagRe = regexp.MustCompile(`\[/?(?:b|i|u|s|blur|col(?:=[^\]]*)?|size(?:=[^\]]*)?|url(?:=[^\]]*)?|e:[^\]]+)\]`)
+	wireTagRe = regexp.MustCompile(`\[/?(?:b|i|u|s|blur|mark|code|sub|sup|col(?:=[^\]]*)?|size(?:=[^\]]*)?|url(?:=[^\]]*)?|e:[^\]]+)\]`)
 	htmlTagRe = regexp.MustCompile(`(?is)<\s*(/?)\s*([a-z][a-z0-9-]*)([^>]*)>`)
 	hrefRe    = regexp.MustCompile(`(?i)href\s*=\s*"([^"]*)"`)
 )
@@ -89,6 +89,14 @@ func htmlToWire(input string) (string, error) {
 			wireName = "s"
 		case "tg-spoiler", "spoiler":
 			wireName = "blur"
+		case "code":
+			wireName = "code"
+		case "mark":
+			wireName = "mark"
+		case "sub":
+			wireName = "sub"
+		case "sup":
+			wireName = "sup"
 		case "a":
 			if closing {
 				if len(stack) == 0 || stack[len(stack)-1] != "a" {
@@ -223,6 +231,14 @@ func WireToPlainAndEntities(wire string) (string, []map[string]any) {
 			typ = "spoiler"
 		case "url":
 			typ = "text_link"
+		case "code":
+			typ = "code"
+		case "mark":
+			typ = "mark"
+		case "sub":
+			typ = "sub"
+		case "sup":
+			typ = "sup"
 		}
 		if typ == "" {
 			continue
@@ -322,7 +338,7 @@ func FormatOutgoingWithEntities(text string, entitiesRaw json.RawMessage, parseM
 			return "", errors.New("entity offset or length is out of range")
 		}
 		switch typ {
-		case "bold", "italic", "underline", "strikethrough", "spoiler":
+		case "bold", "italic", "underline", "strikethrough", "spoiler", "code", "mark", "sub", "sup":
 		case "text_link":
 			if !safeHref(ent.URL) || strings.ContainsAny(ent.URL, "[]\r\n") {
 				return "", errors.New("unsupported text_link url")
@@ -388,6 +404,14 @@ func FormatOutgoingWithEntities(text string, entitiesRaw json.RawMessage, parseM
 					b.WriteString("[s]" + inner + "[/s]")
 				case "spoiler":
 					b.WriteString("[blur]" + inner + "[/blur]")
+				case "code":
+					b.WriteString("[code]" + inner + "[/code]")
+				case "mark":
+					b.WriteString("[mark]" + inner + "[/mark]")
+				case "sub":
+					b.WriteString("[sub]" + inner + "[/sub]")
+				case "sup":
+					b.WriteString("[sup]" + inner + "[/sup]")
 				case "text_link":
 					b.WriteString("[url=" + child.url + "]" + inner + "[/url]")
 				}

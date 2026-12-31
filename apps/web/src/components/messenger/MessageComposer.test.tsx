@@ -849,7 +849,7 @@ describe("MessageComposer", () => {
     it("places the keyboard trigger inside the input pill left of emoji", () => {
       const { container } = renderBotComposer();
       const pill = container.querySelector(".composer-input-pill") as HTMLElement;
-      const keyboard = screen.getByRole("button", { name: "Показать клавиатуру бота" });
+      const keyboard = screen.getByRole("button", { name: "Скрыть клавиатуру бота" });
       const emoji = screen.getByRole("button", { name: /эмодзи/i });
       expect(pill).toContainElement(keyboard);
       expect(pill).toContainElement(emoji);
@@ -861,14 +861,18 @@ describe("MessageComposer", () => {
       expect(screen.queryByRole("button", { name: /клавиатуру бота/i })).not.toBeInTheDocument();
     });
 
-    it("toggles an inline panel on desktop and sends button text on press", async () => {
+    it("auto-opens the inline panel on desktop and toggles it, sending button text on press", async () => {
       const { onPress } = renderBotComposer();
-      const trigger = screen.getByRole("button", { name: "Показать клавиатуру бота" });
+      // Telegram shows a bot's reply keyboard as soon as it arrives.
+      expect(screen.getByRole("group", { name: "Клавиатура бота" })).toBeInTheDocument();
+      const hide = screen.getByRole("button", { name: "Скрыть клавиатуру бота" });
+      expect(hide).toHaveAttribute("aria-pressed", "true");
+
+      await userEvent.click(hide);
       expect(screen.queryByRole("group", { name: "Клавиатура бота" })).not.toBeInTheDocument();
 
-      await userEvent.click(trigger);
+      await userEvent.click(screen.getByRole("button", { name: "Показать клавиатуру бота" }));
       expect(screen.getByRole("group", { name: "Клавиатура бота" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Скрыть клавиатуру бота" })).toHaveAttribute("aria-pressed", "true");
 
       await userEvent.click(screen.getByRole("button", { name: "Привет боту" }));
       expect(onPress).toHaveBeenCalledWith("Привет боту");

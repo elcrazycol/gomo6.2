@@ -187,6 +187,23 @@ export const MessageComposer = memo(function MessageComposer({
   const botKeyboardAvailable = Boolean(
     onBotReplyKeyboardPress && botReplyMarkup?.reply_keyboard && botReplyMarkup.reply_keyboard.length > 0,
   );
+  const botKeyboardSignature = useMemo(
+    () => (botKeyboardAvailable ? JSON.stringify(botReplyMarkup?.reply_keyboard ?? []) : ""),
+    [botKeyboardAvailable, botReplyMarkup],
+  );
+  const lastBotKeyboardSignatureRef = useRef("");
+  useEffect(() => {
+    if (!botKeyboardAvailable) {
+      lastBotKeyboardSignatureRef.current = "";
+      return;
+    }
+    if (isTouch || !botKeyboardSignature) return;
+    if (lastBotKeyboardSignatureRef.current === botKeyboardSignature) return;
+    lastBotKeyboardSignatureRef.current = botKeyboardSignature;
+    // Telegram shows a bot's reply keyboard the moment the message carrying it
+    // arrives; desktop shows it as the compact panel above the composer.
+    setBotKeyboardOpen(true);
+  }, [botKeyboardAvailable, botKeyboardSignature, isTouch]);
 
   useEffect(() => () => {
     if (attachCloseTimerRef.current) clearTimeout(attachCloseTimerRef.current);
@@ -1441,6 +1458,11 @@ useEffect(() => {
             it, on the right of the text field. */}
         <div className={`composer-input-pill${botKeyboardAvailable ? " has-bot-keyboard-trigger" : ""}`}>
           <div className="composer-input-area" onPaste={handleEditorPaste}>
+            {!isEditing && isMessengerTextEmpty(draft) && (
+              <span className="composer-input-placeholder" aria-hidden="true">
+                {placeholder ?? "Напиши сообщение..."}
+              </span>
+            )}
             <GomoRichEditor
               ref={handleEditorRef}
               resetKey={editorResetKey}

@@ -227,7 +227,7 @@ func TestFormatOutgoingWithEntitiesRejectsInvalid(t *testing.T) {
 		{"out of range", "hi", `[{"type":"bold","offset":0,"length":3}]`, ""},
 		{"surrogate split", "😺", `[{"type":"bold","offset":1,"length":1}]`, ""},
 		{"zero length", "hi", `[{"type":"bold","offset":0,"length":0}]`, ""},
-		{"unknown type", "hi", `[{"type":"code","offset":0,"length":2}]`, ""},
+		{"unknown type", "hi", `[{"type":"unknown_type","offset":0,"length":2}]`, ""},
 		{"bad custom id", "hi", `[{"type":"custom_emoji","offset":0,"length":2,"id":"bad id"}]`, ""},
 		{"nested inside custom", "hi", `[{"type":"custom_emoji","offset":0,"length":2,"id":"em-1"},{"type":"bold","offset":0,"length":1}]`, ""},
 		{"crossing overlap", "abcd", `[{"type":"bold","offset":0,"length":3},{"type":"italic","offset":2,"length":2}]`, ""},
@@ -252,5 +252,35 @@ func TestFormatOutgoingWithEntitiesNoEntitiesDelegates(t *testing.T) {
 	wire, err = FormatOutgoingWithEntities("<b>hi</b>", nil, "HTML")
 	if err != nil || wire != "[b]hi[/b]" {
 		t.Fatalf("wire=%q err=%v", wire, err)
+	}
+}
+
+func TestFormatOutgoingHTMLCodeMarkSubSup(t *testing.T) {
+	wire, err := FormatOutgoing("<b>B</b> <code>fmt.Println()</code> <mark>m</mark> x<sub>1</sub> y<sup>2</sup>", "HTML")
+	if err != nil {
+		t.Fatalf("FormatOutgoing: %v", err)
+	}
+	if wire != "[b]B[/b] [code]fmt.Println()[/code] [mark]m[/mark] x[sub]1[/sub] y[sup]2[/sup]" {
+		t.Fatalf("wire=%q", wire)
+	}
+	plain, entities := WireToPlainAndEntities(wire)
+	if plain != "B fmt.Println() m x1 y2" {
+		t.Fatalf("plain=%q", plain)
+	}
+	found := map[string]bool{}
+	for _, e := range entities {
+		if typ, ok := e["type"].(string); ok {
+			found[typ] = true
+		}
+	}
+	for _, typ := range []string{"bold", "code", "mark", "sub", "sup"} {
+		if !found[typ] {
+			t.Fatalf("missing entity %s in %#v", typ, entities)
+		}
+	}
+	// And entities round-trip back into wire tags.
+	wire2, err := FormatOutgoingWithEntities(plain, []byte(`[{"type":"code","offset":2,"length":13}]`), "")
+	if err != nil || wire2 != "B [code]fmt.Println()[/code] m x1 y2" {
+		t.Fatalf("wire2=%q err=%v", wire2, err)
 	}
 }
