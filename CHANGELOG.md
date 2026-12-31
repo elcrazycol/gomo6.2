@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.57.0](https://github.com/elcrazycol/gomo6.2/compare/v2.56.0...v2.57.0) (2026-12-31)
+
+
+### Features
+
+* **gifts:** showcase, share links, profile tabs and messenger fixes ([#719](https://github.com/elcrazycol/gomo6.2/issues/719)) ([bb3e240](https://github.com/elcrazycol/gomo6.2/commit/bb3e24079de32553cbfa88926b70900d5fa1a4ec))
+
 ## [2.56.0](https://github.com/elcrazycol/gomo6.2/compare/v2.55.0...v2.56.0) (2026-12-29)
 
 
