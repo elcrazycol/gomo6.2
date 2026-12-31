@@ -292,11 +292,15 @@ export function isMessengerTextEmpty(text: string): boolean {
  * Short plain preview for quotes / pinned banners — no BBCode, no emoji
  * tokens, truncated at a word boundary.
  */
+const GIFT_LINK_PREVIEW_RE =
+  /^https?:\/\/(?:localhost:\d+|gomo6\.wtf)\/gift\/[A-Za-z0-9-]+/;
+
 export function messengerPlainPreview(text: string, maxLength = 100): string {
   // Special message tokens render as rich cards — never leak the raw token
   // into previews (conversation list, quoted bubbles, pinned banner).
   if (text.startsWith("__SHARE__")) return "Поделился записью";
   if (text.startsWith("__GIFT__")) return "Подарок";
+  if (GIFT_LINK_PREVIEW_RE.test(text)) return "Подарок";
   const richDoc = parseRichMessageContent(text);
   if (richDoc) {
     const plain = richMessagePlainText(richDoc);
@@ -341,5 +345,6 @@ export function messengerConversationPreview(text: string | null | undefined): s
     return match ? `Подарок · ${match[2]}` : "Подарок";
   }
   if (text.startsWith("__SHARE__")) return "Поделился записью";
+  if (GIFT_LINK_PREVIEW_RE.test(text)) return "Подарок";
   return text;
 }

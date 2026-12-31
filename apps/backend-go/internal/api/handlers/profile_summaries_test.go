@@ -63,6 +63,16 @@ func expectSummaryCustomizations(mock sqlmock.Sqlmock) *sqlmock.Rows {
 	return rows
 }
 
+func expectSummaryNicknameGifts(mock sqlmock.Sqlmock) *sqlmock.Rows {
+	rows := sqlmock.NewRows([]string{
+		"recipient_id", "id", "gift_id", "gift_name", "gift_image_url", "is_upgraded",
+		"gift_layer_name", "gift_layer_image_url", "background_layer_image_url", "symbol_layer_image_url",
+		"backdrop_id", "backdrop_name", "center_color", "edge_color", "pattern_color", "text_color", "weight",
+	})
+	mock.ExpectQuery(`FROM user_gifts ug`).WithArgs(sqlmock.AnyArg()).WillReturnRows(rows)
+	return rows
+}
+
 func customizationRow(userID, usernameCSS string) []driver.Value {
 	return []driver.Value{
 		userID, usernameCSS, "VIP", "color: blue",
@@ -156,6 +166,7 @@ func TestGetProfileSummaries_SelfIncludesRolesAndSanitizesCSS(t *testing.T) {
 	expectSummaryPrivacy(mock)
 	expectSummaryRoles(mock).AddRow(summaryTargetID, "admin").AddRow(summaryTargetID, "moderator")
 	expectSummaryCustomizations(mock).AddRow(customizationRow(summaryTargetID, "color: red; position: fixed; z-index: 999")...)
+	expectSummaryNicknameGifts(mock)
 
 	c, w := testutil.NewGETContextWithClaims(
 		"/api/v1/profiles/summary",
@@ -199,6 +210,7 @@ func TestGetProfileSummaries_GuestSkipsRoles(t *testing.T) {
 	// No user_roles query is expected for a guest — sqlmock fails the test if
 	// the handler issues one.
 	expectSummaryCustomizations(mock).AddRow(customizationRow(summaryTargetID, "color: red")...)
+	expectSummaryNicknameGifts(mock)
 
 	c, w := testutil.NewGETContext("/api/v1/profiles/summary", map[string]string{"ids": summaryTargetID})
 
@@ -223,6 +235,7 @@ func TestGetProfileSummaries_AcceptsPublicID(t *testing.T) {
 	expectSummaryPrivacy(mock)
 	expectSummaryRoles(mock)
 	expectSummaryCustomizations(mock)
+	expectSummaryNicknameGifts(mock)
 
 	c, w := testutil.NewGETContextWithClaims(
 		"/api/v1/profiles/summary",
@@ -252,6 +265,7 @@ func TestGetProfileSummaries_HiddenAvatarIsStripped(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"user1_id", "user2_id"}))
 	expectSummaryRoles(mock)
 	expectSummaryCustomizations(mock)
+	expectSummaryNicknameGifts(mock)
 
 	c, w := testutil.NewGETContextWithClaims(
 		"/api/v1/profiles/summary",
@@ -308,6 +322,7 @@ func TestGetProfileSummaries_PrivateProfileKeepsBadgesWhenAudienceEveryone(t *te
 		`{"1":"/storage/v1/object/awards/b_featured/art.png"}`, `{"1":33.33}`, 5,
 		`[{"name_key":"achievements.b_featured.title","name":"Featured","description":"desc"}]`,
 	)
+	expectSummaryNicknameGifts(mock)
 
 	c, w := testutil.NewGETContext("/api/v1/profiles/summary", map[string]string{"ids": summaryTargetID})
 	h.GetProfileSummaries(c)
@@ -355,6 +370,7 @@ func TestGetProfileSummaries_IncludesLivePassLevel(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{"user_id", "xp", "config"}).
 			AddRow(summaryTargetID, 300, []byte(`{"base_xp":100,"step_xp":25,"level_count":100}`)))
 	expectSummaryCustomizations(mock)
+	expectSummaryNicknameGifts(mock)
 
 	c, w := testutil.NewGETContext("/api/v1/profiles/summary", map[string]string{"ids": summaryTargetID})
 	h.GetProfileSummaries(c)
@@ -366,5 +382,67 @@ func TestGetProfileSummaries_IncludesLivePassLevel(t *testing.T) {
 	if got.PassLevel != 2 || got.PassLevelCount != 100 || got.PassLevelXP != 75 || got.PassLevelSpan != 150 {
 		t.Fatalf("pass badge = %d/%d %d/%d, want 2/100 75/150",
 			got.PassLevel, got.PassLevelCount, got.PassLevelXP, got.PassLevelSpan)
+	}
+}
+
+func TestGetProfileSummaries_IncludesNicknameGift(t *testing.T) {
+	h, mock := setupSummaryHandler(t)
+
+	expectSummaryUsers(mock).AddRow(summaryTargetID, 42, "alice", "Alice", nil, nil, 0, false)
+	expectSummaryPrivacy(mock).AddRow(summaryTargetID, false, false, false, true, "public", false, []byte("{}"), false, false)
+	expectSummaryCustomizations(mock)
+	rows := expectSummaryNicknameGifts(mock)
+	rows.AddRow(
+		summaryTargetID, "gift-rec-1", "gift-cat-1", "podarok", "gifts/base.png", true,
+		"Illuminaughty", "gifts/model.png", nil, nil,
+		"bd-1", "Platinum", "#EEF1F6", "#9AA4B8", "#FFFFFF", "#141822", 3,
+	)
+
+	c, w := testutil.NewGETContext("/api/v1/profiles/summary", map[string]string{"ids": summaryTargetID})
+	h.GetProfileSummaries(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	got := decodeSummaries(t, w.Body.Bytes())[0]
+	if got.NicknameGift == nil {
+		t.Fatal("expected nickname_gift in summary")
+	}
+	if got.NicknameGift.ID != "gift-rec-1" || !got.NicknameGift.IsUpgraded {
+		t.Fatalf("unexpected nickname_gift: %+v", got.NicknameGift)
+	}
+	if got.NicknameGift.GiftLayerName == nil || *got.NicknameGift.GiftLayerName != "Illuminaughty" {
+		t.Fatalf("unexpected model in nickname_gift: %+v", got.NicknameGift)
+	}
+	if got.NicknameGift.Backdrop == nil || got.NicknameGift.Backdrop.Name != "Platinum" {
+		t.Fatalf("unexpected backdrop in nickname_gift: %+v", got.NicknameGift)
+	}
+}
+
+func TestGetProfileSummaries_HidesNicknameGiftByGiftsVisibility(t *testing.T) {
+	h, mock := setupSummaryHandler(t)
+
+	expectSummaryUsers(mock).AddRow(summaryTargetID, 42, "alice", "Alice", nil, nil, 0, false)
+	expectSummaryPrivacy(mock).AddRow(
+		summaryTargetID, false, false, false, true, "custom", false,
+		[]byte(`{"gifts_visibility":"nobody"}`), false, false,
+	)
+	expectSummaryCustomizations(mock)
+	rows := expectSummaryNicknameGifts(mock)
+	rows.AddRow(
+		summaryTargetID, "gift-rec-1", "gift-cat-1", "podarok", "gifts/base.png", false,
+		nil, nil, nil, nil,
+		nil, nil, nil, nil, nil, nil, nil,
+	)
+
+	c, w := testutil.NewGETContext("/api/v1/profiles/summary", map[string]string{"ids": summaryTargetID})
+	h.GetProfileSummaries(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	got := decodeSummaries(t, w.Body.Bytes())[0]
+	if got.NicknameGift != nil {
+		t.Fatalf("nickname_gift must honor gifts_visibility=nobody, got %+v", got.NicknameGift)
 	}
 }

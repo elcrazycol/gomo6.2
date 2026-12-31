@@ -873,8 +873,14 @@ func decryptChatPayloadForBroadcast(payload map[string]interface{}, message Mess
 		decrypted, err = crypto.DecryptMaster(enc)
 	}
 	if err != nil {
-		// Do not leak ciphertext: forward a neutral placeholder instead.
-		decrypted = crypto.DecryptionFailedPlaceholder
+		// Server-authored chat entries delivered to the opaque notes chat are
+		// stored as plaintext gift markers (the client leaves them untouched).
+		if t, _ := payload["type"].(string); t == "gift" && strings.HasPrefix(enc, "__GIFT__:") {
+			decrypted = enc
+		} else {
+			// Do not leak ciphertext: forward a neutral placeholder instead.
+			decrypted = crypto.DecryptionFailedPlaceholder
+		}
 	}
 
 	payload["content"] = decrypted

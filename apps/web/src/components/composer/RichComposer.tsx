@@ -15,6 +15,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from "react-dom";
 import { animate, motion, useDragControls, useMotionValue, useReducedMotion, useTransform } from "motion/react";
 import { springFor } from "@/lib/motion";
+import { lockPageScroll } from "@/utils/scrollLock";
 import {
   computeKeyboardMetrics,
   getMobileKeyboardState,
@@ -775,12 +776,7 @@ export const RichComposer = ({
   //    is short (nothing to scroll) — stopped by `overscroll-contain` on
   //    the editor scroller itself (see below).
   useEffect(() => {
-    const prevHtmlOverflow = document.documentElement.style.overflow;
-    const prevBodyOverflow = document.body.style.overflow;
-    const prevOverscroll = document.documentElement.style.overscrollBehavior;
-    document.documentElement.style.overflow = "hidden";
-    document.body.style.overflow = "hidden";
-    document.documentElement.style.overscrollBehavior = "none";
+    const releaseScrollLock = lockPageScroll();
 
     const pinWindowScroll = () => {
       if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0);
@@ -804,9 +800,7 @@ export const RichComposer = ({
     document.addEventListener("touchmove", onTouchMove, { passive: false, capture: true });
 
     return () => {
-      document.documentElement.style.overflow = prevHtmlOverflow;
-      document.body.style.overflow = prevBodyOverflow;
-      document.documentElement.style.overscrollBehavior = prevOverscroll;
+      releaseScrollLock();
       window.removeEventListener("scroll", pinWindowScroll, { capture: true } as EventListenerOptions);
       document.removeEventListener("touchmove", onTouchMove, { capture: true } as EventListenerOptions);
     };

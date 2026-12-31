@@ -27,6 +27,12 @@ vi.mock("@/components/NicknameEmoji", () => ({
   NicknameEmoji: ({ emojiId }: { emojiId: string }) => <span data-testid="nickname-emoji">{emojiId}</span>,
 }));
 
+vi.mock("@/components/NicknameGift", () => ({
+  NicknameGift: ({ gift }: { gift: { gift_name?: string } }) => (
+    <span data-testid="nickname-gift">{gift.gift_name}</span>
+  ),
+}));
+
 vi.mock("@/components/AdminBadge", () => ({
   AdminBadge: ({ userId }: { userId: string }) => <span data-testid="admin-badge">{userId}</span>,
 }));
@@ -68,6 +74,32 @@ describe("UserInlineBadges", () => {
     const badges = screen.getByTestId("user-inline-badges");
     const ids = Array.from(badges.children).map((el) => el.getAttribute("data-testid"));
     expect(ids).toEqual(["nickname-emoji", "featured-badge", "admin-badge"]);
+  });
+
+  it("keeps the admin badge rightmost even with the nickname gift present", () => {
+    mockGetCached.mockReturnValue({
+      id: "u1",
+      username: "alice",
+      is_admin: true,
+      nickname_emoji_id: "emoji-1",
+      featured_badge: {
+        ref: "milestone:b_featured:1",
+        kind: "milestone",
+        group_key: "b_featured",
+        icon: "crown",
+        level: 1,
+        max_level: 1,
+        tier: "rare",
+        name: "Featured",
+      },
+      nickname_gift: { id: "g1", gift_id: "c1", gift_name: "podarok" },
+    });
+
+    render(<UserInlineBadges userId="u1" emojiId="emoji-1" />);
+
+    const badges = screen.getByTestId("user-inline-badges");
+    const ids = Array.from(badges.children).map((el) => el.getAttribute("data-testid"));
+    expect(ids).toEqual(["nickname-emoji", "featured-badge", "nickname-gift", "admin-badge"]);
   });
 
   it("resolves the featured badge from the shared summary without extra requests", () => {

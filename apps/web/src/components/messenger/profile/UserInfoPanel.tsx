@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Link } from "react-router-dom";
 import { Ban, Bell, BellOff, ChevronLeft, ExternalLink, FileText, Gift, Image as ImageIcon, KeyRound, MoreHorizontal, Play, Search, StickyNote, Unlock, UserPlus } from "lucide-react";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
@@ -10,12 +10,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { DropsBalance } from "@/components/DropsBalance";
+import { storageUrl } from "@/utils/storage";
+import { GiftCatalogPickerDialog, GiftSendDialog } from "@/components/GiftSendFlow";
 import { UserInlineBadges, UserLevelBadge } from "@/components/UserInlineBadges";
 import { CurrencyIcon } from "@/components/CurrencyIcon";
 import { useProfileSummary } from "@/hooks/useProfileSummary";
 import { UserAvatar } from "@/components/UserAvatar";
-import { storageUrl, giftImageUrl } from "@/utils/storage";
 import { GESTURE_OWNING_SELECTOR } from "@/utils/overlaySwipeGesture";
 import { formatPresence, getGroupInitials, getInitials } from "../utils";
 import type { GiftCatalogItem } from "@/components/GiftCard";
@@ -23,6 +23,7 @@ import { formatDropsLabel } from "@/utils/formatDropsLabel";
 import { messengerApi, type SharedAttachment } from "@/services/messengerApi";
 import { apiClient } from "@/integrations/api/client";
 import { SharedMediaTile } from "./SharedMediaTile";
+import { GiftsTab } from "@/components/GiftsTab";
 import { useMessengerStore } from "@/stores/messengerStore";
 import type { Attachment, GroupMember } from "../types";
 
@@ -57,6 +58,10 @@ interface Props {
 
 const SHARED_MEDIA_LIMIT = 9;
 const SHARED_FILE_LIMIT = 4;
+
+/** Page order inside the chat profile panel — also the slide direction axis. */
+const PANEL_SECTIONS = ["media", "files", "gifts"] as const;
+type PanelSection = (typeof PANEL_SECTIONS)[number];
 
 /** Horizontal travel that commits the gesture to the axis (px). */
 const SWIPE_START_PX = 8;
@@ -127,6 +132,7 @@ export function UserInfoPanel({
   const [addMemberQuery, setAddMemberQuery] = useState("");
   const [addMemberResults, setAddMemberResults] = useState<Array<{ id: string; username: string; display_name: string | null; avatar_url: string | null }>>([]);
 
+  const myUsername = useMessengerStore((s) => s.me?.username);
   const [muted, setMuted] = useState(isMuted);
   const [muteBusy, setMuteBusy] = useState(false);
   const [blocked, setBlocked] = useState(blockedByMe);
@@ -135,7 +141,19 @@ export function UserInfoPanel({
   const [media, setMedia] = useState<SharedAttachment[]>([]);
   const [files, setFiles] = useState<SharedAttachment[]>([]);
   const [mediaLoading, setMediaLoading] = useState(false);
+  const [activeSection, setActiveSection] = useState<PanelSection>("media");
+  const [giftVersion, setGiftVersion] = useState(0);
   const mediaLoadedForRef = useRef<string | null>(null);
+  const reduceMotion = useReducedMotion();
+  // Slide direction: the page to the right of the current one enters from
+  // the right while the old page leaves to the left (and vice versa).
+  const previousSectionRef = useRef<PanelSection>("media");
+  const sectionIndex = PANEL_SECTIONS.indexOf(activeSection);
+  const previousIndex = PANEL_SECTIONS.indexOf(previousSectionRef.current);
+  const slideDirection = sectionIndex === previousIndex ? 0 : sectionIndex > previousIndex ? 1 : -1;
+  useEffect(() => {
+    previousSectionRef.current = activeSection;
+  }, [activeSection]);
   const profileSummary = useProfileSummary(!isNotes && !isGroup ? userId : undefined);
   const dropsBalance =
     typeof profileSummary?.drops_balance === "number" ? profileSummary.drops_balance : null;
@@ -160,6 +178,8 @@ export function UserInfoPanel({
     setSelectedGift(null);
     setShowCatalog(false);
     setShowSendDialog(false);
+    setActiveSection("media");
+    setGiftVersion(0);
   }, [conversationId]);
 
   useEffect(() => {
@@ -296,8 +316,6 @@ export function UserInfoPanel({
     }
   }, [userId, blocked, blockBusy, conversationId, setConversationBlockedByMe, loadConversations]);
 
-  const sendDialogImage = selectedGift ? giftImageUrl(selectedGift.image_url) : null;
-
   const handleSendGift = async () => {
     if (!selectedGift || sending) return;
     setSending(true);
@@ -316,6 +334,7 @@ export function UserInfoPanel({
       setIsAnonymous(false);
       setShowSendDialog(false);
       setSelectedGift(null);
+      setGiftVersion((v) => v + 1);
     } catch (error) {
       toast.error(error instanceof Error && error.message ? error.message : "Не удалось отправить подарок");
     } finally {
@@ -626,149 +645,140 @@ export function UserInfoPanel({
                 </div>
               )}
 
-              <div className="user-info-section">
-                <div className="user-info-section-head">
-                  <span>Медиа</span>
-                  {media.length > 0 && <small>{media.length}</small>}
-                </div>
-                {mediaLoading ? (
-                  <div className="user-info-media-empty">Загружаем…</div>
-                ) : media.length > 0 ? (
-                  <div className="user-info-media-grid">
-                    {media.map((item) => (
-                      <SharedMediaTile key={item.id} item={item} onOpen={() => jumpTo(item.message_id)} />
-                    ))}
-                  </div>
-                ) : (
-                  <div className="user-info-media-empty">
-                    <ImageIcon size={16} />
-                    <span>Пока нет фото и видео</span>
-                  </div>
+              <div className="user-info-tabs" role="tablist" aria-label="Медиа, файлы и подарки">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeSection === "media"}
+                  className={`user-info-tab${activeSection === "media" ? " is-active" : ""}`}
+                  onClick={() => setActiveSection("media")}
+                >
+                  Медиа
+                  {media.length > 0 && <span className="user-info-tab-count">{media.length}</span>}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeSection === "files"}
+                  className={`user-info-tab${activeSection === "files" ? " is-active" : ""}`}
+                  onClick={() => setActiveSection("files")}
+                >
+                  Файлы
+                  {files.length > 0 && <span className="user-info-tab-count">{files.length}</span>}
+                </button>
+                {!isNotes && userId && (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeSection === "gifts"}
+                    className={`user-info-tab${activeSection === "gifts" ? " is-active" : ""}`}
+                    onClick={() => setActiveSection("gifts")}
+                  >
+                    Подарки
+                  </button>
                 )}
               </div>
 
-              {files.length > 0 && (
-                <div className="user-info-section">
-                  <div className="user-info-section-head">
-                    <span>Файлы</span>
-                    <small>{files.length}</small>
-                  </div>
-                  <div className="user-info-files">
-                    {files.map((item) => (
-                      <button key={item.id} type="button" className="user-info-file-row" onClick={() => jumpTo(item.message_id)}>
-                        <span className="user-info-file-icon"><FileText size={15} /></span>
-                        <span className="user-info-file-copy">
-                          <span>{item.name}</span>
-                          <small>{Math.max(1, Math.round(item.size / 1024))} КБ</small>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+              <div className="user-info-tab-panels">
+                <AnimatePresence mode="popLayout" initial={false}>
+                  <motion.div
+                    key={activeSection}
+                    className="user-info-tab-panel"
+                    initial={reduceMotion ? { opacity: 0 } : { opacity: 0, x: slideDirection * 44 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={reduceMotion ? { opacity: 0 } : { opacity: 0, x: slideDirection * -44 }}
+                    transition={{
+                      duration: reduceMotion ? 0.1 : 0.18,
+                      ease: [0.22, 1, 0.36, 1],
+                    }}
+                  >
+                    {activeSection === "media" && (
+                      <div className="user-info-section">
+                        {mediaLoading ? (
+                          <div className="user-info-media-empty">Загружаем…</div>
+                        ) : media.length > 0 ? (
+                          <div className="user-info-media-grid">
+                            {media.map((item) => (
+                              <SharedMediaTile key={item.id} item={item} onOpen={() => jumpTo(item.message_id)} />
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="user-info-media-empty">
+                            <ImageIcon size={16} />
+                            <span>Пока нет фото и видео</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {activeSection === "files" && (
+                      <div className="user-info-section">
+                        {files.length > 0 ? (
+                          <div className="user-info-files">
+                            {files.map((item) => (
+                              <button key={item.id} type="button" className="user-info-file-row" onClick={() => jumpTo(item.message_id)}>
+                                <span className="user-info-file-icon"><FileText size={15} /></span>
+                                <span className="user-info-file-copy">
+                                  <span>{item.name}</span>
+                                  <small>{Math.max(1, Math.round(item.size / 1024))} КБ</small>
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="user-info-media-empty">
+                            <FileText size={16} />
+                            <span>Пока нет файлов</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {activeSection === "gifts" && !isNotes && userId && (
+                      <div className="user-info-section user-info-gifts">
+                        <GiftsTab
+                          key={`${userId}-${giftVersion}`}
+                          userId={userId}
+                          isOwnProfile={false}
+                          giftCatalog={giftCatalog}
+                          recipientUsername={username || ""}
+                          hideSendButton
+                        />
+                      </div>
+                    )}
+                  </motion.div>
+                </AnimatePresence>
+              </div>
             </>
           )}
         </div>
       </aside>
 
-      <Dialog open={showCatalog} onOpenChange={setShowCatalog}>
-        <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
-          <DialogHeader className="pr-10">
-            <div className="flex items-center justify-between">
-              <DialogTitle>Выберите подарок</DialogTitle>
-              <DropsBalance />
-            </div>
-          </DialogHeader>
-          <div className="grid grid-cols-2 gap-3 py-2">
-            {giftCatalog.map((gift) => {
-              const catalogImage = giftImageUrl(gift.image_url);
-              return (
-                <button
-                  key={gift.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedGift(gift);
-                    setShowCatalog(false);
-                    setShowSendDialog(true);
-                  }}
-                  className="flex flex-col items-center gap-2 p-3 rounded-lg border border-border hover:border-primary/50 hover:bg-muted/50 transition-colors text-left"
-                >
-                  <div className="w-16 h-16 rounded-lg bg-muted flex items-center justify-center overflow-hidden">
-                    {catalogImage ? (
-                      <img src={catalogImage} alt={gift.name} className="w-full h-full object-cover" />
-                    ) : (
-                      <Gift className="w-8 h-8 text-muted-foreground" />
-                    )}
-                  </div>
-                  <div className="text-center">
-                    <p className="text-sm font-medium">{gift.name}</p>
-                    <p className="text-xs text-muted-foreground">{gift.price} {formatDropsLabel(gift.price)}</p>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </DialogContent>
-      </Dialog>
+      <GiftCatalogPickerDialog
+        open={showCatalog}
+        onOpenChange={setShowCatalog}
+        gifts={giftCatalog}
+        onPick={(gift) => {
+          setSelectedGift(gift);
+          setShowCatalog(false);
+          setShowSendDialog(true);
+        }}
+      />
 
-      <Dialog open={showSendDialog} onOpenChange={setShowSendDialog}>
-        <DialogContent className="max-w-md">
-          <DialogHeader className="pr-10">
-            <div className="flex items-center justify-between">
-              <DialogTitle>Отправить подарок</DialogTitle>
-              <DropsBalance />
-            </div>
-          </DialogHeader>
-          {selectedGift && (
-            <div className="space-y-4">
-              <div className="flex items-center gap-4 p-4 bg-muted/50 rounded-lg">
-                <div className="w-16 h-16 rounded-lg bg-muted flex items-center justify-center overflow-hidden flex-shrink-0">
-                  {sendDialogImage ? (
-                    <img src={sendDialogImage} alt={selectedGift.name} className="w-full h-full object-cover" />
-                  ) : (
-                    <Gift className="w-8 h-8 text-muted-foreground" />
-                  )}
-                </div>
-                <div>
-                  <p className="font-medium">{selectedGift.name}</p>
-                  <p className="text-sm text-muted-foreground">{selectedGift.price} {formatDropsLabel(selectedGift.price)}</p>
-                </div>
-              </div>
-              <p className="text-sm text-muted-foreground">
-                Получатель: <span className="text-foreground font-medium">@{username}</span>
-              </p>
-              <div>
-                <label className="text-sm font-medium" htmlFor="messenger-gift-msg">Сообщение</label>
-                <input
-                  id="messenger-gift-msg"
-                  value={message}
-                  onChange={(event) => setMessage(event.target.value)}
-                  placeholder="Напишите что-нибудь…"
-                  maxLength={500}
-                  className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                />
-              </div>
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium">Анонимно</p>
-                  <p className="text-xs text-muted-foreground">Получатель не узнает от кого</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsAnonymous((value) => !value)}
-                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${isAnonymous ? "bg-primary" : "bg-input"}`}
-                  aria-pressed={isAnonymous}
-                >
-                  <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${isAnonymous ? "translate-x-6" : "translate-x-1"}`} />
-                </button>
-              </div>
-              <Button onClick={() => void handleSendGift()} disabled={sending} className="w-full">
-                {sending ? "Отправка…" : `Отправить за ${selectedGift.price} ${formatDropsLabel(selectedGift.price)}`}
-              </Button>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+      <GiftSendDialog
+        open={showSendDialog}
+        onOpenChange={setShowSendDialog}
+        gift={selectedGift}
+        recipientUsername={username || ""}
+        senderUsername={myUsername || ""}
+        isSelf={false}
+        message={message}
+        onMessageChange={setMessage}
+        isAnonymous={isAnonymous}
+        onAnonymousChange={setIsAnonymous}
+        sending={sending}
+        onConfirm={() => void handleSendGift()}
+      />
 
       <Dialog open={confirmBlock} onOpenChange={setConfirmBlock}>
         <DialogContent className="max-w-sm">

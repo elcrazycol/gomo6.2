@@ -98,11 +98,16 @@ export async function decryptNotesMessages(conversationId: string, messages: Mes
     messages.map(async (message) => {
       let next: MessageView = message;
       if (message.content && !message.is_deleted) {
-        const decrypted = await decryptNote(message.content, conversationId);
-        if (decrypted === null) {
-          if (message.content !== NOTES_LOCKED) next = { ...next, content: NOTES_LOCKED };
-        } else {
-          next = { ...next, content: decrypted };
+        // Server-authored gift entries in the notes chat are plaintext marker
+        // content, not client ciphertext — leave them for the gift renderer.
+        const isGiftMessage = message.type === "gift" || message.content.startsWith("__GIFT__");
+        if (!isGiftMessage) {
+          const decrypted = await decryptNote(message.content, conversationId);
+          if (decrypted === null) {
+            if (message.content !== NOTES_LOCKED) next = { ...next, content: NOTES_LOCKED };
+          } else {
+            next = { ...next, content: decrypted };
+          }
         }
       }
       let reactions: string[] = [];

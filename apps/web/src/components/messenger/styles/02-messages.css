@@ -252,6 +252,13 @@
 }
 
 .message-bubble.is-media-bubble.has-caption .message-media-caption {
+  /* The bubble hugs the photo/mosaic (Telegram layout), not the caption's
+     unwrapped max-content width. Width 0 keeps the caption out of the bubble's
+     intrinsic width calculation; min-width 100% then fills the media width so
+     the text wraps under the photo instead of widening the bubble and leaving
+     an empty strip beside a narrow portrait image. */
+  width: 0;
+  min-width: 100%;
   padding: 9px 12px 22px;
   background: transparent;
   border-top: 0;

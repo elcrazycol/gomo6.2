@@ -132,6 +132,27 @@ describe('MessageContent video tiles', () => {
     expect(container.querySelector('.msg-video-duration')?.textContent).toBe('0:12');
     expect(screen.getByRole('button', { name: /Воспроизвести/ })).toBeInTheDocument();
   });
+
+  it('does not autoplay a cached clip when the chat is opened again', async () => {
+    // Re-entering a chat after playing a clip: the bytes are still in the blob
+    // cache, but the row must still start as a poster with a play button.
+    cacheAttachmentUrl(videoAttachment.url, 'blob:clip-cached', 2048);
+    const first = render(<MessageContent content="" attachments={[videoAttachment]} />);
+
+    expect(first.container.querySelector('video')).toBeNull();
+    expect(screen.getByRole('button', { name: /Воспроизвести/ })).toBeInTheDocument();
+    first.unmount();
+
+    const second = render(<MessageContent content="" attachments={[videoAttachment]} />);
+    expect(second.container.querySelector('video')).toBeNull();
+    expect(screen.getByRole('button', { name: /Воспроизвести/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Воспроизвести/ }));
+    await waitFor(() => expect(second.container.querySelector('video')).not.toBeNull());
+    expect(second.container.querySelector('video')).toHaveAttribute('src', 'blob:clip-cached');
+    URL.revokeObjectURL ??= () => {};
+    clearAttachmentBlobCache();
+  });
 });
 
 describe('MessageContent download ring', () => {

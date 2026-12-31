@@ -153,6 +153,26 @@ describe("ShareSheet", () => {
     });
   });
 
+  it("sends raw link text when sendText is provided (gift links)", async () => {
+    h.store.conversations = [mockConversation()];
+    const link = "https://gomo6.wtf/gift/rec-1";
+    render(<ShareSheet {...baseProps} sendText={link} url={link} title="Подарок" />);
+
+    await screen.findByText("alice");
+    await userEvent.click(screen.getByText("alice"));
+    await userEvent.click(screen.getByRole("button", { name: "Отправить" }));
+
+    await waitFor(() => {
+      expect(h.store.sendMessage).toHaveBeenCalledWith(
+        link,
+        expect.any(String),
+        undefined,
+        undefined,
+        "conv-1",
+      );
+    });
+  });
+
   it("sends the optional text as a reply to the share card", async () => {
     h.store.conversations = [mockConversation()];
     renderSheet();

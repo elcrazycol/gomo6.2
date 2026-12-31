@@ -410,6 +410,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 	// typed envelope, realtime) instead of a raw INSERT of their own.
 	giftsHandler.SetMessenger(messengerHandler)
 	giftAdminHandler := gifts.NewGiftAdminHandler(db)
+	giftAdminHandler.SetRedis(redis)
 	dropsHandler := drops.NewDropsHandler(db)
 	dropsHandler.SetAchievementEngine(achEngine)
 	balanceNotifier := func(userIDs ...string) {
@@ -719,8 +720,12 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 
 		// Gift catalog (public)
 		rest.GET("/gift_catalog", giftsHandler.GetGiftCatalog)
+		rest.GET("/gifts/:giftCatalogID/upgrade-options", giftsHandler.GetUpgradeOptions)
 		// User gifts (public)
 		rest.GET("/user_gifts", giftsHandler.GetUserGifts)
+		// Single gift record (public). Static segment is unambiguous with the
+		// list route above; messenger gift cards read it by record id.
+		rest.GET("/user_gifts/:id", giftsHandler.GetUserGift)
 		// Follower / following / friends lists and social counters of a public
 		// profile. Optional auth: a guest sees them when the owner's privacy
 		// allows everyone — the handler applies the same per-list audience and
@@ -1047,7 +1052,14 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			// Layer management
 			protected.GET("/admin/gifts/:id/layers", giftAdminHandler.ListLayers)
 			protected.POST("/admin/gifts/:id/layers", giftAdminHandler.CreateLayer)
+			protected.PUT("/admin/gifts/:id/layers/:layerId", giftAdminHandler.UpdateLayer)
+			protected.PUT("/admin/gifts/:id/layers/:layerId/chance", giftAdminHandler.UpdateLayerChance)
 			protected.DELETE("/admin/gifts/:id/layers/:layerId", giftAdminHandler.DeleteLayer)
+			// Gift showcase preferences (owner of the received gift): pin above
+			// the collection (max 6) or select one gift to show next to the
+			// nickname.
+			protected.PUT("/gifts/:giftRecordID/pin", giftsHandler.SetGiftPinned)
+			protected.PUT("/gifts/:giftRecordID/nickname", giftsHandler.SetGiftNickname)
 			// Gift upgrade
 			protected.POST("/gifts/:giftRecordID/upgrade", giftsHandler.UpgradeGift)
 

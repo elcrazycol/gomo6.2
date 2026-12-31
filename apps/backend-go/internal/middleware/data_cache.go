@@ -57,6 +57,30 @@ func DataCacheMiddleware(redisClient *redis.Client, ttl time.Duration) gin.Handl
 			return
 		}
 
+		// Admin / dev-dashboard reads are live management views: never serve a
+		// cached snapshot (a freshly saved gift/layer/chance must show up on the
+		// very next request), and never let the browser keep its own copy either.
+		if strings.HasPrefix(c.Request.URL.Path, "/api/v1/admin") {
+			c.Header("Cache-Control", "no-store")
+			c.Next()
+			return
+		}
+
+		// Upgrade options are live management data (models/chances change in
+		// the dev panel), so they skip the server cache entirely.
+		if strings.HasPrefix(c.Request.URL.Path, "/api/v1/gifts") {
+			c.Header("Cache-Control", "no-store")
+			c.Next()
+			return
+		}
+		// Gift catalog / user gifts are cached in Redis and explicitly evicted
+		// by every gift write path; keep the browser out of the loop so the
+		// refetch after a write always reaches the invalidation check.
+		if strings.HasPrefix(c.Request.URL.Path, "/api/v1/gift_catalog") ||
+			strings.HasPrefix(c.Request.URL.Path, "/api/v1/user_gifts") {
+			c.Header("Cache-Control", "no-store")
+		}
+
 		// Skip if Redis is not available
 		if redisClient == nil {
 			c.Next()

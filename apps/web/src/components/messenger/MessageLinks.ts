@@ -18,6 +18,11 @@ const PATTERNS: Array<{ type: string; regex: RegExp; extract: (m: RegExpMatchArr
     extract: (m) => ({ slug: m[1], code: m[2] }),
   },
   {
+    type: "gift",
+    regex: new RegExp(`${DOMAIN}\\/gift\\/([A-Za-z0-9-]+)`),
+    extract: (m) => ({ giftId: m[1] }),
+  },
+  {
     type: "thread",
     regex: new RegExp(`${DOMAIN}\\/(?:g\\/)?([^/]+)\\/thread\\/([^/\\s"')]+)`),
     extract: (m) => ({ slug: m[1], threadId: m[2] }),

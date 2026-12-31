@@ -1,15 +1,33 @@
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Gift, Send, User, Sparkles } from "lucide-react";
-import { DropsBalance } from "@/components/DropsBalance";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Gift, Pin } from "lucide-react";
 import { storageUrl, giftImageUrl } from "@/utils/storage";
+import { apiClient } from "@/integrations/api/client";
+import { dispatchProfileCacheInvalidate } from "@/utils/profileCustomization";
 import type { GiftCatalogItem } from "@/components/GiftCard";
-import { UpgradedGiftCard } from "@/components/UpgradedGiftCard";
 import { GiftDetailPanel } from "@/components/GiftDetailPanel";
+import { GiftUpgradeDialog, type GiftUpgradeTarget } from "@/components/GiftUpgradeDialog";
+import { GiftCatalogPickerDialog, GiftSendDialog } from "@/components/GiftSendFlow";
+import { GiftBackdropFill, type GiftBackdropData } from "@/components/GiftBackdrop";
 import { formatDropsLabel } from "@/utils/formatDropsLabel";
 import { ContentEnter } from "@/components/motion/ContentEnter";
 import { toast } from "sonner";
+
+const MAX_PINNED_GIFTS = 6;
+
+const sortGiftList = (list: UserGiftItem[]): UserGiftItem[] =>
+  [...list].sort((a, b) => {
+    const aPinned = Boolean(a.is_pinned);
+    const bPinned = Boolean(b.is_pinned);
+    if (aPinned !== bPinned) return aPinned ? -1 : 1;
+    if (aPinned && bPinned) {
+      const aTime = a.pinned_at ? Date.parse(a.pinned_at) : 0;
+      const bTime = b.pinned_at ? Date.parse(b.pinned_at) : 0;
+      if (bTime !== aTime) return bTime - aTime;
+    }
+    return Date.parse(b.created_at) - Date.parse(a.created_at);
+  });
 
 interface UserGiftItem {
   id: string;
@@ -19,14 +37,19 @@ interface UserGiftItem {
   message?: string;
   is_anonymous: boolean;
   created_at: string;
+  is_pinned?: boolean;
+  pinned_at?: string | null;
+  in_nickname?: boolean;
   is_upgraded: boolean;
   gift_layer_id?: string;
   background_layer_id?: string;
   symbol_layer_id?: string;
   upgraded_at?: string;
+  gift_layer_name?: string;
   gift_layer_image_url?: string;
   background_layer_image_url?: string;
   symbol_layer_image_url?: string;
+  backdrop?: GiftBackdropData | null;
   gift_layer_rarity?: number;
   background_layer_rarity?: number;
   symbol_layer_rarity?: number;
@@ -44,10 +67,14 @@ interface GiftsTabProps {
   isOwnProfile: boolean;
   giftCatalog: GiftCatalogItem[];
   recipientUsername: string;
+  senderUsername?: string;
   onGiftSent?: () => void;
+  /** Embedded in the chat profile panel: that surface already has its own
+      «Подарить» button, so hide the sticky one here. */
+  hideSendButton?: boolean;
 }
 
-export function GiftsTab({ userId, isOwnProfile, giftCatalog, recipientUsername, onGiftSent }: GiftsTabProps) {
+export function GiftsTab({ userId, isOwnProfile, giftCatalog, recipientUsername, senderUsername, onGiftSent, hideSendButton = false }: GiftsTabProps) {
   const [gifts, setGifts] = useState<UserGiftItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [offset, setOffset] = useState(0);
@@ -56,10 +83,12 @@ export function GiftsTab({ userId, isOwnProfile, giftCatalog, recipientUsername,
   const [selectedCatalogGift, setSelectedCatalogGift] = useState<GiftCatalogItem | null>(null);
   const [showSendDialog, setShowSendDialog] = useState(false);
   const [sending, setSending] = useState(false);
-  const [upgrading, setUpgrading] = useState(false);
+  const [upgradeTarget, setUpgradeTarget] = useState<GiftUpgradeTarget | null>(null);
+  const [upgradeFinished, setUpgradeFinished] = useState(false);
   const [message, setMessage] = useState("");
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [detailGift, setDetailGift] = useState<UserGiftItem | null>(null);
+  const [busyGiftId, setBusyGiftId] = useState<string | null>(null);
   const pageSize = 50;
 
   useEffect(() => {
@@ -80,9 +109,9 @@ export function GiftsTab({ userId, isOwnProfile, giftCatalog, recipientUsername,
       const data = result.data || [];
 
       if (currentOffset === 0) {
-        setGifts(data);
+        setGifts(sortGiftList(data));
       } else {
-        setGifts((prev) => [...prev, ...data]);
+        setGifts((prev) => sortGiftList([...prev, ...data]));
       }
       setHasMore(data.length === pageSize);
     } catch {
@@ -96,44 +125,6 @@ export function GiftsTab({ userId, isOwnProfile, giftCatalog, recipientUsername,
     const nextOffset = offset + pageSize;
     setOffset(nextOffset);
     loadGifts(nextOffset);
-  };
-
-  const handleUpgrade = async () => {
-    if (!detailGift || upgrading) return;
-    setUpgrading(true);
-    try {
-      const { api } = await import("@/integrations/api/compat");
-      const session = await api.auth.getSession();
-      const token = session.data.session?.access_token;
-      if (!token) {
-        toast.error("Необходима авторизация");
-        setUpgrading(false);
-        return;
-      }
-
-      const res = await fetch(`/api/v1/gifts/${detailGift.id}/upgrade`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          "Content-Type": "application/json",
-        },
-      });
-
-      const result = await res.json();
-      if (!res.ok || !result.success) {
-        toast.error(result.error || "Не удалось улучшить подарок");
-        setUpgrading(false);
-        return;
-      }
-
-      toast.success(`Подарок «${detailGift.gift_name || "?"}» улучшен!`);
-      setDetailGift(null);
-      loadGifts(0);
-    } catch {
-      toast.error("Ошибка улучшения");
-    } finally {
-      setUpgrading(false);
-    }
   };
 
   const handleSendGift = async () => {
@@ -179,6 +170,77 @@ export function GiftsTab({ userId, isOwnProfile, giftCatalog, recipientUsername,
     }
   };
 
+  const handleTogglePin = async (gift: UserGiftItem) => {
+    if (busyGiftId) return;
+    const nextPinned = !gift.is_pinned;
+    if (nextPinned && gifts.filter((g) => g.is_pinned).length >= MAX_PINNED_GIFTS) {
+      toast.error(`Можно закрепить не больше ${MAX_PINNED_GIFTS} подарков`);
+      return;
+    }
+    setBusyGiftId(gift.id);
+    try {
+      await apiClient.request(`/api/v1/gifts/${gift.id}/pin`, {
+        method: "PUT",
+        body: JSON.stringify({ pinned: nextPinned }),
+      });
+      const pinnedAt = nextPinned ? new Date().toISOString() : null;
+      setGifts((prev) =>
+        sortGiftList(
+          prev.map((item) =>
+            item.id === gift.id
+              ? { ...item, is_pinned: nextPinned, pinned_at: pinnedAt }
+              : item,
+          ),
+        ),
+      );
+      setDetailGift((prev) =>
+        prev && prev.id === gift.id
+          ? { ...prev, is_pinned: nextPinned, pinned_at: pinnedAt }
+          : prev,
+      );
+      toast.success(nextPinned ? "Подарок закреплён" : "Подарок откреплён");
+    } catch (error) {
+      const msg = error instanceof Error && error.message ? error.message : "Не удалось изменить закрепление";
+      toast.error(msg);
+    } finally {
+      setBusyGiftId(null);
+    }
+  };
+
+  const handleToggleNickname = async (gift: UserGiftItem) => {
+    if (busyGiftId) return;
+    const nextEnabled = !gift.in_nickname;
+    setBusyGiftId(gift.id);
+    try {
+      await apiClient.request(`/api/v1/gifts/${gift.id}/nickname`, {
+        method: "PUT",
+        body: JSON.stringify({ in_nickname: nextEnabled }),
+      });
+      setGifts((prev) =>
+        prev.map((item) => {
+          if (nextEnabled) return { ...item, in_nickname: item.id === gift.id };
+          return item.id === gift.id ? { ...item, in_nickname: false } : item;
+        }),
+      );
+      setDetailGift((prev) => {
+        if (!prev) return prev;
+        if (nextEnabled) return { ...prev, in_nickname: prev.id === gift.id };
+        return prev.id === gift.id ? { ...prev, in_nickname: false } : prev;
+      });
+      // The nickname gift lives in the shared profile summary — refresh it so
+      // the badge next to the nickname updates immediately for this viewer.
+      dispatchProfileCacheInvalidate(userId);
+      toast.success(
+        nextEnabled ? "Подарок теперь в никнейме" : "Подарок убран из никнейма",
+      );
+    } catch (error) {
+      const msg = error instanceof Error && error.message ? error.message : "Не удалось изменить подарок в никнейме";
+      toast.error(msg);
+    } finally {
+      setBusyGiftId(null);
+    }
+  };
+
   // Sender avatars live in the public post-images bucket — NOT the gift-layers
   // bucket that gift images/upgrade layers use.
   const avatarUrl = (url?: string) => {
@@ -186,14 +248,12 @@ export function GiftsTab({ userId, isOwnProfile, giftCatalog, recipientUsername,
     return storageUrl("post-images", url) || url;
   };
 
-  const sendDialogImage = selectedCatalogGift ? giftImageUrl(selectedCatalogGift.image_url) : null;
-
   // Nothing (not a spinner) until the first load settles — the header loading
   // bar is the indicator, and the grid then fades in.
   if (loading && gifts.length === 0) return null;
 
   return (
-    <ContentEnter className="relative">
+    <ContentEnter className="relative pt-3">
       {gifts.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
           <Gift className="w-10 h-10 mb-3 opacity-50" />
@@ -201,69 +261,79 @@ export function GiftsTab({ userId, isOwnProfile, giftCatalog, recipientUsername,
         </div>
       ) : (
         <div className="space-y-3">
-          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-1.5 sm:gap-2">
+          {/* Telegram-style collection grid: plain square tiles with the gift
+              artwork; upgraded gifts compose their background/symbol/gift
+              layers inside the same square. */}
+          <div className="grid grid-cols-3 md:grid-cols-4 gap-2">
             {gifts.map((gift) => {
-              const senderImg = !gift.is_anonymous ? avatarUrl(gift.sender_avatar_url) : null;
-              // Use UpgradedGiftCard for upgraded or upgradable gifts
-              if (gift.is_upgraded || gift.is_gift_upgradable) {
-                return (
+              const baseImg = giftImageUrl(gift.gift_image_url);
+              const resolveLayer = (url?: string | null) => {
+                if (!url) return null;
+                return url.startsWith("http") ? url : storageUrl("gift-layers", url);
+              };
+              const isUpgraded = Boolean(gift.is_upgraded);
+              const bgImg = isUpgraded ? resolveLayer(gift.background_layer_image_url) : null;
+              const symImg = isUpgraded ? resolveLayer(gift.symbol_layer_image_url) : null;
+              const layerImg = isUpgraded ? resolveLayer(gift.gift_layer_image_url) : null;
+              const mainImg = layerImg ?? baseImg;
+              return (
+                <div key={gift.id} className="relative aspect-square">
                   <button
-                    key={gift.id}
+                    type="button"
                     onClick={() => setDetailGift(gift)}
-                    className="relative"
+                    aria-label={gift.gift_name || "Подарок"}
+                    className="absolute inset-0 h-full w-full overflow-hidden rounded-xl border border-border/60 bg-muted/40 transition-colors hover:border-primary/35 hover:bg-muted/60"
                   >
-                    <UpgradedGiftCard
-                      id={gift.id}
-                      giftId={gift.gift_id}
-                      isUpgraded={gift.is_upgraded}
-                      isUpgradable={gift.is_gift_upgradable || false}
-                      giftLayerImageUrl={gift.gift_layer_image_url}
-                      backgroundLayerImageUrl={gift.background_layer_image_url}
-                      symbolLayerImageUrl={gift.symbol_layer_image_url}
-                      giftLayerRarity={gift.gift_layer_rarity}
-                      backgroundLayerRarity={gift.background_layer_rarity}
-                      symbolLayerRarity={gift.symbol_layer_rarity}
-                      fallbackImageUrl={gift.gift_image_url}
-                      giftName={gift.gift_name}
-                    />
-                    {!gift.is_anonymous && (
-                      <div className="absolute top-0.5 left-0.5 w-5 h-5 rounded-full border border-background overflow-hidden bg-muted flex items-center justify-center z-10">
-                        {senderImg ? (
-                          <img src={senderImg} alt="" className="w-full h-full object-cover" />
-                        ) : (
-                          <User className="w-3 h-3 text-muted-foreground" />
-                        )}
+                    {gift.backdrop ? (
+                      <GiftBackdropFill backdrop={gift.backdrop} />
+                    ) : bgImg ? (
+                      <img
+                        src={bgImg}
+                        alt=""
+                        aria-hidden="true"
+                        className="absolute inset-0 h-full w-full object-cover"
+                      />
+                    ) : null}
+                    {symImg && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-0 opacity-35"
+                        style={{
+                          backgroundImage: `url(${symImg})`,
+                          backgroundRepeat: "repeat",
+                          backgroundSize: "46px 46px",
+                          backgroundPosition: "center",
+                        }}
+                      />
+                    )}
+                    {mainImg ? (
+                      <img
+                        src={mainImg}
+                        alt={gift.gift_name || "Подарок"}
+                        className="relative z-[1] h-full w-full object-contain p-2"
+                        loading="lazy"
+                        decoding="async"
+                      />
+                    ) : (
+                      <div className="relative z-[1] flex h-full w-full items-center justify-center">
+                        <Gift className="h-7 w-7 text-muted-foreground" />
                       </div>
                     )}
                   </button>
-                );
-              }
-
-              // Regular static gift
-              const img = giftImageUrl(gift.gift_image_url);
-              return (
-                <button
-                  key={gift.id}
-                  onClick={() => setDetailGift(gift)}
-                  className="relative aspect-square rounded-lg bg-muted border border-border hover:border-primary/50 hover:scale-105 transition-all overflow-hidden"
-                >
-                  {img ? (
-                    <img src={img} alt={gift.gift_name || "Подарок"} className="w-full h-full object-cover" />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center">
-                      <Gift className="w-6 h-6 text-muted-foreground" />
-                    </div>
+                  {gift.is_pinned && (
+                    <span
+                      aria-label="Закреплённый подарок"
+                      style={
+                        gift.backdrop?.text_color
+                          ? { color: gift.backdrop.text_color }
+                          : undefined
+                      }
+                      className="pointer-events-none absolute left-2.5 top-2.5 z-10 inline-flex text-muted-foreground opacity-50"
+                    >
+                      <Pin className="h-3.5 w-3.5 fill-current" strokeWidth={2} />
+                    </span>
                   )}
-                  {!gift.is_anonymous && (
-                    <div className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full border border-background overflow-hidden bg-muted flex items-center justify-center">
-                      {senderImg ? (
-                        <img src={senderImg} alt="" className="w-full h-full object-cover" />
-                      ) : (
-                        <User className="w-3 h-3 text-muted-foreground" />
-                      )}
-                    </div>
-                  )}
-                </button>
+                </div>
               );
             })}
           </div>
@@ -281,12 +351,12 @@ export function GiftsTab({ userId, isOwnProfile, giftCatalog, recipientUsername,
         </div>
       )}
 
-      {/* Sticky "Подарить" button */}
-      {!isOwnProfile && giftCatalog.length > 0 && (
-        <div className="sticky bottom-4 left-0 right-0 pt-4 pointer-events-none">
+      {/* Sticky "Подарить" button — on your own profile it buys the gift for
+          yourself (it lands on this profile and in «Заметки»). */}
+      {!hideSendButton && giftCatalog.length > 0 && (
+        <div className="sticky bottom-4 left-0 right-0 z-40 pt-4 pointer-events-none">
           <div className="flex justify-center pointer-events-auto">
             <Button onClick={() => setShowCatalog(true)} className="shadow-lg">
-              <Send className="w-4 h-4 mr-2" />
               Подарить
             </Button>
           </div>
@@ -295,13 +365,19 @@ export function GiftsTab({ userId, isOwnProfile, giftCatalog, recipientUsername,
 
       {/* Gift detail dialog */}
       <Dialog open={!!detailGift} onOpenChange={(open) => { if (!open) setDetailGift(null); }}>
-        <DialogContent className="max-w-md p-0 gap-0 overflow-hidden">
+        <DialogContent
+          hideClose
+          className="!w-[calc(100%-28px)] !max-w-[360px] rounded-2xl sm:rounded-2xl p-0 gap-0 overflow-hidden"
+        >
           {detailGift && (
             <GiftDetailPanel
+              giftRecordId={detailGift.id}
               isUpgraded={detailGift.is_upgraded}
               isUpgradable={detailGift.is_gift_upgradable}
+              giftLayerName={detailGift.gift_layer_name}
               giftLayerImageUrl={detailGift.gift_layer_image_url}
               backgroundLayerImageUrl={detailGift.background_layer_image_url}
+              backdrop={detailGift.backdrop}
               symbolLayerImageUrl={detailGift.symbol_layer_image_url}
               giftLayerRarity={detailGift.gift_layer_rarity}
               backgroundLayerRarity={detailGift.background_layer_rarity}
@@ -315,126 +391,77 @@ export function GiftsTab({ userId, isOwnProfile, giftCatalog, recipientUsername,
               price={detailGift.gift_price}
               message={detailGift.message}
               createdAt={detailGift.created_at}
-              onUpgrade={handleUpgrade}
+              onUpgrade={isOwnProfile ? () => {
+                setUpgradeFinished(false);
+                setUpgradeTarget({
+                  recordId: detailGift.id,
+                  giftId: detailGift.gift_id,
+                  giftName: detailGift.gift_name,
+                  imageUrl: detailGift.gift_image_url,
+                  upgradeCost: detailGift.gift_upgrade_cost,
+                });
+              } : undefined}
               upgradeCost={detailGift.gift_upgrade_cost}
-              upgrading={upgrading}
               isOwnProfile={isOwnProfile}
+              isPinned={Boolean(detailGift.is_pinned)}
+              inNickname={Boolean(detailGift.in_nickname)}
+              preferencesBusy={busyGiftId === detailGift.id}
+              onTogglePin={
+                isOwnProfile ? () => void handleTogglePin(detailGift) : undefined
+              }
+              onToggleNickname={
+                isOwnProfile ? () => void handleToggleNickname(detailGift) : undefined
+              }
             />
           )}
         </DialogContent>
       </Dialog>
 
-      {/* Catalog picker dialog */}
-      <Dialog open={showCatalog} onOpenChange={setShowCatalog}>
-        <DialogContent className="max-w-lg max-h-[80vh] overflow-y-auto">
-          <DialogHeader className="pr-10">
-            <div className="flex items-center justify-between">
-              <DialogTitle>Выберите подарок</DialogTitle>
-              <DropsBalance />
-            </div>
-          </DialogHeader>
-          <div className="grid grid-cols-2 gap-3 py-2">
-            {giftCatalog.map((gift) => {
-              const catImg = giftImageUrl(gift.image_url);
-              return (
-                <button
-                  key={gift.id}
-                  onClick={() => {
-                    setSelectedCatalogGift(gift);
-                    setShowCatalog(false);
-                    setShowSendDialog(true);
-                  }}
-                  className="flex flex-col items-center gap-2 p-3 rounded-lg border border-border hover:border-primary/50 hover:bg-muted/50 transition-colors text-left"
-                >
-                  <div className="w-16 h-16 rounded-lg bg-muted flex items-center justify-center overflow-hidden relative">
-                    {catImg ? (
-                      <img
-                        src={catImg}
-                        alt={gift.name}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <Gift className="w-8 h-8 text-muted-foreground" />
-                    )}
-                    {gift.is_upgradable && (
-                      <div className="absolute top-0 right-0 w-4 h-4 bg-amber-500 rounded-bl-lg flex items-center justify-center">
-                        <Sparkles className="w-2.5 h-2.5 text-white" />
-                      </div>
-                    )}
-                  </div>
-                  <div className="text-center">
-                    <p className="text-sm font-medium">{gift.name}</p>
-                    <p className="text-xs text-muted-foreground">{gift.price} {formatDropsLabel(gift.price)}</p>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </DialogContent>
-      </Dialog>
+      {upgradeTarget && (
+        <GiftUpgradeDialog
+          open
+          gift={upgradeTarget}
+          onOpenChange={(open) => {
+            if (open) return;
+            setUpgradeTarget(null);
+            if (upgradeFinished) {
+              setUpgradeFinished(false);
+              setDetailGift(null);
+            }
+          }}
+          onUpgraded={() => {
+            setUpgradeFinished(true);
+            loadGifts(0);
+            dispatchProfileCacheInvalidate(userId);
+          }}
+        />
+      )}
 
-      {/* Send gift dialog */}
-      <Dialog open={showSendDialog} onOpenChange={setShowSendDialog}>
-        <DialogContent className="max-w-md">
-          <DialogHeader className="pr-10">
-            <div className="flex items-center justify-between">
-              <DialogTitle>Отправить подарок</DialogTitle>
-              <DropsBalance />
-            </div>
-          </DialogHeader>
-          {selectedCatalogGift && (
-            <div className="space-y-4">
-              <div className="flex items-center gap-4 p-4 bg-muted/50 rounded-lg">
-                <div className="w-16 h-16 rounded-lg bg-muted flex items-center justify-center overflow-hidden flex-shrink-0 relative">
-                  {sendDialogImage ? (
-                    <img src={sendDialogImage} alt={selectedCatalogGift.name} className="w-full h-full object-cover" />
-                  ) : (
-                    <Gift className="w-8 h-8 text-muted-foreground" />
-                  )}
-                  {selectedCatalogGift.is_upgradable && (
-                    <div className="absolute top-0 right-0 w-4 h-4 bg-amber-500 rounded-bl-lg flex items-center justify-center">
-                      <Sparkles className="w-2.5 h-2.5 text-white" />
-                    </div>
-                  )}
-                </div>
-                <div>
-                  <p className="font-medium">{selectedCatalogGift.name}</p>
-                  <p className="text-sm text-muted-foreground">{selectedCatalogGift.price} {formatDropsLabel(selectedCatalogGift.price)}</p>
-                </div>
-              </div>
-              <p className="text-sm text-muted-foreground">
-                Получатель: <span className="text-foreground font-medium">@{recipientUsername}</span>
-              </p>
-              <div>
-                <label className="text-sm font-medium" htmlFor="gift-msg">Сообщение</label>
-                <input
-                  id="gift-msg"
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                  placeholder="Напишите что-нибудь..."
-                  maxLength={500}
-                  className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                />
-              </div>
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium">Анонимно</p>
-                  <p className="text-xs text-muted-foreground">Получатель не узнает от кого</p>
-                </div>
-                <button
-                  onClick={() => setIsAnonymous(!isAnonymous)}
-                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${isAnonymous ? "bg-primary" : "bg-input"}`}
-                >
-                  <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${isAnonymous ? "translate-x-6" : "translate-x-1"}`} />
-                </button>
-              </div>
-              <Button onClick={handleSendGift} disabled={sending} className="w-full">
-                {sending ? "Отправка..." : `Отправить за ${selectedCatalogGift.price} ${formatDropsLabel(selectedCatalogGift.price)}`}
-              </Button>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
+      <GiftCatalogPickerDialog
+        open={showCatalog}
+        onOpenChange={setShowCatalog}
+        gifts={giftCatalog}
+        onPick={(gift) => {
+          setSelectedCatalogGift(gift);
+          setShowCatalog(false);
+          setShowSendDialog(true);
+        }}
+      />
+
+      <GiftSendDialog
+        open={showSendDialog}
+        onOpenChange={setShowSendDialog}
+        gift={selectedCatalogGift}
+        recipientUsername={recipientUsername}
+        senderUsername={senderUsername}
+        isSelf={isOwnProfile}
+        message={message}
+        onMessageChange={setMessage}
+        isAnonymous={isAnonymous}
+        onAnonymousChange={setIsAnonymous}
+        sending={sending}
+        onConfirm={() => void handleSendGift()}
+      />
     </ContentEnter>
   );
 }

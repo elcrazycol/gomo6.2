@@ -36,7 +36,8 @@ func (h *MessengerHandler) DeliverIntegrationMessage(
 	if h.db == nil {
 		return nil, fmt.Errorf("integration message: no database")
 	}
-	if senderID == "" || recipientID == "" || senderID == recipientID || content == "" {
+	isSelf := senderID == recipientID
+	if senderID == "" || recipientID == "" || content == "" {
 		return nil, fmt.Errorf("integration message: bad arguments")
 	}
 	if msgType == "" {
@@ -55,40 +56,63 @@ func (h *MessengerHandler) DeliverIntegrationMessage(
 	}
 
 	var convID string
-	if err := tx.QueryRowContext(ctx, "SELECT find_or_create_conversation($1, $2)", senderID, recipientID).Scan(&convID); err != nil {
+	if isSelf {
+		// A self-gift lands in the user's own saved chat («Заметки»), like
+		// Telegram's Saved Messages.
+		if err := tx.QueryRowContext(ctx, "SELECT find_or_create_notes_conversation($1)", senderID).Scan(&convID); err != nil {
+			return nil, fmt.Errorf("integration message: find_or_create_notes: %w", err)
+		}
+	} else if err := tx.QueryRowContext(ctx, "SELECT find_or_create_conversation($1, $2)", senderID, recipientID).Scan(&convID); err != nil {
 		return nil, fmt.Errorf("integration message: find_or_create: %w", err)
 	}
 
-	// A block is absolute: even a purchased gift must not inject a chat bubble
-	// into a conversation the recipient has cut off. The gift itself is already
-	// recorded and notified by the caller.
-	var blocked bool
-	if err := tx.QueryRowContext(ctx, `
-		SELECT EXISTS(
-			SELECT 1 FROM user_blocks
-			WHERE (blocker_id = $1 AND blocked_id = $2)
-			   OR (blocker_id = $2 AND blocked_id = $1)
-		)`, senderID, recipientID).Scan(&blocked); err != nil {
-		return nil, err
-	}
-	if blocked {
-		return nil, nil
+	if !isSelf {
+		// A block is absolute: even a purchased gift must not inject a chat bubble
+		// into a conversation the recipient has cut off. The gift itself is already
+		// recorded and notified by the caller.
+		var blocked bool
+		if err := tx.QueryRowContext(ctx, `
+			SELECT EXISTS(
+				SELECT 1 FROM user_blocks
+				WHERE (blocker_id = $1 AND blocked_id = $2)
+				   OR (blocker_id = $2 AND blocked_id = $1)
+			)`, senderID, recipientID).Scan(&blocked); err != nil {
+			return nil, err
+		}
+		if blocked {
+			return nil, nil
+		}
+
+		// E2E chats cannot hold a server-authored entry (see the package comment).
+		var encryptionMode string
+		if err := tx.QueryRowContext(ctx,
+			`SELECT COALESCE(encryption_mode, 'server') FROM chat_conversations WHERE id = $1`, convID,
+		).Scan(&encryptionMode); err != nil {
+			return nil, err
+		}
+		if encryptionMode == encryptionModeE2E {
+			return nil, nil
+		}
 	}
 
-	// E2E chats cannot hold a server-authored entry (see the package comment).
-	var encryptionMode string
-	if err := tx.QueryRowContext(ctx,
-		`SELECT COALESCE(encryption_mode, 'server') FROM chat_conversations WHERE id = $1`, convID,
-	).Scan(&encryptionMode); err != nil {
-		return nil, err
-	}
-	if encryptionMode == encryptionModeE2E {
-		return nil, nil
-	}
-
-	encrypted, err := EncryptContentForConversation(convID, content)
-	if err != nil {
-		return nil, fmt.Errorf("integration message: encrypt: %w", err)
+	// Notes are client-encrypted (opaque) conversations, so a server-authored
+	// entry there is stored as plaintext marker content: the notes pipeline
+	// leaves gift messages untouched and renders the gift card directly.
+	var storedContent, storedPreview string
+	if isSelf {
+		storedContent = content
+		storedPreview = truncatePreview(content)
+	} else {
+		encryptedContent, err := EncryptContentForConversation(convID, content)
+		if err != nil {
+			return nil, fmt.Errorf("integration message: encrypt: %w", err)
+		}
+		encryptedPreview, err := EncryptPreviewForConversation(convID, truncatePreview(content))
+		if err != nil {
+			return nil, fmt.Errorf("integration message: encrypt preview: %w", err)
+		}
+		storedContent = encryptedContent
+		storedPreview = encryptedPreview
 	}
 
 	clientID := idempotencyKey
@@ -106,7 +130,7 @@ func (h *MessengerHandler) DeliverIntegrationMessage(
 		VALUES ($1, $2, $3, $4, $5, $6::jsonb)
 		ON CONFLICT (conversation_id, client_id) DO NOTHING
 		RETURNING id, event_id, sent_at
-	`, convID, senderID, encrypted, clientID, msgType, nullableJSON(payload)).Scan(&msgID, &eventID, &sentAt)
+	`, convID, senderID, storedContent, clientID, msgType, nullableJSON(payload)).Scan(&msgID, &eventID, &sentAt)
 	if err == sql.ErrNoRows {
 		// A retry with the same idempotency key: the bubble already exists, so
 		// return it instead of inventing a duplicate or failing the caller.
@@ -134,10 +158,6 @@ func (h *MessengerHandler) DeliverIntegrationMessage(
 		return nil, fmt.Errorf("integration message: insert: %w", err)
 	}
 
-	preview, err := EncryptPreviewForConversation(convID, truncatePreview(content))
-	if err != nil {
-		return nil, fmt.Errorf("integration message: encrypt preview: %w", err)
-	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE chat_conversations
 		SET last_message_preview = $1,
@@ -145,7 +165,7 @@ func (h *MessengerHandler) DeliverIntegrationMessage(
 		    last_message_at = $3,
 		    updated_at = NOW()
 		WHERE id = $4
-	`, preview, senderID, sentAt, convID); err != nil {
+	`, storedPreview, senderID, sentAt, convID); err != nil {
 		return nil, fmt.Errorf("integration message: preview: %w", err)
 	}
 
@@ -181,7 +201,7 @@ func (h *MessengerHandler) DeliverIntegrationMessage(
 			"edited_at":         nil,
 			"sent_at":           sentAt,
 			"client_id":         clientID,
-			"encrypted_content": encrypted,
+			"encrypted_content": storedContent,
 			"recipient_ids":     []string{senderID, recipientID},
 		}
 		if msg.Payload != nil {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useParams, useNavigate, useLocation, useNavigationType } from "react-router-dom";
+import { useParams, useNavigate, useLocation, useNavigationType, useSearchParams } from "react-router-dom";
 import { ArrowDown, Edit2, ImagePlus, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { api } from "@/integrations/api/compat";
@@ -70,6 +70,31 @@ const isDesktopViewport = () =>
  *  Flip this to true to render it again; nothing else needs to change. */
 const SHOW_PROFILE_STATS_ROW = false;
 
+// Profile tab names in the address bar: ?tab=wall|posts|comments|gifts.
+// `posts` is the user-facing name of the internal `threads` tab.
+const PROFILE_TAB_PARAM: Record<ProfileTab, string> = {
+  wall: "wall",
+  threads: "posts",
+  comments: "comments",
+  gifts: "gifts",
+};
+
+const parseProfileTabParam = (value: string | null): ProfileTab | null => {
+  switch ((value ?? "").trim().toLowerCase()) {
+    case "wall":
+      return "wall";
+    case "posts":
+    case "threads":
+      return "threads";
+    case "comments":
+      return "comments";
+    case "gifts":
+      return "gifts";
+    default:
+      return null;
+  }
+};
+
 /**
  * Profile page — orchestration shell. The loaded row + privacy flags and the
  * viewer guards live here; rendering is delegated to presentational components
@@ -83,6 +108,7 @@ const Profile = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const navigationType = useNavigationType();
+  const [searchParams, setSearchParams] = useSearchParams();
   const prefersReducedMotion = useReducedMotion();
   const profileAvatarOrigin = useMemo(
     () => navigationType === "PUSH" ? readProfileAvatarOrigin(location.state) : null,
@@ -157,7 +183,9 @@ const Profile = () => {
   // on every profile tab; this state drives the form inside ProfileWall.
   const [wallCreateOpen, setWallCreateOpen] = useState(false);
   const [wallPostsPolicy, setWallPostsPolicy] = useState<"everyone" | "friends" | "nobody">("everyone");
-  const [activeTab, setActiveTab] = useState<ProfileTab>('wall');
+  const [activeTab, setActiveTab] = useState<ProfileTab>(
+    () => parseProfileTabParam(searchParams.get("tab")) ?? 'wall',
+  );
   const [showThreadsTab, setShowThreadsTab] = useState(true);
   const [showProfileStats, setShowProfileStats] = useState(false);
   const [showDetailedStats, setShowDetailedStats] = useState(false);
@@ -732,6 +760,7 @@ const Profile = () => {
 
   const canViewThreads = canViewSection(privateHideThreads);
   const threadsVisible = showThreadsTab && canViewThreads;
+  const giftsVisible = canViewSection(privateHideGifts);
 
   // The wall tab is available to every viewer while the wall is enabled: for
   // non-friends on a private profile it renders the "wall is hidden" notice
@@ -823,6 +852,26 @@ const Profile = () => {
       ? "max(1rem, calc(50vw - 512px))"
       : "max(1rem, calc(50vw - 304px))";
 
+  // Keep the active tab backed by ?tab= in the address bar so a reload, a
+  // shared link or history navigation opens exactly the same section.
+  useEffect(() => {
+    const fromUrl = parseProfileTabParam(searchParams.get("tab")) ?? 'wall';
+    setActiveTab((current) => (current === fromUrl ? current : fromUrl));
+  }, [resolvedUserId, searchParams]);
+
+  useEffect(() => {
+    const wanted = PROFILE_TAB_PARAM[activeTab];
+    if (searchParams.get("tab") === wanted) return;
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set("tab", wanted);
+        return next;
+      },
+      { replace: true },
+    );
+  }, [activeTab, searchParams, setSearchParams]);
+
   // Set the landing tab: the wall when visible, then posts, then comments.
   // Keep the current section when it is still visible across privacy updates.
   useEffect(() => {
@@ -830,11 +879,12 @@ const Profile = () => {
       if (current === 'wall' && wallTabVisible) return current;
       if (current === 'threads' && threadsVisible) return current;
       if (current === 'comments') return current;
+      if (current === 'gifts' && giftsVisible) return current;
       if (wallTabVisible) return 'wall';
       if (threadsVisible) return 'threads';
       return 'comments';
     });
-  }, [wallTabVisible, threadsVisible]);
+  }, [wallTabVisible, threadsVisible, giftsVisible]);
 
   useEffect(() => {
     if (userId) {
@@ -859,7 +909,15 @@ const Profile = () => {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
 
+  // On the «Посты» tab of your own profile the plus creates a feed post
+  // (тема) directly; on every other profile tab it creates a записи на стене.
+  const createOwnPostFromFab = isOwnProfile && activeTab === 'threads' && !editing.isEditing;
+
   const handleWallCreateClick = () => {
+    if (createOwnPostFromFab) {
+      navigate("/create", { state: { backgroundLocation: location } });
+      return;
+    }
     if (activeTab !== 'wall') {
       // Coming from another tab: jump to the wall and open the composer.
       setActiveTab('wall');
@@ -1071,6 +1129,10 @@ const Profile = () => {
       wallTabVisible={wallTabVisible}
       showThreadsTab={showThreadsTab}
       canViewThreads={canViewThreads}
+      giftsVisible={giftsVisible}
+      giftCatalog={data.giftCatalog}
+      recipientUsername={profile?.username ?? ""}
+      onGiftSent={data.incrementGiftCount}
       showProfileWall={showProfileWall}
       allowWallPostsFromOthers={allowWallPostsFromOthers}
       wallHiddenFromViewer={wallHiddenFromViewer}
@@ -1526,7 +1588,7 @@ const Profile = () => {
             pinned under the header yet. Anchored to the right edge of the
             content column (which shifts when the forum panel is open); on
             narrow screens the row falls back to a normal corner FAB. */}
-        {(canPostOnWall || (wallContentVisible && !editing.isEditing && !wallBarPinned)) && (
+        {(createOwnPostFromFab || canPostOnWall || (wallContentVisible && !editing.isEditing && !wallBarPinned)) && (
           <div
             className="create-fab profile-wall-fab fixed z-40 flex items-center gap-2"
             style={{ right: fabRight }}
@@ -1544,12 +1606,18 @@ const Profile = () => {
                 <ArrowDown className="h-4 w-4" />
               </Button>
             )}
-            {canPostOnWall && (
+            {(createOwnPostFromFab || canPostOnWall) && (
               <CreateFab
                 floating={false}
                 onClick={handleWallCreateClick}
-                label={wallCreateOpen ? "Скрыть форму" : "Написать на стене"}
-                active={wallCreateOpen}
+                label={
+                  createOwnPostFromFab
+                    ? "Создать пост"
+                    : wallCreateOpen
+                      ? "Скрыть форму"
+                      : "Написать на стене"
+                }
+                active={createOwnPostFromFab ? false : wallCreateOpen}
               />
             )}
           </div>

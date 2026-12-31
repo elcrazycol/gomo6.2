@@ -44,6 +44,17 @@ describe('parseMessageLinks', () => {
     ]);
   });
 
+  it('detects gift share links', () => {
+    const result = parseMessageLinks('Вот подарок https://gomo6.wtf/gift/550e8400-e29b-41d4-a716-446655440000');
+    expect(result[0]).toEqual({ type: 'text', content: 'Вот подарок ' });
+    expect(result[1]).toEqual({
+      type: 'link',
+      url: 'https://gomo6.wtf/gift/550e8400-e29b-41d4-a716-446655440000',
+      linkType: 'gift',
+      params: { giftId: '550e8400-e29b-41d4-a716-446655440000' },
+    });
+  });
+
   it('detects invite links', () => {
     const result = parseMessageLinks('Join https://gomo6.wtf/g/myboard/join/INVITE_CODE');
     expect(result).toEqual([

@@ -102,8 +102,10 @@ export function createLocalSlice(set: MessengerSet, get: MessengerGet): Partial<
       return;
     }
     // Notes WS payloads carry the client ciphertext — decrypt before showing.
+    // Server-authored gift entries are plaintext markers: keep them as-is.
     void (async () => {
-      const content = message.content
+      const isGiftMessage = message.type === "gift" || message.content?.startsWith("__GIFT__");
+      const content = !isGiftMessage && message.content
         ? (await decryptNote(message.content, message.conversation_id)) ?? NOTES_LOCKED
         : message.content;
       apply({ ...message, content });

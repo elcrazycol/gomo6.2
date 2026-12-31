@@ -1,5 +1,6 @@
 import { PROFILE_CACHE_INVALIDATE_EVENT, profileCacheInvalidateUserId } from "@/utils/profileCacheEvents";
 import { apiClient } from "@/integrations/api/client";
+import type { GiftBackdropData } from "@/components/GiftBackdrop";
 
 /**
  * Batched profile-display loader.
@@ -52,6 +53,20 @@ export interface FeaturedBadgeSummary {
   granted_at?: string | null;
 }
 
+/** Gift the owner selected to render inline right of the nickname/badges. */
+export interface NicknameGiftSummary {
+  id: string;
+  gift_id: string;
+  gift_name?: string | null;
+  gift_image_url?: string | null;
+  is_upgraded?: boolean;
+  gift_layer_name?: string | null;
+  gift_layer_image_url?: string | null;
+  background_layer_image_url?: string | null;
+  symbol_layer_image_url?: string | null;
+  backdrop?: GiftBackdropData | null;
+}
+
 export interface ProfileSummary {
   id: string;
   public_id?: number | null;
@@ -59,6 +74,8 @@ export interface ProfileSummary {
   display_name?: string | null;
   avatar_url?: string | null;
   nickname_emoji_id?: string | null;
+  /** One gift shown next to the nickname, already privacy-gated by the server. */
+  nickname_gift?: NicknameGiftSummary | null;
   is_admin: boolean;
   /** Bot accounts (bots table active row for this user). */
   is_bot?: boolean;

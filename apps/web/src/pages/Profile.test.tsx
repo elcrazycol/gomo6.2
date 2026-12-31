@@ -107,6 +107,9 @@ describe("Profile", () => {
     vi.clearAllMocks();
     mockProfileWallProps.length = 0;
     localStorage.removeItem("profile-view-mode");
+    // The profile tab is persisted in ?tab=…; reset the URL so one test's tab
+    // does not leak into the next render of the shared BrowserRouter.
+    window.history.replaceState({}, "", "/");
   });
 
   afterEach(() => {
@@ -253,7 +256,7 @@ describe("Profile", () => {
     });
   });
 
-  it("shows only the Wall, Posts and Comments sections", async () => {
+  it("shows the Wall, Posts, Comments and Gifts sections", async () => {
     setupOwnProfile();
     renderWithProviders(<ProfileComponent />);
 
@@ -264,8 +267,8 @@ describe("Profile", () => {
     expect(screen.getByRole("button", { name: /Стена/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Посты/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Комментарии/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Подарки/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Награды/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Подарки/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Всё/ })).not.toBeInTheDocument();
   });
 

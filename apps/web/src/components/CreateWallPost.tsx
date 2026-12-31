@@ -10,6 +10,7 @@ import { PublishButton } from "@/components/PublishButton";
 import { usePublishButtonStyle } from "@/lib/publishButtonStyle";
 import { Lightbox, type LightboxItem } from "@/components/Lightbox";
 import { SquareUploadProgress } from "@/components/SquareUploadProgress";
+import { lockPageScroll } from "@/utils/scrollLock";
 import {
   uploadAttachments,
   uploadEditedDataUrl,
@@ -180,12 +181,7 @@ export const CreateWallPost = ({
   // (and outside the portaled emoji panel) are prevented outright; touches
   // inside the panel keep scrolling its own areas.
   useEffect(() => {
-    const prevHtmlOverflow = document.documentElement.style.overflow;
-    const prevBodyOverflow = document.body.style.overflow;
-    const prevOverscroll = document.documentElement.style.overscrollBehavior;
-    document.documentElement.style.overflow = "hidden";
-    document.body.style.overflow = "hidden";
-    document.documentElement.style.overscrollBehavior = "none";
+    const releaseScrollLock = lockPageScroll();
 
     const root = composerRootRef.current;
     const onTouchMove = (e: TouchEvent) => {
@@ -204,9 +200,7 @@ export const CreateWallPost = ({
     document.addEventListener("touchmove", onTouchMove, { passive: false, capture: true });
 
     return () => {
-      document.documentElement.style.overflow = prevHtmlOverflow;
-      document.body.style.overflow = prevBodyOverflow;
-      document.documentElement.style.overscrollBehavior = prevOverscroll;
+      releaseScrollLock();
       document.removeEventListener("touchmove", onTouchMove, { capture: true } as EventListenerOptions);
     };
   }, []);

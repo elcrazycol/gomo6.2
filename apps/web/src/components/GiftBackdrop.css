@@ -1,0 +1,14 @@
+.gift-backdrop-fill {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      circle at 50% 36%,
+      var(--gb-center) 0%,
+      color-mix(in srgb, var(--gb-center) 45%, var(--gb-edge)) 52%,
+      var(--gb-edge) 100%
+    );
+}

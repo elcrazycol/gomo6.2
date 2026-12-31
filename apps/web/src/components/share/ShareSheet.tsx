@@ -60,7 +60,12 @@ interface ShareSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** What is being shared (encoded into the chat message token). */
-  target: ShareTarget;
+  target?: ShareTarget;
+  /**
+   * Raw text sent to chats instead of a `__SHARE__` token — used for public
+   * links such as /gift/:id so the messenger renders its link preview.
+   */
+  sendText?: string;
   /** Absolute URL of the shared content (used for copy / socials / chat card). */
   url: string;
   /** Short text used in social share links. */
@@ -77,7 +82,7 @@ interface ShareSheetProps {
  * page behind) and nothing is auto-focused, so focus cannot jump between
  * contacts on open. Close via the X button / Escape / drag-down.
  */
-export const ShareSheet = ({ open, onOpenChange, target, url, title }: ShareSheetProps) => {
+export const ShareSheet = ({ open, onOpenChange, target, sendText, url, title }: ShareSheetProps) => {
   const isMobile = useIsMobile();
   const navigate = useNavigate();
   const { t } = useTranslation();
@@ -210,7 +215,7 @@ export const ShareSheet = ({ open, onOpenChange, target, url, title }: ShareShee
         return;
       }
 
-      const token = buildShareToken(target);
+      const token = sendText ?? (target ? buildShareToken(target) : url);
       const shareMessageId = await store.sendMessage(token, clientId(), undefined, undefined, convId);
       if (!shareMessageId) {
         toast.error(t("share.sendError"));
@@ -238,7 +243,7 @@ export const ShareSheet = ({ open, onOpenChange, target, url, title }: ShareShee
       setSending(false);
       toast.error(t("share.sendError"));
     }
-  }, [selected, sending, message, target, close, navigate, t]);
+  }, [selected, sending, message, target, sendText, url, close, navigate, t]);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -425,7 +430,9 @@ export const ShareSheet = ({ open, onOpenChange, target, url, title }: ShareShee
               {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
             </Button>
           </div>
-          <p className="text-[11px] text-muted-foreground">{t("share.replyHint")}</p>
+          <p className="text-[11px] text-muted-foreground">
+            {sendText ? "Сообщение отправится ответом на ссылку" : t("share.replyHint")}
+          </p>
         </div>
       ) : (
         <div className="border-t border-border/70 pt-3">

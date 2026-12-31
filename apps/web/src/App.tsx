@@ -112,6 +112,7 @@ const ProfileSocialSubscribers = () => <ProfileSocialRoute kind="subscribers" />
 const ProfileSocialSubscriptions = () => <ProfileSocialRoute kind="subscriptions" />;
 const ProfileSocialFriends = () => <ProfileSocialRoute kind="friends" />;
 const WallPost = lazyWithRetry(() => import("./pages/WallPost"));
+const GiftPage = lazyWithRetry(() => import("./pages/GiftPage"));
 const ModerationDashboard = lazyWithRetry(() => import("./pages/ModerationDashboard"));
 const ModerationPosts = lazyWithRetry(() => import("./pages/ModerationPosts"));
 const ModerationAudit = lazyWithRetry(() => import("./pages/ModerationAudit"));
@@ -437,6 +438,7 @@ function AppRoutes() {
           <Route path="profile/:userId/subscriptions" element={<LazyPage component={ProfileSocialSubscriptions} />} />
           <Route path="profile/:userId/friends" element={<LazyPage component={ProfileSocialFriends} />} />
           <Route path="profile/:userId" element={<LazyPage component={ProfileRoute} fallback={<ProfileFallback />} />} />
+          <Route path="gift/:giftId" element={<LazyPage component={GiftPage} />} />
           <Route path="moderation" element={<AuthGuard><LazyPage component={ModerationDashboard} /></AuthGuard>} />
           <Route path="moderation/reports" element={<AuthGuard><LazyPage component={ModerationPosts} /></AuthGuard>} />
           <Route path="moderation/reports/:reportId" element={<AuthGuard><LazyPage component={ModerationReport} /></AuthGuard>} />

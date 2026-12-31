@@ -10,9 +10,10 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { AnimatePresence, motion, useReducedMotion, useSpring } from "motion/react";
-import { LayoutGrid, MessageCircle, MessageSquareText, type LucideIcon } from "lucide-react";
+import { Gift, LayoutGrid, MessageCircle, MessageSquareText, type LucideIcon } from "lucide-react";
 
 import { ProfileWall } from "@/components/ProfileWall";
+import type { GiftCatalogItem } from "@/components/GiftCard";
 import {
   EASE_OUT_EXPO,
   morphOrigin,
@@ -28,11 +29,12 @@ import type { Profile } from "./types";
 // profile page's initial JS is small on mobile. Loaded on first use.
 const ProfileThreadsTab = lazy(() => import("./ProfileThreadsTab").then((m) => ({ default: m.ProfileThreadsTab })));
 const ProfileCommentsTab = lazy(() => import("./ProfileCommentsTab").then((m) => ({ default: m.ProfileCommentsTab })));
+const GiftsTab = lazy(() => import("@/components/GiftsTab").then((m) => ({ default: m.GiftsTab })));
 
-export type ProfileTab = "wall" | "threads" | "comments";
+export type ProfileTab = "wall" | "threads" | "comments" | "gifts";
 
 /** Rendered left-to-right order of the tabs — the axis content travels along. */
-const TAB_ORDER: ProfileTab[] = ["wall", "threads", "comments"];
+const TAB_ORDER: ProfileTab[] = ["wall", "threads", "comments", "gifts"];
 
 export interface ProfileTabsProps {
   activeTab: ProfileTab;
@@ -52,6 +54,10 @@ export interface ProfileTabsProps {
   wallTabVisible: boolean;
   showThreadsTab: boolean;
   canViewThreads: boolean;
+  giftsVisible: boolean;
+  giftCatalog: GiftCatalogItem[];
+  recipientUsername: string;
+  onGiftSent?: () => void;
   // Wall props
   showProfileWall: boolean;
   allowWallPostsFromOthers: boolean;
@@ -171,6 +177,10 @@ export function ProfileTabs({
   wallTabVisible,
   showThreadsTab,
   canViewThreads,
+  giftsVisible,
+  giftCatalog,
+  recipientUsername,
+  onGiftSent,
   showProfileWall,
   allowWallPostsFromOthers,
   wallHiddenFromViewer,
@@ -188,6 +198,7 @@ export function ProfileTabs({
     ...(wallTabVisible ? [{ key: "wall" as ProfileTab, icon: LayoutGrid, label: t("profile.wall") }] : []),
     ...(threadsVisible ? [{ key: "threads" as ProfileTab, icon: MessageSquareText, label: t("profile.threads") }] : []),
     { key: "comments", icon: MessageCircle, label: t("profile.comments") },
+    ...(giftsVisible ? [{ key: "gifts" as ProfileTab, icon: Gift, label: t("profile.gifts") }] : []),
   ];
 
   // ── Tab scrubbing ────────────────────────────────────────────────────────
@@ -286,6 +297,7 @@ export function ProfileTabs({
   useEffect(() => {
     void import("./ProfileThreadsTab");
     void import("./ProfileCommentsTab");
+    void import("@/components/GiftsTab");
   }, []);
 
   // Content switches swap the body, so the destination is positioned at the
@@ -527,6 +539,20 @@ export function ProfileTabs({
                 currentUser={currentUser}
                 currentUsername={currentUsername}
                 currentUserColor={currentUserColor}
+              />
+            </Suspense>
+          )}
+
+          {activeTab === "gifts" && giftsVisible && (
+            <Suspense fallback={null}>
+              <GiftsTab
+                key={userId}
+                userId={userId}
+                isOwnProfile={currentUser?.id === userId}
+                giftCatalog={giftCatalog}
+                recipientUsername={recipientUsername}
+                senderUsername={currentUsername}
+                onGiftSent={onGiftSent}
               />
             </Suspense>
           )}

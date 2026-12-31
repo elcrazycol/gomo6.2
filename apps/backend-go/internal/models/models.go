@@ -482,6 +482,18 @@ type GiftCatalog struct {
 	UpdatedAt    time.Time `json:"updated_at" db:"updated_at"`
 }
 
+// GiftBackdrop — a global upgraded-gift background palette. The upgrade rolls
+// one of these (weighted by weight) instead of a per-gift background image.
+type GiftBackdrop struct {
+	ID           string `json:"id,omitempty"`
+	Name         string `json:"name"`
+	CenterColor  string `json:"center_color"`
+	EdgeColor    string `json:"edge_color"`
+	PatternColor string `json:"pattern_color"`
+	TextColor    string `json:"text_color"`
+	Weight       int    `json:"weight,omitempty"`
+}
+
 // UserGift — a gift sent from one user to another
 type UserGift struct {
 	ID          string    `json:"id" db:"id"`
@@ -491,6 +503,10 @@ type UserGift struct {
 	Message     *string   `json:"message" db:"message"`
 	IsAnonymous bool      `json:"is_anonymous" db:"is_anonymous"`
 	CreatedAt   time.Time `json:"created_at" db:"created_at"`
+	// Showcase preferences chosen by the recipient.
+	IsPinned   bool       `json:"is_pinned" db:"is_pinned"`
+	PinnedAt   *time.Time `json:"pinned_at,omitempty" db:"pinned_at"`
+	InNickname bool       `json:"in_nickname" db:"in_nickname"`
 	// Upgrade fields
 	IsUpgraded        bool       `json:"is_upgraded" db:"is_upgraded"`
 	GiftLayerID       *string    `json:"gift_layer_id,omitempty" db:"gift_layer_id"`
@@ -498,9 +514,13 @@ type UserGift struct {
 	SymbolLayerID     *string    `json:"symbol_layer_id,omitempty" db:"symbol_layer_id"`
 	UpgradedAt        *time.Time `json:"upgraded_at,omitempty" db:"upgraded_at"`
 	// Layer image URLs (joined)
+	GiftLayerName           *string `json:"gift_layer_name,omitempty" db:"gift_layer_name"`
 	GiftLayerImageURL       *string `json:"gift_layer_image_url,omitempty" db:"gift_layer_image_url"`
 	BackgroundLayerImageURL *string `json:"background_layer_image_url,omitempty" db:"background_layer_image_url"`
 	SymbolLayerImageURL     *string `json:"symbol_layer_image_url,omitempty" db:"symbol_layer_image_url"`
+	// Backdrop palette chosen on upgrade (global 5-colour set).
+	BackdropID *string       `json:"backdrop_id,omitempty" db:"backdrop_id"`
+	Backdrop   *GiftBackdrop `json:"backdrop,omitempty" db:"-"`
 	// Layer rarity percentages
 	GiftLayerRarity       *int `json:"gift_layer_rarity,omitempty" db:"gift_layer_rarity"`
 	BackgroundLayerRarity *int `json:"background_layer_rarity,omitempty" db:"background_layer_rarity"`
@@ -515,6 +535,11 @@ type UserGift struct {
 	// Joined field from users (sender)
 	SenderUsername  *string `json:"sender_username,omitempty" db:"sender_username"`
 	SenderAvatarURL *string `json:"sender_avatar_url,omitempty" db:"sender_avatar_url"`
+	// Joined fields from users (recipient) — filled by the single-gift endpoint
+	// so gift chat cards can name/avatar the recipient without extra requests.
+	RecipientUsername    *string `json:"recipient_username,omitempty" db:"recipient_username"`
+	RecipientDisplayName *string `json:"recipient_display_name,omitempty" db:"recipient_display_name"`
+	RecipientAvatarURL   *string `json:"recipient_avatar_url,omitempty" db:"recipient_avatar_url"`
 }
 
 // SendGiftRequest — request body for sending a gift
@@ -703,6 +728,8 @@ type GiftLayer struct {
 	ImageURL      string    `json:"image_url" db:"image_url"`
 	Name          *string   `json:"name" db:"name"`
 	SortOrder     int       `json:"sort_order" db:"sort_order"`
+	DropChance    int       `json:"drop_chance" db:"drop_chance"`
+	ChanceLocked  bool      `json:"chance_locked" db:"chance_locked"`
 	CreatedAt     time.Time `json:"created_at" db:"created_at"`
 	// Computed field: total times this layer has been used in upgrades
 	UsageCount *int `json:"usage_count,omitempty" db:"usage_count"`
@@ -715,12 +742,11 @@ type GiftUpgradeRequest struct {
 
 // GiftUpgradeResponse — response after a successful upgrade
 type GiftUpgradeResponse struct {
-	GiftRecordID       string `json:"gift_record_id"`
-	GiftLayerID        string `json:"gift_layer_id"`
-	GiftLayerImageURL  string `json:"gift_layer_image_url"`
-	BackgroundLayerID  string `json:"background_layer_id"`
-	BackgroundImageURL string `json:"background_layer_image_url"`
-	SymbolLayerID      string `json:"symbol_layer_id"`
-	SymbolImageURL     string `json:"symbol_layer_image_url"`
-	UpgradedAt         string `json:"upgraded_at"`
+	GiftRecordID      string        `json:"gift_record_id"`
+	GiftLayerID       string        `json:"gift_layer_id"`
+	GiftLayerName     string        `json:"gift_layer_name,omitempty"`
+	GiftLayerChance   int           `json:"gift_layer_chance,omitempty"`
+	GiftLayerImageURL string        `json:"gift_layer_image_url"`
+	Backdrop          *GiftBackdrop `json:"backdrop,omitempty"`
+	UpgradedAt        string        `json:"upgraded_at"`
 }
