@@ -404,6 +404,7 @@ func (h *GiftsHandler) listUserGifts(recipientID, viewerID string, limit, offset
 	rows, err := h.db.Query(`
 		SELECT ug.id, ug.gift_id, ug.sender_id, ug.recipient_id, ug.message,
 		       ug.is_anonymous, ug.created_at,
+		       COALESCE(ug.is_pinned, FALSE), ug.pinned_at, COALESCE(ug.in_nickname, FALSE),
 		       COALESCE(ug.is_upgraded, FALSE), ug.gift_layer_id, ug.background_layer_id, ug.symbol_layer_id, ug.upgraded_at,
 		       gc.name AS gift_name, gc.image_url AS gift_image_url, gc.price AS gift_price,
 		       COALESCE(gc.is_upgradable, FALSE) AS is_gift_upgradable, gc.upgrade_cost AS gift_upgrade_cost,
@@ -430,7 +431,7 @@ func (h *GiftsHandler) listUserGifts(recipientID, viewerID string, limit, offset
 	LEFT JOIN gift_layers sl ON sl.id = ug.symbol_layer_id
 	LEFT JOIN gift_backdrops gb ON gb.id = ug.backdrop_id
 	WHERE ug.recipient_id = $1
-	ORDER BY ug.created_at DESC
+	ORDER BY COALESCE(ug.is_pinned, FALSE) DESC, ug.pinned_at DESC NULLS LAST, ug.created_at DESC
 	LIMIT $2 OFFSET $3
 	`, recipientID, limit, offset)
 	if err != nil {
@@ -453,6 +454,7 @@ func (h *GiftsHandler) listUserGifts(recipientID, viewerID string, limit, offset
 		if err := rows.Scan(
 			&g.ID, &g.GiftID, &g.SenderID, &g.RecipientID, &g.Message,
 			&g.IsAnonymous, &g.CreatedAt,
+			&g.IsPinned, &g.PinnedAt, &g.InNickname,
 			&g.IsUpgraded, &g.GiftLayerID, &g.BackgroundLayerID, &g.SymbolLayerID, &g.UpgradedAt,
 			&g.GiftName, &g.GiftImageURL, &g.GiftPrice,
 			&g.IsGiftUpgradable, &g.GiftUpgradeCost,
@@ -606,6 +608,7 @@ func (h *GiftsHandler) getUserGiftRow(giftRecordID, viewerID string) (models.Use
 	err := h.db.QueryRow(`
 		SELECT ug.id, ug.gift_id, ug.sender_id, ug.recipient_id, ug.message,
 		       ug.is_anonymous, ug.created_at,
+		       COALESCE(ug.is_pinned, FALSE), ug.pinned_at, COALESCE(ug.in_nickname, FALSE),
 		       COALESCE(ug.is_upgraded, FALSE), ug.gift_layer_id, ug.background_layer_id, ug.symbol_layer_id, ug.upgraded_at,
 		       gc.name AS gift_name, gc.image_url AS gift_image_url, gc.price AS gift_price,
 		       COALESCE(gc.is_upgradable, FALSE) AS is_gift_upgradable, gc.upgrade_cost AS gift_upgrade_cost,
@@ -637,6 +640,7 @@ func (h *GiftsHandler) getUserGiftRow(giftRecordID, viewerID string) (models.Use
 	`, giftRecordID).Scan(
 		&g.ID, &g.GiftID, &g.SenderID, &g.RecipientID, &g.Message,
 		&g.IsAnonymous, &g.CreatedAt,
+		&g.IsPinned, &g.PinnedAt, &g.InNickname,
 		&g.IsUpgraded, &g.GiftLayerID, &g.BackgroundLayerID, &g.SymbolLayerID, &g.UpgradedAt,
 		&g.GiftName, &g.GiftImageURL, &g.GiftPrice,
 		&g.IsGiftUpgradable, &g.GiftUpgradeCost,

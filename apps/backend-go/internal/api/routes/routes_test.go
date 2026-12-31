@@ -460,6 +460,8 @@ var expectedRoutes = []string{
 	"PUT /api/v1/admin/gifts/:id/layers/:layerId",
 	"PUT /api/v1/admin/gifts/:id/layers/:layerId/chance",
 	"DELETE /api/v1/admin/gifts/:id/layers/:layerId",
+	"PUT /api/v1/gifts/:giftRecordID/pin",
+	"PUT /api/v1/gifts/:giftRecordID/nickname",
 	"POST /api/v1/gifts/:giftRecordID/upgrade",
 	"GET /api/v1/messenger/unread-count",
 	"GET /api/v1/messenger/conversations",

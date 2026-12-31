@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lockPageScroll } from "@/utils/scrollLock";
 import { createPortal } from "react-dom";
 import { Check, Crop, FlipHorizontal, Pause, Play, RotateCw, X } from "lucide-react";
 import {
@@ -157,13 +158,7 @@ export function VideoEditor({ src, fileName, onApply, onCancel, mode = "default"
     transform: `translate(-50%, -50%) rotate(${rotate}deg) scaleX(${mirror ? -1 : 1})`,
   };
 
-  useEffect(() => {
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previous;
-    };
-  }, []);
+  useEffect(() => lockPageScroll(), []);
 
   useEffect(() => {
     if (!toolsOpen) return;

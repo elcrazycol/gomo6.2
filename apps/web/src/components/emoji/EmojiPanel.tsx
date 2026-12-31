@@ -46,6 +46,7 @@ import {
 } from "@/lib/recentEmojis";
 import { UNICODE_EMOJIS } from "@/data/unicodeEmojis";
 import { storageUrl } from "@/utils/storage";
+import { lockPageScroll } from "@/utils/scrollLock";
 import { cn } from "@/lib/utils";
 import StickerPickerPane, { type PickedSticker } from "@/components/emoji/StickerPickerPane";
 import { usePreviewLongPress } from "@/components/emoji/usePreviewLongPress";
@@ -733,12 +734,7 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
       event.stopPropagation();
       closePanel();
     };
-    const prevHtmlOverflow = document.documentElement.style.overflow;
-    const prevBodyOverflow = document.body.style.overflow;
-    const prevOverscroll = document.documentElement.style.overscrollBehavior;
-    document.documentElement.style.overflow = "hidden";
-    document.body.style.overflow = "hidden";
-    document.documentElement.style.overscrollBehavior = "none";
+    const releaseScrollLock = lockPageScroll();
     const onTouchMove = (event: TouchEvent) => {
       const target = event.target as Element | null;
       if (target?.closest("[data-emoji-panel-scroll]")) return;
@@ -749,9 +745,7 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);
       document.removeEventListener("touchmove", onTouchMove, { capture: true } as EventListenerOptions);
-      document.documentElement.style.overflow = prevHtmlOverflow;
-      document.body.style.overflow = prevBodyOverflow;
-      document.documentElement.style.overscrollBehavior = prevOverscroll;
+      releaseScrollLock();
     };
   }, [open, closePanel]);
 

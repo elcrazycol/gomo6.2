@@ -24,6 +24,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
+import { lockPageScroll } from "@/utils/scrollLock";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -113,11 +114,7 @@ export function StoryViewer() {
 
   useEffect(() => {
     if (!viewerOpen) return;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previous;
-    };
+    return lockPageScroll();
   }, [viewerOpen]);
 
   if (!viewer) return null;

@@ -11,6 +11,7 @@ import { recordContentView } from "@/utils/viewHistory";
 import type { WallPost as WallPostData } from "@/utils/wallNormalizers";
 import { isPublicId } from "@/utils/entityUrl";
 import { SPRING } from "@/lib/motion";
+import { lockPageScroll } from "@/utils/scrollLock";
 
 const SWIPE_THRESHOLD = 90;
 
@@ -60,18 +61,7 @@ const WallPost = () => {
   // underneath can't be scrolled (restored on unmount).
   useEffect(() => {
     if (!isOverlay) return;
-    const prevHtmlOverflow = document.documentElement.style.overflow;
-    const prevBodyOverflow = document.body.style.overflow;
-    const prevOverscroll = document.documentElement.style.overscrollBehavior;
-    document.documentElement.style.overflow = "hidden";
-    document.body.style.overflow = "hidden";
-    document.documentElement.style.overscrollBehavior = "none";
-
-    return () => {
-      document.documentElement.style.overflow = prevHtmlOverflow;
-      document.body.style.overflow = prevBodyOverflow;
-      document.documentElement.style.overscrollBehavior = prevOverscroll;
-    };
+    return lockPageScroll();
   }, [isOverlay]);
 
   // Notify the app shell that the wall-post overlay is open so the

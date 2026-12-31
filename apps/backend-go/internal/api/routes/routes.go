@@ -1055,6 +1055,11 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 			protected.PUT("/admin/gifts/:id/layers/:layerId", giftAdminHandler.UpdateLayer)
 			protected.PUT("/admin/gifts/:id/layers/:layerId/chance", giftAdminHandler.UpdateLayerChance)
 			protected.DELETE("/admin/gifts/:id/layers/:layerId", giftAdminHandler.DeleteLayer)
+			// Gift showcase preferences (owner of the received gift): pin above
+			// the collection (max 6) or select one gift to show next to the
+			// nickname.
+			protected.PUT("/gifts/:giftRecordID/pin", giftsHandler.SetGiftPinned)
+			protected.PUT("/gifts/:giftRecordID/nickname", giftsHandler.SetGiftNickname)
 			// Gift upgrade
 			protected.POST("/gifts/:giftRecordID/upgrade", giftsHandler.UpgradeGift)
 

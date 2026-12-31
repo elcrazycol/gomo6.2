@@ -503,6 +503,10 @@ type UserGift struct {
 	Message     *string   `json:"message" db:"message"`
 	IsAnonymous bool      `json:"is_anonymous" db:"is_anonymous"`
 	CreatedAt   time.Time `json:"created_at" db:"created_at"`
+	// Showcase preferences chosen by the recipient.
+	IsPinned   bool       `json:"is_pinned" db:"is_pinned"`
+	PinnedAt   *time.Time `json:"pinned_at,omitempty" db:"pinned_at"`
+	InNickname bool       `json:"in_nickname" db:"in_nickname"`
 	// Upgrade fields
 	IsUpgraded        bool       `json:"is_upgraded" db:"is_upgraded"`
 	GiftLayerID       *string    `json:"gift_layer_id,omitempty" db:"gift_layer_id"`

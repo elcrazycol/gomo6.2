@@ -6,6 +6,7 @@ import { api } from "@/integrations/api/compat";
 import { storageUrl } from "@/utils/storage";
 import { threadDisplayLabel } from "@/utils/threadDisplay";
 import type { LinkSegment } from "./MessageLinks";
+import { GiftLinkPreview } from "./GiftLinkPreview";
 
 // ─── Invite preview ──────────────────────────────────────────────────────────
 
@@ -202,6 +203,18 @@ export const LinkSegmentView = memo(function LinkSegmentView({ segment }: { segm
       <a href={safeUrl} target="_blank" rel="noopener noreferrer" className="msg-link">
         {url.length > 60 ? url.slice(0, 57) + "..." : url}
       </a>
+    );
+  }
+
+  if (linkType === "gift") {
+    const giftId = params.giftId;
+    return (
+      <span className="flex flex-col w-full min-w-0">
+        <Link to={`/gift/${encodeURIComponent(giftId)}`} className="msg-link break-all">
+          {url}
+        </Link>
+        <GiftLinkPreview giftId={giftId} />
+      </span>
     );
   }
 

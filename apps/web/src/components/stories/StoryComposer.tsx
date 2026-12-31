@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/hooks/useAuth";
 import { uploadFile } from "@/utils/storage";
+import { lockPageScroll } from "@/utils/scrollLock";
 import { useStoriesStore } from "@/stores/storiesStore";
 import type { CreateStoryInput, StoryPrivacy, StoryTextStyle } from "@/types/stories";
 import { CloseFriendsDialog } from "./CloseFriendsDialog";
@@ -153,11 +154,7 @@ export function StoryComposer() {
 
   useEffect(() => {
     if (!target) return;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previous;
-    };
+    return lockPageScroll();
   }, [target]);
 
   useEffect(() => {

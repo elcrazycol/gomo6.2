@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { AdminBadge } from "./AdminBadge";
 import { BotBadge } from "./BotBadge";
 import { NicknameEmoji } from "./NicknameEmoji";
+import { NicknameGift } from "./NicknameGift";
 import { BadgeFace, badgeSearchText } from "./profile/BadgeFace";
 import {
   Tooltip,
@@ -23,7 +24,7 @@ import { featuredBadgeToTrophy, trophyName, type Trophy } from "@/utils/trophies
  *
  * ADDING A NEW BADGE IS ONE ENTRY BELOW: append to `INLINE_USER_BADGES` before
  * the `admin` slot (admin is intentionally always the rightmost badge) and it
- * appears on every surface that renders `<UserInlineBadges>`. Keep the entry
+ * appears on every surface that renders `<UserInlineBadges>`. Keep entries
  * declarative — data comes from the shared profile-summary loader, so a new
  * badge costs no extra per-author requests unless it must fetch its own state.
  */
@@ -143,10 +144,17 @@ export const INLINE_USER_BADGES: InlineUserBadgeDefinition[] = [
       ) : null,
   },
   {
+    id: "nickname-gift",
+    render: ({ summary, badgeSizeClassName }) =>
+      summary?.nickname_gift ? (
+        <NicknameGift gift={summary.nickname_gift} sizeClassName={badgeSizeClassName} />
+      ) : null,
+  },
+  {
     id: "admin",
     render: ({ userId, badgeSizeClassName }) => (
       // Same square size as the nickname emoji / featured badge — the admin
-      // mark is just another badge, never a visually larger one.
+      // mark is always the rightmost badge, never a visually larger one.
       <AdminBadge userId={userId} iconClassName={badgeSizeClassName ?? "h-[1em] w-[1em]"} />
     ),
   },

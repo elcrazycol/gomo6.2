@@ -1,8 +1,10 @@
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { Gift } from "lucide-react";
+import { Gift, Pin } from "lucide-react";
 import { storageUrl, giftImageUrl } from "@/utils/storage";
+import { apiClient } from "@/integrations/api/client";
+import { dispatchProfileCacheInvalidate } from "@/utils/profileCustomization";
 import type { GiftCatalogItem } from "@/components/GiftCard";
 import { GiftDetailPanel } from "@/components/GiftDetailPanel";
 import { GiftUpgradeDialog, type GiftUpgradeTarget } from "@/components/GiftUpgradeDialog";
@@ -12,6 +14,21 @@ import { formatDropsLabel } from "@/utils/formatDropsLabel";
 import { ContentEnter } from "@/components/motion/ContentEnter";
 import { toast } from "sonner";
 
+const MAX_PINNED_GIFTS = 6;
+
+const sortGiftList = (list: UserGiftItem[]): UserGiftItem[] =>
+  [...list].sort((a, b) => {
+    const aPinned = Boolean(a.is_pinned);
+    const bPinned = Boolean(b.is_pinned);
+    if (aPinned !== bPinned) return aPinned ? -1 : 1;
+    if (aPinned && bPinned) {
+      const aTime = a.pinned_at ? Date.parse(a.pinned_at) : 0;
+      const bTime = b.pinned_at ? Date.parse(b.pinned_at) : 0;
+      if (bTime !== aTime) return bTime - aTime;
+    }
+    return Date.parse(b.created_at) - Date.parse(a.created_at);
+  });
+
 interface UserGiftItem {
   id: string;
   gift_id: string;
@@ -20,6 +37,9 @@ interface UserGiftItem {
   message?: string;
   is_anonymous: boolean;
   created_at: string;
+  is_pinned?: boolean;
+  pinned_at?: string | null;
+  in_nickname?: boolean;
   is_upgraded: boolean;
   gift_layer_id?: string;
   background_layer_id?: string;
@@ -68,6 +88,7 @@ export function GiftsTab({ userId, isOwnProfile, giftCatalog, recipientUsername,
   const [message, setMessage] = useState("");
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [detailGift, setDetailGift] = useState<UserGiftItem | null>(null);
+  const [busyGiftId, setBusyGiftId] = useState<string | null>(null);
   const pageSize = 50;
 
   useEffect(() => {
@@ -88,9 +109,9 @@ export function GiftsTab({ userId, isOwnProfile, giftCatalog, recipientUsername,
       const data = result.data || [];
 
       if (currentOffset === 0) {
-        setGifts(data);
+        setGifts(sortGiftList(data));
       } else {
-        setGifts((prev) => [...prev, ...data]);
+        setGifts((prev) => sortGiftList([...prev, ...data]));
       }
       setHasMore(data.length === pageSize);
     } catch {
@@ -149,6 +170,77 @@ export function GiftsTab({ userId, isOwnProfile, giftCatalog, recipientUsername,
     }
   };
 
+  const handleTogglePin = async (gift: UserGiftItem) => {
+    if (busyGiftId) return;
+    const nextPinned = !gift.is_pinned;
+    if (nextPinned && gifts.filter((g) => g.is_pinned).length >= MAX_PINNED_GIFTS) {
+      toast.error(`Можно закрепить не больше ${MAX_PINNED_GIFTS} подарков`);
+      return;
+    }
+    setBusyGiftId(gift.id);
+    try {
+      await apiClient.request(`/api/v1/gifts/${gift.id}/pin`, {
+        method: "PUT",
+        body: JSON.stringify({ pinned: nextPinned }),
+      });
+      const pinnedAt = nextPinned ? new Date().toISOString() : null;
+      setGifts((prev) =>
+        sortGiftList(
+          prev.map((item) =>
+            item.id === gift.id
+              ? { ...item, is_pinned: nextPinned, pinned_at: pinnedAt }
+              : item,
+          ),
+        ),
+      );
+      setDetailGift((prev) =>
+        prev && prev.id === gift.id
+          ? { ...prev, is_pinned: nextPinned, pinned_at: pinnedAt }
+          : prev,
+      );
+      toast.success(nextPinned ? "Подарок закреплён" : "Подарок откреплён");
+    } catch (error) {
+      const msg = error instanceof Error && error.message ? error.message : "Не удалось изменить закрепление";
+      toast.error(msg);
+    } finally {
+      setBusyGiftId(null);
+    }
+  };
+
+  const handleToggleNickname = async (gift: UserGiftItem) => {
+    if (busyGiftId) return;
+    const nextEnabled = !gift.in_nickname;
+    setBusyGiftId(gift.id);
+    try {
+      await apiClient.request(`/api/v1/gifts/${gift.id}/nickname`, {
+        method: "PUT",
+        body: JSON.stringify({ in_nickname: nextEnabled }),
+      });
+      setGifts((prev) =>
+        prev.map((item) => {
+          if (nextEnabled) return { ...item, in_nickname: item.id === gift.id };
+          return item.id === gift.id ? { ...item, in_nickname: false } : item;
+        }),
+      );
+      setDetailGift((prev) => {
+        if (!prev) return prev;
+        if (nextEnabled) return { ...prev, in_nickname: prev.id === gift.id };
+        return prev.id === gift.id ? { ...prev, in_nickname: false } : prev;
+      });
+      // The nickname gift lives in the shared profile summary — refresh it so
+      // the badge next to the nickname updates immediately for this viewer.
+      dispatchProfileCacheInvalidate(userId);
+      toast.success(
+        nextEnabled ? "Подарок теперь в никнейме" : "Подарок убран из никнейма",
+      );
+    } catch (error) {
+      const msg = error instanceof Error && error.message ? error.message : "Не удалось изменить подарок в никнейме";
+      toast.error(msg);
+    } finally {
+      setBusyGiftId(null);
+    }
+  };
+
   // Sender avatars live in the public post-images bucket — NOT the gift-layers
   // bucket that gift images/upgrade layers use.
   const avatarUrl = (url?: string) => {
@@ -185,49 +277,63 @@ export function GiftsTab({ userId, isOwnProfile, giftCatalog, recipientUsername,
               const layerImg = isUpgraded ? resolveLayer(gift.gift_layer_image_url) : null;
               const mainImg = layerImg ?? baseImg;
               return (
-                <button
-                  key={gift.id}
-                  type="button"
-                  onClick={() => setDetailGift(gift)}
-                  aria-label={gift.gift_name || "Подарок"}
-                  className="relative aspect-square overflow-hidden rounded-xl border border-border/60 bg-muted/40 transition-colors hover:border-primary/35 hover:bg-muted/60"
-                >
-                  {gift.backdrop ? (
-                    <GiftBackdropFill backdrop={gift.backdrop} />
-                  ) : bgImg ? (
-                    <img
-                      src={bgImg}
-                      alt=""
-                      aria-hidden="true"
-                      className="absolute inset-0 h-full w-full object-cover"
-                    />
-                  ) : null}
-                  {symImg && (
+                <div key={gift.id} className="relative aspect-square">
+                  <button
+                    type="button"
+                    onClick={() => setDetailGift(gift)}
+                    aria-label={gift.gift_name || "Подарок"}
+                    className="absolute inset-0 h-full w-full overflow-hidden rounded-xl border border-border/60 bg-muted/40 transition-colors hover:border-primary/35 hover:bg-muted/60"
+                  >
+                    {gift.backdrop ? (
+                      <GiftBackdropFill backdrop={gift.backdrop} />
+                    ) : bgImg ? (
+                      <img
+                        src={bgImg}
+                        alt=""
+                        aria-hidden="true"
+                        className="absolute inset-0 h-full w-full object-cover"
+                      />
+                    ) : null}
+                    {symImg && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-0 opacity-35"
+                        style={{
+                          backgroundImage: `url(${symImg})`,
+                          backgroundRepeat: "repeat",
+                          backgroundSize: "46px 46px",
+                          backgroundPosition: "center",
+                        }}
+                      />
+                    )}
+                    {mainImg ? (
+                      <img
+                        src={mainImg}
+                        alt={gift.gift_name || "Подарок"}
+                        className="relative z-[1] h-full w-full object-contain p-2"
+                        loading="lazy"
+                        decoding="async"
+                      />
+                    ) : (
+                      <div className="relative z-[1] flex h-full w-full items-center justify-center">
+                        <Gift className="h-7 w-7 text-muted-foreground" />
+                      </div>
+                    )}
+                  </button>
+                  {gift.is_pinned && (
                     <span
-                      aria-hidden="true"
-                      className="absolute inset-0 opacity-35"
-                      style={{
-                        backgroundImage: `url(${symImg})`,
-                        backgroundRepeat: "repeat",
-                        backgroundSize: "46px 46px",
-                        backgroundPosition: "center",
-                      }}
-                    />
+                      aria-label="Закреплённый подарок"
+                      style={
+                        gift.backdrop?.text_color
+                          ? { color: gift.backdrop.text_color }
+                          : undefined
+                      }
+                      className="pointer-events-none absolute left-2.5 top-2.5 z-10 inline-flex text-muted-foreground opacity-50"
+                    >
+                      <Pin className="h-3.5 w-3.5 fill-current" strokeWidth={2} />
+                    </span>
                   )}
-                  {mainImg ? (
-                    <img
-                      src={mainImg}
-                      alt={gift.gift_name || "Подарок"}
-                      className="relative z-[1] h-full w-full object-contain p-2"
-                      loading="lazy"
-                      decoding="async"
-                    />
-                  ) : (
-                    <div className="relative z-[1] flex h-full w-full items-center justify-center">
-                      <Gift className="h-7 w-7 text-muted-foreground" />
-                    </div>
-                  )}
-                </button>
+                </div>
               );
             })}
           </div>
@@ -265,6 +371,7 @@ export function GiftsTab({ userId, isOwnProfile, giftCatalog, recipientUsername,
         >
           {detailGift && (
             <GiftDetailPanel
+              giftRecordId={detailGift.id}
               isUpgraded={detailGift.is_upgraded}
               isUpgradable={detailGift.is_gift_upgradable}
               giftLayerName={detailGift.gift_layer_name}
@@ -296,27 +403,39 @@ export function GiftsTab({ userId, isOwnProfile, giftCatalog, recipientUsername,
               } : undefined}
               upgradeCost={detailGift.gift_upgrade_cost}
               isOwnProfile={isOwnProfile}
+              isPinned={Boolean(detailGift.is_pinned)}
+              inNickname={Boolean(detailGift.in_nickname)}
+              preferencesBusy={busyGiftId === detailGift.id}
+              onTogglePin={
+                isOwnProfile ? () => void handleTogglePin(detailGift) : undefined
+              }
+              onToggleNickname={
+                isOwnProfile ? () => void handleToggleNickname(detailGift) : undefined
+              }
             />
           )}
         </DialogContent>
       </Dialog>
 
-      <GiftUpgradeDialog
-        open={!!upgradeTarget}
-        gift={upgradeTarget}
-        onOpenChange={(open) => {
-          if (open) return;
-          setUpgradeTarget(null);
-          if (upgradeFinished) {
-            setUpgradeFinished(false);
-            setDetailGift(null);
-          }
-        }}
-        onUpgraded={() => {
-          setUpgradeFinished(true);
-          loadGifts(0);
-        }}
-      />
+      {upgradeTarget && (
+        <GiftUpgradeDialog
+          open
+          gift={upgradeTarget}
+          onOpenChange={(open) => {
+            if (open) return;
+            setUpgradeTarget(null);
+            if (upgradeFinished) {
+              setUpgradeFinished(false);
+              setDetailGift(null);
+            }
+          }}
+          onUpgraded={() => {
+            setUpgradeFinished(true);
+            loadGifts(0);
+            dispatchProfileCacheInvalidate(userId);
+          }}
+        />
+      )}
 
       <GiftCatalogPickerDialog
         open={showCatalog}

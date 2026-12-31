@@ -57,6 +57,24 @@ type ProfileSummary struct {
 	// DropsBalance is the drops wallet balance, present only when the owner's
 	// drops_visibility allows the viewer (or the bot/owner enabled it).
 	DropsBalance *int `json:"drops_balance"`
+	// NicknameGift is the single gift the owner selected to render inline next
+	// to the nickname (right of the emoji and badges), gated by GiftsVisibility.
+	NicknameGift *ProfileNicknameGift `json:"nickname_gift,omitempty"`
+}
+
+// ProfileNicknameGift is the compact display projection of a gift shown next
+// to a nickname everywhere in the app.
+type ProfileNicknameGift struct {
+	ID                      string               `json:"id"`
+	GiftID                  string               `json:"gift_id"`
+	GiftName                *string              `json:"gift_name,omitempty"`
+	GiftImageURL            *string              `json:"gift_image_url,omitempty"`
+	IsUpgraded              bool                 `json:"is_upgraded"`
+	GiftLayerName           *string              `json:"gift_layer_name,omitempty"`
+	GiftLayerImageURL       *string              `json:"gift_layer_image_url,omitempty"`
+	BackgroundLayerImageURL *string              `json:"background_layer_image_url,omitempty"`
+	SymbolLayerImageURL     *string              `json:"symbol_layer_image_url,omitempty"`
+	Backdrop                *models.GiftBackdrop `json:"backdrop,omitempty"`
 }
 
 // GetProfileSummaries returns the public display data for up to 100 users in
@@ -392,8 +410,112 @@ func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
 		}
 	}
 
+	// Nickname gift: one gift the owner selected to render inline next to the
+	// nickname. Fetched in one batch query and gated by the same GiftsVisibility
+	// audience as the profile gifts tab.
+	if len(resolvedIDs) > 0 {
+		nicknameGifts, err := h.loadNicknameGifts(resolvedIDs)
+		if err != nil {
+			httpx.ServerError(c, "handler error", err)
+			return
+		}
+		for i := range summaries {
+			id := summaries[i].ID
+			gift, ok := nicknameGifts[id]
+			if !ok {
+				continue
+			}
+			vis := visibility[id]
+			if vis.Blocked || vis.AnonymousFor(viewerID, id) {
+				continue
+			}
+			if !vis.AllowsFor(vis.Config.GiftsVisibility, viewerID, id) {
+				continue
+			}
+			summaries[i].NicknameGift = gift
+		}
+	}
+
 	metrics.App.ProfileSummaryRequested(len(summaries))
 	c.JSON(http.StatusOK, models.SuccessResponse(summaries))
+}
+
+// loadNicknameGifts reads the selected nickname gift for a batch of users in
+// one query. Returns a map keyed by recipient user id.
+func (h *ProfilesHandler) loadNicknameGifts(userIDs []string) (map[string]*ProfileNicknameGift, error) {
+	rows, err := h.db.Query(`
+		SELECT ug.recipient_id::text, ug.id::text, ug.gift_id::text,
+		       gc.name, gc.image_url,
+		       COALESCE(ug.is_upgraded, FALSE),
+		       gl.name, gl.image_url,
+		       bgl.image_url, sl.image_url,
+		       ug.backdrop_id::text, gb.name, gb.center_color, gb.edge_color, gb.pattern_color, gb.text_color, gb.weight
+		FROM user_gifts ug
+		JOIN gift_catalog gc ON gc.id = ug.gift_id
+		LEFT JOIN gift_layers gl ON gl.id = ug.gift_layer_id
+		LEFT JOIN gift_layers bgl ON bgl.id = ug.background_layer_id
+		LEFT JOIN gift_layers sl ON sl.id = ug.symbol_layer_id
+		LEFT JOIN gift_backdrops gb ON gb.id = ug.backdrop_id
+		WHERE ug.recipient_id = ANY($1::uuid[]) AND COALESCE(ug.in_nickname, FALSE) = TRUE
+		ORDER BY ug.created_at DESC
+	`, pq.Array(userIDs))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	toPtr := func(ns sql.NullString) *string {
+		if !ns.Valid {
+			return nil
+		}
+		v := ns.String
+		return &v
+	}
+
+	result := make(map[string]*ProfileNicknameGift)
+	for rows.Next() {
+		var recipientID string
+		var g ProfileNicknameGift
+		var giftName, giftImageURL sql.NullString
+		var giftLayerName, giftLayerURL, bgLayerURL, symLayerURL sql.NullString
+		var backdropID, bdName, bdCenter, bdEdge, bdPattern, bdText sql.NullString
+		var bdWeight sql.NullInt64
+		if err := rows.Scan(
+			&recipientID, &g.ID, &g.GiftID,
+			&giftName, &giftImageURL,
+			&g.IsUpgraded,
+			&giftLayerName, &giftLayerURL,
+			&bgLayerURL, &symLayerURL,
+			&backdropID, &bdName, &bdCenter, &bdEdge, &bdPattern, &bdText, &bdWeight,
+		); err != nil {
+			return nil, err
+		}
+		g.GiftName = toPtr(giftName)
+		g.GiftImageURL = toPtr(giftImageURL)
+		g.GiftLayerName = toPtr(giftLayerName)
+		g.GiftLayerImageURL = toPtr(giftLayerURL)
+		g.BackgroundLayerImageURL = toPtr(bgLayerURL)
+		g.SymbolLayerImageURL = toPtr(symLayerURL)
+		if bdName.Valid {
+			g.Backdrop = &models.GiftBackdrop{
+				ID:           backdropID.String,
+				Name:         bdName.String,
+				CenterColor:  bdCenter.String,
+				EdgeColor:    bdEdge.String,
+				PatternColor: bdPattern.String,
+				TextColor:    bdText.String,
+				Weight:       int(bdWeight.Int64),
+			}
+		}
+		if _, exists := result[recipientID]; !exists {
+			giftCopy := g
+			result[recipientID] = &giftCopy
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 // loadPublicCustomizations reads and sanitizes the public display columns for a

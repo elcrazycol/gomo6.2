@@ -220,6 +220,12 @@ describe("messengerPlainPreview", () => {
 });
 
 describe("messengerConversationPreview", () => {
+  it("maps a gift share link to a friendly preview label", () => {
+    const link = "https://gomo6.wtf/gift/166c7cc9-e5b7-45a5-86f2-3518ef475efe";
+    expect(messengerPlainPreview(link)).toBe("Подарок");
+    expect(messengerConversationPreview(link)).toBe("Подарок");
+  });
+
   it("decorates a gift token with its real name", () => {
     expect(messengerConversationPreview("__GIFT__:g-1:Роза:gifts/rose.png")).toBe("Подарок · Роза");
   });

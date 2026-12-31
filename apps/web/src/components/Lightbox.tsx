@@ -6,6 +6,7 @@ import { storageUrl } from "@/utils/storage";
 import { parseImageMeta, useAuthenticatedAttachmentUrl } from "@/components/messenger/attachmentMedia";
 import type { Attachment } from "@/components/messenger/types";
 import { PhotoEditor } from "@/components/PhotoEditor";
+import { lockPageScroll } from "@/utils/scrollLock";
 
 const MIN_ZOOM = 1;
 const MAX_ZOOM = 4;
@@ -329,14 +330,8 @@ export function Lightbox({ items, initialIndex = 0, onClose, onEditImage, startI
     prevItemsRef.current = items;
   }, [items, initialIndex]);
 
-  // Lock body scroll while open.
-  useEffect(() => {
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = previous;
-    };
-  }, []);
+  // Lock page scroll while open.
+  useEffect(() => lockPageScroll(), []);
 
   const handleSelect = useCallback(() => setSelectedIndex(emblaApi?.selectedScrollSnap() ?? 0), [emblaApi]);
   useEffect(() => {

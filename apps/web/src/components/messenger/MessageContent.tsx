@@ -21,7 +21,7 @@ import { AttachmentProgressRing } from "./AttachmentProgressRing";
 import { AnimatedBubble, VideoBubble } from "./VideoBubble";
 import { chunkAttachments } from "./attachmentAlbum";
 import { GiftDetailPanel } from "@/components/GiftDetailPanel";
-import type { GiftBackdropData } from "@/components/GiftBackdrop";
+import type { GiftDetailItem } from "@/hooks/useGiftDetailData";
 import { GiftUpgradeDialog } from "@/components/GiftUpgradeDialog";
 import { MessengerRichText } from "./MessengerRichText";
 import { ShareCard } from "@/components/share/ShareCard";
@@ -72,34 +72,7 @@ export function parseGiftContent(content: string, payload?: Record<string, unkno
   return { giftId: match[1], giftName: match[2], imageUrl: match[3] };
 }
 
-export interface GiftDetailItem {
-  id: string;
-  gift_id: string;
-  sender_id?: string;
-  recipient_id: string;
-  message?: string;
-  is_anonymous: boolean;
-  created_at: string;
-  gift_name?: string;
-  gift_image_url?: string;
-  gift_price?: number;
-  sender_username?: string;
-  sender_avatar_url?: string;
-  recipient_username?: string;
-  recipient_display_name?: string;
-  recipient_avatar_url?: string;
-  is_upgraded: boolean;
-  is_gift_upgradable?: boolean;
-  gift_upgrade_cost?: number | null;
-  gift_layer_name?: string;
-  gift_layer_image_url?: string;
-  background_layer_image_url?: string;
-  symbol_layer_image_url?: string;
-  backdrop?: GiftBackdropData | null;
-  gift_layer_rarity?: number;
-  background_layer_rarity?: number;
-  symbol_layer_rarity?: number;
-}
+export type { GiftDetailItem } from "@/hooks/useGiftDetailData";
 
 // Sender avatars live in the public post-images bucket — NOT the gift-layers
 // bucket that gift images/upgrade layers use.
@@ -162,6 +135,7 @@ export function GiftDetailDialog({
         >
           {gift && (
             <GiftDetailPanel
+              giftRecordId={gift.id}
               isUpgraded={gift.is_upgraded}
               isUpgradable={gift.is_gift_upgradable}
               giftLayerName={gift.gift_layer_name}

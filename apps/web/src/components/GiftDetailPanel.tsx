@@ -1,10 +1,19 @@
+import { useState } from "react";
 import { storageUrl } from "@/utils/storage";
 import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
 import { ProfileHoverCard } from "@/components/ProfileHoverCard";
-import { User, Gift } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { AtSign, Gift, MoreHorizontal, Pin, PinOff, Share2, User } from "lucide-react";
 import { formatDropsLabel } from "@/utils/formatDropsLabel";
 import { GiftBackdropFill, type GiftBackdropData } from "@/components/GiftBackdrop";
 import { CurrencyIcon } from "@/components/CurrencyIcon";
+import { ShareSheet } from "@/components/share/ShareSheet";
+import { giftShareTitle, giftShareUrl } from "@/utils/giftShare";
 import "./GiftDetailPanel.css";
 
 interface GiftDetailPanelProps {
@@ -31,6 +40,13 @@ interface GiftDetailPanelProps {
   upgradeCost?: number;
   upgrading?: boolean;
   isOwnProfile?: boolean;
+  isPinned?: boolean;
+  inNickname?: boolean;
+  preferencesBusy?: boolean;
+  onTogglePin?: () => void;
+  onToggleNickname?: () => void;
+  /** `user_gifts.id` — enables the share link + «Поделиться» menu item. */
+  giftRecordId?: string;
 }
 
 const resolveUrl = (url?: string | null) => {
@@ -63,7 +79,14 @@ export function GiftDetailPanel({
   upgradeCost,
   upgrading,
   isOwnProfile,
+  isPinned = false,
+  inNickname = false,
+  preferencesBusy = false,
+  onTogglePin,
+  onToggleNickname,
+  giftRecordId,
 }: GiftDetailPanelProps) {
+  const [shareOpen, setShareOpen] = useState(false);
   const bgUrl = resolveUrl(backgroundLayerImageUrl);
   const symUrl = resolveUrl(symbolLayerImageUrl);
   const giftUrl = isUpgraded ? resolveUrl(giftLayerImageUrl) : giftImageUrl;
@@ -74,6 +97,45 @@ export function GiftDetailPanel({
   return (
     <div className="gift-detail-panel">
       <div className="gift-detail-hero">
+        {(giftRecordId || (isOwnProfile && (onTogglePin || onToggleNickname))) && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                disabled={preferencesBusy}
+                aria-label="Действия с подарком"
+                style={backdrop ? { color: backdrop.text_color } : undefined}
+                className="absolute right-1.5 top-1.5 z-20 inline-flex h-8 w-8 items-center justify-center rounded-full border-0 bg-transparent opacity-55 shadow-none outline-none transition-opacity hover:opacity-100 focus-visible:opacity-100 disabled:opacity-30"
+              >
+                <MoreHorizontal className="h-[18px] w-[18px]" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-[172px]">
+              {onTogglePin && (
+                <DropdownMenuItem onSelect={onTogglePin}>
+                  {isPinned ? (
+                    <PinOff className="h-4 w-4" />
+                  ) : (
+                    <Pin className="h-4 w-4" />
+                  )}
+                  {isPinned ? "Открепить" : "Закрепить"}
+                </DropdownMenuItem>
+              )}
+              {onToggleNickname && (
+                <DropdownMenuItem onSelect={onToggleNickname}>
+                  <AtSign className="h-4 w-4" />
+                  {inNickname ? "Убрать из никнейма" : "В никнейм"}
+                </DropdownMenuItem>
+              )}
+              {giftRecordId && (
+                <DropdownMenuItem onSelect={() => setShareOpen(true)}>
+                  <Share2 className="h-4 w-4" />
+                  Поделиться
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         {backdrop ? (
           <GiftBackdropFill backdrop={backdrop} />
         ) : bgUrl ? (
@@ -201,6 +263,15 @@ export function GiftDetailPanel({
           </button>
         )}
       </div>
+      {giftRecordId && (
+        <ShareSheet
+          open={shareOpen}
+          onOpenChange={setShareOpen}
+          sendText={giftShareUrl(giftRecordId)}
+          url={giftShareUrl(giftRecordId)}
+          title={giftShareTitle(giftName)}
+        />
+      )}
     </div>
   );
 }

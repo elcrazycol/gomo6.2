@@ -107,6 +107,9 @@ describe("Profile", () => {
     vi.clearAllMocks();
     mockProfileWallProps.length = 0;
     localStorage.removeItem("profile-view-mode");
+    // The profile tab is persisted in ?tab=…; reset the URL so one test's tab
+    // does not leak into the next render of the shared BrowserRouter.
+    window.history.replaceState({}, "", "/");
   });
 
   afterEach(() => {
