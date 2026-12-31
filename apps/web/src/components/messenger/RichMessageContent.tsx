@@ -1,7 +1,9 @@
 import { memo, useCallback, useState, type CSSProperties } from "react";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, FileText } from "lucide-react";
 import { openBotDropsPayment } from "@/utils/botDropsPayment";
 import { MessengerRichText } from "./MessengerRichText";
+import { formatFileSize } from "./core/display";
+import { MathFormula } from "./core/miniMath";
 import {
   isSafeRichUrl,
   richButtonKind,
@@ -260,7 +262,14 @@ function RichBlockView({
         </ListTag>
       );
     }
-    case "code":
+    case "code": {
+      if ((block.language ?? "").trim().toLowerCase() === "math") {
+        return (
+          <div className="rich-message-math" role="math" aria-label={block.text ?? "Формула"}>
+            <MathFormula tex={block.text ?? ""} />
+          </div>
+        );
+      }
       return (
         <div className="rich-message-code">
           {block.language && <div className="rich-message-code-language">{block.language}</div>}
@@ -269,6 +278,60 @@ function RichBlockView({
           </pre>
         </div>
       );
+    }
+    case "thinking":
+      return (
+        <div className="rich-message-thinking" role="status">
+          <span className="rich-message-thinking-head">
+            <span className="rich-message-thinking-dots" aria-hidden="true"><i /><i /><i /></span>
+            <span className="rich-message-thinking-label">Размышления</span>
+          </span>
+          {block.text && (
+            <div className="rich-message-thinking-text">
+              <MessengerRichText text={block.text} onBotCommand={onBotCommand} />
+            </div>
+          )}
+        </div>
+      );
+    case "document": {
+      const url = isSafeRichUrl(block.url);
+      const metaParts = [block.mime, typeof block.size === "number" && block.size > 0 ? formatFileSize(block.size) : ""].filter(Boolean);
+      return (
+        <div className="rich-message-document-wrap">
+          {url ? (
+            <a
+              className="rich-message-document"
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <span className="rich-message-document-icon" aria-hidden="true"><FileText size={18} /></span>
+              <span className="rich-message-document-copy">
+                <span className="rich-message-document-name">{block.name || "Файл"}</span>
+                {metaParts.length > 0 && (
+                  <span className="rich-message-document-meta">{metaParts.join(" · ")}</span>
+                )}
+              </span>
+              <ExternalLink size={12} className="rich-message-document-open" aria-hidden="true" />
+            </a>
+          ) : (
+            <div className="rich-message-document is-disabled">
+              <span className="rich-message-document-icon" aria-hidden="true"><FileText size={18} /></span>
+              <span className="rich-message-document-name">{block.name || "Файл"}</span>
+            </div>
+          )}
+          {(block.caption || block.credit) && (
+            <div className="rich-message-caption">
+              {block.caption && (
+                <span><MessengerRichText text={block.caption} onBotCommand={onBotCommand} /></span>
+              )}
+              {block.credit && <cite className="rich-message-credit">{block.credit}</cite>}
+            </div>
+          )}
+        </div>
+      );
+    }
     case "divider":
       return <hr className="rich-message-divider" />;
     case "image":

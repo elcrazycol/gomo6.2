@@ -18,6 +18,10 @@ bot.on("error", (err) => console.error("[demo-bot]", (err as Error).message));
 
 const blackjack = setupBlackjack(bot);
 
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+/** Active streaming sessions: `${chatId}:${draftId}` → keep going? */
+const activeStreams = new Map<string, boolean>();
+
 // ── Catalog lookups (public endpoints, optional) ────────────────────────────
 let stickerId: string | null = null;
 let emojiId: string | null = null;
@@ -64,7 +68,10 @@ const taskState = {
 function replyKeyboard() {
   return {
     reply_keyboard: [
-      [{ text: "🎨 Rich-пост" }, { text: "✅ Задачи" }],
+      [{ text: "🎨 Rich-пост" }, { text: "🔄 Rich v2" }],
+      [{ text: "🧠 Thinking" }, { text: "🧮 Math" }],
+      [{ text: "📎 Rich-медиа" }, { text: "🎬 Стрим" }],
+      [{ text: "⌨️ Клавиатуры" }, { text: "✅ Задачи" }],
       [{ text: "📊 Таблица" }, { text: "🖼 Галерея" }],
       [{ text: "🎛 Кнопки" }, { text: "🎬 Альбом" }],
       [{ text: "🕒 Время" }, { text: "❓ Помощь" }],
@@ -103,10 +110,14 @@ async function sendWelcome(chatId: string, replyTo?: string) {
     "- **🎛 Кнопки** — все стили и действия кнопок в теле",
     "- **🎬 Альбом** — медиа-группа из трёх фото",
     "- **🃏 Блэкджек** — игра в 21 на дропсы с живой картинкой стола",
+    "- **🔄 Rich v2** — редактирование rich-сообщения на месте, `thinking`, `math`, документы в rich",
+    "- **📝 Draft-стриминг** — черновики с кнопкой «Стоп» и апдейтом `message_generation_stopped`",
+    "- **⌨️ Клавиатуры** — `copy_text`, стили/disabled/deep-link кнопки, `force_reply`, `request_user`, `one_time_keyboard`",
+    "- **🔎 Inline 2.0** — `@username` в поле ввода: article, rich, фото, видео, документ, стикер + `switch_pm`",
     "",
     "> Нажми кнопку **клавиатуры бота** слева от эмодзи в строке ввода — она откроет кнопки вместо системной клавиатуры.",
     "",
-    "Можно просто написать текст — верну эхом. Отправь стикер — пришлю его обратно. Ещё есть команды /help, /rich, /tasks, /table, /gallery, /html, /buttons, /album, /blackjack, /photo, /sticker, /emoji, /entities, /time, /hide.",
+    "Можно просто написать текст — верну эхом. Отправь стикер — пришлю его обратно. Полный список — /help.",
   ].join("\n");
   await bot.sendRichMessage({
     chat_id: chatId,
@@ -124,6 +135,15 @@ async function sendHelp(chatId: string, replyTo?: string) {
     "|---|---|",
     "| `/start` | Приветствие и клавиатура бота |",
     "| `/rich` | Rich-пост из Markdown |",
+    "| `/richv2` | Редактируемый rich-пост: обновление на месте, `rich_message` в update |",
+    "| `/thinking` | Rich-блок `thinking` |",
+    "| `/math` | LaTeX-формулы (`language: \"math\"`, Markdown `$$…$$`) |",
+    "| `/richmedia` | Фото + загруженный документ внутри rich (`rich_message.media`, `tg://…`) |",
+    "| `/draft` | Стриминг текстового черновика (`sendMessageDraft`) |",
+    "| `/stream` | Стриминг rich-черновика с кнопкой «Стоп» (`can_stop`) |",
+    "| `/keyboard` | Inline-кнопки: copy_text, стили, disabled, deep-link |",
+    "| `/force` | `force_reply` + `input_field_placeholder` |",
+    "| `/request` | Reply-кнопка `request_user` + `one_time_keyboard` |",
     "| `/tasks` | Чек-лист с интерактивной кнопкой |",
     "| `/table` | Таблица и цитата с автором |",
     "| `/gallery` | Галерея изображений |",
@@ -467,6 +487,265 @@ async function sendTime(chatId: string, replyTo?: string) {
   });
 }
 
+function editableRichMarkdown(version: number) {
+  return [
+    `# 🔄 Rich-пост v2 (v${version})`,
+    "",
+    "Это сообщение **редактируется на месте** через `editMessageText` с `rich_message` — без отправки нового.",
+    "",
+    "Бот получил `callback_query.message.rich_message` и `reply_markup` — нажми «Что видит бот», чтобы проверить.",
+    "",
+    "| Возможность | Статус |",
+    "|---|---|",
+    "| Редактирование rich | ✅ |",
+    "| Канонический `rich_message` в апдейте | ✅ |",
+    "| Кнопки в теле | ✅ |",
+    "",
+    `> Ревизия: ${version}`,
+    "",
+    '<tg-button-row align="center">',
+    '<tg-button type="callback_data" style="primary" data="rich:refresh">✏️ Обновить на месте</tg-button>',
+    '<tg-button type="callback_data" style="success" data="rich:info">🔍 Что видит бот</tg-button>',
+    '<tg-button type="copy_text" style="link" text="GOMO6-RICH-V2">📋 Скопировать</tg-button>',
+    "</tg-button-row>",
+  ].join("\n");
+}
+
+async function sendRichEditable(chatId: string, replyTo?: string) {
+  await bot.sendRichMessage({
+    chat_id: chatId,
+    reply_to_message_id: replyTo,
+    rich_message: { markdown: editableRichMarkdown(1) },
+    // reply_markup приходит в callback_query.message.reply_markup и сохраняется
+    // после editRich (правка контента не сбрасывает клавиатуру).
+    reply_markup: {
+      inline_keyboard: [[{ text: "⌨️ reply_markup сохранён", callback_data: "rich:markup" }]],
+    },
+  });
+}
+
+async function sendThinkingPost(chatId: string, replyTo?: string) {
+  await bot.sendRichMessage({
+    chat_id: chatId,
+    reply_to_message_id: replyTo,
+    rich_message: {
+      blocks: [
+        { type: "heading", level: 2, text: "🧠 Блок thinking" },
+        {
+          type: "thinking",
+          text: "Сначала проверил факты [b]и[/b] пересчитал ответ — этот блок показывает ход размышлений модели.",
+        },
+        {
+          type: "paragraph",
+          text: "Ответ готов: [b]2 + 2 = 4[/b]. В блоках работает разметка [code][b]…[/b][/code].",
+        },
+        {
+          type: "buttons",
+          align: "center",
+          buttons: [
+            { text: "🧮 Math", callback_data: "demo:math", style: "primary" },
+            { text: "🔄 Rich v2", callback_data: "demo:richv2" },
+          ],
+        },
+      ],
+    },
+  });
+}
+
+async function sendMathPost(chatId: string, replyTo?: string) {
+  await bot.sendRichMessage({
+    chat_id: chatId,
+    reply_to_message_id: replyTo,
+    rich_message: {
+      blocks: [
+        { type: "heading", level: 2, text: "🧮 Math-рендер" },
+        { type: "paragraph", text: "Квадратное уравнение — блок [code]code[/code] с [code]language: \"math\"[/code]:" },
+        {
+          type: "code",
+          language: "math",
+          text: "x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}",
+        },
+        { type: "paragraph", text: "Сумма и предел:" },
+        {
+          type: "code",
+          language: "math",
+          text: "\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2} \\quad \\lim_{x \\to \\infty} \\frac{1}{x} = 0",
+        },
+        { type: "paragraph", text: "То же из Markdown через [code]$$…$$[/code]:" },
+        { type: "code", language: "math", text: "e^{i\\pi} + 1 = 0" },
+        {
+          type: "buttons",
+          align: "center",
+          buttons: [
+            { text: "🧠 Thinking", callback_data: "demo:thinking", style: "primary" },
+            { text: "📎 Rich-медиа", callback_data: "demo:richmedia", style: "success" },
+          ],
+        },
+      ],
+    },
+  });
+}
+
+async function sendRichMediaPost(chatId: string, replyTo?: string) {
+  const report = new Blob(
+    ["Gomo6 Demo Echo Bot — rich media документ\n\nЗагружен ботом через rich_message.media (attach://).\n"],
+    { type: "text/plain" },
+  );
+  await bot.sendRichMessage({
+    chat_id: chatId,
+    reply_to_message_id: replyTo,
+    rich_message: {
+      blocks: [
+        { type: "heading", level: 2, text: "📎 Медиа внутри rich" },
+        {
+          type: "paragraph",
+          text: "Фото и документ описаны в [code]rich_message.media[/code] и вставлены ссылками [code]tg://photo?id=…[/code] / [code]tg://document?id=…[/code].",
+        },
+        { type: "image", url: "tg://photo?id=pic", caption: "Фото из media", credit: "picsum" },
+        {
+          type: "document",
+          url: "tg://document?id=doc",
+          name: "demo-report.txt",
+          mime: "text/plain",
+          caption: "Документ загружен ботом (Blob → attach://)",
+        },
+        {
+          type: "buttons",
+          align: "center",
+          buttons: [
+            { text: "🧮 Math", callback_data: "demo:math", style: "primary" },
+            { text: "🎬 Стрим", callback_data: "demo:stream", style: "success" },
+          ],
+        },
+      ],
+      media: [
+        { id: "pic", type: "photo", media: "https://picsum.photos/seed/gomo6-rich-media/900/500" },
+        { id: "doc", type: "document", media: report, name: "demo-report.txt", mime: "text/plain" },
+      ],
+    },
+  });
+}
+
+async function sendDraftDemo(chatId: string, replyTo?: string) {
+  const draftId = `text-${Date.now()}`;
+  const steps = [
+    "Печатаю черновик…",
+    "Печатаю черновик… Собираю факты.",
+    "Печатаю черновик… Собираю факты ✓",
+    "Готовлю финальный ответ…",
+  ];
+  for (const text of steps) {
+    await bot.sendMessageDraft({ chat_id: chatId, draft_id: draftId, text });
+    await sleep(450);
+  }
+  await bot.sendMessage({
+    chat_id: chatId,
+    text: "✅ Финальное сообщение после стриминга (черновик исчез сам).",
+    reply_to_message_id: replyTo,
+  });
+}
+
+async function sendStreamDemo(chatId: string, replyTo?: string) {
+  const draftId = `rich-${Date.now()}`;
+  const key = `${chatId}:${draftId}`;
+  activeStreams.set(key, true);
+  try {
+    await bot.sendRichMessageDraft({
+      chat_id: chatId,
+      draft_id: draftId,
+      can_stop: true,
+      rich_message: { blocks: [{ type: "thinking", text: "Думаю над ответом…" }] },
+    });
+    for (let step = 1; step <= 14; step += 1) {
+      await sleep(400);
+      if (!activeStreams.get(key)) return;
+      await bot.sendRichMessageDraft({
+        chat_id: chatId,
+        draft_id: draftId,
+        can_stop: true,
+        rich_message: {
+          blocks: [
+            { type: "thinking", text: `Шаг ${step} из 14 — собираю структурированный ответ…` },
+            { type: "paragraph", text: `[b]Готовлю ответ:[/b] ${"█".repeat(step)}${"░".repeat(14 - step)} (${step}/14)` },
+          ],
+        },
+      });
+    }
+    if (!activeStreams.get(key)) return;
+    await bot.sendRichMessage({
+      chat_id: chatId,
+      reply_to_message_id: replyTo,
+      rich_message: {
+        markdown: [
+          "## ✅ Стриминг завершён",
+          "",
+          "Черновик обновлялся в реальном времени, а в конце превратился в это сообщение.",
+          "",
+          "- `sendRichMessageDraft` + `can_stop`",
+          "- Кнопка «Стоп» → апдейт `message_generation_stopped`",
+          "- Черновики не пишутся в историю чата",
+        ].join("\n"),
+      },
+    });
+  } finally {
+    activeStreams.delete(key);
+  }
+}
+
+async function sendKeyboardsDemo(chatId: string, replyTo?: string) {
+  await bot.sendMessage({
+    chat_id: chatId,
+    reply_to_message_id: replyTo,
+    parse_mode: "HTML",
+    text: "<b>⌨️ Inline-клавиатура v2</b>\n\nКнопки: стили <code>primary/success/danger/link</code>, <code>copy_text</code>, <code>disabled</code> и deep-link на <code>/messages</code>.",
+    reply_markup: {
+      inline_keyboard: [
+        [
+          { text: "Primary", callback_data: "kb:primary", style: "primary" },
+          { text: "Success", callback_data: "kb:success", style: "success" },
+        ],
+        [
+          { text: "Danger", callback_data: "kb:danger", style: "danger" },
+          { text: "🌐 Сайт", url: "https://gomo6.wtf", style: "link" },
+        ],
+        [
+          { text: "📋 Скопировать", copy_text: "GOMO6-KEYS-V2" },
+          { text: "⛔ Недоступно", disabled: true },
+        ],
+        [{ text: "🔗 Deep-link: /messages", url: "/messages" }],
+      ],
+    },
+  });
+}
+
+async function sendForceReplyDemo(chatId: string, replyTo?: string) {
+  await bot.sendMessage({
+    chat_id: chatId,
+    reply_to_message_id: replyTo,
+    parse_mode: "HTML",
+    text: "<b>✍️ force_reply</b>\n\nВ поле ввода появился плейсхолдер — напиши ответ, и я верну его эхом.",
+    reply_markup: { force_reply: true, input_field_placeholder: "Напиши ответ боту…" },
+  });
+}
+
+async function sendRequestUserDemo(chatId: string, replyTo?: string) {
+  await bot.sendMessage({
+    chat_id: chatId,
+    reply_to_message_id: replyTo,
+    parse_mode: "HTML",
+    text: "<b>👤 request_user + one_time_keyboard</b>\n\nНажми кнопку «Выбрать пользователя» на клавиатуре бота — откроется поиск пользователей. После выбора придёт сообщение с <code>users_shared</code>, а клавиатура исчезнет (one-time).",
+    reply_markup: {
+      reply_keyboard: [[
+        { text: "👤 Выбрать пользователя", request_user: { request_id: "echo-user-1" } },
+        { text: "🎨 Rich-пост" },
+      ]],
+      resize_keyboard: true,
+      one_time_keyboard: true,
+      input_field_placeholder: "Выбери действие…",
+    },
+  });
+}
+
 async function sendHideKeyboard(chatId: string, replyTo?: string) {
   await bot.sendMessage({
     chat_id: chatId,
@@ -489,6 +768,37 @@ bot.command("help", async (ctx) => {
 });
 bot.command("rich", async (ctx) => {
   await sendRichPost(ctx.chatId, ctx.messageId);
+});
+bot.command("richv2", async (ctx) => {
+  await sendRichEditable(ctx.chatId, ctx.messageId);
+});
+bot.command("thinking", async (ctx) => {
+  await sendThinkingPost(ctx.chatId, ctx.messageId);
+});
+bot.command("math", async (ctx) => {
+  await sendMathPost(ctx.chatId, ctx.messageId);
+});
+bot.command("richmedia", async (ctx) => {
+  try {
+    await sendRichMediaPost(ctx.chatId, ctx.messageId);
+  } catch (err) {
+    await ctx.reply("Не удалось отправить rich-медиа: " + (err as Error).message);
+  }
+});
+bot.command("draft", async (ctx) => {
+  await sendDraftDemo(ctx.chatId, ctx.messageId);
+});
+bot.command("stream", async (ctx) => {
+  void sendStreamDemo(ctx.chatId, ctx.messageId);
+});
+bot.command("keyboard", async (ctx) => {
+  await sendKeyboardsDemo(ctx.chatId, ctx.messageId);
+});
+bot.command("force", async (ctx) => {
+  await sendForceReplyDemo(ctx.chatId, ctx.messageId);
+});
+bot.command("request", async (ctx) => {
+  await sendRequestUserDemo(ctx.chatId, ctx.messageId);
 });
 bot.command("tasks", async (ctx) => {
   await sendTasks(ctx.chatId, ctx.messageId);
@@ -561,6 +871,15 @@ const BUTTON_ACTIONS: Record<string, (chatId: string, replyTo?: string, userId?:
     await blackjack.startBet(chatId, userId || "", replyTo);
   },
   "🎨 Rich-пост": sendRichPost,
+  "🔄 Rich v2": sendRichEditable,
+  "🧠 Thinking": sendThinkingPost,
+  "🧮 Math": sendMathPost,
+  "📎 Rich-медиа": sendRichMediaPost,
+  "🎬 Стрим": (chatId, replyTo) => {
+    void sendStreamDemo(chatId, replyTo);
+    return Promise.resolve();
+  },
+  "⌨️ Клавиатуры": sendKeyboardsDemo,
   "✅ Задачи": sendTasks,
   "📊 Таблица": sendTablePost,
   "🖼 Галерея": sendGallery,
@@ -572,6 +891,13 @@ const BUTTON_ACTIONS: Record<string, (chatId: string, replyTo?: string, userId?:
 
 bot.on("message", async (ctx) => {
   if (ctx.command) return;
+  if (ctx.usersShared?.users?.length) {
+    const user = ctx.usersShared.users[0];
+    await ctx.reply(
+      `Получил users_shared: @${user.username ?? user.id} (id ${user.id}, request_id ${ctx.usersShared.request_id ?? "—"}).`,
+    );
+    return;
+  }
   const action = BUTTON_ACTIONS[ctx.text.trim()];
   if (action) {
     try {
@@ -616,6 +942,59 @@ bot.on("callback_query", async (ctx) => {
   if (data === "demo:rich") {
     await ctx.answer("Открываю rich-пост ✨");
     await sendRichPost(ctx.chatId);
+    return;
+  }
+  if (data === "rich:refresh") {
+    await ctx.answer("Обновляю rich на месте ✏️");
+    await ctx.editRich({
+      markdown: editableRichMarkdown(2 + Math.floor(Math.random() * 1000)),
+    });
+    return;
+  }
+  if (data === "rich:info") {
+    const doc = ctx.richMessage;
+    const blocks = doc?.blocks?.length ?? 0;
+    const bodyButtons = (doc?.blocks ?? [])
+      .filter((block) => block.type === "buttons")
+      .reduce((sum, block) => sum + ((block as { buttons?: unknown[] }).buttons?.length ?? 0), 0);
+    const markup = ctx.replyMarkup?.inline_keyboard?.flat().length ?? 0;
+    await ctx.answer(
+      `callback_query.message: rich_message — блоков ${blocks}, body-кнопок ${bodyButtons}; reply_markup — inline-кнопок ${markup}.`,
+      { show_alert: true },
+    );
+    return;
+  }
+  if (data === "rich:markup") {
+    await ctx.answer("reply_markup из callback_query.message работает ✅");
+    return;
+  }
+  if (data === "demo:richv2") {
+    await ctx.answer("Rich v2 ✨");
+    await sendRichEditable(ctx.chatId);
+    return;
+  }
+  if (data === "demo:thinking") {
+    await ctx.answer("Thinking 🧠");
+    await sendThinkingPost(ctx.chatId);
+    return;
+  }
+  if (data === "demo:math") {
+    await ctx.answer("Math 🧮");
+    await sendMathPost(ctx.chatId);
+    return;
+  }
+  if (data === "demo:richmedia") {
+    await ctx.answer("Rich-медиа 📎");
+    await sendRichMediaPost(ctx.chatId);
+    return;
+  }
+  if (data === "demo:stream") {
+    await ctx.answer("Запускаю стрим ⚡");
+    void sendStreamDemo(ctx.chatId);
+    return;
+  }
+  if (data.startsWith("kb:")) {
+    await ctx.answer("Нажата кнопка: " + data.slice(3));
     return;
   }
   if (data === "demo:html") {
@@ -688,12 +1067,12 @@ bot.on("callback_query", async (ctx) => {
 bot.on("inline_query", async (ctx) => {
   const q = ctx.query.trim() || "привет";
   if (!ctx.offset) {
-    await ctx.answer([
+    const results: import("../src/index.js").InlineQueryResult[] = [
       {
         type: "article",
         id: "echo-1",
         title: "Эхо: " + q,
-        description: "Страница 1 · HTML-разметка",
+        description: "Article · HTML-разметка",
         input_message_content: { message_text: "<b>Инлайн:</b> " + q + " · <i>Gomo6</i>", parse_mode: "HTML" },
         reply_markup: {
           inline_keyboard: [[
@@ -702,7 +1081,60 @@ bot.on("inline_query", async (ctx) => {
           ]],
         },
       },
-    ], { next_offset: "page2", cache_time: q === "кэш" ? 300 : 0 });
+      {
+        type: "rich",
+        id: "echo-rich",
+        title: "Rich-результат: " + q,
+        description: "Inline 2.0 · rich_message",
+        thumb_url: "https://picsum.photos/seed/gomo6-inline-rich/200/200",
+        input_message_content: {
+          rich_message: {
+            blocks: [
+              { type: "heading", level: 3, text: "✨ Rich из inline-режима" },
+              { type: "paragraph", text: `Выбрано в инлайне: [b]${q.replace(/[[\]]/g, "")}[/b]` },
+              { type: "list", items: [{ text: "article", checked: true }, { text: "rich", checked: true }] },
+              { type: "buttons", buttons: [{ text: "Ответить", callback_data: "inline:rich", style: "primary" }] },
+            ],
+          },
+        },
+      },
+      {
+        type: "photo",
+        id: "echo-photo",
+        title: "Фото: " + q,
+        description: "Inline-результат photo_url",
+        photo_url: "https://picsum.photos/seed/gomo6-inline/700/450",
+        thumb_url: "https://picsum.photos/seed/gomo6-inline/200/120",
+        caption: "📷 Инлайн-фото: <b>" + q + "</b>",
+        parse_mode: "HTML",
+      },
+      {
+        type: "document",
+        id: "echo-doc",
+        title: "PDF-документ",
+        description: "Inline-результат document_url",
+        thumb_url: "https://picsum.photos/seed/gomo6-inline-doc/200/200",
+        document_url: "https://www.w3.org/WAI/ER/tests/xhtml/testfiles/resources/pdf/dummy.pdf",
+        caption: "📄 Документ из inline-режима",
+      },
+      {
+        type: "video",
+        id: "echo-video",
+        title: "Видео-демо",
+        description: "Inline-результат video_url",
+        video_url: "https://www.w3schools.com/html/mov_bbb.mp4",
+        caption: "🎬 Видео из inline-режима",
+      },
+      ...(stickerId
+        ? [{ type: "sticker" as const, id: "echo-sticker", title: "Стикер из каталога", sticker: stickerId }]
+        : []),
+    ];
+    await ctx.answer(results, {
+      next_offset: "page2",
+      cache_time: q === "кэш" ? 300 : 0,
+      switch_pm_text: "Открыть Demo Echo Bot",
+      switch_pm_parameter: "inline",
+    });
     return;
   }
   await ctx.answer([
@@ -718,6 +1150,20 @@ bot.on("inline_query", async (ctx) => {
 
 bot.on("chosen_inline_result", (ctx) => {
   console.log("[demo-bot] chosen", ctx.resultId, ctx.query, ctx.messageId);
+});
+bot.on("message_generation_stopped", async (ctx) => {
+  const key = `${ctx.chatId}:${ctx.draftId}`;
+  activeStreams.set(key, false);
+  console.log("[demo-bot] generation stopped", ctx.draftId);
+  try {
+    await bot.sendMessage({
+      chat_id: ctx.chatId,
+      parse_mode: "HTML",
+      text: `<b>⏹ Генерация остановлена</b>\n\nПришёл апдейт <code>message_generation_stopped</code> (draft_id: <code>${ctx.draftId}</code>).`,
+    });
+  } catch (err) {
+    console.log("[demo-bot] stop ack failed:", (err as Error).message);
+  }
 });
 bot.on("edited_message", async (ctx) => {
   try {

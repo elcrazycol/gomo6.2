@@ -108,6 +108,7 @@ func (h *MessengerHandler) SendBotCallback(c *gin.Context) {
 		MessageContent: plain,
 		MessageSentAt:  sentAt,
 		Data:           req.CallbackData,
+		Payload:        payloadRaw,
 	})
 	if err != nil {
 		if strings.Contains(err.Error(), "not found") || strings.Contains(err.Error(), "does not accept") {

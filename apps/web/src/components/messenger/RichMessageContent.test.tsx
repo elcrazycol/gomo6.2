@@ -180,3 +180,29 @@ describe("RichMessageContent", () => {
     expect(screen.getByRole("button", { name: "Bad" })).toBeDisabled();
   });
 });
+describe("Rich v2 blocks", () => {
+  it("renders thinking, math and document blocks", () => {
+    const doc = parseRichMessageContent(JSON.stringify({
+      v: 1,
+      blocks: [
+        { type: "thinking", text: "Проверяю факты" },
+        { type: "code", language: "math", text: "\\frac{a}{b}" },
+        { type: "document", url: "https://example.com/report.pdf", name: "report.pdf", mime: "application/pdf", size: 2048, caption: "Отчёт" },
+      ],
+    }))!;
+    expect(doc).not.toBeNull();
+    const { container } = render(<RichMessageContent doc={doc} messageId="m1" />);
+    expect(screen.getByText("Проверяю факты")).toBeTruthy();
+    expect(container.querySelector(".rich-message-thinking")).not.toBeNull();
+    expect(container.querySelector(".rich-message-math .math-frac")).not.toBeNull();
+    const link = screen.getByRole("link", { name: /report\.pdf/i });
+    expect(link.getAttribute("href")).toBe("https://example.com/report.pdf");
+    expect(screen.getByText("Отчёт")).toBeTruthy();
+  });
+
+  it("allows root-relative rich media/button URLs but rejects protocol-relative", () => {
+    expect(isSafeRichUrl("/storage/v1/object/emojis/rich/a.txt")).toBe("/storage/v1/object/emojis/rich/a.txt");
+    expect(isSafeRichUrl("//evil.example/x")).toBe("");
+    expect(isSafeRichUrl("javascript:alert(1)")).toBe("");
+  });
+});

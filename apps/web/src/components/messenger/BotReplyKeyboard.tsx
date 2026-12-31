@@ -1,18 +1,19 @@
 import { useMemo } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, Keyboard } from "lucide-react";
-import type { BotReplyMarkup } from "./types";
+import { ChevronDown, Keyboard, UserRound } from "lucide-react";
+import type { BotReplyButton, BotReplyMarkup } from "./types";
 
 interface Props {
   markup: BotReplyMarkup;
   onPress: (text: string) => void;
+  onRequestUser?: (button: BotReplyButton) => void;
   onCollapse?: () => void;
   /** Extra layout class (desktop inline panel vs. mobile keyboard-slot sheet). */
   className?: string;
 }
 
 /** Bot reply keyboard — labelled rows of send-on-tap buttons. */
-export function BotReplyKeyboard({ markup, onPress, onCollapse, className }: Props) {
+export function BotReplyKeyboard({ markup, onPress, onRequestUser, onCollapse, className }: Props) {
   const rows = useMemo(() => markup.reply_keyboard ?? [], [markup.reply_keyboard]);
   if (rows.length === 0) return null;
   return (
@@ -41,8 +42,15 @@ export function BotReplyKeyboard({ markup, onPress, onCollapse, className }: Pro
               key={`${rowIndex}-${buttonIndex}`}
               type="button"
               className="bot-reply-keyboard-button"
-              onClick={() => onPress(button.text)}
+              onClick={() => {
+                if (button.request_user && onRequestUser) {
+                  onRequestUser(button);
+                } else if (!button.request_user) {
+                  onPress(button.text);
+                }
+              }}
             >
+              {button.request_user && <UserRound size={13} aria-hidden="true" />}
               {button.text}
             </button>
           ))}
@@ -58,6 +66,7 @@ interface SheetProps {
   markup: BotReplyMarkup | null | undefined;
   height: number;
   onPress: (text: string) => void;
+  onRequestUser?: (button: BotReplyButton) => void;
   onClose: () => void;
 }
 
@@ -65,7 +74,7 @@ interface SheetProps {
  * Touch keyboard-slot sheet: occupies the software keyboard's place above the
  * composer, with the same enter/exit motion as the emoji and attach sheets.
  */
-export function BotReplyKeyboardSheet({ open, closing, markup, height, onPress, onClose }: SheetProps) {
+export function BotReplyKeyboardSheet({ open, closing, markup, height, onPress, onRequestUser, onClose }: SheetProps) {
   if (!markup || (!open && !closing)) return null;
   const rows = markup.reply_keyboard ?? [];
   if (rows.length === 0) return null;
@@ -75,7 +84,7 @@ export function BotReplyKeyboardSheet({ open, closing, markup, height, onPress, 
       data-testid="bot-keyboard-sheet"
       style={{ height: height || 300 }}
     >
-      <BotReplyKeyboard markup={markup} onPress={onPress} onCollapse={onClose} className="is-sheet" />
+      <BotReplyKeyboard markup={markup} onPress={onPress} onRequestUser={onRequestUser} onCollapse={onClose} className="is-sheet" />
     </div>,
     document.body,
   );

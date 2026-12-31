@@ -31,10 +31,17 @@ export type BotInlineButton = {
   switch_inline_query?: string;
   switch_inline_query_current_chat?: string;
   drops_payment_id?: string;
+  copy_text?: string;
+  style?: string;
+  disabled?: boolean;
 };
 
 export type BotReplyButton = {
   text: string;
+  request_user?: {
+    request_id?: string;
+    is_bot?: boolean;
+  };
 };
 
 export type BotReplyMarkup = {
@@ -43,16 +50,47 @@ export type BotReplyMarkup = {
   resize_keyboard?: boolean;
   one_time_keyboard?: boolean;
   remove_keyboard?: boolean;
+  force_reply?: boolean;
+  input_field_placeholder?: string;
+  selective?: boolean;
+};
+
+export type BotDraft = {
+  conversationId: string;
+  draftId: string;
+  senderUserId: string;
+  senderUsername: string;
+  type: "text" | "rich";
+  content: string;
+  canStop: boolean;
+  updatedAt: string;
+};
+
+export type SharedUser = {
+  id: string;
+  is_bot?: boolean;
+  username?: string;
+  first_name?: string;
+};
+
+export type UsersShared = {
+  request_id?: string;
+  users: SharedUser[];
 };
 
 export type InlineQueryResult = {
   id: string;
-  type: "article";
+  type: "article" | "rich" | "photo" | "video" | "document" | "sticker";
   title: string;
   description?: string;
   thumb_url?: string;
-  input_message_content: { message_text: string; parse_mode?: "HTML" };
+  input_message_content?: { message_text?: string; parse_mode?: "HTML"; rich_message?: unknown };
   reply_markup?: BotReplyMarkup;
+  photo_url?: string;
+  video_url?: string;
+  document_url?: string;
+  sticker?: string;
+  caption?: string;
 };
 
 export type InlineQueryResponse = {
@@ -61,6 +99,10 @@ export type InlineQueryResponse = {
   next_offset: string;
   cache_time: number;
   is_personal: boolean;
+  switch_pm_text?: string;
+  switch_pm_parameter?: string;
+  bot_user_id?: string;
+  bot_username?: string;
 };
 
 export type ConversationView = {

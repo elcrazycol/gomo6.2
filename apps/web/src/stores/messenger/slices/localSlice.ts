@@ -58,6 +58,23 @@ export function createLocalSlice(set: MessengerSet, get: MessengerGet): Partial<
 
   setError: (error) => set({ error }),
 
+  setBotDraft: (draft) => {
+    set((s) => ({
+      botDrafts: { ...s.botDrafts, [draft.conversationId]: draft },
+    }));
+  },
+
+  clearBotDraft: (conversationId, draftId) => {
+    set((s) => {
+      const current = s.botDrafts[conversationId];
+      if (!current) return s;
+      if (draftId && current.draftId !== draftId) return s;
+      const next = { ...s.botDrafts };
+      delete next[conversationId];
+      return { botDrafts: next };
+    });
+  },
+
   addMessage: (message) => {
     // A deleted message must never come back: not from a stale cache, not from
     // an echo that was already in flight when the reader deleted it.

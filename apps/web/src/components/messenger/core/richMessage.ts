@@ -51,6 +51,9 @@ export interface RichBlock {
   rows?: string[][];
   align?: string;
   buttons?: RichButton[];
+  name?: string;
+  mime?: string;
+  size?: number;
 }
 
 export interface RichMessageDoc {
@@ -69,6 +72,8 @@ const SUPPORTED_BLOCKS = new Set([
   "gallery",
   "table",
   "buttons",
+  "thinking",
+  "document",
 ]);
 
 /** Parses canonical rich-message JSON; returns null for ordinary text. */
@@ -134,6 +139,14 @@ export function richMessagePlainText(doc: RichMessageDoc | null | undefined, max
       case "list":
         for (const item of block.items ?? []) push(item.text);
         break;
+      case "thinking":
+        if (block.text?.trim()) parts.push(block.text.trim());
+        break;
+      case "document":
+        push(block.name);
+        push(block.caption);
+        push(block.credit);
+        break;
       case "code":
         if (block.text?.trim()) parts.push(block.text.trim());
         break;
@@ -165,10 +178,12 @@ export function richMessagePlainText(doc: RichMessageDoc | null | undefined, max
   return `${cut.slice(0, lastSpace > maxLength * 0.6 ? lastSpace : maxLength).trimEnd()}…`;
 }
 
-/** Only http(s) URLs may be used for images and buttons. */
+/** Only http(s) URLs or root-relative Gomo6 paths may be used for rich media/buttons. */
 export function isSafeRichUrl(raw: string | undefined): string {
   const trimmed = (raw ?? "").trim();
-  return /^https?:\/\/[^\s]+$/i.test(trimmed) ? trimmed : "";
+  if (/^https?:\/\/[^\s]+$/i.test(trimmed)) return trimmed;
+  if (/^\/(?!\/)[^\s]*$/.test(trimmed)) return trimmed;
+  return "";
 }
 
 /** Button action discriminator for the renderer. */

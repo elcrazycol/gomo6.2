@@ -1,5 +1,6 @@
 import type {
   Attachment,
+  BotDraft,
   ConversationView,
   MessageView,
   ReceiptRow,
@@ -32,6 +33,8 @@ export type MessengerStore = {
   pinnedMessages: MessageView[];
   receipts: Map<string, ReceiptRow[]>; // conversation_id → receipts
   typingUsers: Record<string, TypingUser>; // user_id → typing info
+  /** Ephemeral streaming drafts of 1:1 bot chats, keyed by conversation id. */
+  botDrafts: Record<string, BotDraft>;
   onlineUsers: Set<string>;
 
   // ── UI state ──────────────────────────────────────────────────────────
@@ -159,6 +162,10 @@ export type MessengerStore = {
   updateMessage: (id: string, updates: Partial<MessageView>) => void;
   removeMessage: (id: string) => void;
   setTyping: (userId: string, username: string, isTyping: boolean, conversationId?: string) => void;
+  /** Upserts an ephemeral bot draft (streaming reply) for a 1:1 chat. */
+  setBotDraft: (draft: BotDraft) => void;
+  /** Clears the active draft of a conversation (final message / «Стоп»). */
+  clearBotDraft: (conversationId: string, draftId?: string) => void;
   /** Live presence for a 1:1 conversation partner: updates onlineUsers and
    * patches the matching conversation's other_is_online / other_last_seen_at
    * so the sidebar dot and the chat header react instantly. */

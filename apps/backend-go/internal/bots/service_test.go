@@ -508,3 +508,58 @@ func TestBuildMessageObjectRichPlainFallback(t *testing.T) {
 		t.Fatalf("rich fallback must not add caption: %#v", msg)
 	}
 }
+
+func TestValidateReplyMarkupV2(t *testing.T) {
+	cases := []string{
+		`{"inline_keyboard":[[{"text":"Copy","copy_text":"hello"},{"text":"Disabled","disabled":true}]]}`,
+		`{"inline_keyboard":[[{"text":"Primary","callback_data":"x","style":"primary"},{"text":"Deep","url":"/messages?user=u1"}]]}`,
+		`{"force_reply":true,"input_field_placeholder":"Ответь боту…","selective":true}`,
+		`{"reply_keyboard":[[{"text":"Выбрать","request_user":{"request_id":"pick-1"}}]],"one_time_keyboard":true,"input_field_placeholder":"Выбери…"}`,
+	}
+	for _, raw := range cases {
+		if _, err := ValidateReplyMarkup([]byte(raw)); err != nil {
+			t.Fatalf("expected valid %s: %v", raw, err)
+		}
+	}
+	bad := []string{
+		`{"inline_keyboard":[[{"text":"x","callback_data":"x","style":"neon"}]]}`,
+		`{"inline_keyboard":[[{"text":"x","copy_text":"a","url":"https://e.com"}]]}`,
+		`{"inline_keyboard":[[{"text":"x","url":"//evil.example"}]], "force_reply":true}`,
+		`{"force_reply":false}`,
+		`{"inline_keyboard":[[{"text":"x","copy_text":"` + strings.Repeat("a", 513) + `"}]]}`,
+		`{"reply_keyboard":[[{"text":"x","request_user":{"request_id":"` + strings.Repeat("a", 65) + `"}}]]}`,
+		`{"input_field_placeholder":"` + strings.Repeat("a", 129) + `","reply_keyboard":[[{"text":"x"}]]}`,
+	}
+	for _, raw := range bad {
+		if _, err := ValidateReplyMarkup([]byte(raw)); err == nil {
+			t.Fatalf("expected invalid markups to fail: %s", raw)
+		}
+	}
+}
+
+func TestBuildMessageObjectRichAndUsersShared(t *testing.T) {
+	canonical := `{"v":1,"blocks":[{"type":"thinking","text":"думаю"},{"type":"paragraph","text":"Ответ"}]}`
+	msg := BuildMessageObject(MessageObjectInput{
+		ID: "m-rich", ConversationID: "c1", SenderID: "b1", SenderUsername: "bot",
+		Type: "rich", Text: canonical, IsBotSender: true,
+	})
+	if msg["text"] != "думаю Ответ" {
+		t.Fatalf("rich plain fallback: %#v", msg["text"])
+	}
+	rich, ok := msg["rich_message"].(json.RawMessage)
+	if !ok || !strings.Contains(string(rich), `"thinking"`) {
+		t.Fatalf("rich_message missing: %#v", msg["rich_message"])
+	}
+	shared := BuildMessageObject(MessageObjectInput{
+		ID: "m-share", ConversationID: "c1", SenderID: "u1", SenderUsername: "alice", Text: "@bob",
+		Payload: json.RawMessage(`{"request_user":{"request_id":"pick-1","user_id":"u2","username":"bob"}}`),
+	})
+	us, ok := shared["users_shared"].(map[string]any)
+	if !ok || us["request_id"] != "pick-1" {
+		t.Fatalf("users_shared: %#v", shared["users_shared"])
+	}
+	users := us["users"].([]map[string]any)
+	if len(users) != 1 || users[0]["username"] != "bob" || users[0]["id"] != "u2" {
+		t.Fatalf("users_shared users: %#v", users)
+	}
+}

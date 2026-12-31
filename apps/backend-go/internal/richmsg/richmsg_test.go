@@ -287,3 +287,54 @@ func TestMarkdownIndentedButtonRow(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestThinkingAndDocumentBlocks(t *testing.T) {
+	msg := compileHTML(t, `<tg-thinking>Проверяю факты</tg-thinking><tg-document src="https://example.com/report.pdf" name="report.pdf" mime="application/pdf" size="1234">Годовой отчёт</tg-document>`)
+	if len(msg.Blocks) != 2 {
+		t.Fatalf("expected 2 blocks, got %#v", msg.Blocks)
+	}
+	if msg.Blocks[0].Type != "thinking" || msg.Blocks[0].Text != "Проверяю факты" {
+		t.Fatalf("thinking block: %#v", msg.Blocks[0])
+	}
+	doc := msg.Blocks[1]
+	if doc.Type != "document" || doc.URL != "https://example.com/report.pdf" ||
+		doc.Name != "report.pdf" || doc.Mime != "application/pdf" || doc.Size != 1234 || doc.Caption != "Годовой отчёт" {
+		t.Fatalf("document block: %#v", doc)
+	}
+	plain := PlainText(msg)
+	if !strings.Contains(plain, "Проверяю факты") || !strings.Contains(plain, "report.pdf") {
+		t.Fatalf("plain text missing new blocks: %q", plain)
+	}
+}
+
+func TestDocumentBlockValidation(t *testing.T) {
+	bad := []string{
+		`{"blocks":[{"type":"document","url":"javascript:alert(1)","name":"x"}]}`,
+		`{"blocks":[{"type":"document","name":"x"}]}`,
+		`{"blocks":[{"type":"thinking","text":"` + strings.Repeat("a", MaxTextRunes+1) + `"}]}`,
+	}
+	for _, raw := range bad {
+		if _, err := CompileInput(json.RawMessage(raw)); err == nil {
+			t.Fatalf("expected invalid rich message: %s", raw[:60])
+		}
+	}
+	ok, err := CompileInput(json.RawMessage(`{"blocks":[{"type":"thinking","text":"думаю"},{"type":"document","url":"https://example.com/a.txt","name":"a.txt","size":12}]}`))
+	if err != nil {
+		t.Fatalf("valid thinking/document: %v", err)
+	}
+	if !strings.Contains(ok, `"thinking"`) || !strings.Contains(ok, `"document"`) {
+		t.Fatalf("canonical missing blocks: %s", ok)
+	}
+}
+
+func TestMathBlockSurvivesCompilation(t *testing.T) {
+	msg := compileMarkdown(t, "$$\\frac{a}{b}$$\n\n```math\n\\sqrt{x}\n```")
+	if len(msg.Blocks) != 2 {
+		t.Fatalf("expected two math code blocks: %#v", msg.Blocks)
+	}
+	for _, b := range msg.Blocks {
+		if b.Type != "code" || b.Language != "math" {
+			t.Fatalf("math block mismatch: %#v", b)
+		}
+	}
+}

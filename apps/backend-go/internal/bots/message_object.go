@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/gomo6/backend/internal/crypto"
-	"github.com/gomo6/backend/internal/richmsg"
 )
 
 // loadReplyMessageObject loads a referenced message as a full Bot API Message
@@ -35,11 +34,8 @@ func (s *Service) loadReplyMessageObject(ctx context.Context, conversationID, me
 	} else if dec, decErr = crypto.DecryptMaster(content); decErr == nil {
 		plain = dec
 	}
-	if msgType == "rich" {
-		if richText := richmsg.PlainTextFromContent(plain); richText != "" {
-			plain = richText
-		}
-	}
+	// Keep the canonical rich-message JSON here: BuildMessageObject derives the
+	// plain-text fallback and exposes the canonical document as rich_message.
 	atts := s.loadBotAttachmentObjects(ctx, messageID)
 	return BuildMessageObject(MessageObjectInput{
 		ID:             messageID,

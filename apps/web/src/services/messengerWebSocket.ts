@@ -96,6 +96,8 @@ class MessengerWebSocket {
       wsService.on("chat_typing", (msg) => this.handleTyping(msg)),
       wsService.on("group_updated", (msg) => this.handleGroupUpdated(msg)),
       wsService.on("bot_callback_answer", (msg) => this.handleBotCallbackAnswer(msg)),
+      wsService.on("bot_message_draft", (msg) => this.handleBotDraft(msg)),
+      wsService.on("bot_draft_cleared", (msg) => this.handleBotDraftCleared(msg)),
     );
   }
 
@@ -135,6 +137,11 @@ class MessengerWebSocket {
       ...(data.attachments ? { attachments: data.attachments as import("@/components/messenger/types").Attachment[] } : {}),
     };
     store.addMessage(message);
+    // A real message from the bot supersedes its streaming draft.
+    const activeDraft = store.botDrafts?.[data.conversation_id as string];
+    if (activeDraft && activeDraft.senderUserId === data.sender_user_id) {
+      store.clearBotDraft(data.conversation_id as string);
+    }
 
     const conv = store.conversations?.find((c) => c.id === data.conversation_id);
     const isOpaque = Boolean(conv?.is_notes || conv?.encryption_mode === "e2e");
@@ -332,6 +339,33 @@ class MessengerWebSocket {
       (d.is_typing as boolean) ?? true,
       typeof d.conversation_id === "string" ? d.conversation_id : undefined,
     );
+  }
+
+  private handleBotDraft(msg: WebSocketMessage): void {
+    const data = this.getMessageData(msg);
+    if (!data) return;
+    const conversationId = typeof data.conversation_id === "string" ? data.conversation_id : "";
+    const draftId = typeof data.draft_id === "string" ? data.draft_id : String(data.draft_id ?? "");
+    if (!conversationId || !draftId) return;
+    useMessengerStore.getState().setBotDraft({
+      conversationId,
+      draftId,
+      senderUserId: (data.sender_user_id as string) ?? "",
+      senderUsername: (data.sender_username as string) ?? "bot",
+      type: data.type === "rich" ? "rich" : "text",
+      content: typeof data.content === "string" ? data.content : "",
+      canStop: data.can_stop === true,
+      updatedAt: typeof data.updated_at === "string" ? data.updated_at : new Date().toISOString(),
+    });
+  }
+
+  private handleBotDraftCleared(msg: WebSocketMessage): void {
+    const data = this.getMessageData(msg);
+    if (!data) return;
+    const conversationId = typeof data.conversation_id === "string" ? data.conversation_id : "";
+    if (!conversationId) return;
+    const draftId = typeof data.draft_id === "string" ? data.draft_id : undefined;
+    useMessengerStore.getState().clearBotDraft(conversationId, draftId);
   }
 
   private handleBotCallbackAnswer(msg: WebSocketMessage): void {

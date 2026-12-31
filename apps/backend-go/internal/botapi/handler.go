@@ -11,6 +11,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -42,6 +43,9 @@ type MessengerBridge interface {
 	BotSendChatAction(ctx context.Context, botUserID, botUsername, conversationID, action string) error
 	BotGetChat(ctx context.Context, botUserID, conversationID string) (*messenger.BotChatInfo, error)
 	BotGetMessage(ctx context.Context, botUserID, botUsername, conversationID, messageID string) (*messenger.MessageResponse, error)
+	BotEditRichMessage(ctx context.Context, botUserID, botUsername, conversationID, messageID, content string, replyMarkup json.RawMessage, markupSet bool) (*messenger.MessageResponse, error)
+	BotUploadRichMedia(ctx context.Context, botUserID string, media messenger.BotMediaInput) (string, error)
+	BotSendDraft(ctx context.Context, botUserID, botUsername, conversationID string, draft messenger.BotDraftInput) error
 }
 
 type Handler struct {
@@ -594,8 +598,161 @@ func readAvatarBytes(c *gin.Context, params map[string]any, field string, bridge
 	return data, att.Name, nil
 }
 
+// richMediaRef is one entry of InputRichMessage.media. Blocks and markdown /
+// HTML reference it via tg://photo?id=<id>, tg://video?id=<id> or
+// tg://document?id=<id>. media can be an http(s) URL, a file_id or an
+// attach://fileN multipart field.
+type richMediaRef struct {
+	ID    string `json:"id"`
+	Type  string `json:"type"`
+	Media string `json:"media"`
+	Name  string `json:"name"`
+	Mime  string `json:"mime"`
+}
+
+var richMediaRefRe = regexp.MustCompile(`tg://(?:photo|video|document|media)\?id=([A-Za-z0-9_-]+)`)
+
+// compileRichInput resolves rich_message.media references (uploading attach://
+// and file_id media into public storage) and compiles the result into the
+// canonical rich-message JSON.
+func (h *Handler) compileRichInput(c *gin.Context, bc botCtx, raw json.RawMessage) (string, error) {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return "", errors.New("rich_message is required")
+	}
+	if _, err := richmsg.CompileInput(raw); err == nil && !strings.Contains(trimmed, "tg://") && !strings.Contains(trimmed, "\"media\"") {
+		return richmsg.CompileInput(raw)
+	}
+	var generic map[string]any
+	if err := json.Unmarshal(raw, &generic); err != nil {
+		return "", errors.New("invalid rich_message")
+	}
+	urls := map[string]string{}
+	if mediaRaw, hasMedia := generic["media"]; hasMedia && mediaRaw != nil {
+		encoded, mErr := json.Marshal(mediaRaw)
+		if mErr != nil {
+			return "", errors.New("invalid rich_message.media")
+		}
+		var media []richMediaRef
+		if err := json.Unmarshal(encoded, &media); err != nil {
+			return "", errors.New("invalid rich_message.media")
+		}
+		if len(media) > 24 {
+			return "", errors.New("rich_message.media exceeds 24 items")
+		}
+		for i, item := range media {
+			id := strings.TrimSpace(item.ID)
+			if id == "" {
+				id = fmt.Sprintf("m%d", i)
+			}
+			if _, dup := urls[id]; dup {
+				return "", fmt.Errorf("duplicate rich media id %q", id)
+			}
+			kind := strings.ToLower(strings.TrimSpace(item.Type))
+			if kind == "" {
+				kind = "photo"
+			}
+			if kind != "photo" && kind != "video" && kind != "document" {
+				return "", fmt.Errorf("rich media %q: type must be photo, video or document", id)
+			}
+			src := strings.TrimSpace(item.Media)
+			if src == "" {
+				return "", fmt.Errorf("rich media %q: media is required", id)
+			}
+			lower := strings.ToLower(src)
+			if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+				urls[id] = src
+				continue
+			}
+			var mediaInput messenger.BotMediaInput
+			if strings.HasPrefix(lower, "attach://") {
+				field := strings.TrimPrefix(src, "attach://")
+				if field == "" {
+					return "", fmt.Errorf("rich media %q: attach field is empty", id)
+				}
+				file, ferr := readMultipartFile(c, field)
+				if ferr != nil {
+					return "", ferr
+				}
+				mediaInput = file
+			} else {
+				data, att, derr := h.messenger.BotDownloadFile(c.Request.Context(), bc.UserID, src)
+				if derr != nil {
+					return "", derr
+				}
+				mediaInput = messenger.BotMediaInput{Filename: att.Name, Mime: att.Mime, Data: data}
+			}
+			mediaInput.Kind = kind
+			if strings.TrimSpace(mediaInput.Filename) == "" && strings.TrimSpace(item.Name) != "" {
+				mediaInput.Filename = item.Name
+			}
+			if strings.TrimSpace(item.Mime) != "" {
+				mediaInput.Mime = item.Mime
+			}
+			url, uerr := h.messenger.BotUploadRichMedia(c.Request.Context(), bc.UserID, mediaInput)
+			if uerr != nil {
+				return "", uerr
+			}
+			urls[id] = url
+		}
+	}
+	delete(generic, "media")
+	if len(urls) > 0 || strings.Contains(trimmed, "tg://") {
+		var walk func(v any) (any, error)
+		walk = func(v any) (any, error) {
+			switch t := v.(type) {
+			case string:
+				var firstErr error
+				out := richMediaRefRe.ReplaceAllStringFunc(t, func(ref string) string {
+					m := richMediaRefRe.FindStringSubmatch(ref)
+					u, ok := urls[m[1]]
+					if !ok {
+						if firstErr == nil {
+							firstErr = fmt.Errorf("unknown rich media id %q", m[1])
+						}
+						return ref
+					}
+					return u
+				})
+				return out, firstErr
+			case []any:
+				for i := range t {
+					nv, err := walk(t[i])
+					if err != nil {
+						return nil, err
+					}
+					t[i] = nv
+				}
+				return t, nil
+			case map[string]any:
+				for k := range t {
+					nv, err := walk(t[k])
+					if err != nil {
+						return nil, err
+					}
+					t[k] = nv
+				}
+				return t, nil
+			default:
+				return v, nil
+			}
+		}
+		resolved, err := walk(generic)
+		if err != nil {
+			return "", err
+		}
+		generic = resolved.(map[string]any)
+	}
+	rewritten, err := json.Marshal(generic)
+	if err != nil {
+		return "", errors.New("invalid rich_message")
+	}
+	return richmsg.CompileInput(rewritten)
+}
+
 // Handle dispatches one Bot API method.
 func (h *Handler) Handle(c *gin.Context) {
+	c.Header("X-Gomo6-Bot-Api-Version", bots.APIVersion)
 	method := c.Param("method")
 	if strings.HasPrefix(strings.ToLower(c.GetHeader("Content-Type")), "multipart/form-data") {
 		if err := c.Request.ParseMultipartForm(64 << 20); err != nil {
@@ -622,6 +779,7 @@ func (h *Handler) Handle(c *gin.Context) {
 			"username":    bc.Username,
 			"first_name":  firstName,
 			"description": bc.Description,
+			"api_version": bots.APIVersion,
 		})
 
 	case "getDropsBalance":
@@ -869,6 +1027,60 @@ func (h *Handler) Handle(c *gin.Context) {
 		}
 		writeOK(c, messageResult(msg, bc))
 
+	case "sendMessageDraft", "sendRichMessageDraft":
+		chatID := strParam(params, "chat_id")
+		if chatID == "" {
+			writeError(c, http.StatusBadRequest, "chat_id is required")
+			return
+		}
+		draftID := strParam(params, "draft_id")
+		if draftID == "" {
+			writeError(c, http.StatusBadRequest, "draft_id is required")
+			return
+		}
+		canStop := boolParam(params, "can_stop")
+		var draft messenger.BotDraftInput
+		if method == "sendMessageDraft" {
+			rawText := strParam(params, "text")
+			content := ""
+			if rawText != "" {
+				formatted, ferr := bots.FormatOutgoingWithEntities(rawText, rawJSONParam(params, "entities"), strParam(params, "parse_mode"))
+				if ferr != nil {
+					writeError(c, http.StatusBadRequest, ferr.Error())
+					return
+				}
+				content = formatted
+			}
+			draft = messenger.BotDraftInput{DraftID: draftID, Type: "text", Content: content, CanStop: canStop}
+		} else {
+			rawRich := params["rich_message"]
+			var richRaw json.RawMessage
+			switch v := rawRich.(type) {
+			case string:
+				richRaw = json.RawMessage(strings.TrimSpace(v))
+			case map[string]any:
+				richRaw = rawJSONParam(params, "rich_message")
+			default:
+				writeError(c, http.StatusBadRequest, "rich_message is required")
+				return
+			}
+			canonical, cerr := h.compileRichInput(c, bc, richRaw)
+			if cerr != nil {
+				writeError(c, http.StatusBadRequest, cerr.Error())
+				return
+			}
+			if err := h.validateRichPaymentButtons(ctx, bc, chatID, canonical); err != nil {
+				writeDropsError(c, err)
+				return
+			}
+			draft = messenger.BotDraftInput{DraftID: draftID, Type: "rich", Content: canonical, CanStop: canStop}
+		}
+		if err := h.messenger.BotSendDraft(ctx, bc.UserID, bc.Username, chatID, draft); err != nil {
+			writeBridgeError(c, err)
+			return
+		}
+		writeOK(c, gin.H{"draft_id": draftID})
+
 	case "sendRichMessage":
 		chatID := strParam(params, "chat_id")
 		if chatID == "" {
@@ -886,7 +1098,7 @@ func (h *Handler) Handle(c *gin.Context) {
 			writeError(c, http.StatusBadRequest, "rich_message is required")
 			return
 		}
-		canonical, err := richmsg.CompileInput(richRaw)
+		canonical, err := h.compileRichInput(c, bc, richRaw)
 		if err != nil {
 			writeError(c, http.StatusBadRequest, err.Error())
 			return
@@ -997,11 +1209,6 @@ func (h *Handler) Handle(c *gin.Context) {
 			writeError(c, http.StatusBadRequest, "chat_id and message_id are required")
 			return
 		}
-		text, err := bots.FormatOutgoingWithEntities(strParam(params, "text"), rawJSONParam(params, "entities"), strParam(params, "parse_mode"))
-		if err != nil {
-			writeError(c, http.StatusBadRequest, err.Error())
-			return
-		}
 		markup, markupSet, err := inlineMarkupParam(params, "reply_markup")
 		if err != nil {
 			writeError(c, http.StatusBadRequest, err.Error())
@@ -1012,6 +1219,34 @@ func (h *Handler) Handle(c *gin.Context) {
 				writeDropsError(c, err)
 				return
 			}
+		}
+		if rawRich, hasRich := params["rich_message"]; hasRich && rawRich != nil {
+			richRaw := rawJSONParam(params, "rich_message")
+			if len(richRaw) == 0 {
+				writeError(c, http.StatusBadRequest, "rich_message is required")
+				return
+			}
+			canonical, cerr := h.compileRichInput(c, bc, richRaw)
+			if cerr != nil {
+				writeError(c, http.StatusBadRequest, cerr.Error())
+				return
+			}
+			if err := h.validateRichPaymentButtons(ctx, bc, chatID, canonical); err != nil {
+				writeDropsError(c, err)
+				return
+			}
+			msg, err := h.messenger.BotEditRichMessage(ctx, bc.UserID, bc.Username, chatID, messageID, canonical, markup, markupSet)
+			if err != nil {
+				writeBridgeError(c, err)
+				return
+			}
+			writeOK(c, messageResult(msg, bc))
+			return
+		}
+		text, err := bots.FormatOutgoingWithEntities(strParam(params, "text"), rawJSONParam(params, "entities"), strParam(params, "parse_mode"))
+		if err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
 		}
 		msg, err := h.messenger.BotEditMessage(ctx, bc.UserID, bc.Username, chatID, messageID, text, markup, markupSet)
 		if err != nil {
@@ -1213,7 +1448,7 @@ func (h *Handler) Handle(c *gin.Context) {
 		} else if present {
 			cacheTime = n
 		}
-		if err := h.bots.AnswerInlineQuery(ctx, bc.ID, queryID, resultsRaw, strParam(params, "next_offset"), int(cacheTime), boolParam(params, "is_personal")); err != nil {
+		if err := h.bots.AnswerInlineQuery(ctx, bc.ID, queryID, resultsRaw, strParam(params, "next_offset"), int(cacheTime), boolParam(params, "is_personal"), strParam(params, "switch_pm_text"), strParam(params, "switch_pm_parameter")); err != nil {
 			writeError(c, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -1374,6 +1609,7 @@ func (h *Handler) Handle(c *gin.Context) {
 
 // DownloadFile streams a bot-accessible attachment (GET /api/v1/bot/file/:file_id).
 func (h *Handler) DownloadFile(c *gin.Context) {
+	c.Header("X-Gomo6-Bot-Api-Version", bots.APIVersion)
 	bc := getBotCtx(c)
 	fileID := c.Param("file_id")
 	if fileID == "" {

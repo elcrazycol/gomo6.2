@@ -79,3 +79,44 @@ func TestValidateInlineResultsCapsAt50(t *testing.T) {
 		t.Fatal("expected error for >50 results")
 	}
 }
+
+func TestValidateInlineResultsV2Types(t *testing.T) {
+	raw := json.RawMessage(`[
+		{"type":"rich","id":"r1","title":"Rich","input_message_content":{"rich_message":{"blocks":[{"type":"paragraph","text":"Привет"}]}}},
+		{"type":"photo","id":"p1","photo_url":"https://example.com/a.jpg","caption":"cap"},
+		{"type":"video","id":"v1","video_url":"https://example.com/a.mp4"},
+		{"type":"document","id":"d1","document_url":"https://example.com/a.pdf","title":"PDF"},
+		{"type":"sticker","id":"s1","sticker":"55555555-5555-5555-5555-555555555555","title":"Стикер"}
+	]`)
+	out, err := ValidateInlineResults(raw)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	var results []InlineQueryResult
+	if err := json.Unmarshal(out, &results); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(results) != 5 {
+		t.Fatalf("expected 5 results, got %d", len(results))
+	}
+	if results[0].Type != "rich" || len(results[0].InputMessageContent.RichMessage) == 0 {
+		t.Fatalf("rich result: %#v", results[0])
+	}
+	if results[1].PhotoURL != "https://example.com/a.jpg" || results[1].ThumbURL != "https://example.com/a.jpg" || results[1].Caption != "cap" {
+		t.Fatalf("photo result: %#v", results[1])
+	}
+	if results[2].Title != "Видео" || results[3].Title != "PDF" || results[4].Sticker == "" {
+		t.Fatalf("media result normalization: %#v", results)
+	}
+	bad := []string{
+		`[{"type":"photo","id":"p1","photo_url":"javascript:alert(1)"}]`,
+		`[{"type":"rich","id":"r1","title":"R"}]`,
+		`[{"type":"sticker","id":"s1","title":"S"}]`,
+		`[{"type":"QR","id":"q1","title":"Q"}]`,
+	}
+	for _, raw := range bad {
+		if _, err := ValidateInlineResults(json.RawMessage(raw)); err == nil {
+			t.Fatalf("expected invalid inline results: %s", raw)
+		}
+	}
+}

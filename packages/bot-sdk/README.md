@@ -414,3 +414,138 @@ bot.start();
 ## Лицензия
 
 MIT
+
+## Bot API 2.0: rich-редактирование, стриминг, клавиатуры и inline 2.0
+
+Версия API: заголовок `X-Gomo6-Bot-Api-Version: 2.0`, `getMe().api_version`.
+Всё ниже — только для личных 1:1 чатов (группы/GomoSub/Web App — позже).
+
+### Rich-сообщения: правка, thinking, math, медиа
+
+```ts
+// Отправить и запомнить id
+const msg = await bot.sendRichMessage({
+  chat_id: chatId,
+  rich_message: {
+    blocks: [
+      { type: "thinking", text: "Проверяю факты…" },
+      { type: "paragraph", text: "Ответ готов" },
+      { type: "code", language: "math", text: "\\frac{-b \\pm \\sqrt{D}}{2a}" },
+      { type: "document", url: "tg://document?id=doc", name: "report.pdf", mime: "application/pdf" },
+    ],
+    media: [
+      { id: "doc", type: "document", media: new Blob(["hello"], { type: "text/plain" }), name: "report.pdf" },
+    ],
+  },
+});
+
+// Правка на месте (editMessageText с rich_message)
+await bot.editMessageText({
+  chat_id: chatId,
+  message_id: msg.message_id,
+  rich_message: { markdown: "## Обновлено\n\nНовый текст и **жирный**." },
+});
+
+// Из CallbackContext (кнопка в rich-сообщении):
+// ctx.richMessage — канонический документ из callback_query.message;
+// ctx.replyMarkup — inline-клавиатура; ctx.editRich({ markdown: "…" }) — правка.
+```
+
+Медиа в rich: `rich_message.media[]` с `id`, `type: "photo"|"video"|"document"`,
+`media` (URL / `file_id` / `Blob` → `attach://…`), ссылки в блоках/разметке —
+`tg://photo?id=<id>`, `tg://video?id=<id>`, `tg://document?id=<id>`.
+В `message.rich_message` бот получает канонический документ (в том числе в
+`callback_query.message`).
+
+### Draft-стриминг ответов
+
+```ts
+// Текстовый черновик (не сохраняется в историю)
+await bot.sendMessageDraft({ chat_id: chatId, draft_id: "d1", text: "Печатаю…" });
+
+// Rich-черновик с кнопкой «Стоп» → апдейт message_generation_stopped
+await bot.sendRichMessageDraft({
+  chat_id: chatId,
+  draft_id: "d2",
+  can_stop: true,
+  rich_message: { blocks: [{ type: "thinking", text: "Думаю…" }] },
+});
+
+bot.on("message_generation_stopped", async (ctx) => {
+  console.log("пользователь остановил генерацию", ctx.draftId);
+  await ctx.bot.sendMessage({ chat_id: ctx.chatId, text: "Остановлено." });
+});
+
+// Финал — обычное сообщение; клиент сам убирает черновик.
+await bot.sendMessage({ chat_id: chatId, text: "Готово!" });
+```
+
+### Клавиатуры v2
+
+```ts
+// Inline: copy_text, стили, disabled, deep-link
+await bot.sendMessage({
+  chat_id: chatId,
+  text: "Кнопки",
+  reply_markup: {
+    inline_keyboard: [[
+      { text: "Primary", callback_data: "a", style: "primary" },
+      { text: "📋 Скопировать", copy_text: "PROMO-2027" },
+      { text: "Disabled", disabled: true },
+      { text: "🔗 /messages", url: "/messages" },
+    ]],
+  },
+});
+
+// force_reply + placeholder
+await bot.sendMessage({
+  chat_id: chatId,
+  text: "Ответь на вопрос",
+  reply_markup: { force_reply: true, input_field_placeholder: "Напиши ответ…" },
+});
+
+// reply-клавиатура: request_user + one_time_keyboard + placeholder
+await bot.sendMessage({
+  chat_id: chatId,
+  text: "Выбери пользователя",
+  reply_markup: {
+    reply_keyboard: [[{ text: "👤 Выбрать", request_user: { request_id: "pick-1" } }]],
+    one_time_keyboard: true,
+    input_field_placeholder: "Выбери действие…",
+  },
+});
+
+bot.on("message", async (ctx) => {
+  if (ctx.usersShared?.users?.length) {
+    console.log("выбран пользователь:", ctx.usersShared.users[0]);
+  }
+});
+```
+
+### Inline 2.0
+
+`answerInlineQuery` принимает `article`, `rich`, `photo`, `video`, `document`,
+`sticker`, плюс `switch_pm_text`/`switch_pm_parameter` (кнопка открытия чата с
+ботом). Ответ доставляется через Redis pub/sub (до 8 секунд ожидания).
+
+```ts
+bot.on("inline_query", async (ctx) => {
+  await ctx.answer([
+    { type: "article", id: "a1", title: "Текст", input_message_content: { message_text: "Привет" } },
+    { type: "rich", id: "r1", title: "Rich", input_message_content: {
+        rich_message: { blocks: [{ type: "paragraph", text: "Rich из инлайна" }] },
+    } },
+    { type: "photo", id: "p1", title: "Фото", photo_url: "https://example.com/pic.jpg", caption: "Фото" },
+    { type: "document", id: "d1", title: "PDF", document_url: "https://example.com/doc.pdf" },
+    { type: "sticker", id: "s1", title: "Стикер", sticker: stickerId },
+  ], { switch_pm_text: "Открыть бота", switch_pm_parameter: "inline" });
+});
+```
+
+### Демо Echo Bot
+
+`examples/echo-bot.ts` показывает каждую функцию: `/richv2` (правка rich на
+месте + `callback_query.message.rich_message`), `/thinking`, `/math`,
+`/richmedia` (загрузка документа Blob), `/draft`, `/stream` (Стоп),
+`/keyboard`, `/force`, `/request` (`request_user` + `users_shared`), inline
+результаты всех типов и `switch_pm`.

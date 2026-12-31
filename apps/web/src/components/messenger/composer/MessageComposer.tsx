@@ -58,12 +58,26 @@ interface Props {
   /** Send a no-args command immediately from the command menu. */
   onSendCommand?: (command: string) => void;
   /** Inline mode: @bot query search + choosing a result. */
-  onInlineQuery?: (username: string, query: string, offset?: string) => Promise<{ inline_query_id: string; results: InlineQueryResult[]; next_offset?: string; cache_time?: number; is_personal?: boolean }>;
+  onInlineQuery?: (username: string, query: string, offset?: string) => Promise<{
+    inline_query_id: string;
+    results: InlineQueryResult[];
+    next_offset?: string;
+    cache_time?: number;
+    is_personal?: boolean;
+    switch_pm_text?: string;
+    switch_pm_parameter?: string;
+    bot_user_id?: string;
+    bot_username?: string;
+  }>;
   onInlineResult?: (inlineQueryId: string, result: InlineQueryResult) => Promise<void>;
+  /** Inline switch_pm action: open the bot's chat (optionally with /start param). */
+  onInlineSwitchPm?: (botUserId: string, parameter: string) => void;
   /** Latest bot reply keyboard markup (a button in the composer toggles it). */
   botReplyMarkup?: BotReplyMarkup | null;
   /** Send a reply-keyboard button's text immediately. */
   onBotReplyKeyboardPress?: (text: string) => void;
+  /** Reply-keyboard request_user button: open the user picker. */
+  onBotRequestUser?: (button: import("../types").BotReplyButton) => void;
   placeholder?: string;
 }
 
@@ -115,8 +129,10 @@ export const MessageComposer = memo(function MessageComposer({
   onSendCommand,
   onInlineQuery,
   onInlineResult,
+  onInlineSwitchPm,
   botReplyMarkup,
   onBotReplyKeyboardPress,
+  onBotRequestUser,
   placeholder,
 }: Props) {
   const editorRef = useRef<GomoRichEditorHandle>(null);
@@ -324,6 +340,10 @@ export const MessageComposer = memo(function MessageComposer({
     loading: boolean;
     loadingMore: boolean;
     error: string | null;
+    switchPmText: string;
+    switchPmParameter: string;
+    botUserId: string;
+    botUsername: string;
   } | null>(null);
   const inlineGenerationRef = useRef(0);
   useEffect(() => {
@@ -334,7 +354,10 @@ export const MessageComposer = memo(function MessageComposer({
     }
     setInlineState((prev) => (prev && prev.key === inlineMatch.key
       ? prev
-      : { key: inlineMatch.key, queryId: "", results: [], nextOffset: "", loading: true, loadingMore: false, error: null }));
+      : {
+          key: inlineMatch.key, queryId: "", results: [], nextOffset: "", loading: true, loadingMore: false, error: null,
+          switchPmText: "", switchPmParameter: "", botUserId: "", botUsername: "",
+        }));
     const timer = setTimeout(() => {
       void onInlineQuery(inlineMatch.username, inlineMatch.query)
         .then((res) => {
@@ -347,11 +370,18 @@ export const MessageComposer = memo(function MessageComposer({
             loading: false,
             loadingMore: false,
             error: null,
+            switchPmText: res.switch_pm_text ?? "",
+            switchPmParameter: res.switch_pm_parameter ?? "",
+            botUserId: res.bot_user_id ?? "",
+            botUsername: res.bot_username ?? "",
           });
         })
         .catch(() => {
           if (generation !== inlineGenerationRef.current) return;
-          setInlineState({ key: inlineMatch.key, queryId: "", results: [], nextOffset: "", loading: false, loadingMore: false, error: "Не удалось получить подсказки" });
+          setInlineState({
+            key: inlineMatch.key, queryId: "", results: [], nextOffset: "", loading: false, loadingMore: false,
+            error: "Не удалось получить подсказки", switchPmText: "", switchPmParameter: "", botUserId: "", botUsername: "",
+          });
         });
     }, 220);
     return () => clearTimeout(timer);
@@ -386,6 +416,10 @@ export const MessageComposer = memo(function MessageComposer({
           results: [...prev.results, ...appended],
           nextOffset: res.next_offset ?? "",
           loadingMore: false,
+          switchPmText: res.switch_pm_text ?? prev.switchPmText,
+          switchPmParameter: res.switch_pm_parameter ?? prev.switchPmParameter,
+          botUserId: res.bot_user_id ?? prev.botUserId,
+          botUsername: res.bot_username ?? prev.botUsername,
         };
       });
     } catch {
@@ -1339,6 +1373,21 @@ useEffect(() => {
               )}
             </>
           )}
+          {inlineState?.switchPmText && onInlineSwitchPm && (
+            <button
+              type="button"
+              className="composer-inline-switchpm"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                editorRef.current?.clear();
+                lastEditorDraftRef.current = "";
+                setInlineState(null);
+                onInlineSwitchPm(inlineState.botUserId, inlineState.switchPmParameter);
+              }}
+            >
+              ↗ {inlineState.switchPmText}
+            </button>
+          )}
         </div>
       )}
       {commandSuggestions.length > 0 && (
@@ -1375,6 +1424,7 @@ useEffect(() => {
         <BotReplyKeyboard
           markup={botReplyMarkup}
           onPress={onBotReplyKeyboardPress}
+          onRequestUser={onBotRequestUser}
           onCollapse={() => setBotKeyboardOpen(false)}
           className="is-inline"
         />
@@ -1447,6 +1497,7 @@ useEffect(() => {
           markup={botKeyboardAvailable ? botReplyMarkup : null}
           height={swap.height || 300}
           onPress={(text) => onBotReplyKeyboardPress?.(text)}
+          onRequestUser={onBotRequestUser}
           onClose={() => {
             setActiveSheet(null);
             if (swap.open) swap.closePanel(true);

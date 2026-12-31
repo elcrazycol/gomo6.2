@@ -344,6 +344,14 @@ export const messengerApi = {
     });
   },
 
+  /** Presses «Стоп» on a streaming bot draft: clears it and notifies the bot. */
+  async stopBotDraft(conversationId: string, draftId: string): Promise<{ stopped: boolean }> {
+    return req(`/conversations/${conversationId}/bot-draft/stop`, {
+      method: "POST",
+      body: JSON.stringify({ draft_id: draftId }),
+    });
+  },
+
   // ── Search ────────────────────────────────────────────────────────────
   async searchMessages(conversationId: string, query: string, limit = 50): Promise<MessageView[]> {
     const params = new URLSearchParams({ q: query, limit: String(limit) });

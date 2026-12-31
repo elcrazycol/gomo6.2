@@ -64,6 +64,10 @@ const (
 	// in), never broadcast — the event carries no content.
 	MessageTypeMessengerRefresh  = "messenger_refresh"
 	MessageTypeBotCallbackAnswer = "bot_callback_answer"
+	// Bot streaming drafts (ephemeral, never persisted): a draft update carries
+	// the (encrypted) content + draft metadata, bot_draft_cleared removes it.
+	MessageTypeBotMessageDraft = "bot_message_draft"
+	MessageTypeBotDraftCleared = "bot_draft_cleared"
 	// MessageTypeProgressUpdated is a personal, content-free hint that the
 	// user's Activity Pass / daily quest state changed (XP credited, a daily
 	// quest completed or claimed). Sent to the user's own notifications room;
@@ -586,6 +590,19 @@ func (h *Hub) dispatchRealtimeBroadcast(eventType string, payload interface{}, m
 	case MessageTypeMessageEdited:
 		recipients := extractRecipientIDs(payload)
 		messageBytes = decryptChatMessage(payload, message, messageBytes, eventType)
+		messageBytes = stripChatInternalFields(payload, message, messageBytes)
+		h.broadcastChatEventWithRecipients(payload, recipients, messageBytes, false)
+
+	case MessageTypeBotMessageDraft:
+		// Ephemeral streaming draft from a bot: decrypt and fan out to the
+		// conversation room (never persisted, never indexed).
+		recipients := extractRecipientIDs(payload)
+		messageBytes = decryptChatMessage(payload, message, messageBytes, eventType)
+		messageBytes = stripChatInternalFields(payload, message, messageBytes)
+		h.broadcastChatEventWithRecipients(payload, recipients, messageBytes, false)
+
+	case MessageTypeBotDraftCleared:
+		recipients := extractRecipientIDs(payload)
 		messageBytes = stripChatInternalFields(payload, message, messageBytes)
 		h.broadcastChatEventWithRecipients(payload, recipients, messageBytes, false)
 

@@ -7,8 +7,10 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gomo6/backend/internal/richmsg"
 )
 
 // internalGinContext builds a minimal gin context for calling messenger
@@ -25,6 +27,9 @@ type botEditPatch struct {
 	// Content, when non-nil, replaces the message text/caption. An empty
 	// string is allowed for editMessageCaption (clears the caption).
 	Content *string
+	// RichContent, when non-nil, replaces the content with a canonical rich
+	// message document (editMessageText with rich_message).
+	RichContent *string
 	// Markup, when MarkupSet is true, replaces reply_markup. Nil/empty removes
 	// it. An empty inline_keyboard is stored as-is (renders no keyboard).
 	Markup    json.RawMessage
@@ -67,7 +72,7 @@ func (h *MessengerHandler) botEditMessage(ctx context.Context, botUserID, botUse
 	if err := h.checkBotPrivateChat(ctx, botUserID, conversationID); err != nil {
 		return nil, err
 	}
-	if patch.Content == nil && !patch.MarkupSet && !patch.MediaChanged {
+	if patch.Content == nil && patch.RichContent == nil && !patch.MarkupSet && !patch.MediaChanged {
 		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "nothing to edit"}
 	}
 
@@ -97,15 +102,32 @@ func (h *MessengerHandler) botEditMessage(ctx context.Context, botUserID, botUse
 		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "message to edit not found"}
 	}
 	if msgType == "rich" {
-		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "rich messages cannot be edited yet"}
+		if patch.RichContent == nil && patch.Content != nil {
+			return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "rich messages must be edited with rich_message"}
+		}
 	}
 	if patch.RequireMedia && msgType != "media" {
 		return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "there is no caption in the message to edit"}
 	}
 
-	contentChanged := patch.Content != nil
+	contentChanged := patch.Content != nil || patch.RichContent != nil
 	contentParam := contentRaw
-	if contentChanged {
+	if patch.RichContent != nil {
+		doc, decErr := richmsg.Decode(strings.TrimSpace(*patch.RichContent))
+		if decErr != nil {
+			return nil, &BotAPIError{Status: http.StatusBadRequest, Description: "invalid rich_message"}
+		}
+		canonical, mErr := json.Marshal(doc)
+		if mErr != nil {
+			return nil, mErr
+		}
+		encrypted, encErr := EncryptContentForConversation(conversationID, string(canonical))
+		if encErr != nil {
+			return nil, encErr
+		}
+		contentParam = encrypted
+		msgType = "rich"
+	} else if patch.Content != nil {
 		encrypted, encErr := EncryptContentForConversation(conversationID, *patch.Content)
 		if encErr != nil {
 			return nil, encErr
@@ -200,7 +222,9 @@ func (h *MessengerHandler) botEditMessage(ctx context.Context, botUserID, botUse
 			broadcastPayload = []byte(payloadValue.(string))
 		}
 		var plainContent string
-		if patch.Content != nil {
+		if patch.RichContent != nil {
+			plainContent = *patch.RichContent
+		} else if patch.Content != nil {
 			plainContent = *patch.Content
 		} else {
 			plainContent = contentRaw
@@ -242,4 +266,14 @@ func (h *MessengerHandler) BotEditMessageCaption(ctx context.Context, botUserID,
 func (h *MessengerHandler) BotEditMessageReplyMarkup(ctx context.Context, botUserID, botUsername, conversationID, messageID string, replyMarkup json.RawMessage) (*MessageResponse, error) {
 	patch := botEditPatch{Markup: replyMarkup, MarkupSet: true}
 	return h.botEditMessage(ctx, botUserID, botUsername, conversationID, messageID, patch)
+}
+
+// BotEditRichMessage replaces the content of a bot message with a canonical
+// rich-message document (editMessageText with rich_message).
+func (h *MessengerHandler) BotEditRichMessage(ctx context.Context, botUserID, botUsername, conversationID, messageID, content string, replyMarkup json.RawMessage, markupSet bool) (*MessageResponse, error) {
+	return h.botEditMessage(ctx, botUserID, botUsername, conversationID, messageID, botEditPatch{
+		RichContent: &content,
+		Markup:      replyMarkup,
+		MarkupSet:   markupSet,
+	})
 }

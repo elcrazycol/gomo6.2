@@ -3,6 +3,7 @@ package richmsg
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"golang.org/x/net/html"
@@ -63,7 +64,7 @@ func isBlockTag(tag string) bool {
 	switch tag {
 	case "h1", "h2", "h3", "h4", "h5", "h6", "p", "div", "section", "article", "header", "footer",
 		"ul", "ol", "blockquote", "pre", "hr", "img", "figure", "tg-collage", "tg-slideshow",
-		"table", "tg-button-row", "details":
+		"table", "tg-button-row", "tg-thinking", "tg-document", "details":
 		return true
 	}
 	return false
@@ -252,6 +253,43 @@ func parseHTMLBlockNodes(root *html.Node) ([]Block, error) {
 				} else {
 					blocks = append(blocks, Block{Type: "gallery", Images: images})
 				}
+			case "tg-thinking":
+				text, err := htmlInlineChildren(n)
+				if err != nil {
+					return err
+				}
+				blocks = append(blocks, Block{Type: "thinking", Text: strings.TrimSpace(text)})
+			case "tg-document":
+				src := strings.TrimSpace(htmlAttr(n, "src"))
+				if src == "" {
+					return errors.New("tg-document requires src")
+				}
+				name := strings.TrimSpace(htmlAttr(n, "name"))
+				if name == "" {
+					name = "Файл"
+				}
+				size, _ := strconv.ParseInt(strings.TrimSpace(htmlAttr(n, "size")), 10, 64)
+				text, err := htmlInlineChildren(n)
+				if err != nil {
+					return err
+				}
+				caption := strings.TrimSpace(htmlAttr(n, "caption"))
+				if text = strings.TrimSpace(text); text != "" {
+					if caption != "" {
+						caption = caption + " " + text
+					} else {
+						caption = text
+					}
+				}
+				blocks = append(blocks, Block{
+					Type:    "document",
+					URL:     src,
+					Name:    name,
+					Mime:    strings.TrimSpace(htmlAttr(n, "mime")),
+					Size:    size,
+					Caption: caption,
+					Credit:  strings.TrimSpace(htmlAttr(n, "credit")),
+				})
 			case "table":
 				table, ok, err := parseHTMLTable(n)
 				if err != nil {

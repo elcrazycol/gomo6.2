@@ -1,4 +1,13 @@
-# Bot API v1 — Gomo6
+# Bot API v2.0 — Gomo6
+
+> **Bot API 2.0 (ветка `1jan2027`) — только личные 1:1 чаты.** Новое в 2.0:
+> редактирование rich-сообщений, `sendMessageDraft`/`sendRichMessageDraft` +
+> отмена генерации, блоки `thinking`, `document` и math-рендер, медиа внутри
+> rich (`rich_message.media`), богатые inline-кнопки и reply-клавиатуры
+> (`copy_text`, стили, `disabled`, deep-link, `force_reply`,
+> `request_user`), Inline 2.0 (`rich/photo/video/document/sticker`,
+> `switch_pm`, ответ через Redis pub/sub до 8 с) и заголовок версии
+> `X-Gomo6-Bot-Api-Version: 2.0`. Группы, GomoSub и Web App — вне этого этапа.
 
 Полное руководство по созданию и использованию ботов в Gomo6: токен и
 аутентификация, получение обновлений (long polling и webhook), методы,
@@ -86,6 +95,8 @@ Authorization: Bearer gomo6_bot_<token>
 ```
 
 Все методы доступны через `POST` или `GET` на `/api/v1/bot/<method>`.
+Каждый ответ содержит заголовок `X-Gomo6-Bot-Api-Version: 2.0`, а `getMe`
+возвращает поле `api_version`.
 Параметры можно передавать:
 
 - JSON-телом (`Content-Type: application/json`) — основной способ;
@@ -120,9 +131,25 @@ Authorization: Bearer gomo6_bot_<token>
 Обновления хранятся **72 часа**. Типы:
 
 `message`, `edited_message`, `message_deleted`, `my_chat_member`,
-`callback_query`, `inline_query`, `chosen_inline_result`, `message_reaction`.
+`callback_query`, `inline_query`, `chosen_inline_result`, `message_reaction`,
+`drops_payment`, `message_generation_stopped`.
 
 ### Long polling
+
+### Единый событийный слой (1:1)
+
+Все обновления личных чатов проходят через одну очередь `bot_updates`
+(`update_id` — монотонный BIGSERIAL, TTL 72 часа): `message`,
+`edited_message`, `message_deleted`, `message_reaction`, `my_chat_member`,
+`callback_query`, `inline_query`, `chosen_inline_result`, `drops_payment`,
+`message_generation_stopped`. На каждый тип действует `allowed_updates`
+(пустой список = все типы). Любой апдейт доставляется либо long polling
+(`getUpdates`), либо webhook (не одновременно: при активном webhook
+`getUpdates` отвечает `409`); webhook подписывается `X-Gomo6-Bot-Secret` и
+повторяется до 5 раз с экспоненциальным backoff. Эфемерные draft-обновления
+(`sendMessageDraft`/`sendRichMessageDraft`) идут отдельным WS-каналом клиента и
+в очередь `bot_updates` не пишутся — их завершение фиксируется апдейтом
+`message_generation_stopped`.
 
 `getUpdates`: `offset?`, `limit?` (1..100, по умолчанию 100), `timeout?`
 (0..50 сек, long poll).
@@ -157,8 +184,8 @@ Authorization: Bearer gomo6_bot_...
 
 - URL обязан быть `https://` и резолвиться в публичный IP.
 - На каждый `POST` сервер шлёт JSON-объект update и заголовок
-  `X-Gomo6-Bot-Secret: <secret_token>`. Отвечайте `2xx` быстро; ошибка — до 3
-  попыток с backoff.
+  `X-Gomo6-Bot-Secret: <secret_token>`. Отвечайте `2xx` быстро; ошибка — до 5
+  попыток с экспоненциальным backoff (1, 2, 4, 8 с).
 - `getWebhookInfo` → URL, `pending_update_count`, последние ошибки и доставка,
   `allowed_updates`.
 - `deleteWebhook`: `drop_pending_updates?`.
@@ -208,6 +235,8 @@ SDK: `bot.handleWebhookRequest(request)` (Fetch API `Request` → `Response`) с
 | `reply_to_message_id` / `reply_to_message` | Ответ на сообщение; вложенное сообщение сохраняет стикеры/эмодзи |
 | `edited_at` | Время редактирования |
 | `reply_markup` | Кнопки (если есть) |
+| `rich_message` | Канонический rich-документ `{v, blocks}` (для `type: "rich"`, в т.ч. в `callback_query.message`) |
+| `users_shared` | Ответ на reply-кнопку `request_user`: `{request_id?, users: [{id, username, is_bot}]}` |
 
 Типы `entities`: `bold`, `italic`, `underline`, `strikethrough`, `spoiler`,
 `text_link`, `bot_command`, `custom_emoji` (с полем `id`).
@@ -229,7 +258,9 @@ SDK: `bot.handleWebhookRequest(request)` (Fetch API `Request` → `Response`) с
 | Метод | Параметры / описание |
 |---|---|
 | `sendMessage` | `chat_id`, `text`, `parse_mode?: "HTML"` **или** `entities?`, `reply_to_message_id?`, `client_id?`, `reply_markup?` |
-| `sendRichMessage` | `chat_id`, `rich_message` (`{markdown}` / `{html}` / `{blocks}` — ровно одно), `reply_to_message_id?`, `reply_markup?`, `client_id?` |
+| `sendRichMessage` | `chat_id`, `rich_message` (`{markdown}` / `{html}` / `{blocks}` — ровно одно, плюс `media[]` для `tg://photo?id=…` / `tg://video?id=…` / `tg://document?id=…`), `reply_to_message_id?`, `reply_markup?`, `client_id?` |
+| `sendMessageDraft` | `chat_id`, `draft_id`, `text?`, `parse_mode?`/`entities?`, `can_stop?` — эфемерный черновик (не сохраняется в историю) |
+| `sendRichMessageDraft` | `chat_id`, `draft_id`, `rich_message`, `can_stop?` — эфемерный rich-черновик |
 | `sendSticker` | `chat_id`, `sticker` (UUID из каталога или `message.sticker.id`), `reply_to_message_id?`, `reply_markup?`, `client_id?` |
 | `sendPhoto` | `chat_id`, `photo` (URL, `file_id` или multipart-файл), `caption?`, `parse_mode?` или `caption_entities?`, `reply_to_message_id?`, `reply_markup?`, `client_id?` |
 | `sendDocument` | то же с `document` |
@@ -237,7 +268,7 @@ SDK: `bot.handleWebhookRequest(request)` (Fetch API `Request` → `Response`) с
 | `sendMediaGroup` | `chat_id`, `media[]` (2..10: `{type: "photo"\|"video"\|"document", media, caption?, parse_mode? или caption_entities?}`), `reply_to_message_id?`, `reply_markup?`, `client_id?` |
 | `forwardMessage` | `chat_id`, `from_chat_id`, `message_id` — пересылка с заголовком «Переслано от» |
 | `copyMessage` | `chat_id`, `from_chat_id`, `message_id`, `reply_markup?` — копия без заголовка |
-| `editMessageText` | `chat_id`, `message_id`, `text`, `parse_mode?` или `entities?`, `reply_markup?` |
+| `editMessageText` | `chat_id`, `message_id`, `text` + `parse_mode?`/`entities?` **или** `rich_message` (правка rich на месте), `reply_markup?` |
 | `editMessageReplyMarkup` | `chat_id`, `message_id`, `reply_markup?` (пустой/без клавиатуры — убрать) |
 | `editMessageCaption` | `chat_id`, `message_id`, `caption?`, `parse_mode?` или `caption_entities?`, `reply_markup?` |
 | `editMessageMedia` | `chat_id`, `message_id`, `media` (`{type, media, caption?, parse_mode?}`; URL, `file_id` или multipart `attach://file`), `reply_markup?` |
@@ -350,18 +381,40 @@ Inline-клавиатура (до 10 рядов, 1..8 кнопок в ряду, 
 }
 ```
 
-Типы кнопок: `callback_data`, `url` (http/https), `switch_inline_query`,
-`switch_inline_query_current_chat` (до 256 символов). Ровно одно действие на
-кнопку. Пустой `inline_keyboard: []` убирает клавиатуру.
+Типы кнопок: `callback_data`, `url` (http/https **или** корневой deep-link
+Gomo6, например `/messages?user=…`), `copy_text` (до 512 символов),
+`switch_inline_query`, `switch_inline_query_current_chat` (до 256 символов),
+`drops_payment_id`. Оформление: `style` (`primary|success|danger|link`),
+`disabled: true` — неактивная кнопка без действия. Ровно одно действие на
+кнопку (у `disabled` действия нет). Пустой `inline_keyboard: []` убирает
+клавиатуру.
 
 Reply-клавиатура:
 
 ```json
-{ "reply_keyboard": [[{ "text": "Да" }, { "text": "Нет" }]], "resize_keyboard": true }
+{
+  "reply_keyboard": [[
+    { "text": "👤 Выбрать пользователя", "request_user": { "request_id": "pick-1" } },
+    { "text": "Да" }
+  ]],
+  "resize_keyboard": true,
+  "one_time_keyboard": true,
+  "input_field_placeholder": "Выбери действие…"
+}
 ```
 
-Она показывается над композером; нажатие отправляет текст кнопки обычным
-сообщением. Убрать — `{ "remove_keyboard": true }`.
+Она показывается над композером; нажатие обычной кнопки отправляет её текст
+как сообщение. `one_time_keyboard` скрывает клавиатуру после первого нажатия.
+`request_user` открывает поиск пользователей, после выбора приходит сообщение с
+`users_shared` (`request_id`, `users[]`). Убрать — `{ "remove_keyboard": true }`.
+
+`force_reply` (отдельный вид разметки, без кнопок):
+
+```json
+{ "force_reply": true, "input_field_placeholder": "Напиши ответ боту…" }
+```
+
+Поле ввода получает плейсхолдер и фокус для ответа.
 
 ## 6. Стикеры и кастомные эмодзи
 
@@ -496,6 +549,8 @@ fallback. Внутренний канонический JSON хранится в
 | `gallery` | `images: [{url, caption?, credit?}]*` | Галерея изображений (2+ обычно) |
 | `table` | `header?: string[]`, `rows?: string[][]` | Таблица; все строки одной ширины, 1..8 колонок |
 | `buttons` | `align?` (`left`\|`center`\|`right`), `buttons: [{text, ...}]*` | Ряд кнопок в теле сообщения |
+| `thinking` | `text?` | Блок размышлений AI-бота (анимированный индикатор + текст) |
+| `document` | `url` (http(s) или `/storage/…`), `name?`, `mime?`, `size?`, `caption?`, `credit?` | Карточка файла-вложения в теле rich |
 
 `text` во всех текстовых блоках, ячеек таблицы, подписей и кнопок использует
 проводной формат мессенджера (BBCode-подобные теги):
@@ -633,16 +688,31 @@ fallback. Внутренний канонический JSON хранится в
 - Кнопки в теле работают так же, как inline-кнопки: `callback_data` → update
   `callback_query`, `copy_text` копирует текст, `switch_inline_query` открывает
   inline-режим, `url` открывает ссылку.
-- `forwardMessage` и `copyMessage` переносят rich-сообщение целиком (включая
-  кнопки).
-- `editMessageText` / `editMessageCaption` для rich пока возвращают `400`
-  (`rich messages cannot be edited yet`); `deleteMessage` работает. Если нужно
-  обновить — отправьте новое rich-сообщение или используйте обычный
-  `editMessageText` для не-rich сообщений.
-- В `callback_query.message` бот получает `type: "rich"` и `text` = plain
-  fallback (исходный JSON боту не отдаётся).
+- `editMessageText` с `rich_message` редактирует rich-сообщение **на месте**;
+  `editMessageReplyMarkup` меняет его inline-клавиатуру. `deleteMessage`
+  работает как обычно.
+- В `callback_query.message` бот получает `type: "rich"`, `text` (plain
+  fallback) **и** `rich_message` (канонический документ), а также
+  `reply_markup` — нажатия можно валидировать по разметке.
 - `me`/обычные чаты: rich-сообщения отправляются только ботом
   (`POST .../messages` с `type: "rich"` от пользователя отклоняется).
+- **Math:** блок `code` с `language: "math"` (или Markdown `$$…$$`)
+  рендерится клиентом как формула (fractions, roots, superscripts, greek,
+  operators; без внешних зависимостей).
+- **Медиа внутри rich:** `rich_message.media` описывает
+  `{ id?, type: "photo"|"video"|"document", media, name?, mime? }`, где `media`
+  — http(s)-URL, `file_id` или `attach://fileN` (multipart). В блоках и
+  разметке на медиа ссылаются как `tg://photo?id=<id>`,
+  `tg://video?id=<id>`, `tg://document?id=<id>`. Загруженные файлы кладутся в
+  публичный bucket `emojis` (`/storage/v1/object/emojis/rich/…`). В HTML также
+  работает `<tg-document src="tg://document?id=doc" name="report.pdf">…</tg-document>`
+  и `<tg-thinking>…</tg-thinking>`.
+- **Стримининг (drafts):** `sendMessageDraft` и `sendRichMessageDraft`
+  публикуют эфемерный WS-событие `bot_message_draft` (в историю не
+  сохраняется); при `can_stop: true` клиент показывает кнопку «Стоп», нажатие
+  очищает черновик и присылает боту апдейт `message_generation_stopped`
+  (`chat`, `user`, `draft_id`, `date`). Финальный ответ — обычный
+  `sendMessage`/`sendRichMessage` (черновик исчезает сам).
 
 ## 9. Команды, callback, inline-режим
 
@@ -676,13 +746,33 @@ update `callback_query` (`id`, `from`, `message`, `chat_instance`, `data`). Бо
 
 ### Inline-режим
 
-Пользователь печатает `@username_bot запрос` в композере; бот получает
-`inline_query` (`id`, `from`, `query`, `offset`) и отвечает `answerInlineQuery`
-с `article`-результатами. Клиент показывает подсказки над композером; выбор
-отправляет `input_message_content.message_text` в чат от имени бота и присылает
+Пользователь печатает `@username_bot запрос` в композере (только личные 1:1
+чаты); бот получает `inline_query` (`id`, `from`, `query`, `offset`) и отвечает
+`answerInlineQuery` (до 50 результатов). Клиент показывает подсказки над
+композером; выбор отправляет результат в чат от имени бота и присылает
 `chosen_inline_result` (`result_id`, `from`, `query`, `message_id`,
 `conversation_id`). При непустом `next_offset` в меню есть «Показать ещё»;
 ответы кэшируются на `cache_time` секунд для того же пользователя/запроса.
+Ответ доставляется клиенту через Redis pub/sub (до 8 секунд ожидания).
+
+**Типы результатов:**
+
+- `article` — `title`, `description?`, `thumb_url?`,
+  `input_message_content: {message_text, parse_mode?}`, `reply_markup?`;
+- `rich` — `input_message_content: {rich_message}` (Markdown/HTML/blocks);
+- `photo` — `photo_url` (или `photo`), `caption?`, `title?`, `thumb_url?`;
+- `video` — `video_url` (или `video`), `caption?`;
+- `document` — `document_url` (или `document`), `caption?`;
+- `sticker` — `sticker` (UUID стикера из каталога).
+
+Все типы поддерживают `title` (для медиа генерируется автоматически),
+`description`, `thumb_url` (http/https) и `reply_markup`.
+
+**`switch_pm`:** передайте `switch_pm_text` (до 64 символов) и
+`switch_pm_parameter` (`[A-Za-z0-9_-]{0,64}`) в `answerInlineQuery` — под
+результатами появится кнопка, открывающая чат с ботом и отправляющая
+`/start <parameter>`. В ответе клиенту приходят `bot_user_id`, `bot_username` и
+сами поля `switch_pm_*`.
 
 ```json
 {
@@ -691,6 +781,16 @@ update `callback_query` (`id`, `from`, `message`, `chat_instance`, `data`). Бо
   "title": "Эхо: привет",
   "description": "Отправить от бота",
   "input_message_content": { "message_text": "<b>Инлайн:</b> привет", "parse_mode": "HTML" }
+}
+```
+
+```json
+{
+  "type": "photo",
+  "id": "p1",
+  "title": "Фото: привет",
+  "photo_url": "https://example.com/pic.jpg",
+  "caption": "📷 Инлайн-фото"
 }
 ```
 
@@ -783,16 +883,20 @@ bot.on("callback_query", async (ctx) => {
 
 ## 12. Ограничения
 
-- Только личные 1:1 чаты; группы и каналы не поддерживаются.
+- Только личные 1:1 чаты; группы, GomoSub, каналы не поддерживаются.
 - Бот не может инициировать диалог.
-- Голосовые/аудио, платежи, игры, мини-приложения и управление стикер-паками —
-  вне scope (входящие голосовые/аудио приходят, отправка медиа ограничена
-  фото/видео/документом/альбомом).
+- Web App-кнопки/мини-приложения — следующий отдельный этап (deep-link-кнопки
+  `url` уже работают); голосовые/аудио-отправка, платежи провайдеров, игры и
+  управление стикер-паками — вне scope (входящие голосовые/аудио приходят,
+  отправка медиа — фото/видео/документ/альбом; экономика — дропсы).
 - HTML-форматирование — только перечисленные теги; произвольный HTML
   отклоняется.
-- Rich-сообщения нельзя редактировать (`editMessageText` → 400).
 - `parse_mode` и `entities` несовместимы; для медиа действует та же пара для
   `caption_entities`.
+- `rich_message` в `editMessageText` заменяет rich-сообщение целиком; для
+  обычного текстового сообщения используйте `text`/`entities`.
+- `editMessageCaption` для rich возвращает `400` (у rich нет отдельной
+  подписи; правьте `rich_message`).
 
 ## 13. AI Quick Reference
 
@@ -827,7 +931,22 @@ update_id + 1`), либо `setWebhook` (https, публичный IP; прове
 - Альбом: `sendMediaGroup` 2..10 элементов → одно сообщение с `attachments[]`.
 - Rich-лимиты: 100 блоков, 12 000 символов текста, 24 медиа, 8 кнопок/ряд,
   40 кнопок, таблица ≤8×50, JSON ≤30 000 символов.
-- Rich нельзя редактировать; `forwardMessage`/`copyMessage` его сохраняют.
+- Rich редактируется на месте: `editMessageText({chat_id, message_id, rich_message})`;
+  `callback_query.message` содержит `rich_message` и `reply_markup`;
+  `forwardMessage`/`copyMessage` сохраняют rich целиком.
+- Draft-стриминг: `sendMessageDraft` / `sendRichMessageDraft` с `draft_id` и
+  `can_stop: true`; стоп → `message_generation_stopped` (`draft_id`), финал —
+  обычное сообщение.
+- Rich-блоки v2: `thinking` (`text?`), `document` (`url,name?,mime?,size?,caption?`),
+  math — `code` с `language:"math"`. Медиа в rich: `rich_message.media` +
+  `tg://photo?id=` / `tg://video?id=` / `tg://document?id=`.
+- Inline 2.0: типы `article|rich|photo|video|document|sticker`, `switch_pm_text`/
+  `switch_pm_parameter`, ожидание ответа до 8 с через Redis pub/sub.
+- Клавиатуры v2: inline-кнопки `copy_text`, `style` (primary/success/danger/link),
+  `disabled`, deep-link `url: "/messages"`; `force_reply` с
+  `input_field_placeholder`; reply-кнопка `request_user` → сообщение с
+  `users_shared`; `one_time_keyboard` скрывает клавиатуру после нажатия.
+- Версия API: заголовок `X-Gomo6-Bot-Api-Version: 2.0` и `api_version` в `getMe`.
 - Rate limit: 600 запросов/мин на бота; 429 → `parameters.retry_after`.
 
 **Типичные ошибки:**
@@ -839,7 +958,9 @@ update_id + 1`), либо `setWebhook` (https, публичный IP; прове
 | `400 one of markdown, html, blocks is required` | `rich_message` пустой |
 | `400 image url must be http(s)` | Относительный/небезопасный URL картинки |
 | `400 button must have exactly one action` | У кнопки несколько/нет действий |
-| `400 rich messages cannot be edited yet` | Попытка `editMessageText` для rich |
+| `400 rich messages must be edited with rich_message` | Попытка `editMessageText` с `text` для rich — передайте `rich_message` |
+| `400 unknown rich media id "…"` | Ссылка `tg://…?id=…` на несуществующий элемент `rich_message.media` |
+| `400 button must have exactly one of …` | У кнопки несколько/нет действий (или `disabled` с действием) |
 | `402`/`403`/`404` при отправке | Бот не в этом чате / не приватный 1:1 / нет доступа |
 | `409 webhook is active` | Сначала `deleteWebhook` |
 | `429` | Ждать `parameters.retry_after` |
@@ -876,3 +997,31 @@ await bot.sendRichMessage({
 ## 14. WitchHutBot
 
 См. [WITCHHUT_BOT.md](WITCHHUT_BOT.md) — первый бот платформы (аналог BotFather).
+
+
+## 15. Демо Echo Bot — как проверить все новинки 2.0
+
+Исходник: [`packages/bot-sdk/examples/echo-bot.ts`](../../packages/bot-sdk/examples/echo-bot.ts).
+
+```bash
+GOMO6_BOT_TOKEN=gomo6_bot_... GOMO6_BASE_URL=http://localhost:8080 \
+  npx tsx packages/bot-sdk/examples/echo-bot.ts
+```
+
+Откройте чат с ботом (он ответит на `/start`) и проверьте:
+
+| Команда / действие | Что должно произойти |
+|---|---|
+| `/richv2` → кнопка **✏️ Обновить на месте** | Rich-сообщение меняется in-place (ревизия v1 → v2), `editMessageText` с `rich_message`; нижняя inline-клавиатура (`reply_markup`) сохраняется |
+| `/richv2` → **🔍 Что видит бот** | Alert: `callback_query.message` пришёл с `rich_message` (блоки и body-кнопки) и `reply_markup` |
+| `/richv2` → **⌨️ reply_markup сохранён** | Inline-кнопка из `reply_markup` отвечает тостом — разметка пережила правку rich |
+| `/thinking` | Rich-блок `thinking` с анимированными точками и текстом |
+| `/math` | Три формулы отрендерены (дроби, корни, степени, Σ, lim) |
+| `/richmedia` | Rich с фото и карточкой документа `demo-report.txt` (загружен Blob → `attach://`) |
+| `/draft` | Черновик `sendMessageDraft` обновляется 4 шага, затем приходит финальное сообщение |
+| `/stream` | Rich-черновик с `can_stop`; нажми **Стоп** — приходит `message_generation_stopped`, бот отвечает «Генерация остановлена» |
+| `/keyboard` | Inline-кнопки: стили, `copy_text` (тост «Скопировано»), `disabled`, deep-link `/messages` |
+| `/force` | В поле ввода плейсхолдер «Напиши ответ боту…» (`force_reply`) |
+| `/request` | Reply-клавиатура `one_time_keyboard`; кнопка **👤 Выбрать пользователя** открывает поиск → бот получает `users_shared` |
+| `@ваш_бот любой текст` в композере | Inline 2.0: article, rich, фото, документ, видео, стикер + кнопка **Открыть Demo Echo Bot** (`switch_pm`) |
+| Reply-кнопка «🔄 Rich v2», «🧠 Thinking», «🧮 Math», «📎 Rich-медиа», «🎬 Стрим», «⌨️ Клавиатуры» | Те же демо без ввода команд |

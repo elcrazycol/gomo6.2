@@ -29,6 +29,7 @@ func BotAuthMiddleware(db *sql.DB, redisClients ...*redis.Client) gin.HandlerFun
 		}
 	}
 	return func(c *gin.Context) {
+		c.Header("X-Gomo6-Bot-Api-Version", "2.0")
 		fail := func(desc string) {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
 				"ok": false, "error_code": http.StatusUnauthorized, "description": desc,
