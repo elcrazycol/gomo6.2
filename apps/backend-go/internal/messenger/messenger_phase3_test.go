@@ -342,9 +342,6 @@ func TestDeliverIntegrationMessage_BadArguments(t *testing.T) {
 	if _, err := handler.DeliverIntegrationMessage(t.Context(), "", testUser2, "x", "gift", nil, ""); err == nil {
 		t.Fatal("empty sender must fail")
 	}
-	if _, err := handler.DeliverIntegrationMessage(t.Context(), testUser1, testUser1, "x", "gift", nil, ""); err == nil {
-		t.Fatal("self-send must fail")
-	}
 	if _, err := handler.DeliverIntegrationMessage(t.Context(), testUser1, testUser2, "", "gift", nil, ""); err == nil {
 		t.Fatal("empty content must fail")
 	}

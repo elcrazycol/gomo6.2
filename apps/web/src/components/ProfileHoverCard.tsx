@@ -26,6 +26,8 @@ interface ProfileHoverCardProps {
   showDrops?: boolean;
   /** Inline trigger (e.g. @mention inside post text) — keeps the wrapper inline. */
   inline?: boolean;
+  /** Desktop hover only: never intercept clicks/taps to open the mini profile. */
+  hoverOnly?: boolean;
 }
 
 // Fetch profile data with caching
@@ -48,7 +50,7 @@ const fetchProfileData = async (userId: string) => {
   };
 };
 
-export const ProfileHoverCard = ({ userId, children, disabled = false, showDrops = false, inline = false }: ProfileHoverCardProps) => {
+export const ProfileHoverCard = ({ userId, children, disabled = false, showDrops = false, inline = false, hoverOnly = false }: ProfileHoverCardProps) => {
   const [showCard, setShowCard] = useState(false);
   // Mouse devices open the card on hover. Touch devices open it on the first
   // tap of the linked username instead of navigating straight to the profile.
@@ -233,7 +235,7 @@ export const ProfileHoverCard = ({ userId, children, disabled = false, showDrops
   // first tap opens the mini profile; tapping the same nickname again while
   // it is already open (double-tap on touch) follows the link to the profile.
   const handleTriggerClick = useCallback((event: React.MouseEvent) => {
-    if (disabled || clickBehavior === "profile") return false;
+    if (hoverOnly || disabled || clickBehavior === "profile") return false;
     clearTimeout(openTimeoutRef.current);
     clearTimeout(closeTimeoutRef.current);
     if (showCard) {
@@ -244,7 +246,7 @@ export const ProfileHoverCard = ({ userId, children, disabled = false, showDrops
     event.stopPropagation();
     setShowCard(true);
     return true;
-  }, [disabled, clickBehavior, showCard]);
+  }, [disabled, clickBehavior, showCard, hoverOnly]);
 
   // Tap/click anywhere outside the trigger or the portaled card closes it
   // (especially important on touch where there is no mouseleave).

@@ -42,17 +42,24 @@ func expectGiftOwnership(mock sqlmock.Sqlmock, alreadyUpgraded bool, upgradeCost
 			AddRow(giftCatalogID, upgradeCost, alreadyUpgraded))
 }
 
-func expectLayers(mock sqlmock.Sqlmock, layerTypes ...string) {
-	rows := sqlmock.NewRows([]string{"layer_type"})
-	for _, lt := range layerTypes {
-		rows = rows.AddRow(lt)
-	}
-	mock.ExpectQuery("SELECT layer_type FROM gift_layers WHERE gift_catalog_id = \\$1").WillReturnRows(rows)
+func expectHasModels(mock sqlmock.Sqlmock, has bool) {
+	mock.ExpectQuery("SELECT EXISTS\\(SELECT 1 FROM gift_layers WHERE gift_catalog_id = \\$1 AND layer_type = 'gift'\\)").
+		WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(has))
 }
 
-func expectRandomLayer(mock sqlmock.Sqlmock, layerType, id, url string) {
-	mock.ExpectQuery("SELECT id, image_url FROM gift_layers\\s*WHERE gift_catalog_id = \\$1 AND layer_type = \\$2").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "image_url"}).AddRow(id, url))
+func expectModels(mock sqlmock.Sqlmock, rows ...interface{}) {
+	res := sqlmock.NewRows([]string{"id", "name", "image_url", "drop_chance"})
+	for i := 0; i+3 < len(rows)+1; i += 4 {
+		res.AddRow(rows[i], rows[i+1], rows[i+2], rows[i+3])
+	}
+	mock.ExpectQuery("SELECT id, COALESCE\\(name, ''\\), image_url, drop_chance\\s*FROM gift_layers\\s*WHERE gift_catalog_id = \\$1 AND layer_type = 'gift'").
+		WillReturnRows(res)
+}
+
+func expectBackdrops(mock sqlmock.Sqlmock) {
+	mock.ExpectQuery("SELECT id, name, center_color, edge_color, pattern_color, text_color, weight\\s*FROM gift_backdrops").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "center_color", "edge_color", "pattern_color", "text_color", "weight"}).
+			AddRow("bd-1", "Emerald Jade", "#0F9B78", "#04271F", "#6EE7C4", "#ECFFF9", 28))
 }
 
 func TestUpgradeGift_InvalidGiftRecordID(t *testing.T) {
@@ -127,13 +134,12 @@ func TestUpgradeGift_NotUpgradable(t *testing.T) {
 	}
 }
 
-func TestUpgradeGift_IncompleteLayers(t *testing.T) {
+func TestUpgradeGift_NoModels(t *testing.T) {
 	handler, mock := setupGiftUpgradeHandler(t)
 	claims := &auth.Claims{UserID: giftOwnerID}
 
 	expectGiftOwnership(mock, false, 500)
-	// Only two of the three required layer types configured
-	expectLayers(mock, "gift", "background")
+	expectHasModels(mock, false)
 
 	c, w := testutil.NewPOSTContext("/api/v1/gifts/"+giftRecordUUID+"/upgrade", nil, claims, map[string]string{"giftRecordID": giftRecordUUID})
 	handler.UpgradeGift(c)
@@ -148,7 +154,7 @@ func TestUpgradeGift_InsufficientDrops(t *testing.T) {
 	claims := &auth.Claims{UserID: giftOwnerID}
 
 	expectGiftOwnership(mock, false, 500)
-	expectLayers(mock, "gift", "background", "symbol")
+	expectHasModels(mock, true)
 	// Atomic deduction matches zero rows → not enough drops
 	mock.ExpectExec("UPDATE users SET drops = drops - \\$1\\s*WHERE id = \\$2 AND drops >= \\$1").
 		WillReturnResult(sqlmock.NewResult(0, 0))
@@ -166,16 +172,15 @@ func TestUpgradeGift_Success(t *testing.T) {
 	claims := &auth.Claims{UserID: giftOwnerID}
 
 	expectGiftOwnership(mock, false, 500)
-	expectLayers(mock, "gift", "background", "symbol")
+	expectHasModels(mock, true)
 
 	mock.ExpectExec("UPDATE users SET drops = drops - \\$1\\s*WHERE id = \\$2 AND drops >= \\$1").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectQuery("SELECT COALESCE\\(drops, 0\\) FROM users WHERE id = \\$1").
 		WillReturnRows(sqlmock.NewRows([]string{"drops"}).AddRow(1000))
 
-	expectRandomLayer(mock, "gift", "gift-layer-1", "http://img/gift.png")
-	expectRandomLayer(mock, "background", "bg-layer-1", "http://img/bg.png")
-	expectRandomLayer(mock, "symbol", "sym-layer-1", "http://img/sym.png")
+	expectModels(mock, "gift-layer-1", "Котик", "http://img/gift.png", 100)
+	expectBackdrops(mock)
 
 	mock.ExpectExec("UPDATE user_gifts\\s*SET is_upgraded = TRUE").
 		WillReturnResult(sqlmock.NewResult(1, 1))
@@ -192,8 +197,7 @@ func TestUpgradeGift_Success(t *testing.T) {
 	body := w.Body.String()
 	for _, want := range []string{
 		`"gift_layer_id":"gift-layer-1"`,
-		`"background_layer_id":"bg-layer-1"`,
-		`"symbol_layer_id":"sym-layer-1"`,
+		`"backdrop":{"id":"bd-1","name":"Emerald Jade"`,
 		`"gift_layer_image_url":"http://img/gift.png"`,
 	} {
 		if !strings.Contains(body, want) {
@@ -207,13 +211,13 @@ func TestUpgradeGift_RandomLayerError(t *testing.T) {
 	claims := &auth.Claims{UserID: giftOwnerID}
 
 	expectGiftOwnership(mock, false, 500)
-	expectLayers(mock, "gift", "background", "symbol")
+	expectHasModels(mock, true)
 	mock.ExpectExec("UPDATE users SET drops = drops - \\$1\\s*WHERE id = \\$2 AND drops >= \\$1").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectQuery("SELECT COALESCE\\(drops, 0\\) FROM users WHERE id = \\$1").
 		WillReturnRows(sqlmock.NewRows([]string{"drops"}).AddRow(1000))
-	// First random layer query fails
-	mock.ExpectQuery("SELECT id, image_url FROM gift_layers\\s*WHERE gift_catalog_id = \\$1 AND layer_type = \\$2").
+	// Model query fails
+	mock.ExpectQuery("SELECT id, COALESCE\\(name, ''\\), image_url, drop_chance\\s*FROM gift_layers\\s*WHERE gift_catalog_id = \\$1 AND layer_type = 'gift'").
 		WillReturnError(errors.New("db down"))
 
 	c, w := testutil.NewPOSTContext("/api/v1/gifts/"+giftRecordUUID+"/upgrade", nil, claims, map[string]string{"giftRecordID": giftRecordUUID})

@@ -190,5 +190,5 @@ func TestSendGift_InvalidBody(t *testing.T) {
 // skipped (nil-safe dependency).
 func TestSendGiftMessengerMessage_NilMessengerSafe(t *testing.T) {
 	handler, _ := setupGiftsHandler(t)
-	handler.sendGiftMessengerMessage("u1", "u2", "g1", "Роза", "", "gr1")
+	handler.sendGiftMessengerMessage("u1", "u2", "g1", "Роза", "", "gr1", 50, false)
 }

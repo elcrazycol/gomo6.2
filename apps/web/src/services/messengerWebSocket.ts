@@ -142,10 +142,14 @@ class MessengerWebSocket {
       // Opaque payloads carry client ciphertext: never feed it into the list
       // preview (truncating it would break local decryption). The store's
       // loadConversations decrypts the full preview from the server, and the
-      // optimistic send path already updates it with plaintext.
+      // optimistic send path already updates it with plaintext. A server-authored
+      // gift marker is plaintext even in the notes chat, so it can update the
+      // preview right away.
+      const isGiftMarker = data.type === "gift" || content.startsWith("__GIFT__");
       store.updateConversationFromWs(data.conversation_id as string, {
         last_message_at: data.sent_at as string,
         last_message_sender_id: data.sender_user_id as string,
+        ...(isGiftMarker ? { last_message_preview: content } : {}),
       }, !isMine);
     } else {
       // A message that carries only a voice note has blank content; the chat

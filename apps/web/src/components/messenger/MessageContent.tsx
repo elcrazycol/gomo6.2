@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo, useState, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatFileSize, getAttachmentIcon } from "./core/display";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { storageUrl, giftImageUrl } from "@/utils/storage";
@@ -21,6 +21,8 @@ import { AttachmentProgressRing } from "./AttachmentProgressRing";
 import { AnimatedBubble, VideoBubble } from "./VideoBubble";
 import { chunkAttachments } from "./attachmentAlbum";
 import { GiftDetailPanel } from "@/components/GiftDetailPanel";
+import type { GiftBackdropData } from "@/components/GiftBackdrop";
+import { GiftUpgradeDialog } from "@/components/GiftUpgradeDialog";
 import { MessengerRichText } from "./MessengerRichText";
 import { ShareCard } from "@/components/share/ShareCard";
 import { parseShareToken } from "@/components/share/share";
@@ -39,22 +41,38 @@ export interface GiftMessageData {
   giftId: string;
   giftName: string;
   imageUrl: string;
+  /** Gift record id (`user_gifts.id`) — the live source for price, recipient and upgrades. */
+  recordId?: string;
+  price?: number;
+  recipientId?: string;
+  recipientUsername?: string;
+  recipientDisplayName?: string;
+  isAnonymous?: boolean;
+  /** Preview-only caption (real messages carry it on the gift record). */
+  message?: string;
 }
 
 export function parseGiftContent(content: string, payload?: Record<string, unknown> | null): GiftMessageData | null {
   if (payload && typeof payload.gift_id === "string" && typeof payload.gift_name === "string") {
-    return {
+    const data: GiftMessageData = {
       giftId: payload.gift_id,
       giftName: payload.gift_name,
       imageUrl: typeof payload.image_url === "string" ? payload.image_url : "",
     };
+    if (typeof payload.gift_record_id === "string" && payload.gift_record_id) data.recordId = payload.gift_record_id;
+    if (typeof payload.price === "number" && Number.isFinite(payload.price)) data.price = payload.price;
+    if (typeof payload.recipient_id === "string" && payload.recipient_id) data.recipientId = payload.recipient_id;
+    if (typeof payload.recipient_username === "string" && payload.recipient_username) data.recipientUsername = payload.recipient_username;
+    if (typeof payload.recipient_display_name === "string" && payload.recipient_display_name) data.recipientDisplayName = payload.recipient_display_name;
+    if (typeof payload.is_anonymous === "boolean") data.isAnonymous = payload.is_anonymous;
+    return data;
   }
   const match = content.match(/^__GIFT__:(.+?):(.+?):(.*)$/);
   if (!match) return null;
   return { giftId: match[1], giftName: match[2], imageUrl: match[3] };
 }
 
-interface GiftDetailItem {
+export interface GiftDetailItem {
   id: string;
   gift_id: string;
   sender_id?: string;
@@ -67,11 +85,17 @@ interface GiftDetailItem {
   gift_price?: number;
   sender_username?: string;
   sender_avatar_url?: string;
+  recipient_username?: string;
+  recipient_display_name?: string;
+  recipient_avatar_url?: string;
   is_upgraded: boolean;
   is_gift_upgradable?: boolean;
+  gift_upgrade_cost?: number | null;
+  gift_layer_name?: string;
   gift_layer_image_url?: string;
   background_layer_image_url?: string;
   symbol_layer_image_url?: string;
+  backdrop?: GiftBackdropData | null;
   gift_layer_rarity?: number;
   background_layer_rarity?: number;
   symbol_layer_rarity?: number;
@@ -84,49 +108,108 @@ const avatarUrl = (url?: string) => {
   return storageUrl("post-images", url) || url;
 };
 
-export function GiftDetailDialog({ giftId, recipientId, open, onOpenChange }: { giftId: string; recipientId: string; open: boolean; onOpenChange: (v: boolean) => void }) {
-  const { data: gift } = useQuery({
-    queryKey: ["msg-gift-detail", giftId, recipientId],
+export function useGiftDetail(recordId: string | undefined, giftId: string, recipientId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ["msg-gift-detail", recordId ?? "", giftId, recipientId ?? ""],
     queryFn: async (): Promise<GiftDetailItem | null> => {
       // Same client as everything else: auth, credentials and a 401 refresh are
       // handled once instead of in each component.
+      if (recordId) {
+        const res = await apiClient.request<GiftDetailItem>(`/api/v1/user_gifts/${recordId}`);
+        return (res.data as GiftDetailItem | null) ?? null;
+      }
+      if (!recipientId) return null;
       const res = await apiClient.request<GiftDetailItem[]>(
         `/api/v1/user_gifts?recipient_id=eq.${recipientId}&limit=50`,
       );
       const items = (res.data ?? []) as GiftDetailItem[];
       return items.find((g) => g.gift_id === giftId) ?? items[0] ?? null;
     },
-    staleTime: 5 * 60 * 1000,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
     gcTime: 10 * 60 * 1000,
-    enabled: open && !!recipientId,
+    enabled: enabled && Boolean(recordId || recipientId),
   });
+}
+
+export function GiftDetailDialog({
+  giftId,
+  recipientId,
+  recordId,
+  viewerId,
+  open,
+  onOpenChange,
+}: {
+  giftId: string;
+  recipientId: string;
+  recordId?: string;
+  /** Current viewer id — only the gift's owner (recipient) can upgrade it. */
+  viewerId?: string | null;
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+}) {
+  const { data: gift } = useGiftDetail(recordId, giftId, recipientId, open);
+  const queryClient = useQueryClient();
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const isOwner = Boolean(viewerId && gift && gift.recipient_id === viewerId);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md p-0 gap-0 overflow-hidden">
-        {gift && (
-          <GiftDetailPanel
-            isUpgraded={gift.is_upgraded}
-            isUpgradable={gift.is_gift_upgradable}
-            giftLayerImageUrl={gift.gift_layer_image_url}
-            backgroundLayerImageUrl={gift.background_layer_image_url}
-            symbolLayerImageUrl={gift.symbol_layer_image_url}
-            giftLayerRarity={gift.gift_layer_rarity}
-            backgroundLayerRarity={gift.background_layer_rarity}
-            symbolLayerRarity={gift.symbol_layer_rarity}
-            giftImageUrl={giftImageUrl(gift.gift_image_url)}
-            giftName={gift.gift_name}
-            senderId={gift.sender_id}
-            senderUsername={gift.sender_username}
-            senderAvatarUrl={avatarUrl(gift.sender_avatar_url)}
-            isAnonymous={gift.is_anonymous}
-            price={gift.gift_price}
-            message={gift.message}
-            createdAt={gift.created_at}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent
+          hideClose
+          className="!w-[calc(100%-28px)] !max-w-[360px] rounded-2xl sm:rounded-2xl p-0 gap-0 overflow-hidden"
+        >
+          {gift && (
+            <GiftDetailPanel
+              isUpgraded={gift.is_upgraded}
+              isUpgradable={gift.is_gift_upgradable}
+              giftLayerName={gift.gift_layer_name}
+              giftLayerImageUrl={gift.gift_layer_image_url}
+              backgroundLayerImageUrl={gift.background_layer_image_url}
+              backdrop={gift.backdrop}
+              symbolLayerImageUrl={gift.symbol_layer_image_url}
+              giftLayerRarity={gift.gift_layer_rarity}
+              backgroundLayerRarity={gift.background_layer_rarity}
+              symbolLayerRarity={gift.symbol_layer_rarity}
+              giftImageUrl={giftImageUrl(gift.gift_image_url)}
+              giftName={gift.gift_name}
+              senderId={gift.sender_id}
+              senderUsername={gift.sender_username}
+              senderAvatarUrl={avatarUrl(gift.sender_avatar_url)}
+              isAnonymous={gift.is_anonymous}
+              price={gift.gift_price}
+              message={gift.message}
+              createdAt={gift.created_at}
+              onUpgrade={isOwner ? () => setUpgradeOpen(true) : undefined}
+              upgradeCost={gift.gift_upgrade_cost ?? undefined}
+              isOwnProfile={isOwner}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {gift && (
+        <GiftUpgradeDialog
+          open={upgradeOpen}
+          onOpenChange={(next) => {
+            setUpgradeOpen(next);
+            if (!next) onOpenChange(false);
+          }}
+          gift={{
+            recordId: gift.id,
+            giftId: gift.gift_id,
+            giftName: gift.gift_name,
+            imageUrl: gift.gift_image_url,
+            upgradeCost: gift.gift_upgrade_cost,
+          }}
+          onUpgraded={() => {
+            queryClient.invalidateQueries({ queryKey: ["msg-gift-detail"] });
+            queryClient.invalidateQueries({ queryKey: ["messenger-gift-card"] });
+          }}
+        />
+      )}
+    </>
   );
 }
 

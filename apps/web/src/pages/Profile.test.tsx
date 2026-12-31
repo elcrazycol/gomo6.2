@@ -253,7 +253,7 @@ describe("Profile", () => {
     });
   });
 
-  it("shows only the Wall, Posts and Comments sections", async () => {
+  it("shows the Wall, Posts, Comments and Gifts sections", async () => {
     setupOwnProfile();
     renderWithProviders(<ProfileComponent />);
 
@@ -264,8 +264,8 @@ describe("Profile", () => {
     expect(screen.getByRole("button", { name: /Стена/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Посты/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Комментарии/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Подарки/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Награды/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Подарки/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Всё/ })).not.toBeInTheDocument();
   });
 

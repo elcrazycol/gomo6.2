@@ -1,10 +1,10 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Lock, MessageCircle, StickyNote, Gift, FileUp } from "lucide-react";
+import { Lock, MessageCircle, StickyNote, FileUp } from "lucide-react";
 import { toast } from "sonner";
 import { PentagramLoader } from "@/components/PentagramLoader";
 import { isAnimatedAvatarUrl } from "@/components/UserAvatar";
-import { giftImageUrl, storageUrl } from "@/utils/storage";
+import { storageUrl } from "@/utils/storage";
 import { toViewportRect } from "@/utils/domRect";
 import {
   getConversationReadThrough,
@@ -24,6 +24,7 @@ import { PackPreviewSheet } from "@/components/emoji/PackPreviewSheet";
 import type { PackKind } from "@/lib/assetPacks";
 import { UserInfoPanel } from "../UserInfoPanel";
 import { parseGiftContent, GiftDetailDialog } from "../MessageContent";
+import { GiftMessageCard } from "../GiftMessage";
 import { isVoiceUnheard } from "../voice";
 import { MessageList, type MessageListHandle, type MessageRenderExtras } from "../MessageList";
 import { NotesSettingsDialog } from "../NotesSettingsDialog";
@@ -149,6 +150,7 @@ export const ChatView = memo(function ChatView({
   const [showNotesInfo, setShowNotesInfo] = useState(false);
   const [giftDetailId, setGiftDetailId] = useState<string | null>(null);
   const [giftDetailRecipientId, setGiftDetailRecipientId] = useState<string | null>(null);
+  const [giftDetailRecordId, setGiftDetailRecordId] = useState<string | null>(null);
   const [packSheet, setPackSheet] = useState<{ kind: PackKind; packIds: string[] } | null>(null);
   const [unblocking, setUnblocking] = useState(false);
   const [replyToMessage, setReplyToMessage] = useState<MessageView | null>(null);
@@ -1076,45 +1078,36 @@ export const ChatView = memo(function ChatView({
       const giftData = parseGiftContent(msg.content, msg.payload);
 
       if (giftData) {
-        const imgSrc = giftImageUrl(giftData.imageUrl);
-        // A gift is a message, not a centered banner: it sits in the stream on
-        // the sender's side, in a bubble, with its own timestamp.
+        // A gift is a standalone centered card, not a side bubble: pill label
+        // above, big artwork, recipient line and the View button.
         return (
-          <div
-            data-message-id={msg.id}
-            className={`bubble-row msg-gift-row${msg.sender_user_id === me.id ? " is-mine" : ""}`}
-          >
+          <div data-message-id={msg.id}>
             {dateLabel && <div className="date-separator"><span>{dateLabel}</span></div>}
-            <div className="bubble-row-inner">
-              {conversation.is_group && !isGrouped && msg.sender_user_id !== me.id && msg.sender_username && (
-                <div className={`msg-sender-name ${getUserColorClass(msg.sender_user_id)}`} style={{ fontSize: 12, fontWeight: 600, marginBottom: 2, marginLeft: 4 }}>
-                  {msg.sender_username}
-                </div>
-              )}
-              <div className="message-bubble">
-                <button
-                  type="button"
-                  className="msg-gift-card"
-                  onClick={() => {
-                    setGiftDetailId(giftData.giftId);
-                    setGiftDetailRecipientId(
-                      msg.sender_user_id === me.id ? conversation.other_user_id : me.id,
-                    );
-                  }}
-                >
-                  <span className="msg-gift-card-media">
-                    {imgSrc ? <img src={imgSrc} alt={giftData.giftName} /> : <Gift size={26} />}
-                  </span>
-                  <span className="msg-gift-card-copy">
-                    <span className="msg-gift-card-eyebrow">Подарок</span>
-                    <span className="msg-gift-card-name">{giftData.giftName}</span>
-                    <span className="msg-gift-card-link">Посмотреть детали</span>
-                  </span>
-                </button>
-                <div className="message-meta">
-                  <span className="message-time">{formatTime(msg.sent_at)}</span>
-                </div>
-              </div>
+            <div className={`bubble-row msg-gift-row${msg.sender_user_id === me.id ? " is-mine" : ""}`}>
+              <GiftMessageCard
+                data={giftData}
+                isMine={msg.sender_user_id === me.id}
+                peer={
+                  conversation.is_group
+                    ? undefined
+                    : {
+                        id: conversation.other_user_id,
+                        username: conversation.other_username,
+                        displayName: conversation.other_display_name,
+                        avatarUrl: conversation.other_avatar_url,
+                      }
+                }
+                me={me}
+                sentAt={msg.sent_at}
+                formatTime={formatTime}
+                onOpen={({ giftId, recordId, recipientId }) => {
+                  setGiftDetailId(giftId);
+                  setGiftDetailRecordId(recordId ?? null);
+                  setGiftDetailRecipientId(
+                    recipientId ?? (msg.sender_user_id === me.id ? conversation.other_user_id : me.id),
+                  );
+                }}
+              />
             </div>
           </div>
         );
@@ -1479,9 +1472,11 @@ export const ChatView = memo(function ChatView({
       {giftDetailId && (
         <GiftDetailDialog
           giftId={giftDetailId}
+          recordId={giftDetailRecordId ?? undefined}
           recipientId={giftDetailRecipientId ?? me.id}
+          viewerId={me.id}
           open={true}
-          onOpenChange={(v) => { if (!v) { setGiftDetailId(null); setGiftDetailRecipientId(null); } }}
+          onOpenChange={(v) => { if (!v) { setGiftDetailId(null); setGiftDetailRecipientId(null); setGiftDetailRecordId(null); } }}
         />
       )}
 

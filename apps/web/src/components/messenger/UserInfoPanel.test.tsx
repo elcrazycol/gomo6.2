@@ -134,7 +134,7 @@ describe("UserInfoPanel", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it("renders files in their own compact section", async () => {
+  it("renders files on their own tab", async () => {
     api.listSharedAttachments.mockImplementation(async (_id, types) =>
       types.includes("file")
         ? [{ ...media("doc", "image", "msg-9"), type: "file", name: "notes.pdf" }]
@@ -142,8 +142,38 @@ describe("UserInfoPanel", () => {
     );
     render(<UserInfoPanel {...baseProps} />);
 
-    await waitFor(() => expect(screen.getByText("notes.pdf")).toBeInTheDocument());
-    expect(screen.getByText("Файлы")).toBeInTheDocument();
+    // Files are not shown on the default Media page until the tab is opened.
+    await waitFor(() => expect(screen.getByRole("tab", { name: /Файлы/ })).toBeInTheDocument());
+    expect(screen.queryByText("notes.pdf")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: /Файлы/ }));
+    expect(await screen.findByText("notes.pdf")).toBeInTheDocument();
+  });
+
+  it("switches to the Gifts tab and shows the same gifts grid as the profile", async () => {
+    const fetchMock = vi.fn((url: string) => {
+      if (String(url).includes("/api/v1/user_gifts")) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({
+            data: [{
+              id: "g1", gift_id: "cat-1", recipient_id: "user-1", is_anonymous: false,
+              created_at: "2026-01-01T10:00:00Z", is_upgraded: false,
+              gift_name: "Котик", gift_image_url: "gifts/cat.png", gift_price: 10,
+            }],
+            count: 1,
+          }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ data: [] }) });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<UserInfoPanel {...baseProps} />);
+    fireEvent.click(screen.getByRole("tab", { name: /Подарки/ }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Котик" })).toBeInTheDocument());
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining("/api/v1/user_gifts?recipient_id=eq.user-1"));
+    vi.unstubAllGlobals();
   });
 
   it("keeps an empty media state instead of an empty grid", async () => {

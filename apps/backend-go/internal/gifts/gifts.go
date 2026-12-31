@@ -103,10 +103,9 @@ func (h *GiftsHandler) SendGift(c *gin.Context) {
 		return
 	}
 
-	if senderID == req.RecipientID {
-		c.JSON(http.StatusBadRequest, models.ErrorResponse("Cannot send gift to yourself"))
-		return
-	}
+	// Self-gifts are allowed: the buyer gets the gift on their own profile and
+	// the card lands in their personal saved chat («Заметки»).
+	isSelfGift := senderID == req.RecipientID
 
 	// Parse UUIDs
 	giftID, err := uuid.Parse(req.GiftID)
@@ -213,11 +212,13 @@ func (h *GiftsHandler) SendGift(c *gin.Context) {
 	achievements.EmitAchievement(h.achEngine, senderID, achievements.EventGiftSent)
 	achievements.EmitAchievement(h.achEngine, recipientID.String(), achievements.EventGiftReceived)
 
-	// Send notification to recipient
-	go h.sendGiftNotification(recipientID.String(), senderID, giftID.String(), giftRecordID, req.IsAnonymous)
+	// Send notification to recipient (a self-gift needs no notification).
+	if !isSelfGift {
+		go h.sendGiftNotification(recipientID.String(), senderID, giftID.String(), giftRecordID, req.IsAnonymous)
+	}
 
 	// Send gift message in messenger (best-effort, after gift is committed)
-	go h.sendGiftMessengerMessage(senderID, recipientID.String(), giftID.String(), giftName, giftImageURL, giftRecordID)
+	go h.sendGiftMessengerMessage(senderID, recipientID.String(), giftID.String(), giftName, giftImageURL, giftRecordID, price, req.IsAnonymous)
 
 	// Invalidate cache
 	if h.redis != nil {
@@ -283,15 +284,27 @@ func (h *GiftsHandler) sendGiftNotification(recipientID, senderID, giftID, giftR
 	}
 }
 
-func (h *GiftsHandler) sendGiftMessengerMessage(senderID, recipientID string, giftID, giftName, giftImageURL, giftRecordID string) {
+func (h *GiftsHandler) sendGiftMessengerMessage(senderID, recipientID, giftID, giftName, giftImageURL, giftRecordID string, price int, isAnonymous bool) {
 	if h.messenger == nil {
 		return
 	}
-	giftPayload, err := json.Marshal(map[string]string{
-		"gift_id":        giftID,
-		"gift_name":      giftName,
-		"image_url":      giftImageURL,
-		"gift_record_id": giftRecordID,
+	// Snapshot the display metadata the chat card needs. Avatars and upgraded
+	// layers stay live (the card reads them from the single-gift endpoint) so a
+	// later privacy change or upgrade is reflected without rewriting history.
+	var senderUsername, recipientUsername, recipientDisplayName string
+	_ = h.db.QueryRow(`SELECT COALESCE(username, '') FROM users WHERE id = $1`, senderID).Scan(&senderUsername)
+	_ = h.db.QueryRow(`SELECT COALESCE(username, ''), COALESCE(display_name, '') FROM users WHERE id = $1`, recipientID).Scan(&recipientUsername, &recipientDisplayName)
+
+	giftPayload, err := json.Marshal(map[string]interface{}{
+		"gift_id":                giftID,
+		"gift_name":              giftName,
+		"image_url":              giftImageURL,
+		"gift_record_id":         giftRecordID,
+		"price":                  price,
+		"recipient_id":           recipientID,
+		"recipient_username":     recipientUsername,
+		"recipient_display_name": recipientDisplayName,
+		"is_anonymous":           isAnonymous,
 	})
 	if err != nil {
 		log.Printf("[Gifts] marshal gift payload error: %v", err)
@@ -395,24 +408,27 @@ func (h *GiftsHandler) listUserGifts(recipientID, viewerID string, limit, offset
 		       gc.name AS gift_name, gc.image_url AS gift_image_url, gc.price AS gift_price,
 		       COALESCE(gc.is_upgradable, FALSE) AS is_gift_upgradable, gc.upgrade_cost AS gift_upgrade_cost,
 		       u.username AS sender_username, u.avatar_url AS sender_avatar_url,
+		       gl.name AS gift_layer_name,
 		       gl.image_url AS gift_layer_image_url,
 		       bgl.image_url AS background_layer_image_url,
 		       sl.image_url AS symbol_layer_image_url,
 		       CASE WHEN ug.gift_layer_id IS NOT NULL
-		           THEN 100 / NULLIF((SELECT COUNT(*) FROM user_gifts ug2 WHERE ug2.gift_id = ug.gift_id AND ug2.gift_layer_id = ug.gift_layer_id AND ug2.is_upgraded = TRUE), 0)
+		           THEN gl.drop_chance
 		           ELSE NULL END AS gift_layer_rarity,
 		       CASE WHEN ug.background_layer_id IS NOT NULL
-		           THEN 100 / NULLIF((SELECT COUNT(*) FROM user_gifts ug2 WHERE ug2.gift_id = ug.gift_id AND ug2.background_layer_id = ug.background_layer_id AND ug2.is_upgraded = TRUE), 0)
+		           THEN bgl.drop_chance
 		           ELSE NULL END AS background_layer_rarity,
 		       CASE WHEN ug.symbol_layer_id IS NOT NULL
-		           THEN 100 / NULLIF((SELECT COUNT(*) FROM user_gifts ug2 WHERE ug2.gift_id = ug.gift_id AND ug2.symbol_layer_id = ug.symbol_layer_id AND ug2.is_upgraded = TRUE), 0)
-		           ELSE NULL END AS symbol_layer_rarity
+		           THEN sl.drop_chance
+		           ELSE NULL END AS symbol_layer_rarity,
+		       ug.backdrop_id, gb.name, gb.center_color, gb.edge_color, gb.pattern_color, gb.text_color, gb.weight
 	FROM user_gifts ug
 	JOIN gift_catalog gc ON gc.id = ug.gift_id
 	LEFT JOIN users u ON u.id = ug.sender_id
 	LEFT JOIN gift_layers gl ON gl.id = ug.gift_layer_id
 	LEFT JOIN gift_layers bgl ON bgl.id = ug.background_layer_id
 	LEFT JOIN gift_layers sl ON sl.id = ug.symbol_layer_id
+	LEFT JOIN gift_backdrops gb ON gb.id = ug.backdrop_id
 	WHERE ug.recipient_id = $1
 	ORDER BY ug.created_at DESC
 	LIMIT $2 OFFSET $3
@@ -424,8 +440,11 @@ func (h *GiftsHandler) listUserGifts(recipientID, viewerID string, limit, offset
 
 	type ScanGift struct {
 		models.UserGift
-		giftLayerURL, bgLayerURL, symLayerURL sql.NullString
-		giftRarity, bgRarity, symRarity       sql.NullInt64
+		giftLayerName, giftLayerURL, bgLayerURL, symLayerURL sql.NullString
+		giftRarity, bgRarity, symRarity                      sql.NullInt64
+		backdropID, bdName, bdCenter, bdEdge                 sql.NullString
+		bdPattern, bdText                                    sql.NullString
+		bdWeight                                             sql.NullInt64
 	}
 
 	var gifts []models.UserGift
@@ -438,10 +457,29 @@ func (h *GiftsHandler) listUserGifts(recipientID, viewerID string, limit, offset
 			&g.GiftName, &g.GiftImageURL, &g.GiftPrice,
 			&g.IsGiftUpgradable, &g.GiftUpgradeCost,
 			&g.SenderUsername, &g.SenderAvatarURL,
-			&g.giftLayerURL, &g.bgLayerURL, &g.symLayerURL,
+			&g.giftLayerName, &g.giftLayerURL, &g.bgLayerURL, &g.symLayerURL,
 			&g.giftRarity, &g.bgRarity, &g.symRarity,
+			&g.backdropID, &g.bdName, &g.bdCenter, &g.bdEdge, &g.bdPattern, &g.bdText, &g.bdWeight,
 		); err != nil {
 			return nil, 0, err
+		}
+		if g.giftLayerName.Valid {
+			g.GiftLayerName = &g.giftLayerName.String
+		}
+		if g.backdropID.Valid {
+			id := g.backdropID.String
+			g.BackdropID = &id
+		}
+		if g.bdName.Valid {
+			g.Backdrop = &models.GiftBackdrop{
+				ID:           g.backdropID.String,
+				Name:         g.bdName.String,
+				CenterColor:  g.bdCenter.String,
+				EdgeColor:    g.bdEdge.String,
+				PatternColor: g.bdPattern.String,
+				TextColor:    g.bdText.String,
+				Weight:       int(g.bdWeight.Int64),
+			}
 		}
 		if g.giftLayerURL.Valid {
 			g.GiftLayerImageURL = &g.giftLayerURL.String
@@ -497,6 +535,267 @@ func (h *GiftsHandler) listUserGifts(recipientID, viewerID string, limit, offset
 	}
 
 	return gifts, totalCount, nil
+}
+
+// GetUserGift — GET /api/v1/user_gifts/:id (public)
+//
+// Single gift record for the messenger gift card and the detail dialog: the
+// chat message only carries the record id, while the ownership/upgrade state
+// and the recipient/sender display data stay live here. Participants (sender
+// and recipient) always see it; anyone else goes through the same gift privacy
+// predicate as the list endpoint.
+func (h *GiftsHandler) GetUserGift(c *gin.Context) {
+	giftRecordID := c.Param("id")
+	if _, err := uuid.Parse(giftRecordID); err != nil {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid gift record ID"))
+		return
+	}
+
+	var viewerID string
+	if claims, exists := c.Get("claims"); exists {
+		if uc, ok := claims.(*auth.Claims); ok {
+			viewerID = uc.UserID
+		}
+	}
+
+	var senderID sql.NullString
+	var recipientID string
+	err := h.db.QueryRow(`SELECT sender_id, recipient_id FROM user_gifts WHERE id = $1`, giftRecordID).Scan(&senderID, &recipientID)
+	if err == sql.ErrNoRows {
+		c.JSON(http.StatusNotFound, models.ErrorResponse("Gift not found"))
+		return
+	}
+	if err != nil {
+		httpx.ServerError(c, "handler error", err)
+		return
+	}
+
+	isParticipant := viewerID != "" && (viewerID == recipientID || (senderID.Valid && senderID.String == viewerID))
+	if !isParticipant {
+		canView, err := privacy.CanViewUserGifts(h.db, viewerID, recipientID)
+		if err != nil {
+			httpx.ServerError(c, "handler error", err)
+			return
+		}
+		if !canView {
+			c.JSON(http.StatusNotFound, models.ErrorResponse("Gift not found"))
+			return
+		}
+	}
+
+	gift, err := h.getUserGiftRow(giftRecordID, viewerID)
+	if err == sql.ErrNoRows {
+		c.JSON(http.StatusNotFound, models.ErrorResponse("Gift not found"))
+		return
+	}
+	if err != nil {
+		httpx.ServerError(c, "handler error", err)
+		return
+	}
+
+	c.JSON(http.StatusOK, models.SuccessResponse(gift))
+}
+
+func (h *GiftsHandler) getUserGiftRow(giftRecordID, viewerID string) (models.UserGift, error) {
+	var g models.UserGift
+	var giftLayerName, giftLayerURL, bgLayerURL, symLayerURL sql.NullString
+	var giftRarity, bgRarity, symRarity sql.NullInt64
+	var backdropID, bdName, bdCenter, bdEdge, bdPattern, bdText sql.NullString
+	var bdWeight sql.NullInt64
+
+	err := h.db.QueryRow(`
+		SELECT ug.id, ug.gift_id, ug.sender_id, ug.recipient_id, ug.message,
+		       ug.is_anonymous, ug.created_at,
+		       COALESCE(ug.is_upgraded, FALSE), ug.gift_layer_id, ug.background_layer_id, ug.symbol_layer_id, ug.upgraded_at,
+		       gc.name AS gift_name, gc.image_url AS gift_image_url, gc.price AS gift_price,
+		       COALESCE(gc.is_upgradable, FALSE) AS is_gift_upgradable, gc.upgrade_cost AS gift_upgrade_cost,
+		       u.username AS sender_username, u.avatar_url AS sender_avatar_url,
+		       gl.name AS gift_layer_name,
+		       gl.image_url AS gift_layer_image_url,
+		       bgl.image_url AS background_layer_image_url,
+		       sl.image_url AS symbol_layer_image_url,
+		       CASE WHEN ug.gift_layer_id IS NOT NULL
+		           THEN gl.drop_chance
+		           ELSE NULL END AS gift_layer_rarity,
+		       CASE WHEN ug.background_layer_id IS NOT NULL
+		           THEN bgl.drop_chance
+		           ELSE NULL END AS background_layer_rarity,
+		       CASE WHEN ug.symbol_layer_id IS NOT NULL
+		           THEN sl.drop_chance
+		           ELSE NULL END AS symbol_layer_rarity,
+		       ru.username AS recipient_username, ru.display_name AS recipient_display_name, ru.avatar_url AS recipient_avatar_url,
+		       ug.backdrop_id, gb.name, gb.center_color, gb.edge_color, gb.pattern_color, gb.text_color, gb.weight
+		FROM user_gifts ug
+		JOIN gift_catalog gc ON gc.id = ug.gift_id
+		LEFT JOIN users u ON u.id = ug.sender_id
+		LEFT JOIN users ru ON ru.id = ug.recipient_id
+		LEFT JOIN gift_layers gl ON gl.id = ug.gift_layer_id
+		LEFT JOIN gift_layers bgl ON bgl.id = ug.background_layer_id
+		LEFT JOIN gift_layers sl ON sl.id = ug.symbol_layer_id
+		LEFT JOIN gift_backdrops gb ON gb.id = ug.backdrop_id
+		WHERE ug.id = $1
+	`, giftRecordID).Scan(
+		&g.ID, &g.GiftID, &g.SenderID, &g.RecipientID, &g.Message,
+		&g.IsAnonymous, &g.CreatedAt,
+		&g.IsUpgraded, &g.GiftLayerID, &g.BackgroundLayerID, &g.SymbolLayerID, &g.UpgradedAt,
+		&g.GiftName, &g.GiftImageURL, &g.GiftPrice,
+		&g.IsGiftUpgradable, &g.GiftUpgradeCost,
+		&g.SenderUsername, &g.SenderAvatarURL,
+		&giftLayerName, &giftLayerURL, &bgLayerURL, &symLayerURL,
+		&giftRarity, &bgRarity, &symRarity,
+		&g.RecipientUsername, &g.RecipientDisplayName, &g.RecipientAvatarURL,
+		&backdropID, &bdName, &bdCenter, &bdEdge, &bdPattern, &bdText, &bdWeight,
+	)
+	if err != nil {
+		return g, err
+	}
+	if backdropID.Valid {
+		id := backdropID.String
+		g.BackdropID = &id
+	}
+	if bdName.Valid {
+		g.Backdrop = &models.GiftBackdrop{
+			ID:           backdropID.String,
+			Name:         bdName.String,
+			CenterColor:  bdCenter.String,
+			EdgeColor:    bdEdge.String,
+			PatternColor: bdPattern.String,
+			TextColor:    bdText.String,
+			Weight:       int(bdWeight.Int64),
+		}
+	}
+
+	if giftLayerName.Valid {
+		g.GiftLayerName = &giftLayerName.String
+	}
+	if giftLayerURL.Valid {
+		g.GiftLayerImageURL = &giftLayerURL.String
+	}
+	if bgLayerURL.Valid {
+		g.BackgroundLayerImageURL = &bgLayerURL.String
+	}
+	if symLayerURL.Valid {
+		g.SymbolLayerImageURL = &symLayerURL.String
+	}
+	if giftRarity.Valid {
+		r := int(giftRarity.Int64)
+		g.GiftLayerRarity = &r
+	}
+	if bgRarity.Valid {
+		r := int(bgRarity.Int64)
+		g.BackgroundLayerRarity = &r
+	}
+	if symRarity.Valid {
+		r := int(symRarity.Int64)
+		g.SymbolLayerRarity = &r
+	}
+
+	if g.IsAnonymous {
+		g.SenderID = nil
+		g.SenderUsername = nil
+		g.SenderAvatarURL = nil
+	}
+
+	// Avatars follow the shared privacy resolver for both parties: the sender
+	// photo can be hidden, and the recipient's avatar may be hidden from a
+	// non-friend visitor. Fail-closed on resolution errors.
+	ids := make([]string, 0, 2)
+	var avatars []*string
+	if g.SenderID != nil {
+		ids = append(ids, *g.SenderID)
+		avatars = append(avatars, g.SenderAvatarURL)
+	}
+	recipientIdx := -1
+	if g.RecipientID != "" {
+		recipientIdx = len(ids)
+		ids = append(ids, g.RecipientID)
+		avatars = append(avatars, g.RecipientAvatarURL)
+	}
+	if len(ids) > 0 {
+		if err := privacy.StripHiddenAvatars(h.db, viewerID, ids, avatars); err != nil {
+			return g, err
+		}
+	}
+	if g.SenderID != nil && len(avatars) > 0 {
+		g.SenderAvatarURL = avatars[0]
+	}
+	if recipientIdx >= 0 {
+		g.RecipientAvatarURL = avatars[recipientIdx]
+	}
+
+	return g, nil
+}
+
+// GetUpgradeOptions — GET /api/v1/gifts/:giftCatalogID/upgrade-options (public)
+// Lists the possible outcomes shown on the upgrade screen: models with their
+// drop chance and the active global backdrops with their weight.
+func (h *GiftsHandler) GetUpgradeOptions(c *gin.Context) {
+	giftID := c.Param("giftCatalogID")
+	if _, err := uuid.Parse(giftID); err != nil {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid gift ID"))
+		return
+	}
+
+	var isUpgradable bool
+	err := h.db.QueryRow(`SELECT COALESCE(is_upgradable, FALSE) FROM gift_catalog WHERE id = $1`, giftID).Scan(&isUpgradable)
+	if err == sql.ErrNoRows {
+		c.JSON(http.StatusNotFound, models.ErrorResponse("Gift not found"))
+		return
+	}
+	if err != nil {
+		httpx.ServerError(c, "handler error", err)
+		return
+	}
+
+	type optionModel struct {
+		ID         string `json:"id"`
+		Name       string `json:"name"`
+		ImageURL   string `json:"image_url"`
+		DropChance int    `json:"drop_chance"`
+	}
+	modelList := []optionModel{}
+	if rows, err := h.db.Query(`
+		SELECT id, COALESCE(name, ''), image_url, drop_chance
+		FROM gift_layers
+		WHERE gift_catalog_id = $1 AND layer_type = 'gift'
+		ORDER BY drop_chance DESC, sort_order, created_at, id
+	`, giftID); err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var m optionModel
+			if rows.Scan(&m.ID, &m.Name, &m.ImageURL, &m.DropChance) == nil {
+				modelList = append(modelList, m)
+			}
+		}
+	} else {
+		httpx.ServerError(c, "handler error", err)
+		return
+	}
+
+	backdropList := []models.GiftBackdrop{}
+	if rows, err := h.db.Query(`
+		SELECT id, name, center_color, edge_color, pattern_color, text_color, weight
+		FROM gift_backdrops
+		WHERE is_active = TRUE
+		ORDER BY sort_order, name
+	`); err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var b models.GiftBackdrop
+			if rows.Scan(&b.ID, &b.Name, &b.CenterColor, &b.EdgeColor, &b.PatternColor, &b.TextColor, &b.Weight) == nil {
+				backdropList = append(backdropList, b)
+			}
+		}
+	} else {
+		httpx.ServerError(c, "handler error", err)
+		return
+	}
+
+	c.JSON(http.StatusOK, models.SuccessResponse(gin.H{
+		"is_upgradable": isUpgradable,
+		"models":        modelList,
+		"backdrops":     backdropList,
+	}))
 }
 
 // GetGiftCatalog — GET /api/v1/gift_catalog (public)

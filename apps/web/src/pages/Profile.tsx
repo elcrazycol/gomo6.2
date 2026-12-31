@@ -732,6 +732,7 @@ const Profile = () => {
 
   const canViewThreads = canViewSection(privateHideThreads);
   const threadsVisible = showThreadsTab && canViewThreads;
+  const giftsVisible = canViewSection(privateHideGifts);
 
   // The wall tab is available to every viewer while the wall is enabled: for
   // non-friends on a private profile it renders the "wall is hidden" notice
@@ -830,11 +831,12 @@ const Profile = () => {
       if (current === 'wall' && wallTabVisible) return current;
       if (current === 'threads' && threadsVisible) return current;
       if (current === 'comments') return current;
+      if (current === 'gifts' && giftsVisible) return current;
       if (wallTabVisible) return 'wall';
       if (threadsVisible) return 'threads';
       return 'comments';
     });
-  }, [wallTabVisible, threadsVisible]);
+  }, [wallTabVisible, threadsVisible, giftsVisible]);
 
   useEffect(() => {
     if (userId) {
@@ -1071,6 +1073,10 @@ const Profile = () => {
       wallTabVisible={wallTabVisible}
       showThreadsTab={showThreadsTab}
       canViewThreads={canViewThreads}
+      giftsVisible={giftsVisible}
+      giftCatalog={data.giftCatalog}
+      recipientUsername={profile?.username ?? ""}
+      onGiftSent={data.incrementGiftCount}
       showProfileWall={showProfileWall}
       allowWallPostsFromOthers={allowWallPostsFromOthers}
       wallHiddenFromViewer={wallHiddenFromViewer}

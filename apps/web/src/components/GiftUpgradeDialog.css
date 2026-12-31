@@ -1,0 +1,424 @@
+.gift-upgrade-shell {
+  display: flex;
+  flex-direction: column;
+  max-height: 86dvh;
+  background: oklch(var(--card));
+  color: oklch(var(--card-foreground, var(--foreground)));
+}
+
+/* Custom slim scrollbar for the dialog content. */
+.gift-upgrade-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 16px 12px;
+  scrollbar-width: thin;
+  scrollbar-color: oklch(var(--muted-foreground) / 0.35) transparent;
+  overscroll-behavior: contain;
+}
+
+.gift-upgrade-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.gift-upgrade-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.gift-upgrade-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: oklch(var(--muted-foreground) / 0.3);
+}
+
+.gift-upgrade-scroll::-webkit-scrollbar-thumb:hover {
+  background: oklch(var(--muted-foreground) / 0.45);
+}
+
+.gift-upgrade-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  margin-bottom: 14px;
+}
+
+.gift-upgrade-head-art {
+  width: 86px;
+  height: 86px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 10px;
+}
+
+.gift-upgrade-head-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.gift-upgrade-head-art span {
+  font-size: 36px;
+}
+
+.gift-upgrade-title {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  text-align: center;
+}
+
+.gift-upgrade-subtitle {
+  margin-top: 4px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: oklch(var(--muted-foreground));
+  text-align: center;
+}
+
+.gift-upgrade-section {
+  margin-top: 14px;
+}
+
+.gift-upgrade-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: oklch(var(--muted-foreground));
+}
+
+.gift-upgrade-section-head span:last-child {
+  font-weight: 500;
+  font-size: 11.5px;
+}
+
+.gift-upgrade-model-grid,
+.gift-upgrade-backdrop-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 8px;
+}
+
+.gift-upgrade-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.gift-upgrade-option-art {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: oklch(var(--muted) / 0.35);
+  overflow: hidden;
+  margin-bottom: 2px;
+}
+
+.gift-upgrade-option-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 5px;
+}
+
+.gift-upgrade-swatch {
+  position: relative;
+  display: block;
+}
+
+.gift-upgrade-option-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.2;
+}
+
+.gift-upgrade-option-chance {
+  font-size: 10.5px;
+  color: oklch(var(--muted-foreground));
+  font-variant-numeric: tabular-nums;
+}
+
+.gift-upgrade-note {
+  margin-top: 14px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: oklch(var(--muted) / 0.45);
+  color: oklch(var(--muted-foreground));
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+/* Pinned footer: actions stay visible while the content scrolls. */
+.gift-upgrade-footer {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 8px;
+  padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid oklch(var(--border) / 0.55);
+  background: oklch(var(--card));
+}
+
+.gift-upgrade-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: opacity 0.15s ease, background-color 0.15s ease;
+}
+
+.gift-upgrade-btn.is-primary {
+  background: oklch(var(--primary));
+  color: oklch(var(--primary-foreground));
+}
+
+.gift-upgrade-btn.is-primary:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.gift-upgrade-btn.is-secondary {
+  flex: 0 0 auto;
+  background: transparent;
+  color: oklch(var(--muted-foreground));
+}
+
+.gift-upgrade-btn.is-secondary:hover {
+  color: oklch(var(--foreground));
+}
+
+.gift-upgrade-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Rolling state */
+.gift-upgrade-roll {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 18px 0 20px;
+}
+
+.gift-upgrade-roll-art {
+  position: relative;
+  width: 188px;
+  height: 188px;
+  border-radius: 18px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  margin-bottom: 14px;
+  box-shadow: 0 0 0 0 transparent;
+  transition: box-shadow 0.2s ease;
+}
+
+.gift-upgrade-roll-frame {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  animation: gift-upgrade-frame-in 0.14s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes gift-upgrade-frame-in {
+  from {
+    opacity: 0.45;
+    transform: scale(0.94) rotate(-1.5deg);
+    filter: blur(1.5px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+    filter: blur(0);
+  }
+}
+
+.gift-upgrade-roll-art.is-finishing {
+  animation: gift-upgrade-finishing 0.56s ease-in-out infinite alternate;
+  box-shadow:
+    0 0 0 2px oklch(var(--primary) / 0.35),
+    0 0 46px oklch(var(--primary) / 0.45);
+}
+
+@keyframes gift-upgrade-finishing {
+  from { transform: scale(1); }
+  to { transform: scale(1.045); }
+}
+
+.gift-upgrade-roll-art.is-finishing .gift-upgrade-roll-frame {
+  animation:
+    gift-upgrade-frame-in 0.14s cubic-bezier(0.2, 0.8, 0.2, 1),
+    gift-upgrade-finishing-glow 0.5s ease-in-out infinite alternate;
+}
+
+@keyframes gift-upgrade-finishing-glow {
+  from { filter: brightness(1); }
+  to { filter: brightness(1.16) saturate(1.1); }
+}
+
+.gift-upgrade-roll-model {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 18px;
+}
+
+.gift-upgrade-roll.is-finishing .gift-upgrade-roll-bar span {
+  animation-duration: 0.55s;
+}
+
+.gift-upgrade-roll-bar {
+  width: 120px;
+  height: 3px;
+  margin-top: 14px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: oklch(var(--muted) / 0.6);
+}
+
+.gift-upgrade-roll-bar span {
+  display: block;
+  height: 100%;
+  width: 40%;
+  border-radius: inherit;
+  background: oklch(var(--primary) / 0.8);
+  animation: gift-upgrade-slide 1s ease-in-out infinite;
+}
+
+@keyframes gift-upgrade-slide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(260%); }
+}
+
+/* Reveal state */
+.gift-upgrade-reveal {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 6px 0 4px;
+  animation: gift-upgrade-reveal-in 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes gift-upgrade-reveal-in {
+  from { transform: translateY(8px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+.gift-upgrade-reveal-art {
+  position: relative;
+  width: 200px;
+  height: 200px;
+  border-radius: 18px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  margin-bottom: 14px;
+  animation: gift-upgrade-reveal-art-in 0.6s cubic-bezier(0.16, 1.25, 0.3, 1);
+  box-shadow: 0 0 40px -8px oklch(var(--primary) / 0.35);
+}
+
+@keyframes gift-upgrade-reveal-art-in {
+  0% { transform: scale(0.78); opacity: 0; }
+  60% { transform: scale(1.04); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.gift-upgrade-reveal-art .gift-backdrop-fill {
+  z-index: 0;
+}
+
+/* One bright diagonal sheen sweeping across the freshly unlocked gift. */
+.gift-upgrade-reveal-art::after {
+  content: "";
+  position: absolute;
+  inset: -30%;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    115deg,
+    transparent 38%,
+    rgb(255 255 255 / 0.38) 48%,
+    rgb(255 255 255 / 0.12) 53%,
+    transparent 62%
+  );
+  transform: translateX(-120%);
+  animation: gift-upgrade-sheen 0.95s ease-out 0.12s both;
+}
+
+@keyframes gift-upgrade-sheen {
+  to { transform: translateX(120%); }
+}
+
+.gift-upgrade-reveal-model {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 18px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gift-upgrade-roll-frame,
+  .gift-upgrade-roll-art.is-finishing,
+  .gift-upgrade-roll-art.is-finishing .gift-upgrade-roll-frame,
+  .gift-upgrade-reveal,
+  .gift-upgrade-reveal-art,
+  .gift-upgrade-reveal-art::after {
+    animation: none;
+  }
+}
+
+.gift-upgrade-result-rows {
+  width: 100%;
+  margin-top: 12px;
+  border-top: 1px solid oklch(var(--border) / 0.5);
+}
+
+.gift-upgrade-result-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 32px;
+  padding: 5px 0;
+  border-bottom: 1px solid oklch(var(--border) / 0.5);
+  font-size: 12.5px;
+  color: oklch(var(--muted-foreground));
+}
+
+.gift-upgrade-result-row > span:last-child {
+  color: oklch(var(--foreground));
+}
+
+.gift-upgrade-result-row b {
+  font-weight: 600;
+}
+
+.gift-upgrade-result-row i {
+  font-style: normal;
+  color: oklch(var(--muted-foreground));
+  font-size: 11.5px;
+}

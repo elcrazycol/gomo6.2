@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"log"
+	"math/rand"
 	"net/http"
 	"time"
 
@@ -113,30 +114,16 @@ func (h *GiftsHandler) performGiftUpgrade(userID, giftRecordID string) (*models.
 		return nil, &upgradeFailure{http.StatusBadRequest, "This gift cannot be upgraded"}
 	}
 
-	// Check that all three layer types exist for this gift
-	var hasGift, hasBg, hasSym bool
-	rows, err := tx.Query(`
-		SELECT layer_type FROM gift_layers WHERE gift_catalog_id = $1
-	`, giftCatalogID)
-	if err != nil {
-		return nil, &upgradeFailure{http.StatusInternalServerError, "Failed to check layers"}
+	// An upgrade only needs at least one model (gift layer); the backdrop comes
+	// from the global palette set. Symbols/background layers are not used.
+	var hasModel bool
+	if err := tx.QueryRow(`
+		SELECT EXISTS(SELECT 1 FROM gift_layers WHERE gift_catalog_id = $1 AND layer_type = 'gift')
+	`, giftCatalogID).Scan(&hasModel); err != nil {
+		return nil, &upgradeFailure{http.StatusInternalServerError, "Failed to check models"}
 	}
-	for rows.Next() {
-		var lt string
-		rows.Scan(&lt)
-		switch lt {
-		case "gift":
-			hasGift = true
-		case "background":
-			hasBg = true
-		case "symbol":
-			hasSym = true
-		}
-	}
-	rows.Close()
-
-	if !hasGift || !hasBg || !hasSym {
-		return nil, &upgradeFailure{http.StatusBadRequest, "Gift layers not fully configured for this gift"}
+	if !hasModel {
+		return nil, &upgradeFailure{http.StatusBadRequest, "Gift has no upgrade models configured"}
 	}
 
 	// Deduct drops atomically
@@ -159,23 +146,29 @@ func (h *GiftsHandler) performGiftUpgrade(userID, giftRecordID string) (*models.
 		return nil, &upgradeFailure{http.StatusInternalServerError, "Failed to get balance"}
 	}
 
-	sel, err := h.pickRandomLayers(tx, giftCatalogID)
+	model, err := pickWeightedModel(tx, giftCatalogID)
+	if err != nil {
+		return nil, err
+	}
+	backdrop, err := pickWeightedBackdrop(tx)
 	if err != nil {
 		return nil, err
 	}
 
 	now := time.Now()
 
-	// Update the user_gifts record
+	// Update the user_gifts record: model + backdrop only. Legacy background and
+	// symbol layer columns are cleared (symbols are disabled for now).
 	_, err = tx.Exec(`
 		UPDATE user_gifts
 		SET is_upgraded = TRUE,
 		    gift_layer_id = $1,
-		    background_layer_id = $2,
-		    symbol_layer_id = $3,
-		    upgraded_at = $4
-		WHERE id = $5
-	`, sel.gift.id, sel.background.id, sel.symbol.id, now, giftRecordID)
+		    background_layer_id = NULL,
+		    backdrop_id = $2,
+		    symbol_layer_id = NULL,
+		    upgraded_at = $3
+		WHERE id = $4
+	`, model.id, backdrop.ID, now, giftRecordID)
 	if err != nil {
 		return nil, &upgradeFailure{http.StatusInternalServerError, "Failed to save upgrade"}
 	}
@@ -198,54 +191,121 @@ func (h *GiftsHandler) performGiftUpgrade(userID, giftRecordID string) (*models.
 	achievements.EmitAchievement(h.achEngine, userID, achievements.EventGiftUpgraded)
 
 	return &models.GiftUpgradeResponse{
-		GiftRecordID:       giftRecordID,
-		GiftLayerID:        sel.gift.id,
-		GiftLayerImageURL:  sel.gift.imageURL,
-		BackgroundLayerID:  sel.background.id,
-		BackgroundImageURL: sel.background.imageURL,
-		SymbolLayerID:      sel.symbol.id,
-		SymbolImageURL:     sel.symbol.imageURL,
-		UpgradedAt:         now.Format(time.RFC3339Nano),
+		GiftRecordID:      giftRecordID,
+		GiftLayerID:       model.id,
+		GiftLayerName:     model.name,
+		GiftLayerChance:   model.chance,
+		GiftLayerImageURL: model.imageURL,
+		Backdrop:          backdrop,
+		UpgradedAt:        now.Format(time.RFC3339Nano),
 	}, nil
+}
+
+// pickWeightedModel rolls one upgrade model (gift layer) of the catalog item
+// using its configured drop_chance. A single model (or all-zero weights)
+// falls back to uniform picking.
+func pickWeightedModel(tx *sql.Tx, giftCatalogID string) (layerPick, error) {
+	rows, err := tx.Query(`
+		SELECT id, COALESCE(name, ''), image_url, drop_chance
+		FROM gift_layers
+		WHERE gift_catalog_id = $1 AND layer_type = 'gift'
+		ORDER BY sort_order, created_at, id
+	`, giftCatalogID)
+	if err != nil {
+		return layerPick{}, &upgradeFailure{http.StatusInternalServerError, "Failed to load models"}
+	}
+	type modelRow struct {
+		id     string
+		name   string
+		url    string
+		weight int
+	}
+	var list []modelRow
+	total := 0
+	for rows.Next() {
+		var m modelRow
+		if err := rows.Scan(&m.id, &m.name, &m.url, &m.weight); err != nil {
+			rows.Close()
+			return layerPick{}, &upgradeFailure{http.StatusInternalServerError, "Failed to load models"}
+		}
+		list = append(list, m)
+		if m.weight > 0 {
+			total += m.weight
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return layerPick{}, &upgradeFailure{http.StatusInternalServerError, "Failed to load models"}
+	}
+	rows.Close()
+	if len(list) == 0 {
+		return layerPick{}, &upgradeFailure{http.StatusBadRequest, "Gift has no upgrade models configured"}
+	}
+	if total <= 0 {
+		// No weights configured: uniform fallback.
+		pick := list[rand.Intn(len(list))]
+		chance := 100 / len(list)
+		return layerPick{id: pick.id, name: pick.name, imageURL: pick.url, chance: chance}, nil
+	}
+	roll := rand.Intn(total)
+	for _, m := range list {
+		if m.weight <= 0 {
+			continue
+		}
+		roll -= m.weight
+		if roll < 0 {
+			return layerPick{id: m.id, name: m.name, imageURL: m.url, chance: m.weight}, nil
+		}
+	}
+	last := list[len(list)-1]
+	return layerPick{id: last.id, name: last.name, imageURL: last.url, chance: last.weight}, nil
+}
+
+// pickWeightedBackdrop rolls one active backdrop palette by its drop weight.
+func pickWeightedBackdrop(tx *sql.Tx) (*models.GiftBackdrop, error) {
+	rows, err := tx.Query(`
+		SELECT id, name, center_color, edge_color, pattern_color, text_color, weight
+		FROM gift_backdrops
+		WHERE is_active = TRUE AND weight > 0
+		ORDER BY sort_order, name
+	`)
+	if err != nil {
+		return nil, &upgradeFailure{http.StatusInternalServerError, "Failed to load backdrops"}
+	}
+	defer rows.Close()
+
+	var list []models.GiftBackdrop
+	total := 0
+	for rows.Next() {
+		var b models.GiftBackdrop
+		if err := rows.Scan(&b.ID, &b.Name, &b.CenterColor, &b.EdgeColor, &b.PatternColor, &b.TextColor, &b.Weight); err != nil {
+			return nil, &upgradeFailure{http.StatusInternalServerError, "Failed to load backdrops"}
+		}
+		list = append(list, b)
+		total += b.Weight
+	}
+	if err := rows.Err(); err != nil {
+		return nil, &upgradeFailure{http.StatusInternalServerError, "Failed to load backdrops"}
+	}
+	if len(list) == 0 || total <= 0 {
+		return nil, &upgradeFailure{http.StatusBadRequest, "No backdrops configured"}
+	}
+	roll := rand.Intn(total)
+	for i := range list {
+		roll -= list[i].Weight
+		if roll < 0 {
+			chosen := list[i]
+			return &chosen, nil
+		}
+	}
+	chosen := list[len(list)-1]
+	return &chosen, nil
 }
 
 // layerPick is one randomly chosen layer for a catalog entry.
 type layerPick struct {
 	id       string
+	name     string
 	imageURL string
-}
-
-// layerSelection holds the three random layer picks (gift/background/symbol)
-// chosen for an upgrade, so pickRandomLayers returns a single value instead of
-// a six-field tuple whose order is easy to mix up.
-type layerSelection struct {
-	gift       layerPick
-	background layerPick
-	symbol     layerPick
-}
-
-// pickRandomLayers selects one random layer of each type (gift/background/
-// symbol) for the catalog entry, inside the upgrade transaction. Extracted
-// from performGiftUpgrade so the upgrade core stays compact.
-func (h *GiftsHandler) pickRandomLayers(tx *sql.Tx, giftCatalogID string) (layerSelection, error) {
-	var sel layerSelection
-	targets := []struct {
-		kind string
-		pick *layerPick
-	}{
-		{kind: "gift", pick: &sel.gift},
-		{kind: "background", pick: &sel.background},
-		{kind: "symbol", pick: &sel.symbol},
-	}
-	for _, t := range targets {
-		err := tx.QueryRow(`
-			SELECT id, image_url FROM gift_layers
-			WHERE gift_catalog_id = $1 AND layer_type = $2
-			ORDER BY RANDOM() LIMIT 1
-		`, giftCatalogID, t.kind).Scan(&t.pick.id, &t.pick.imageURL)
-		if err != nil {
-			return layerSelection{}, &upgradeFailure{http.StatusInternalServerError, "Failed to pick " + t.kind + " layer"}
-		}
-	}
-	return sel, nil
+	chance   int
 }

@@ -1,14 +1,17 @@
-import { Sparkles } from "lucide-react";
 import { storageUrl } from "@/utils/storage";
 import { formatShortRelativeTime } from "@/utils/relativeTimeShort";
-import { useDateLocale } from "@/i18n/dateLocale";
 import { ProfileHoverCard } from "@/components/ProfileHoverCard";
-import { User } from "lucide-react";
+import { User, Gift } from "lucide-react";
 import { formatDropsLabel } from "@/utils/formatDropsLabel";
+import { GiftBackdropFill, type GiftBackdropData } from "@/components/GiftBackdrop";
+import { CurrencyIcon } from "@/components/CurrencyIcon";
+import "./GiftDetailPanel.css";
 
 interface GiftDetailPanelProps {
   isUpgraded: boolean;
   isUpgradable?: boolean;
+  backdrop?: GiftBackdropData | null;
+  giftLayerName?: string | null;
   giftLayerImageUrl?: string | null;
   backgroundLayerImageUrl?: string | null;
   symbolLayerImageUrl?: string | null;
@@ -39,6 +42,8 @@ const resolveUrl = (url?: string | null) => {
 export function GiftDetailPanel({
   isUpgraded,
   isUpgradable,
+  backdrop,
+  giftLayerName,
   giftLayerImageUrl,
   backgroundLayerImageUrl,
   symbolLayerImageUrl,
@@ -59,31 +64,24 @@ export function GiftDetailPanel({
   upgrading,
   isOwnProfile,
 }: GiftDetailPanelProps) {
-  const dateLocale = useDateLocale();
   const bgUrl = resolveUrl(backgroundLayerImageUrl);
   const symUrl = resolveUrl(symbolLayerImageUrl);
   const giftUrl = isUpgraded ? resolveUrl(giftLayerImageUrl) : giftImageUrl;
   const showUpgrade = !isUpgraded && isUpgradable && isOwnProfile && onUpgrade;
+  const showModelRow = isUpgraded && (giftLayerName != null || giftLayerRarity != null);
+  const showBackdropRow = isUpgraded && (backdrop != null || bgUrl != null || backgroundLayerRarity != null);
 
   return (
-    <div>
-      {/* Gift presentation area */}
-      <div
-        className="relative w-full overflow-hidden"
-        style={{ aspectRatio: "1 / 1" }}
-      >
-        {/* Layer 0: Background or gradient */}
-        {bgUrl ? (
-          <img
-            src={bgUrl}
-            alt=""
-            className="absolute inset-0 w-full h-full object-cover"
-          />
+    <div className="gift-detail-panel">
+      <div className="gift-detail-hero">
+        {backdrop ? (
+          <GiftBackdropFill backdrop={backdrop} />
+        ) : bgUrl ? (
+          <img src={bgUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
         ) : (
-          <div className="absolute inset-0 bg-gradient-to-br from-muted via-background to-muted" />
+          <div className="absolute inset-0 bg-muted" />
         )}
 
-        {/* Layer 1: Tiled symbol pattern */}
         {symUrl && (
           <div
             className="absolute inset-0 z-[1]"
@@ -92,129 +90,114 @@ export function GiftDetailPanel({
               backgroundRepeat: "repeat",
               backgroundSize: "80px 80px",
               backgroundPosition: "center",
-              opacity: 0.35,
+              opacity: 0.3,
             }}
           />
         )}
 
-        {/* Layer 2: Gift image (centered) */}
-        {giftUrl ? (
-          <img
-            src={giftUrl}
-            alt={giftName || "Подарок"}
-            className="absolute inset-0 w-full h-full object-contain z-[2] p-8"
-          />
-        ) : (
-          <div className="absolute inset-0 flex items-center justify-center z-[2]">
-            <span className="text-7xl">🎁</span>
-          </div>
-        )}
-
-        {/* Sparkle badge (upgraded) */}
-        {isUpgraded && (
-          <div className="absolute top-3 right-3 w-7 h-7 rounded-full bg-amber-500/90 flex items-center justify-center z-10 shadow-lg">
-            <Sparkles className="w-4 h-4 text-white" />
-          </div>
-        )}
-
-        {/* Rarity badges (upgraded, bottom) */}
-        {isUpgraded && (giftLayerRarity != null || backgroundLayerRarity != null || symbolLayerRarity != null) && (
-          <div className="absolute bottom-3 left-0 right-0 flex justify-center gap-2 z-10">
-            {giftLayerRarity != null && (
-              <span className="text-xs font-medium bg-background/80 backdrop-blur-sm px-2 py-0.5 rounded-full text-primary/80">
-                Gift {giftLayerRarity}%
-              </span>
-            )}
-            {backgroundLayerRarity != null && (
-              <span className="text-xs font-medium bg-background/80 backdrop-blur-sm px-2 py-0.5 rounded-full text-primary/80">
-                BG {backgroundLayerRarity}%
-              </span>
-            )}
-            {symbolLayerRarity != null && (
-              <span className="text-xs font-medium bg-background/80 backdrop-blur-sm px-2 py-0.5 rounded-full text-primary/80">
-                Symbol {symbolLayerRarity}%
-              </span>
-            )}
-          </div>
-        )}
+        <div className="gift-detail-hero-art">
+          {giftUrl ? (
+            <img src={giftUrl} alt={giftName || "Подарок"} />
+          ) : (
+            <Gift className="h-16 w-16 text-muted-foreground" />
+          )}
+        </div>
       </div>
 
-      {/* Info section */}
-      <div className="p-5 space-y-4">
-        {/* Gift name */}
-        {giftName && (
-          <h3 className="text-lg font-semibold text-center">{giftName}</h3>
+      <div className="gift-detail-info">
+        <div>
+          <h3 className="gift-detail-title">{giftName || "Подарок"}</h3>
+          <p className="gift-detail-subtitle">
+            <span>{formatShortRelativeTime(new Date(createdAt))}</span>
+            {price != null && !isUpgraded && (
+              <>
+                <span className="gift-detail-dot">·</span>
+                <span className="gift-detail-price-inline">
+                  <CurrencyIcon kind="drops" className="h-3 w-3" />
+                  {price} {formatDropsLabel(price)}
+                </span>
+              </>
+            )}
+          </p>
+        </div>
+
+        {(showModelRow || showBackdropRow) && (
+          <div className="gift-detail-rows">
+            {showModelRow && (
+              <div className="gift-detail-row">
+                <span className="gift-detail-row-key">Модель</span>
+                <span className="gift-detail-row-value">
+                  <b>{giftLayerName || "Модель"}</b>
+                  {giftLayerRarity != null && (
+                    <span className="gift-detail-row-chance">{giftLayerRarity}%</span>
+                  )}
+                </span>
+              </div>
+            )}
+            {showBackdropRow && (
+              <div className="gift-detail-row">
+                <span className="gift-detail-row-key">Фон</span>
+                <span className="gift-detail-row-value">
+                  <span className="gift-detail-swatch">
+                    {backdrop ? (
+                      <GiftBackdropFill backdrop={backdrop} />
+                    ) : bgUrl ? (
+                      <img src={bgUrl} alt="" className="h-full w-full object-cover" />
+                    ) : null}
+                  </span>
+                  <b>{backdrop?.name || "Фон"}</b>
+                  {(backdrop?.weight != null || backgroundLayerRarity != null) && (
+                    <span className="gift-detail-row-chance">
+                      {backdrop?.weight ?? backgroundLayerRarity}%
+                    </span>
+                  )}
+                </span>
+              </div>
+            )}
+          </div>
         )}
 
-        {/* Sender */}
         {senderId && !isAnonymous ? (
           <ProfileHoverCard userId={senderId}>
             <a
               href={`/profile/${senderId}`}
               onClick={(e) => e.preventDefault()}
-              className="flex items-center gap-3 group/sender"
+              className="gift-detail-sender"
             >
-              <div className="w-9 h-9 rounded-full bg-muted overflow-hidden flex-shrink-0 border border-border">
+              <span className="gift-detail-sender-avatar">
                 {senderAvatarUrl ? (
-                  <img
-                    src={senderAvatarUrl}
-                    alt=""
-                    className="w-full h-full object-cover"
-                  />
+                  <img src={senderAvatarUrl} alt="" />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center">
-                    <User className="w-4 h-4 text-muted-foreground" />
-                  </div>
+                  <User className="h-3.5 w-3.5 text-muted-foreground" />
                 )}
-              </div>
-              <span className="text-sm font-medium group-hover/sender:text-primary transition-colors">
-                {senderUsername || "пользователь"}
+              </span>
+              <span className="gift-detail-sender-name">
+                {senderUsername || "Пользователь"}
               </span>
             </a>
           </ProfileHoverCard>
         ) : (
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-full bg-muted overflow-hidden flex-shrink-0 border border-border flex items-center justify-center">
-              <User className="w-4 h-4 text-muted-foreground" />
-            </div>
-            <span className="text-sm text-muted-foreground">Аноним</span>
-          </div>
-        )}
-
-        {/* Price */}
-        {price != null && (
-          <div className="flex items-center gap-2">
-            <span className="text-sm text-muted-foreground">Стоимость:</span>
-            <span className="text-sm font-medium">
-              {price} {formatDropsLabel(price)}
+          <div className="gift-detail-sender">
+            <span className="gift-detail-sender-avatar">
+              <User className="h-3.5 w-3.5 text-muted-foreground" />
             </span>
+            <span className="gift-detail-sender-name text-muted-foreground">Анонимно</span>
           </div>
         )}
 
-        {/* Message */}
-        {message && (
-          <div className="pt-3 border-t border-border">
-            <p className="text-sm text-muted-foreground">Сообщение:</p>
-            <p className="text-sm mt-1.5">{message}</p>
-          </div>
-        )}
+        {message && <p className="gift-detail-message">{message}</p>}
 
-        {/* Date */}
-        <p className="text-xs text-muted-foreground pt-1">
-          {formatShortRelativeTime(new Date(createdAt))}
-        </p>
-
-        {/* Upgrade button */}
         {showUpgrade && (
           <button
             onClick={onUpgrade}
             disabled={upgrading}
-            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-600 hover:bg-amber-500/20 transition-colors text-sm font-medium"
+            className="gift-detail-upgrade"
           >
-            <Sparkles className="w-4 h-4" />
             {upgrading
               ? "Улучшение..."
-              : `Улучшить за ${upgradeCost ?? "?"} ${formatDropsLabel(upgradeCost ?? 0)}`}
+              : upgradeCost != null
+                ? `Улучшить за ${upgradeCost} ${formatDropsLabel(upgradeCost)}`
+                : "Улучшить"}
           </button>
         )}
       </div>
