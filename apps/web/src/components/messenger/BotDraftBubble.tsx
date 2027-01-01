@@ -46,9 +46,8 @@ export const BotDraftBubble = memo(function BotDraftBubble({ draft, quotedMessag
           )}
           <div className={`bot-draft-content${empty ? " is-empty" : ""}`}>
             {empty ? (
-              <span className="bot-draft-thinking">
-                <span className="bot-draft-pulse" aria-hidden="true" />
-                Думает…
+              <span className="bot-draft-thinking" aria-label="Думает…">
+                <span className="rich-message-thinking-dots" aria-hidden="true"><i /><i /><i /></span>
               </span>
             ) : richDoc ? (
               <RichMessageContent doc={richDoc} />

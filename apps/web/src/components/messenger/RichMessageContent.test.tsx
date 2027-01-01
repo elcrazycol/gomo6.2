@@ -192,8 +192,10 @@ describe("Rich v2 blocks", () => {
     }))!;
     expect(doc).not.toBeNull();
     const { container } = render(<RichMessageContent doc={doc} messageId="m1" />);
-    expect(screen.getByText("Проверяю факты")).toBeTruthy();
-    expect(container.querySelector(".rich-message-thinking")).not.toBeNull();
+    const thinking = container.querySelector(".rich-message-thinking");
+    expect(thinking).not.toBeNull();
+    expect(thinking?.getAttribute("aria-label")).toBe("Проверяю факты");
+    expect(thinking?.querySelectorAll(".rich-message-thinking-dots i")).toHaveLength(3);
     expect(container.querySelector(".rich-message-math .math-frac")).not.toBeNull();
     const link = screen.getByRole("link", { name: /report\.pdf/i });
     expect(link.getAttribute("href")).toBe("https://example.com/report.pdf");

@@ -1823,43 +1823,33 @@
 
 /* ── Rich v2: thinking, math, document blocks ───────────────────────────── */
 .rich-message-thinking {
-  margin: 2px 0;
-  color: oklch(var(--muted-foreground));
-  font-size: 13px;
-  line-height: 1.45;
-}
-.rich-message-thinking-head {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  font-weight: 500;
+  margin: 2px 0;
+  min-height: 22px;
+  color: oklch(var(--muted-foreground));
 }
 .rich-message-thinking-dots {
   display: inline-flex;
-  gap: 3px;
+  align-items: center;
+  gap: 4px;
 }
 .rich-message-thinking-dots i {
-  width: 4px;
-  height: 4px;
+  width: 5px;
+  height: 5px;
   border-radius: 50%;
   background: currentColor;
-  opacity: 0.45;
-  animation: rich-thinking-dot 1.2s ease-in-out infinite;
+  opacity: 0.35;
+  animation: rich-thinking-dot 1.05s ease-in-out infinite;
 }
-.rich-message-thinking-dots i:nth-child(2) { animation-delay: 0.15s; }
-.rich-message-thinking-dots i:nth-child(3) { animation-delay: 0.3s; }
-.rich-message-thinking-text {
-  margin-top: 3px;
-  white-space: pre-wrap;
-  font-style: italic;
-  opacity: 0.85;
-}
+.rich-message-thinking-dots i:nth-child(2) { animation-delay: 0.14s; }
+.rich-message-thinking-dots i:nth-child(3) { animation-delay: 0.28s; }
 @keyframes rich-thinking-dot {
-  0%, 80%, 100% { opacity: 0.3; transform: translateY(0); }
-  40% { opacity: 0.95; transform: translateY(-2px); }
+  0%, 80%, 100% { opacity: 0.3; transform: translateY(0) scale(0.9); }
+  40% { opacity: 0.95; transform: translateY(-3px) scale(1.1); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .rich-message-thinking-dots i { animation: none; opacity: 0.6; }
+  .rich-message-thinking-dots i { animation: none; opacity: 0.55; }
 }
 
 .rich-message-math {

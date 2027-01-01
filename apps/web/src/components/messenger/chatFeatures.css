@@ -751,22 +751,7 @@
 }
 .bot-draft-content.is-empty { color: oklch(var(--muted-foreground)); font-style: italic; }
 .bot-draft-content .rich-message { max-width: 100%; }
-.bot-draft-thinking { display: inline-flex; align-items: center; gap: 7px; }
-.bot-draft-pulse {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.65;
-  animation: bot-draft-pulse 1s ease-in-out infinite;
-}
-@keyframes bot-draft-pulse {
-  0%, 100% { opacity: 0.3; transform: scale(0.85); }
-  50% { opacity: 0.9; transform: scale(1.1); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .bot-draft-pulse { animation: none; opacity: 0.7; }
-}
+.bot-draft-thinking { display: inline-flex; align-items: center; min-height: 22px; }
 .send-button.is-stop {
   background: oklch(var(--primary));
   color: oklch(var(--primary-foreground));

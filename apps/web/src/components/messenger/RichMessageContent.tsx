@@ -288,16 +288,13 @@ function RichBlockView({
     }
     case "thinking":
       return (
-        <div className="rich-message-thinking" role="status">
-          <span className="rich-message-thinking-head">
-            <span className="rich-message-thinking-dots" aria-hidden="true"><i /><i /><i /></span>
-            <span className="rich-message-thinking-label">Размышления</span>
-          </span>
-          {block.text && (
-            <div className="rich-message-thinking-text">
-              <MessengerRichText text={block.text} onBotCommand={onBotCommand} />
-            </div>
-          )}
+        <div
+          className="rich-message-thinking"
+          role="status"
+          aria-label={block.text || "Думает…"}
+          title={block.text || undefined}
+        >
+          <span className="rich-message-thinking-dots" aria-hidden="true"><i /><i /><i /></span>
         </div>
       );
     case "document": {
