@@ -344,6 +344,19 @@ export const MessengerView = () => {
     }
   }, [selectConversation, setSearchParams]);
 
+  // The chat-list Web App button opens the bot chat and immediately launches
+  // the bot's menu Mini App (ChatView handles the `openapp` token).
+  const handleOpenListBotWebApp = useCallback((conv: { id: string; other_user_id?: string | null }) => {
+    selectConversation(conv.id);
+    setSidebarOpen(false);
+    const params: Record<string, string> = {
+      conversation: conv.id,
+      openapp: String(Date.now()),
+    };
+    if (conv.other_user_id) params.user = conv.other_user_id;
+    setSearchParams(params, { replace: true });
+  }, [selectConversation, setSearchParams]);
+
   const handleTyping = useCallback((isTyping: boolean) => {
     if (!selectedConversationId) return;
     messengerWs.sendTyping(selectedConversationId, isTyping);
@@ -444,6 +457,7 @@ export const MessengerView = () => {
             <ConversationList
               onStartChat={handleStartChat}
               onSelectConversation={handleSelectConversation}
+              onOpenBotWebApp={handleOpenListBotWebApp}
               targetUserId={searchParams.get("user")}
               isCollapsed={sidebarCollapsed}
             />

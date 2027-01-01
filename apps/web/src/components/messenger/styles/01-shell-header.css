@@ -377,6 +377,45 @@ main.is-messenger-page {
   background: oklch(var(--primary) / 0.18);
 }
 
+.conversation-card.has-webapp {
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+}
+
+.conversation-webapp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: center;
+  max-width: 96px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: oklch(var(--primary));
+  color: oklch(var(--primary-foreground));
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+.conversation-webapp-btn:hover {
+  opacity: 0.9;
+}
+
+.conversation-webapp-btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-webapp-btn svg {
+  flex: 0 0 auto;
+}
+
+.sidebar-panel.is-collapsed .conversation-webapp-btn {
+  display: none;
+}
+
 /* Unread accent bar */
 .conversation-card.has-unread::before {
   content: "";

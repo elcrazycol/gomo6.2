@@ -155,6 +155,9 @@ export type ConversationView = {
    *  status for the list: ≥ last_message_at means my last message was read. */
   other_last_read_at?: string | null;
   other_last_delivered_at?: string | null;
+  /** 1:1 peer is an active bot; menu_button may contain a web_app entry point. */
+  other_is_bot?: boolean;
+  other_menu_button?: BotMenuButton | null;
   // Group fields
   is_group: boolean;
   group_name: string | null;

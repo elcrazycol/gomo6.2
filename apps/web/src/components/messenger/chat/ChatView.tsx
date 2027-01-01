@@ -1072,6 +1072,24 @@ export const ChatView = memo(function ChatView({
     }
   }, [conversation, isBotChat, searchParams, botMenuButton, openBotWebApp, setSearchParams]);
 
+  // Chat-list Web App button: `?openapp=<token>` launches the bot's menu
+  // Mini App once the selected conversation and its bot metadata are ready.
+  const openAppHandledRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!conversation || !isBotChat) return;
+    const token = searchParams.get("openapp");
+    if (!token) return;
+    const key = `${conversation.id}:${token}`;
+    if (openAppHandledRef.current === key) return;
+    const menu = botMenuButton;
+    if (!menu || menu.type !== "web_app" || !menu.web_app?.url) return;
+    openAppHandledRef.current = key;
+    const next = new URLSearchParams(searchParams);
+    next.delete("openapp");
+    setSearchParams(next, { replace: true });
+    void openBotWebApp(menu.web_app.url, menu.text);
+  }, [conversation, isBotChat, searchParams, botMenuButton, openBotWebApp, setSearchParams]);
+
   const handleWebAppSendData = useCallback(async (data: string, buttonText?: string) => {
     if (!conversation) throw new Error("Чат не выбран");
     try {

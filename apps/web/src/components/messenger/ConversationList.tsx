@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BellOff, Gift, Link2, MessageCircle, Pin, StickyNote, UserPlus, Sticker } from "lucide-react";
+import { AppWindow, BellOff, Gift, Link2, MessageCircle, Pin, StickyNote, UserPlus, Sticker } from "lucide-react";
 import { PentagramLoader } from "@/components/PentagramLoader";
 import { UserBadge } from "@/components/UserBadge";
 import { UserAvatar } from "@/components/UserAvatar";
@@ -16,6 +16,7 @@ import type { ConversationView } from "./types";
 interface Props {
   onStartChat?: (userId: string) => void;
   onSelectConversation?: (id: string) => void;
+  onOpenBotWebApp?: (conversation: ConversationView) => void;
   startingChat?: boolean;
   targetUserId?: string | null;
   isCollapsed?: boolean;
@@ -46,7 +47,7 @@ function useConversationLongPress(onLongPress?: (point: ConversationActionPoint)
 
   useEffect(() => clear, [clear]);
 
-  const onPointerDown = useCallback((event: React.PointerEvent<HTMLButtonElement>) => {
+  const onPointerDown = useCallback((event: React.PointerEvent<HTMLElement>) => {
     if (!onLongPress) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
     clear();
@@ -64,7 +65,7 @@ function useConversationLongPress(onLongPress?: (point: ConversationActionPoint)
     }, LONG_PRESS_MS);
   }, [clear, onLongPress]);
 
-  const onPointerMove = useCallback((event: React.PointerEvent<HTMLButtonElement>) => {
+  const onPointerMove = useCallback((event: React.PointerEvent<HTMLElement>) => {
     const origin = originRef.current;
     if (!origin) return;
     if (
@@ -83,14 +84,14 @@ function useConversationLongPress(onLongPress?: (point: ConversationActionPoint)
     originRef.current = null;
   }, []);
 
-  const onClickCapture = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
+  const onClickCapture = useCallback((event: React.MouseEvent<HTMLElement>) => {
     if (!firedRef.current) return;
     firedRef.current = false;
     event.preventDefault();
     event.stopPropagation();
   }, []);
 
-  const onContextMenu = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
+  const onContextMenu = useCallback((event: React.MouseEvent<HTMLElement>) => {
     if (!onLongPress) return;
     event.preventDefault();
     const now = performance.now();
@@ -127,6 +128,7 @@ const ConversationCard = memo(function ConversationCard({
   onLongPress,
   isCollapsed,
   myUserId,
+  onOpenBotWebApp,
 }: {
   conversation: ConversationView;
   isSelected: boolean;
@@ -134,6 +136,7 @@ const ConversationCard = memo(function ConversationCard({
   onLongPress?: (conversation: ConversationView, point: ConversationActionPoint) => void;
   isCollapsed: boolean;
   myUserId: string | null;
+  onOpenBotWebApp?: (conversation: ConversationView) => void;
 }) {
   const handleSelect = useCallback(() => onSelect(conversation.id), [onSelect, conversation.id]);
   const handleLongPress = useCallback(
@@ -161,12 +164,25 @@ const ConversationCard = memo(function ConversationCard({
   const previewIsGift = Boolean(rawPreview?.startsWith("__GIFT__"));
   const previewIsShare = Boolean(rawPreview?.startsWith("__SHARE__"));
   const previewIsSticker = rawPreview === "Стикер";
+  const botWebApp = conversation.other_is_bot
+    && conversation.other_menu_button?.type === "web_app"
+    && conversation.other_menu_button.web_app?.url
+    ? conversation.other_menu_button
+    : null;
 
   return (
-    <button
-      type="button"
-      className={`conversation-card${isSelected ? " is-active" : ""}${unread > 0 ? " has-unread" : ""}`}
+    <div
+      role="button"
+      tabIndex={0}
+      className={`conversation-card${isSelected ? " is-active" : ""}${unread > 0 ? " has-unread" : ""}${botWebApp ? " has-webapp" : ""}`}
       onClick={handleSelect}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          handleSelect();
+        }
+      }}
       {...longPress}
       // Warm the last snapshot of this chat while the pointer travels to it, so
       // the click can paint the messages in the same frame (no skeleton).
@@ -262,7 +278,32 @@ const ConversationCard = memo(function ConversationCard({
           {unread > 0 && <span className="count-badge">{unread > 99 ? "99+" : unread}</span>}
         </div>
       </div>
-    </button>
+      {botWebApp && onOpenBotWebApp && (
+        <span
+          role="button"
+          tabIndex={0}
+          className="conversation-webapp-btn"
+          title={botWebApp.text || "Открыть приложение"}
+          aria-label={botWebApp.text || "Открыть приложение"}
+          onPointerDown={(event) => event.stopPropagation()}
+          onContextMenu={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpenBotWebApp(conversation);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              event.stopPropagation();
+              onOpenBotWebApp(conversation);
+            }
+          }}
+        >
+          <AppWindow size={12} aria-hidden="true" />
+          <span>{botWebApp.text || "Открыть"}</span>
+        </span>
+      )}
+    </div>
   );
 });
 
@@ -384,6 +425,7 @@ function listItemPinTime(item: ConversationListItem): number {
 export const ConversationList = memo(function ConversationList({
   onStartChat,
   onSelectConversation,
+  onOpenBotWebApp,
   startingChat,
   targetUserId,
   isCollapsed = false,
@@ -515,6 +557,7 @@ export const ConversationList = memo(function ConversationList({
                   onLongPress={openActions}
                   isCollapsed={isCollapsed}
                   myUserId={myUserId}
+                  onOpenBotWebApp={onOpenBotWebApp}
                 />
               </ConversationRowWrapper>
             ),
