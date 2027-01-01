@@ -21,6 +21,7 @@ import (
 	"github.com/gomo6/backend/internal/drops"
 	"github.com/gomo6/backend/internal/messenger"
 	"github.com/gomo6/backend/internal/richmsg"
+	"github.com/gomo6/backend/internal/webapp"
 )
 
 // MessengerBridge is the subset of messenger domain actions the Bot API uses.
@@ -186,6 +187,39 @@ func writeInputError(c *gin.Context, err error) {
 		return
 	}
 	writeError(c, http.StatusBadRequest, err.Error())
+}
+
+// claimWebAppURLs registers canonical web_app URLs against the bot so another
+// owner's bot cannot point its buttons/menu at an already-claimed Mini App URL.
+func (h *Handler) claimWebAppURLs(ctx context.Context, botID string, raws ...json.RawMessage) error {
+	if h.bots == nil || botID == "" || len(raws) == 0 {
+		return nil
+	}
+	seen := map[string]bool{}
+	var urls []string
+	for _, raw := range raws {
+		for _, u := range webapp.ExtractWebAppURLs(raw) {
+			if !seen[u] {
+				seen[u] = true
+				urls = append(urls, u)
+			}
+		}
+	}
+	if len(urls) == 0 {
+		return nil
+	}
+	return h.bots.ClaimWebAppURLs(ctx, botID, urls)
+}
+
+func (h *Handler) validateReplyMarkup(ctx context.Context, bc botCtx, raw json.RawMessage) (json.RawMessage, error) {
+	markup, err := bots.ValidateReplyMarkup(raw)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.claimWebAppURLs(ctx, bc.ID, markup); err != nil {
+		return nil, err
+	}
+	return markup, nil
 }
 
 // parseParams merges JSON body, query string and form fields.
@@ -443,7 +477,7 @@ func handleMediaMethod(c *gin.Context, h *Handler, bc botCtx, params map[string]
 	if reply := strParam(params, "reply_to_message_id"); reply != "" {
 		replyTo = &reply
 	}
-	replyMarkup, err := bots.ValidateReplyMarkup(rawJSONParam(params, "reply_markup"))
+	replyMarkup, err := h.validateReplyMarkup(c.Request.Context(), bc, rawJSONParam(params, "reply_markup"))
 	if err != nil {
 		writeError(c, http.StatusBadRequest, err.Error())
 		return
@@ -564,13 +598,16 @@ func readMediaGroup(c *gin.Context, h *Handler, bc botCtx, params map[string]any
 	return items, nil
 }
 
-func inlineMarkupParam(params map[string]any, key string) (json.RawMessage, bool, error) {
+func (h *Handler) inlineMarkupParam(ctx context.Context, bc botCtx, params map[string]any, key string) (json.RawMessage, bool, error) {
 	raw := rawJSONParam(params, key)
 	if len(raw) == 0 {
 		return nil, false, nil
 	}
 	markup, err := bots.ValidateInlineReplyMarkup(raw)
 	if err != nil {
+		return nil, false, err
+	}
+	if err := h.claimWebAppURLs(ctx, bc.ID, markup); err != nil {
 		return nil, false, err
 	}
 	return markup, true, nil
@@ -633,8 +670,11 @@ func (h *Handler) compileRichInput(c *gin.Context, bc botCtx, raw json.RawMessag
 		return "", errors.New("rich_message is required")
 	}
 	hasMediaRef := strings.Contains(trimmed, "g6://") || strings.Contains(trimmed, "gomo6://") || strings.Contains(trimmed, "tg://")
-	if _, err := richmsg.CompileInput(raw); err == nil && !hasMediaRef && !strings.Contains(trimmed, "\"media\"") {
-		return richmsg.CompileInput(raw)
+	if canonical, err := richmsg.CompileInput(raw); err == nil && !hasMediaRef && !strings.Contains(trimmed, "\"media\"") {
+		if claimErr := h.claimWebAppURLs(c.Request.Context(), bc.ID, json.RawMessage(canonical)); claimErr != nil {
+			return "", claimErr
+		}
+		return canonical, nil
 	}
 	var generic map[string]any
 	if err := json.Unmarshal(raw, &generic); err != nil {
@@ -760,7 +800,14 @@ func (h *Handler) compileRichInput(c *gin.Context, bc botCtx, raw json.RawMessag
 	if err != nil {
 		return "", errors.New("invalid rich_message")
 	}
-	return richmsg.CompileInput(rewritten)
+	canonical, err := richmsg.CompileInput(rewritten)
+	if err != nil {
+		return "", err
+	}
+	if claimErr := h.claimWebAppURLs(c.Request.Context(), bc.ID, json.RawMessage(canonical)); claimErr != nil {
+		return "", claimErr
+	}
+	return canonical, nil
 }
 
 // Handle dispatches one Bot API method.
@@ -1005,7 +1052,7 @@ func (h *Handler) Handle(c *gin.Context) {
 		if reply := strParam(params, "reply_to_message_id"); reply != "" {
 			replyTo = &reply
 		}
-		replyMarkup, err := bots.ValidateReplyMarkup(rawJSONParam(params, "reply_markup"))
+		replyMarkup, err := h.validateReplyMarkup(c.Request.Context(), bc, rawJSONParam(params, "reply_markup"))
 		if err != nil {
 			writeError(c, http.StatusBadRequest, err.Error())
 			return
@@ -1036,7 +1083,7 @@ func (h *Handler) Handle(c *gin.Context) {
 		if reply := strParam(params, "reply_to_message_id"); reply != "" {
 			replyTo = &reply
 		}
-		replyMarkup, err := bots.ValidateReplyMarkup(rawJSONParam(params, "reply_markup"))
+		replyMarkup, err := h.validateReplyMarkup(c.Request.Context(), bc, rawJSONParam(params, "reply_markup"))
 		if err != nil {
 			writeError(c, http.StatusBadRequest, err.Error())
 			return
@@ -1140,7 +1187,7 @@ func (h *Handler) Handle(c *gin.Context) {
 		if reply := strParam(params, "reply_to_message_id"); reply != "" {
 			replyTo = &reply
 		}
-		replyMarkup, err := bots.ValidateReplyMarkup(rawJSONParam(params, "reply_markup"))
+		replyMarkup, err := h.validateReplyMarkup(c.Request.Context(), bc, rawJSONParam(params, "reply_markup"))
 		if err != nil {
 			writeError(c, http.StatusBadRequest, err.Error())
 			return
@@ -1172,7 +1219,7 @@ func (h *Handler) Handle(c *gin.Context) {
 			replyTo = &reply
 		}
 		clientID := strParam(params, "client_id")
-		replyMarkup, err := bots.ValidateReplyMarkup(rawJSONParam(params, "reply_markup"))
+		replyMarkup, err := h.validateReplyMarkup(c.Request.Context(), bc, rawJSONParam(params, "reply_markup"))
 		if err != nil {
 			writeError(c, http.StatusBadRequest, err.Error())
 			return
@@ -1211,7 +1258,7 @@ func (h *Handler) Handle(c *gin.Context) {
 			writeError(c, http.StatusBadRequest, "chat_id, from_chat_id and message_id are required")
 			return
 		}
-		markup, markupSet, err := inlineMarkupParam(params, "reply_markup")
+		markup, markupSet, err := h.inlineMarkupParam(c.Request.Context(), bc, params, "reply_markup")
 		if err != nil {
 			writeError(c, http.StatusBadRequest, err.Error())
 			return
@@ -1238,7 +1285,7 @@ func (h *Handler) Handle(c *gin.Context) {
 			writeError(c, http.StatusBadRequest, "chat_id and message_id are required")
 			return
 		}
-		markup, markupSet, err := inlineMarkupParam(params, "reply_markup")
+		markup, markupSet, err := h.inlineMarkupParam(c.Request.Context(), bc, params, "reply_markup")
 		if err != nil {
 			writeError(c, http.StatusBadRequest, err.Error())
 			return
@@ -1292,7 +1339,7 @@ func (h *Handler) Handle(c *gin.Context) {
 			return
 		}
 		// Absent reply_markup removes the inline keyboard.
-		markup, _, err := inlineMarkupParam(params, "reply_markup")
+		markup, _, err := h.inlineMarkupParam(c.Request.Context(), bc, params, "reply_markup")
 		if err != nil {
 			writeError(c, http.StatusBadRequest, err.Error())
 			return
@@ -1330,7 +1377,7 @@ func (h *Handler) Handle(c *gin.Context) {
 			}
 			caption = formatted
 		}
-		markup, markupSet, err := inlineMarkupParam(params, "reply_markup")
+		markup, markupSet, err := h.inlineMarkupParam(c.Request.Context(), bc, params, "reply_markup")
 		if err != nil {
 			writeError(c, http.StatusBadRequest, err.Error())
 			return
@@ -1360,7 +1407,7 @@ func (h *Handler) Handle(c *gin.Context) {
 			writeInputError(c, err)
 			return
 		}
-		markup, markupSet, err := inlineMarkupParam(params, "reply_markup")
+		markup, markupSet, err := h.inlineMarkupParam(c.Request.Context(), bc, params, "reply_markup")
 		if err != nil {
 			writeError(c, http.StatusBadRequest, err.Error())
 			return
@@ -1476,6 +1523,10 @@ func (h *Handler) Handle(c *gin.Context) {
 			return
 		} else if present {
 			cacheTime = n
+		}
+		if err := h.claimWebAppURLs(ctx, bc.ID, resultsRaw); err != nil {
+			writeError(c, http.StatusBadRequest, err.Error())
+			return
 		}
 		if err := h.bots.AnswerInlineQuery(ctx, bc.ID, queryID, resultsRaw, strParam(params, "next_offset"), int(cacheTime), boolParam(params, "is_personal"), strParam(params, "switch_pm_text"), strParam(params, "switch_pm_parameter")); err != nil {
 			writeError(c, http.StatusBadRequest, err.Error())

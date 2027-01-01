@@ -627,7 +627,12 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
   } catch {
     // keep raw url
   }
-  const title = session.botDisplayName || (session.botUsername ? `@${session.botUsername}` : "Web App");
+  const botHandle = session.botUsername ? `@${session.botUsername}` : "";
+  const title = botHandle
+    ? (session.botDisplayName && session.botDisplayName !== session.botUsername
+      ? `${session.botDisplayName} · ${botHandle}`
+      : botHandle)
+    : (session.botDisplayName || "Web App");
 
   const overlay = (
     <div

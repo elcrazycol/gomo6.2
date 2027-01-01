@@ -593,8 +593,9 @@ import { validateWebAppInitData } from "@gomo6/bot";
 
 const data = validateWebAppInitData(rawInitData, process.env.GOMO6_BOT_TOKEN!, {
   expectedOrigin: "https://app.example.com",
+  expectedBotUsername: "my_cool_bot", // защита от запуска приложения чужим ботом
 });
-console.log(data.user?.id, data.chat_instance);
+console.log(data.user?.id, data.bot_username, data.chat_instance);
 ```
 
 `initData` подписывается ключом, производным от `sha256(bot_token)`:

@@ -41,6 +41,8 @@ export interface WebAppInitDataUnsafe {
   exp?: number;
   aud?: string;
   jti?: string;
+  bot_id?: string;
+  bot_username?: string;
   hash?: string;
   [key: string]: unknown;
 }

@@ -118,11 +118,23 @@ func (h *MessengerHandler) LaunchBotWebApp(c *gin.Context) {
 		httpx.ServerError(c, "marshal web app user", err)
 		return
 	}
+	if h.botUpdates != nil {
+		if err := h.botUpdates.ClaimWebAppURLs(c.Request.Context(), botInfo.ID, []string{rawURL}); err != nil {
+			if strings.Contains(err.Error(), "already used by another bot") {
+				c.JSON(http.StatusForbidden, models.ErrorResponse(err.Error()))
+				return
+			}
+			httpx.ServerError(c, "claim web app url", err)
+			return
+		}
+	}
 	fields := map[string]string{
 		"user":          string(userPayload),
 		"chat_instance": conversationID,
 		"chat_type":     "private",
 		"aud":           webapp.Origin(rawURL),
+		"bot_id":        botInfo.ID,
+		"bot_username":  botInfo.Username,
 	}
 	if startParam != "" {
 		fields["start_param"] = startParam

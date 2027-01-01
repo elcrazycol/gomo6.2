@@ -81,6 +81,7 @@
       <div class="pill">platform: <span id="platform">—</span></div>
       <div class="pill">start_param: <span id="start-param">—</span></div>
       <div class="pill">aud: <code id="aud">—</code></div>
+      <div class="pill">бот: <span id="bot-username">—</span></div>
     </section>
 
     <section class="card">
@@ -155,6 +156,7 @@
       document.getElementById("platform").textContent = wa.platform + " · SDK " + wa.version;
       document.getElementById("start-param").textContent = wa.initDataUnsafe.start_param || "—";
       document.getElementById("aud").textContent = wa.initDataUnsafe.aud || "—";
+      document.getElementById("bot-username").textContent = wa.initDataUnsafe.bot_username ? "@" + wa.initDataUnsafe.bot_username : "—";
 
       function renderTheme() {
         var swatches = document.getElementById("theme-swatches");

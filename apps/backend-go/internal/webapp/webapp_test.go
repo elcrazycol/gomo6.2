@@ -88,3 +88,14 @@ func TestSignAndValidateInitData(t *testing.T) {
 		t.Fatal("expected expiry rejection")
 	}
 }
+
+func TestCanonicalURLAndExtractWebAppURLs(t *testing.T) {
+	if got := CanonicalURL("HTTPS://App.Example.com/Mini/?pay=1#x"); got != "https://app.example.com/Mini" {
+		t.Fatalf("canonical=%q", got)
+	}
+	payload := []byte(`{"blocks":[{"type":"buttons","buttons":[{"text":"Open","web_app":{"url":"https://app.example.com/mini?x=1"}}]}],"reply_markup":{"inline_keyboard":[[{"text":"Go","web_app":{"url":"http://localhost:8081/webapp-demo.html"}}]]}}`)
+	urls := ExtractWebAppURLs(payload)
+	if len(urls) != 2 || urls[0] != "https://app.example.com/mini?x=1" || urls[1] != "http://localhost:8081/webapp-demo.html" {
+		t.Fatalf("urls=%#v", urls)
+	}
+}

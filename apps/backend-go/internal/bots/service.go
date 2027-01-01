@@ -1171,6 +1171,43 @@ func generateSecret() (string, error) {
 	return hex.EncodeToString(buf), nil
 }
 
+// ClaimWebAppURLs registers canonical Web App URLs for a bot. A URL claimed by
+// a bot owned by a different user cannot be used as a web_app entry point by
+// another bot (anti-impersonation). Same-owner bots may share a Mini App URL.
+func (s *Service) ClaimWebAppURLs(ctx context.Context, botID string, urls []string) error {
+	if s == nil || s.db == nil || len(urls) == 0 {
+		return nil
+	}
+	var ownerID string
+	if err := s.db.QueryRowContext(ctx, `SELECT owner_id::text FROM bots WHERE id = $1`, botID).Scan(&ownerID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return errors.New("bot not found")
+		}
+		return err
+	}
+	for _, raw := range urls {
+		canon := webapp.CanonicalURL(raw)
+		if canon == "" {
+			continue
+		}
+		if _, err := s.db.ExecContext(ctx, `
+			INSERT INTO bot_webapp_urls (url, bot_id, owner_id)
+			VALUES ($1, $2, $3)
+			ON CONFLICT (url) DO NOTHING
+		`, canon, botID, ownerID); err != nil {
+			return err
+		}
+		var claimedBy string
+		if err := s.db.QueryRowContext(ctx, `SELECT owner_id::text FROM bot_webapp_urls WHERE url = $1`, canon).Scan(&claimedBy); err != nil {
+			return err
+		}
+		if claimedBy != ownerID {
+			return errors.New("web_app url is already used by another bot")
+		}
+	}
+	return nil
+}
+
 // ValidateAllowedUpdates validates a Bot API allowed_updates list.
 func ValidateAllowedUpdates(allowed []string) ([]string, error) {
 	return validateAllowedUpdates(allowed)

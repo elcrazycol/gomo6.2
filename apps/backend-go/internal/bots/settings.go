@@ -88,6 +88,9 @@ func (s *Service) SetChatMenuButton(ctx context.Context, botID string, raw json.
 	if err != nil {
 		return err
 	}
+	if err := s.ClaimWebAppURLs(ctx, botID, webapp.ExtractWebAppURLs(normalized)); err != nil {
+		return err
+	}
 	res, err := s.db.ExecContext(ctx, `UPDATE bots SET menu_button = $2::jsonb, updated_at = NOW() WHERE id = $1`, botID, string(normalized))
 	if err != nil {
 		return err

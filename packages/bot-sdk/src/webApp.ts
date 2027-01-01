@@ -22,6 +22,8 @@ export interface WebAppInitData {
   exp?: string;
   aud?: string;
   jti?: string;
+  bot_id?: string;
+  bot_username?: string;
   hash: string;
   [key: string]: unknown;
 }
@@ -31,6 +33,10 @@ export interface ValidateWebAppInitDataOptions {
   maxAgeSeconds?: number;
   /** Reject initData issued for another Web App origin (compares the `aud` field). */
   expectedOrigin?: string;
+  /** Reject initData issued in a chat with another bot (compares `bot_username`). */
+  expectedBotUsername?: string;
+  /** Reject initData issued in a chat with another bot (compares `bot_id`). */
+  expectedBotId?: string;
   /** Override current time for tests. */
   nowSeconds?: number;
 }
@@ -85,6 +91,12 @@ export function validateWebAppInitData(
   }
   if (options.expectedOrigin && !aud) {
     throw new Error("initData audience is missing");
+  }
+  if (options.expectedBotUsername && params.get("bot_username") !== options.expectedBotUsername) {
+    throw new Error("initData bot username mismatch");
+  }
+  if (options.expectedBotId && params.get("bot_id") !== options.expectedBotId) {
+    throw new Error("initData bot id mismatch");
   }
   const out: WebAppInitData = { auth_date: params.get("auth_date") ?? "", hash };
   for (const [key, value] of params.entries()) {

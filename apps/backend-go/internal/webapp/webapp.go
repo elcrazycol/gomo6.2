@@ -8,6 +8,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"os"
@@ -77,6 +78,69 @@ func allowInsecureHTTP() bool {
 func isLoopbackHost(host string) bool {
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
 	return host == "localhost" || host == "127.0.0.1" || host == "::1"
+}
+
+// CanonicalURL returns scheme://host/path with query/fragment stripped and
+// host/path normalized. Claim matching uses this so a bot cannot dodge a claim
+// by appending ?x=1 or a trailing slash.
+func CanonicalURL(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return ""
+	}
+	scheme := strings.ToLower(u.Scheme)
+	host := strings.ToLower(u.Host)
+	path := u.EscapedPath()
+	if path == "" {
+		path = "/"
+	}
+	if len(path) > 1 {
+		path = strings.TrimRight(path, "/")
+	}
+	return scheme + "://" + host + path
+}
+
+// ExtractWebAppURLs recursively collects url values from `"web_app": {"url": …}`
+// objects in Bot API markup JSON or a compiled rich-message document.
+func ExtractWebAppURLs(raw []byte) []string {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || (trimmed[0] != '{' && trimmed[0] != '[' && trimmed[0] != '"') {
+		return nil
+	}
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		// Multipart/query transport may carry JSON as a string.
+		var encoded string
+		if err2 := json.Unmarshal(raw, &encoded); err2 != nil {
+			return nil
+		}
+		if err2 := json.Unmarshal([]byte(encoded), &v); err2 != nil {
+			return nil
+		}
+	}
+	seen := map[string]bool{}
+	var out []string
+	var walk func(any)
+	walk = func(node any) {
+		switch t := node.(type) {
+		case map[string]any:
+			if wa, ok := t["web_app"].(map[string]any); ok {
+				if u, ok := wa["url"].(string); ok && strings.TrimSpace(u) != "" && !seen[u] {
+					seen[u] = true
+					out = append(out, strings.TrimSpace(u))
+				}
+			}
+			for _, child := range t {
+				walk(child)
+			}
+		case []any:
+			for _, child := range t {
+				walk(child)
+			}
+		}
+	}
+	walk(v)
+	return out
 }
 
 // Origin returns the normalized scheme://host[:port] for an absolute URL.

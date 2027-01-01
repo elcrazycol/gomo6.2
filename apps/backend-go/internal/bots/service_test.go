@@ -628,3 +628,20 @@ func TestEnqueueWebAppData(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+func TestClaimWebAppURLsRejectsAnotherOwner(t *testing.T) {
+	svc, mock := newTestService(t)
+	mock.ExpectQuery(`SELECT owner_id::text FROM bots WHERE id = \$1`).
+		WithArgs(testBotID).
+		WillReturnRows(sqlmock.NewRows([]string{"owner_id"}).AddRow("owner-a"))
+	mock.ExpectExec(`INSERT INTO bot_webapp_urls`).
+		WithArgs("https://app.example.com/mini", testBotID, "owner-a").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(`SELECT owner_id::text FROM bot_webapp_urls WHERE url = \$1`).
+		WithArgs("https://app.example.com/mini").
+		WillReturnRows(sqlmock.NewRows([]string{"owner_id"}).AddRow("owner-b"))
+	err := svc.ClaimWebAppURLs(context.Background(), testBotID, []string{"https://app.example.com/mini?pay=1"})
+	if err == nil || !strings.Contains(err.Error(), "already used by another bot") {
+		t.Fatalf("expected ownership conflict, got %v", err)
+	}
+}
