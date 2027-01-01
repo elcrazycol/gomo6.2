@@ -241,6 +241,18 @@ func TestValidateReplyMarkup(t *testing.T) {
 	if _, err := ValidateReplyMarkup([]byte(`{"inline_keyboard":[[{"text":"bad","callback_data":"x","drops_payment_id":"55555555-5555-5555-5555-555555555555"}]]}`)); err == nil {
 		t.Fatal("expected drops_payment_id+callback_data rejection")
 	}
+	if _, err := ValidateReplyMarkup([]byte(`{"inline_keyboard":[[{"text":"App","web_app":{"url":"https://app.example.com/mini"}}]]}`)); err != nil {
+		t.Fatalf("valid inline web_app button: %v", err)
+	}
+	if _, err := ValidateReplyMarkup([]byte(`{"inline_keyboard":[[{"text":"App","web_app":{"url":"http://evil.example/app"}}]]}`)); err == nil {
+		t.Fatal("expected insecure web_app url rejection")
+	}
+	if _, err := ValidateReplyMarkup([]byte(`{"reply_keyboard":[[{"text":"App","web_app":{"url":"https://app.example.com/mini"}}]]}`)); err != nil {
+		t.Fatalf("valid reply web_app button: %v", err)
+	}
+	if _, err := ValidateReplyMarkup([]byte(`{"reply_keyboard":[[{"text":"Both","request_user":{},"web_app":{"url":"https://app.example.com/mini"}}]]}`)); err == nil {
+		t.Fatal("expected reply button request_user+web_app rejection")
+	}
 }
 
 func TestBuildMessageObjectIncludesReplyMarkup(t *testing.T) {
@@ -277,8 +289,15 @@ func TestNormalizeMenuButton(t *testing.T) {
 	if err != nil || string(out) != `{"type":"default"}` {
 		t.Fatalf("unexpected default button: %s %v", out, err)
 	}
+	out, err = normalizeMenuButton([]byte(`{"type":"web_app","text":"Открыть","web_app":{"url":"https://app.example.com/mini"}}`))
+	if err != nil || !strings.Contains(string(out), `"type":"web_app"`) || !strings.Contains(string(out), `"url":"https://app.example.com/mini"`) {
+		t.Fatalf("unexpected web_app menu button: %s %v", out, err)
+	}
 	if _, err := normalizeMenuButton([]byte(`{"type":"web_app"}`)); err == nil {
-		t.Fatal("expected unsupported menu button type to fail")
+		t.Fatal("expected web_app menu button without text/url to fail")
+	}
+	if _, err := normalizeMenuButton([]byte(`{"type":"web_app","text":"Открыть","web_app":{"url":"javascript:1"}}`)); err == nil {
+		t.Fatal("expected unsafe web_app menu url to fail")
 	}
 }
 
@@ -506,5 +525,150 @@ func TestBuildMessageObjectRichPlainFallback(t *testing.T) {
 	}
 	if _, has := msg["caption"]; has {
 		t.Fatalf("rich fallback must not add caption: %#v", msg)
+	}
+}
+
+func TestValidateReplyMarkupV2(t *testing.T) {
+	cases := []string{
+		`{"inline_keyboard":[[{"text":"Copy","copy_text":"hello"},{"text":"Disabled","disabled":true}]]}`,
+		`{"inline_keyboard":[[{"text":"Primary","callback_data":"x","style":"primary"},{"text":"Deep","url":"/messages?user=u1"}]]}`,
+		`{"force_reply":true,"input_field_placeholder":"Ответь боту…","selective":true}`,
+		`{"reply_keyboard":[[{"text":"Выбрать","request_user":{"request_id":"pick-1"}}]],"one_time_keyboard":true,"input_field_placeholder":"Выбери…"}`,
+	}
+	for _, raw := range cases {
+		if _, err := ValidateReplyMarkup([]byte(raw)); err != nil {
+			t.Fatalf("expected valid %s: %v", raw, err)
+		}
+	}
+	bad := []string{
+		`{"inline_keyboard":[[{"text":"x","callback_data":"x","style":"neon"}]]}`,
+		`{"inline_keyboard":[[{"text":"x","copy_text":"a","url":"https://e.com"}]]}`,
+		`{"inline_keyboard":[[{"text":"x","url":"//evil.example"}]], "force_reply":true}`,
+		`{"force_reply":false}`,
+		`{"inline_keyboard":[[{"text":"x","copy_text":"` + strings.Repeat("a", 257) + `"}]]}`,
+		`{"reply_keyboard":[[{"text":"x","request_user":{"request_id":"` + strings.Repeat("a", 65) + `"}}]]}`,
+		`{"input_field_placeholder":"` + strings.Repeat("a", 129) + `","reply_keyboard":[[{"text":"x"}]]}`,
+	}
+	for _, raw := range bad {
+		if _, err := ValidateReplyMarkup([]byte(raw)); err == nil {
+			t.Fatalf("expected invalid markups to fail: %s", raw)
+		}
+	}
+}
+
+func TestBuildMessageObjectRichAndUsersShared(t *testing.T) {
+	canonical := `{"v":1,"blocks":[{"type":"thinking","text":"думаю"},{"type":"paragraph","text":"Ответ"}]}`
+	msg := BuildMessageObject(MessageObjectInput{
+		ID: "m-rich", ConversationID: "c1", SenderID: "b1", SenderUsername: "bot",
+		Type: "rich", Text: canonical, IsBotSender: true,
+	})
+	if msg["text"] != "думаю Ответ" {
+		t.Fatalf("rich plain fallback: %#v", msg["text"])
+	}
+	rich, ok := msg["rich_message"].(json.RawMessage)
+	if !ok || !strings.Contains(string(rich), `"thinking"`) {
+		t.Fatalf("rich_message missing: %#v", msg["rich_message"])
+	}
+	shared := BuildMessageObject(MessageObjectInput{
+		ID: "m-share", ConversationID: "c1", SenderID: "u1", SenderUsername: "alice", Text: "@bob",
+		Payload: json.RawMessage(`{"request_user":{"request_id":"pick-1","user_id":"u2","username":"bob"}}`),
+	})
+	us, ok := shared["users_shared"].(map[string]any)
+	if !ok || us["request_id"] != "pick-1" {
+		t.Fatalf("users_shared: %#v", shared["users_shared"])
+	}
+	users := us["users"].([]map[string]any)
+	if len(users) != 1 || users[0]["username"] != "bob" || users[0]["id"] != "u2" {
+		t.Fatalf("users_shared users: %#v", users)
+	}
+}
+
+func TestGetUpdatesWithAllowedFiltersByUpdateType(t *testing.T) {
+	svc, mock := newTestService(t)
+	payload := []byte(`{"message":{"message_id":"m1","text":"hello"}}`)
+
+	mock.ExpectExec(`DELETE FROM bot_updates WHERE bot_id = \$1 AND expires_at < NOW\(\)`).
+		WithArgs(testBotID).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(`AND u\.update_type = ANY\(\$3\)`).
+		WithArgs(testBotID, 10, sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "payload"}).AddRow(int64(9), payload))
+
+	updates, err := svc.GetUpdatesWithAllowed(context.Background(), testBotID, 0, 10, 0, []string{"message", "callback_query"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(updates) != 1 || updates[0]["update_id"] != int64(9) {
+		t.Fatalf("unexpected updates: %#v", updates)
+	}
+}
+
+func TestValidateAllowedUpdatesRejectsUnknownType(t *testing.T) {
+	if _, err := ValidateAllowedUpdates([]string{"message", "made_up_update"}); err == nil {
+		t.Fatal("expected unsupported update type error")
+	}
+	got, err := ValidateAllowedUpdates([]string{"message", "message"})
+	if err != nil || len(got) != 1 || got[0] != "message" {
+		t.Fatalf("unexpected normalized list: %v %v", got, err)
+	}
+}
+
+func TestEnqueueWebAppData(t *testing.T) {
+	svc, mock := newTestService(t)
+	now := time.Unix(1_800_000_000, 0).UTC()
+	mock.ExpectQuery(`SELECT b\.id, b\.user_id, b\.username`).
+		WithArgs(testConvID, testUserID).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "user_id", "username", "webhook_url", "webhook_secret", "allowed_updates"}).
+			AddRow(testBotID, "bot-user-1", "demo_bot", "", "", []byte("[]")))
+	mock.ExpectQuery(`INSERT INTO bot_updates`).
+		WithArgs(testBotID, "message", sqlmock.AnyArg(), int64(UpdateRetention.Seconds())).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(55)))
+
+	if err := svc.EnqueueWebAppData(context.Background(), testConvID, testUserID, "alice", "msg-webapp-1", `{"a":1}`, "Открыть", now); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestClaimWebAppURLsRejectsAnotherOwner(t *testing.T) {
+	svc, mock := newTestService(t)
+	mock.ExpectQuery(`SELECT owner_id::text, COALESCE\(web_app_allowed_domains, '\[\]'::jsonb\)`).
+		WithArgs(testBotID).
+		WillReturnRows(sqlmock.NewRows([]string{"owner_id", "web_app_allowed_domains"}).AddRow("owner-a", "[]"))
+	mock.ExpectExec(`INSERT INTO bot_webapp_urls`).
+		WithArgs("https://app.example.com/mini", testBotID, "owner-a").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(`SELECT owner_id::text FROM bot_webapp_urls WHERE url = \$1`).
+		WithArgs("https://app.example.com/mini").
+		WillReturnRows(sqlmock.NewRows([]string{"owner_id"}).AddRow("owner-b"))
+	err := svc.ClaimWebAppURLs(context.Background(), testBotID, []string{"https://app.example.com/mini?pay=1"})
+	if err == nil || !strings.Contains(err.Error(), "already used by another bot") {
+		t.Fatalf("expected ownership conflict, got %v", err)
+	}
+}
+
+func TestClaimWebAppURLsRejectsDomainOutsideAllowlist(t *testing.T) {
+	svc, mock := newTestService(t)
+	mock.ExpectQuery(`SELECT owner_id::text, COALESCE\(web_app_allowed_domains, '\[\]'::jsonb\)`).
+		WithArgs(testBotID).
+		WillReturnRows(sqlmock.NewRows([]string{"owner_id", "web_app_allowed_domains"}).AddRow("owner-a", `["app.example.com","*.example.org"]`))
+	err := svc.ClaimWebAppURLs(context.Background(), testBotID, []string{"https://evil.example.net/mini"})
+	if err == nil || !strings.Contains(err.Error(), "not allowed for this bot") {
+		t.Fatalf("expected domain rejection, got %v", err)
+	}
+}
+
+func TestClaimWebAppURLsAllowsWildcardDomain(t *testing.T) {
+	svc, mock := newTestService(t)
+	mock.ExpectQuery(`SELECT owner_id::text, COALESCE\(web_app_allowed_domains, '\[\]'::jsonb\)`).
+		WithArgs(testBotID).
+		WillReturnRows(sqlmock.NewRows([]string{"owner_id", "web_app_allowed_domains"}).AddRow("owner-a", `["*.example.org"]`))
+	mock.ExpectExec(`INSERT INTO bot_webapp_urls`).
+		WithArgs("https://sub.example.org/mini", testBotID, "owner-a").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(`SELECT owner_id::text FROM bot_webapp_urls WHERE url = \$1`).
+		WithArgs("https://sub.example.org/mini").
+		WillReturnRows(sqlmock.NewRows([]string{"owner_id"}).AddRow("owner-a"))
+	if err := svc.ClaimWebAppURLs(context.Background(), testBotID, []string{"https://sub.example.org/mini?x=1"}); err != nil {
+		t.Fatalf("wildcard domain must be allowed: %v", err)
 	}
 }

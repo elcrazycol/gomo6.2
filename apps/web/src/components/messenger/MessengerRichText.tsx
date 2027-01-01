@@ -1,4 +1,6 @@
-import React, { memo, useMemo, type ReactNode } from "react";
+import React, { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { toast } from "sonner";
+import { copyTextToClipboard } from "@/utils/clipboard";
 import { EmojiInline } from "@/components/EmojiInline";
 import { MentionLink } from "@/components/MentionLink";
 import { CensorBlur } from "@/components/CensorBlur";
@@ -123,7 +125,7 @@ function TextWithMentions({ text }: { text: string }) {
     <>
       {parts.map((part, partIndex) =>
         part.type === "mention" ? (
-          <MentionLink key={partIndex} username={part.username || ""} />
+          <MentionLink key={partIndex} username={part.username || ""} disableHoverCard />
         ) : (
           <React.Fragment key={partIndex}>{part.text}</React.Fragment>
         ),
@@ -178,6 +180,49 @@ function TextLeaf({
   );
 }
 
+/**
+ * Inline monospace (`<code>` / `[code]`) copies its text on a single click —
+ * the Telegram monospace behaviour every client implements. Selection drags
+ * still win: if the reader selected text, the click does not hijack it.
+ */
+function CopyableCode({ children }: { children: ReactNode }) {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    },
+    [],
+  );
+  const copy = (text: string) => {
+    void copyTextToClipboard(text).then((ok) => {
+      if (!ok) {
+        toast.error("Не удалось скопировать");
+        return;
+      }
+      toast.success("Скопировано");
+      setCopied(true);
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      timerRef.current = window.setTimeout(() => setCopied(false), 1200);
+    });
+  };
+  return (
+    <button
+      type="button"
+      className={`msg-inline-code${copied ? " is-copied" : ""}`}
+      title="Нажмите, чтобы скопировать"
+      onClick={(event) => {
+        if (window.getSelection?.()?.toString()) return;
+        event.preventDefault();
+        event.stopPropagation();
+        copy(event.currentTarget.textContent ?? "");
+      }}
+    >
+      {children}
+    </button>
+  );
+}
+
 function renderNode(node: BBCodeNode, key: number, onBotCommand?: (command: string) => void): ReactNode {
   switch (node.kind) {
     case "text":
@@ -194,7 +239,7 @@ function renderNode(node: BBCodeNode, key: number, onBotCommand?: (command: stri
         case "u": return <u key={key}>{children}</u>;
         case "s": return <s key={key}>{children}</s>;
         case "mark": return <mark key={key}>{children}</mark>;
-        case "code": return <code key={key} className="msg-inline-code">{children}</code>;
+        case "code": return <CopyableCode key={key}>{children}</CopyableCode>;
         case "sub": return <sub key={key}>{children}</sub>;
         case "sup": return <sup key={key}>{children}</sup>;
         case "spoiler": return <BbCodeSpoiler key={key} title={node.attr || null}>{children}</BbCodeSpoiler>;

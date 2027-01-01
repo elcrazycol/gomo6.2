@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act, cleanup } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type RefObject } from "react";
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
@@ -154,7 +154,7 @@ vi.mock("@/components/emoji/EmojiPanel", () => {
       onOpenChange?.(false);
       onPanelClose?.(restore || keyboardExpected);
     };
-    React.useImperativeHandle(ref, () => ({ close, isOpen: () => openRef.current }));
+    React.useImperativeHandle(ref, () => ({ close, isOpen: () => openRef.current, setPickerMode: () => {} }));
     return (
       <div data-testid="emoji-panel" data-open={open ? "true" : "false"}>
         <div
@@ -246,6 +246,7 @@ function setup(overrides: {
   draft?: string;
   isSending?: boolean;
   onTyping?: (isTyping: boolean) => void;
+  botReplyMarkup?: any;
   composerRef?: RefObject<{ focus: () => void; insertText: (text: string) => void; clear: () => void; insertEmoji: (data: unknown, opts?: { focus?: boolean }) => void; getEditor: () => null } | null>;
 } = {}) {
   const setDraft = vi.fn();
@@ -261,10 +262,12 @@ function setup(overrides: {
       onSend={onSend}
       composerRef={composerRef}
       onTyping={onTyping}
+      botReplyMarkup={overrides.botReplyMarkup}
+      onBotReplyKeyboardPress={overrides.botReplyMarkup ? vi.fn() : undefined}
     />,
   );
 
-  const textarea = screen.getByPlaceholderText("Напиши сообщение...") as HTMLTextAreaElement;
+  const textarea = screen.getByPlaceholderText("Сообщение") as HTMLTextAreaElement;
   const sendButton = screen.getByRole("button", { name: /send|отправить/i }) as HTMLButtonElement;
 
   return { ...utils, setDraft, onSend, onTyping, textarea, sendButton, composerRef };
@@ -706,13 +709,50 @@ describe("MessageComposer", () => {
 
   it("has no article editor, formatting row or fullscreen shell", () => {
     const { container } = setup({ draft: "Hello" });
-    // Telegram's composer: paperclip, field with emoji, mic/send. Nothing else.
+    // Telegram's composer: field with emoji, mic/send. Nothing else.
     expect(container.querySelector(".composer-panel-row")).not.toBeInTheDocument();
     expect(container.querySelector(".composer-fs-overlay")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "На весь экран" })).not.toBeInTheDocument();
     expect(screen.queryByTestId("external-toolbar")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Прикрепить файл" })).toBeInTheDocument();
+    // With text in the field the paperclip moves to the chat menu.
+    expect(screen.queryByRole("button", { name: "Прикрепить файл" })).not.toBeInTheDocument();
     expect(screen.getByTestId("gomo-rich-editor")).toHaveAttribute("data-max-height", "max-h-[128px] overflow-y-auto overscroll-contain");
+  });
+
+  it("hides the paperclip and bot keyboard trigger while the draft has text", () => {
+    setup({ draft: "", botReplyMarkup: { reply_keyboard: [[{ text: "Привет" }]] } });
+    expect(screen.getByRole("button", { name: "Прикрепить файл" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /клавиатуру бота/i })).toBeInTheDocument();
+    cleanup();
+    setup({ draft: "Hello", botReplyMarkup: { reply_keyboard: [[{ text: "Привет" }]] } });
+    expect(screen.queryByRole("button", { name: "Прикрепить файл" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /клавиатуру бота/i })).not.toBeInTheDocument();
+  });
+
+  it("opens the file picker when attachSignal increments", () => {
+    const { container, rerender } = render(
+      <MessageComposer
+        draft="Hello"
+        setDraft={vi.fn()}
+        isSending={false}
+        onSend={vi.fn()}
+        composerRef={{ current: null }}
+        attachSignal={0}
+      />,
+    );
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const clickSpy = vi.spyOn(input, "click").mockImplementation(() => {});
+    rerender(
+      <MessageComposer
+        draft="Hello"
+        setDraft={vi.fn()}
+        isSending={false}
+        onSend={vi.fn()}
+        composerRef={{ current: null }}
+        attachSignal={1}
+      />,
+    );
+    expect(clickSpy).toHaveBeenCalledTimes(1);
   });
 
   describe("emoji panel ↔ keyboard", () => {
@@ -846,14 +886,14 @@ describe("MessageComposer", () => {
       return { ...view, onPress };
     }
 
-    it("places the keyboard trigger inside the input pill left of emoji", () => {
+    it("places emoji and the keyboard trigger inside the input pill", () => {
       const { container } = renderBotComposer();
       const pill = container.querySelector(".composer-input-pill") as HTMLElement;
-      const keyboard = screen.getByRole("button", { name: "Показать клавиатуру бота" });
+      const keyboard = screen.getByRole("button", { name: "Скрыть клавиатуру бота" });
       const emoji = screen.getByRole("button", { name: /эмодзи/i });
       expect(pill).toContainElement(keyboard);
       expect(pill).toContainElement(emoji);
-      expect(keyboard.compareDocumentPosition(emoji) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(emoji.compareDocumentPosition(keyboard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
     it("hides the trigger when the bot has no reply keyboard", () => {
@@ -861,19 +901,24 @@ describe("MessageComposer", () => {
       expect(screen.queryByRole("button", { name: /клавиатуру бота/i })).not.toBeInTheDocument();
     });
 
-    it("toggles an inline panel on desktop and sends button text on press", async () => {
+    it("auto-opens the inline panel on desktop and toggles it, sending button text on press", async () => {
       const { onPress } = renderBotComposer();
-      const trigger = screen.getByRole("button", { name: "Показать клавиатуру бота" });
+      // Telegram shows a bot's reply keyboard as soon as it arrives.
+      expect(screen.getByRole("group", { name: "Клавиатура бота" })).toBeInTheDocument();
+      const hide = screen.getByRole("button", { name: "Скрыть клавиатуру бота" });
+      expect(hide).toHaveAttribute("aria-pressed", "true");
+
+      await userEvent.click(hide);
       expect(screen.queryByRole("group", { name: "Клавиатура бота" })).not.toBeInTheDocument();
 
-      await userEvent.click(trigger);
+      await userEvent.click(screen.getByRole("button", { name: "Показать клавиатуру бота" }));
       expect(screen.getByRole("group", { name: "Клавиатура бота" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "Скрыть клавиатуру бота" })).toHaveAttribute("aria-pressed", "true");
 
       await userEvent.click(screen.getByRole("button", { name: "Привет боту" }));
       expect(onPress).toHaveBeenCalledWith("Привет боту");
 
-      await userEvent.click(screen.getByRole("button", { name: "Свернуть клавиатуру бота" }));
+      expect(screen.queryByText("Клавиатура бота")).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Скрыть клавиатуру бота" }));
       expect(screen.queryByRole("group", { name: "Клавиатура бота" })).not.toBeInTheDocument();
     });
 
@@ -972,7 +1017,7 @@ describe("MessageComposer", () => {
           onAttachFiles={onAttachFiles}
         />,
       );
-      return screen.getByPlaceholderText("Напиши сообщение...") as HTMLTextAreaElement;
+      return screen.getByPlaceholderText("Сообщение") as HTMLTextAreaElement;
     }
 
     it("makes the input inert while a voice draft owns the row", () => {
@@ -995,7 +1040,8 @@ describe("MessageComposer", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Открыть черновик" }));
 
-      expect(inputPill.hasAttribute("inert")).toBe(true);
+      expect(inputPill.hasAttribute("inert")).toBe(false);
+      expect(document.querySelector(".composer-input-area")?.hasAttribute("inert")).toBe(true);
       expect(document.querySelector(".composer-attach-btn-wrap")?.hasAttribute("inert")).toBe(true);
     });
 
@@ -1081,7 +1127,7 @@ describe("MessageComposer", () => {
         />,
       );
       const cancel = screen.getByRole("button", { name: "Отменить ответ" }) as HTMLButtonElement;
-      const textarea = screen.getByPlaceholderText("Напиши сообщение...") as HTMLTextAreaElement;
+      const textarea = screen.getByPlaceholderText("Сообщение") as HTMLTextAreaElement;
       textarea.focus();
       expect(document.activeElement).toBe(textarea);
       const focusBefore = editorSpies.focusCalls.length;

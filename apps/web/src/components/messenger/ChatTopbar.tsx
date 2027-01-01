@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useRef } from "react";
-import { ArrowLeft, StickyNote } from "lucide-react";
+import { ArrowLeft, Info, MoreHorizontal, Paperclip, Search, StickyNote } from "lucide-react";
 import { UserBadge } from "@/components/UserBadge";
 import { UserAvatar } from "@/components/UserAvatar";
 import { storageUrl } from "@/utils/storage";
 import type { ConversationView } from "./types";
 import type { MessengerConnectionStatus } from "@/hooks/useMessengerConnection";
 import { formatPresence, getGroupInitials, getInitials } from "./utils";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 const LONG_PRESS_MS = 450;
 const MOVE_CANCEL_PX = 10;
@@ -16,8 +23,10 @@ interface Props {
   typingUsername?: string | null;
   onBack: () => void;
   onOpenInfo: () => void;
-  onOpenProfile: (element: HTMLElement) => void;
   onOpenSearch: () => void;
+  /** Composer contains text: paperclip moves into the menu button. */
+  hasComposerText?: boolean;
+  onAttach?: () => void;
 }
 
 /**
@@ -31,8 +40,9 @@ export function ChatTopbar({
   typingUsername,
   onBack,
   onOpenInfo,
-  onOpenProfile,
   onOpenSearch,
+  hasComposerText = false,
+  onAttach,
 }: Props) {
   const timerRef = useRef<number | null>(null);
   const startRef = useRef<{ x: number; y: number } | null>(null);
@@ -94,10 +104,7 @@ export function ChatTopbar({
   }, [onOpenSearch]);
 
   return (
-    <div
-      className="chat-topbar"
-      onClick={onOpenInfo}
-    >
+    <div className="chat-topbar">
       <div className="chat-topbar-main">
         <button type="button" className="mobile-only messenger-back-button" onClick={(e) => { e.stopPropagation(); onBack(); }} aria-label="Назад">
           <ArrowLeft size={16} />
@@ -107,6 +114,7 @@ export function ChatTopbar({
             to the header). Long press = search. */}
         <div
           className="chat-topbar-pill"
+          onClick={onOpenInfo}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerEnd}
@@ -116,28 +124,18 @@ export function ChatTopbar({
           onContextMenu={handleContextMenu}
         >
           {conversation.other_user_id && !conversation.is_group && !conversation.is_notes ? (
-            <button
-              type="button"
-              className="chat-topbar-profile-trigger"
-              aria-label="Открыть профиль"
-              onClick={(event) => {
-                event.stopPropagation();
-                onOpenProfile(event.currentTarget);
-              }}
-            >
-              <div className="avatar small">
-                {conversation.other_avatar_url ? (
-                  <UserAvatar
-                    src={conversation.other_avatar_url}
-                    userId={conversation.other_user_id}
-                    alt={conversation.other_username || ""}
-                    className="w-full h-full"
-                  />
-                ) : (
-                  <span>{getInitials(conversation.other_username || "")}</span>
-                )}
-              </div>
-            </button>
+            <div className="avatar small">
+              {conversation.other_avatar_url ? (
+                <UserAvatar
+                  src={conversation.other_avatar_url}
+                  userId={conversation.other_user_id}
+                  alt={conversation.other_username || ""}
+                  className="w-full h-full"
+                />
+              ) : (
+                <span>{getInitials(conversation.other_username || "")}</span>
+              )}
+            </div>
           ) : (
             <div className="avatar small">
               {conversation.is_notes ? (
@@ -162,7 +160,7 @@ export function ChatTopbar({
               ) : conversation.is_group ? (
                 <span className="font-bold text-sm">{conversation.group_name || "Группа"}</span>
               ) : (
-                <UserBadge userId={conversation.other_user_id || ""} username={conversation.other_username || ""} displayName={conversation.other_display_name} emojiId={conversation.other_nickname_emoji_id} disableLink />
+                <UserBadge userId={conversation.other_user_id || ""} username={conversation.other_username || ""} displayName={conversation.other_display_name} emojiId={conversation.other_nickname_emoji_id} disableLink disableHoverCard />
               )}
             </div>
             <p className="presence-copy">
@@ -189,6 +187,59 @@ export function ChatTopbar({
           </div>
         </div>
       </div>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            className="chat-topbar-menu-btn"
+            aria-label="Меню чата"
+            title="Меню"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <MoreHorizontal size={18} />
+            {hasComposerText && (
+              <Paperclip
+                size={11}
+                strokeWidth={2.4}
+                className="chat-topbar-menu-attach-badge"
+                aria-hidden="true"
+              />
+            )}
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          className="min-w-[12.5rem]"
+          onClick={(event) => event.stopPropagation()}
+        >
+          {hasComposerText && onAttach && (
+            <>
+              <DropdownMenuItem
+                onSelect={() => onAttach()}
+                className="gap-2"
+              >
+                <Paperclip size={14} />
+                Прикрепить
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
+          <DropdownMenuItem
+            onSelect={() => onOpenInfo()}
+            className="gap-2"
+          >
+            <Info size={14} />
+            Информация о чате
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() => onOpenSearch()}
+            className="gap-2"
+          >
+            <Search size={14} />
+            Поиск по сообщениям
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }

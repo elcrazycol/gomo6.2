@@ -6,7 +6,11 @@ import { apiClient } from "@/integrations/api/client";
 import { CurrencyIcon } from "@/components/CurrencyIcon";
 import { storageUrl } from "@/utils/storage";
 import { formatDropsLabel } from "@/utils/formatDropsLabel";
-import { BOT_DROPS_PAYMENT_EVENT } from "@/utils/botDropsPayment";
+import {
+  BOT_DROPS_PAYMENT_EVENT,
+  notifyBotDropsPaymentResult,
+  type BotDropsPaymentOutcome,
+} from "@/utils/botDropsPayment";
 
 interface BotPayment {
   id: string;
@@ -226,13 +230,22 @@ export function BotDropsPaymentDialog() {
     return () => window.removeEventListener(BOT_DROPS_PAYMENT_EVENT, handler);
   }, [load, loadWallet]);
 
-  const close = useCallback(() => {
+  const close = useCallback((explicitOutcome?: BotDropsPaymentOutcome) => {
     if (busy) return;
+    const id = paymentId;
+    const paymentStatus = payment?.status;
     setPaymentId(null);
     setPayment(null);
     setError(null);
     setSheetDrag(0);
-  }, [busy]);
+    if (!id) return;
+    let outcome: BotDropsPaymentOutcome = explicitOutcome ?? "cancelled";
+    if (!explicitOutcome) {
+      if (paymentStatus === "paid") outcome = "paid";
+      else if (paymentStatus === "expired") outcome = "failed";
+    }
+    notifyBotDropsPaymentResult({ paymentId: id, status: outcome, paymentStatus });
+  }, [busy, paymentId, payment?.status]);
 
   useEffect(() => {
     if (paymentId) return;
@@ -253,7 +266,7 @@ export function BotDropsPaymentDialog() {
           `Списано ${result.payment.amount} ${formatDropsLabel(result.payment.amount)}`,
         );
       }
-      close();
+      close("paid");
     } catch (err) {
       const msg = (err as { message?: string } | undefined)?.message;
       toast.error(msg || "Не удалось списать дропсы");
@@ -273,7 +286,7 @@ export function BotDropsPaymentDialog() {
         { method: "POST" },
       );
       toast.message("Запрос отклонён");
-      close();
+      close("cancelled");
     } catch (err) {
       const msg = (err as { message?: string } | undefined)?.message;
       toast.error(msg || "Не удалось отклонить запрос");
@@ -329,8 +342,8 @@ export function BotDropsPaymentDialog() {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(next) => { if (!next) close(); }}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/70 backdrop-blur-[3px] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
-        <div className="pointer-events-none fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4">
+        <DialogPrimitive.Overlay className="fixed inset-0 z-[1200] bg-black/70 backdrop-blur-[3px] data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
+        <div className="pointer-events-none fixed inset-0 z-[1200] flex items-end justify-center sm:items-center sm:p-4">
           <DialogPrimitive.Content
             className="surface-panel pointer-events-auto relative flex w-full max-w-lg flex-col overflow-hidden rounded-t-[20px] border border-b-0 border-border text-foreground shadow-2xl outline-none data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:duration-200 data-[state=closed]:slide-out-to-bottom data-[state=open]:duration-300 data-[state=open]:slide-in-from-bottom sm:max-w-[420px] sm:rounded-[18px] sm:border"
             style={{
@@ -372,7 +385,7 @@ export function BotDropsPaymentDialog() {
                   <p className="text-sm text-destructive">{error}</p>
                   <button
                     type="button"
-                    onClick={close}
+                    onClick={() => close("failed")}
                     className="rounded-lg border border-border bg-muted/50 px-4 py-2 text-sm font-medium text-foreground/80"
                   >
                     Закрыть
@@ -469,7 +482,7 @@ export function BotDropsPaymentDialog() {
                       </p>
                       <button
                         type="button"
-                        onClick={close}
+                        onClick={() => close()}
                         className="w-full rounded-lg border border-border bg-muted/50 px-4 py-3 text-sm font-medium text-foreground transition-colors hover:bg-muted"
                       >
                         Закрыть

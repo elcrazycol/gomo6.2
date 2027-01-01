@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Link } from "react-router-dom";
-import { Ban, Bell, BellOff, ChevronLeft, ExternalLink, FileText, Gift, Image as ImageIcon, KeyRound, MoreHorizontal, Play, Search, StickyNote, Unlock, UserPlus } from "lucide-react";
+import { Ban, Bell, BellOff, ChevronLeft, FileText, Image as ImageIcon, KeyRound, MoreHorizontal, Play, Search, StickyNote, Unlock, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -11,7 +11,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { storageUrl } from "@/utils/storage";
-import { GiftCatalogPickerDialog, GiftSendDialog } from "@/components/GiftSendFlow";
 import { UserInlineBadges, UserLevelBadge } from "@/components/UserInlineBadges";
 import { CurrencyIcon } from "@/components/CurrencyIcon";
 import { useProfileSummary } from "@/hooks/useProfileSummary";
@@ -24,6 +23,9 @@ import { messengerApi, type SharedAttachment } from "@/services/messengerApi";
 import { apiClient } from "@/integrations/api/client";
 import { SharedMediaTile } from "./SharedMediaTile";
 import { GiftsTab } from "@/components/GiftsTab";
+import { ProfileFlair, normalizeFlairText } from "@/components/profile/ProfileFlair";
+import { parseCssToStyle } from "@/utils/profileCustomization";
+import { featuredBadgeToTrophy } from "@/utils/trophies";
 import { useMessengerStore } from "@/stores/messengerStore";
 import type { Attachment, GroupMember } from "../types";
 
@@ -56,8 +58,10 @@ interface Props {
   onOpenSecurity?: () => void;
 }
 
-const SHARED_MEDIA_LIMIT = 9;
-const SHARED_FILE_LIMIT = 4;
+/** Shared-media grid page: fills the panel and loads older tiles on scroll. */
+const SHARED_MEDIA_PAGE_SIZE = 24;
+/** Shared-files list page. */
+const SHARED_FILE_PAGE_SIZE = 20;
 
 /** Page order inside the chat profile panel — also the slide direction axis. */
 const PANEL_SECTIONS = ["media", "files", "gifts"] as const;
@@ -73,12 +77,170 @@ const CLOSE_VELOCITY = 0.45;
 /** `user-info-panel` becomes a full page below this width (see messenger.css). */
 const PAGE_MODE_QUERY = "(max-width: 980px)";
 
+/** Resting width of the hero avatar; mirrors the CSS fallback in `.user-info-avatar`. */
+const AVATAR_BASE_PX = 96;
+/** Finger travel (px) that grows the circle into the full-width 1:1 square. */
+const AVATAR_EXPAND_PULL_PX = 160;
+/** Share of the pull that locks the avatar in its new state on release. */
+const AVATAR_COMMIT = 0.5;
+
+/** Release animation duration; matches the old CSS spring feel. */
+const AVATAR_RELEASE_MS = 340;
+const AVATAR_NAME_SCALE = 22 / 19;
+const AVATAR_PRESENCE_SCALE = 13 / 12.5;
+/** Left inset of the caption over the expanded photo. */
+const AVATAR_CAPTION_LEFT = 16;
+/** Bottom inset of the caption over the expanded photo. */
+const AVATAR_CAPTION_BOTTOM = 14;
+const AVATAR_CAPTION_GAP = 2;
+
+interface AvatarNodes {
+  hero: HTMLElement | null;
+  name: HTMLElement | null;
+  presence: HTMLElement | null;
+  username: HTMLElement | null;
+  flair: HTMLElement | null;
+  balance: HTMLElement | null;
+}
+
+/**
+ * One progress value (0 = resting circle, 1 = full-width 1:1 photo) drives the
+ * whole expand/collapse morph: the avatar geometry, the frosted footer and the
+ * name/status caption gliding onto the photo. Writing it per frame (instead of
+ * CSS transitions) lets the finger, the release spring and the caption move in
+ * perfect lockstep.
+ */
+function paintAvatarGeometry(
+  panel: HTMLElement | null,
+  nodes: AvatarNodes,
+  progress: number,
+) {
+  if (!panel) return;
+  const p = Math.max(0, Math.min(1, progress));
+  const width = panel.getBoundingClientRect().width || window.innerWidth;
+  const size = AVATAR_BASE_PX + (width - AVATAR_BASE_PX) * p;
+  const radius = p <= 0.5 ? 50 : 50 * (1 - (p - 0.5) / 0.5);
+  const bleed = p <= 0.55 ? 0 : Math.min(1, (p - 0.55) / 0.4);
+  // The caption starts moving once the photo is almost full width and uses a
+  // smoothstep so it never starts or ends with a jerk.
+  const caption = bleed * bleed * (3 - 2 * bleed);
+
+  panel.style.setProperty("--avatar-size", `${size.toFixed(1)}px`);
+  panel.style.setProperty("--avatar-radius", `${radius.toFixed(2)}%`);
+  panel.style.setProperty("--avatar-bleed", bleed.toFixed(3));
+  panel.style.setProperty("--avatar-caption-m", caption.toFixed(3));
+
+  const { hero, name, presence, username, flair, balance } = nodes;
+  if (!hero || !name || !presence) return;
+
+  const nameW = name.offsetWidth;
+  const nameH = name.offsetHeight;
+  const presW = presence.offsetWidth;
+  const presH = presence.offsetHeight;
+  const userH = username?.offsetHeight ?? 0;
+  const flairH = flair?.offsetHeight ?? 0;
+  const balH = balance?.offsetHeight ?? 0;
+
+  // Natural flow positions (mirrors the mobile hero CSS: 18px top pad that
+  // collapses with the bleed, then the stacked margins below the avatar:
+  // name → presence → username → flair → balance).
+  const padTop = 18 * (1 - bleed);
+  const nameNatTop = padTop + size + 12;
+  const presNatTop = nameNatTop + nameH + 5;
+  const userNatTop = presNatTop + presH + 4;
+  const flairNatTop = userNatTop + userH + 6;
+  const balNatTop = flair ? flairNatTop + flairH + 8 : userNatTop + userH + 8;
+
+  const nameScale = 1 + (AVATAR_NAME_SCALE - 1) * caption;
+  const presScale = 1 + (AVATAR_PRESENCE_SCALE - 1) * caption;
+
+  const targetPresTop = size - AVATAR_CAPTION_BOTTOM - presH * presScale;
+  const targetNameTop = targetPresTop - AVATAR_CAPTION_GAP - nameH * nameScale;
+
+  const nameNatLeft = (width - nameW) / 2;
+  const presNatLeft = (width - presW) / 2;
+
+  const nameLeft = nameNatLeft + (AVATAR_CAPTION_LEFT - nameNatLeft) * caption;
+  const nameTop = nameNatTop + (targetNameTop - nameNatTop) * caption;
+  name.style.transformOrigin = "left top";
+  name.style.transform = `translate(${(nameLeft - nameNatLeft).toFixed(2)}px, ${(nameTop - nameNatTop).toFixed(2)}px) scale(${nameScale.toFixed(4)})`;
+
+  const presLeft = presNatLeft + (AVATAR_CAPTION_LEFT - presNatLeft) * caption;
+  const presTop = presNatTop + (targetPresTop - presNatTop) * caption;
+  presence.style.transformOrigin = "left top";
+  presence.style.transform = `translate(${(presLeft - presNatLeft).toFixed(2)}px, ${(presTop - presNatTop).toFixed(2)}px) scale(${presScale.toFixed(4)})`;
+
+  const targetUserTop = size + 4;
+  const userTop = userNatTop + (targetUserTop - userNatTop) * caption;
+  if (username) {
+    username.style.transformOrigin = "left top";
+    username.style.transform = `translateY(${(userTop - userNatTop).toFixed(2)}px)`;
+  }
+
+  const targetFlairTop = targetUserTop + userH + 6;
+  const flairTop = flairNatTop + (targetFlairTop - flairNatTop) * caption;
+  if (flair) {
+    flair.style.transformOrigin = "left top";
+    flair.style.transform = `translateY(${(flairTop - flairNatTop).toFixed(2)}px)`;
+  }
+
+  const targetBalTop = flair ? targetFlairTop + flairH + 8 : targetUserTop + userH + 8;
+  const balTop = balNatTop + (targetBalTop - balNatTop) * caption;
+  if (balance) {
+    balance.style.transformOrigin = "left top";
+    balance.style.transform = `translateY(${(balTop - balNatTop).toFixed(2)}px)`;
+  }
+
+  // The caption is still in the flow while it overlays the photo, so the hero
+  // gives its leftover height back with a negative bottom margin: whatever is
+  // below the hero lands exactly where the expanded stack ends.
+  const naturalBottom =
+    padTop +
+    size +
+    12 +
+    nameH +
+    5 +
+    presH +
+    4 +
+    userH +
+    (flair ? 6 + flairH : 0) +
+    (balance ? 8 + balH : 0);
+  const expandedBottom = balance
+    ? targetBalTop + balH
+    : flair
+      ? targetFlairTop + flairH
+      : targetUserTop + userH;
+  hero.style.marginBottom = `${((expandedBottom - naturalBottom) * caption).toFixed(1)}px`;
+}
+
+function clearAvatarGeometry(panel: HTMLElement | null, nodes: AvatarNodes) {
+  if (panel) {
+    panel.style.removeProperty("--avatar-size");
+    panel.style.removeProperty("--avatar-radius");
+    panel.style.removeProperty("--avatar-bleed");
+    panel.style.removeProperty("--avatar-caption-m");
+  }
+  if (nodes.hero) nodes.hero.style.removeProperty("margin-bottom");
+  for (const el of [nodes.name, nodes.presence, nodes.username, nodes.flair, nodes.balance]) {
+    if (!el) continue;
+    el.style.removeProperty("transform");
+    el.style.removeProperty("transform-origin");
+  }
+}
+
 interface DragState {
   pointerId: number;
   startX: number;
   startY: number;
-  /** Chosen on the first few pixels: `x` drags the page, `y` is a scroll. */
+  /**
+   * Chosen on the first few pixels: `x` drags the page back, `y` is the
+   * vertical avatar pull (mouse/pen only — touch is driven by Touch Events so
+   * the scroll container never steals the gesture).
+   */
   axis: "x" | "y" | null;
+  /** Which way the vertical drag morphs the hero avatar. */
+  yMode: "expand" | "collapse" | null;
+  yProgress: number;
   lastX: number;
   lastAt: number;
 }
@@ -121,13 +283,7 @@ export function UserInfoPanel({
   const loadConversations = useMessengerStore((s) => s.loadConversations);
 
   const [giftCatalog, setGiftCatalog] = useState<GiftCatalogItem[]>([]);
-  const [showCatalog, setShowCatalog] = useState(false);
-  const [selectedGift, setSelectedGift] = useState<GiftCatalogItem | null>(null);
-  const [showSendDialog, setShowSendDialog] = useState(false);
-  const [message, setMessage] = useState("");
-  const [isAnonymous, setIsAnonymous] = useState(false);
   const [groupMembers, setGroupMembers] = useState<GroupMember[]>([]);
-  const [sending, setSending] = useState(false);
   const [showAddMember, setShowAddMember] = useState(false);
   const [addMemberQuery, setAddMemberQuery] = useState("");
   const [addMemberResults, setAddMemberResults] = useState<Array<{ id: string; username: string; display_name: string | null; avatar_url: string | null }>>([]);
@@ -140,10 +296,26 @@ export function UserInfoPanel({
   const [confirmBlock, setConfirmBlock] = useState(false);
   const [media, setMedia] = useState<SharedAttachment[]>([]);
   const [files, setFiles] = useState<SharedAttachment[]>([]);
+  const [mediaTotal, setMediaTotal] = useState(0);
+  const [filesTotal, setFilesTotal] = useState(0);
+  const [mediaHasMore, setMediaHasMore] = useState(false);
+  const [filesHasMore, setFilesHasMore] = useState(false);
   const [mediaLoading, setMediaLoading] = useState(false);
+  const [mediaLoadingMore, setMediaLoadingMore] = useState(false);
+  const [filesLoadingMore, setFilesLoadingMore] = useState(false);
   const [activeSection, setActiveSection] = useState<PanelSection>("media");
-  const [giftVersion, setGiftVersion] = useState(0);
   const mediaLoadedForRef = useRef<string | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const conversationIdRef = useRef(conversationId);
+  conversationIdRef.current = conversationId;
+  const mediaSentinelRef = useRef<HTMLDivElement | null>(null);
+  const filesSentinelRef = useRef<HTMLDivElement | null>(null);
+  const mediaLenRef = useRef(0);
+  const filesLenRef = useRef(0);
+  const mediaHasMoreRef = useRef(false);
+  const filesHasMoreRef = useRef(false);
+  const mediaLoadingMoreRef = useRef(false);
+  const filesLoadingMoreRef = useRef(false);
   const reduceMotion = useReducedMotion();
   // Slide direction: the page to the right of the current one enters from
   // the right while the old page leaves to the left (and vice versa).
@@ -157,6 +329,13 @@ export function UserInfoPanel({
   const profileSummary = useProfileSummary(!isNotes && !isGroup ? userId : undefined);
   const dropsBalance =
     typeof profileSummary?.drops_balance === "number" ? profileSummary.drops_balance : null;
+  const flairText = !isGroup && !isNotes ? normalizeFlairText(profileSummary?.flair) : "";
+  const usernameStyle = profileSummary?.customization?.username_css
+    ? parseCssToStyle(profileSummary.customization.username_css)
+    : undefined;
+  const featuredTrophy = profileSummary?.featured_badge
+    ? featuredBadgeToTrophy(profileSummary.featured_badge)
+    : null;
 
   useEffect(() => {
     setMuted(isMuted);
@@ -171,15 +350,23 @@ export function UserInfoPanel({
   // commit that changes conversationId (no stale group members / attachments).
   useEffect(() => {
     mediaLoadedForRef.current = null;
+    mediaLenRef.current = 0;
+    filesLenRef.current = 0;
+    mediaHasMoreRef.current = false;
+    filesHasMoreRef.current = false;
+    mediaLoadingMoreRef.current = false;
+    filesLoadingMoreRef.current = false;
     setMedia([]);
     setFiles([]);
+    setMediaTotal(0);
+    setFilesTotal(0);
+    setMediaHasMore(false);
+    setFilesHasMore(false);
     setMediaLoading(false);
+    setMediaLoadingMore(false);
+    setFilesLoadingMore(false);
     setGroupMembers([]);
-    setSelectedGift(null);
-    setShowCatalog(false);
-    setShowSendDialog(false);
     setActiveSection("media");
-    setGiftVersion(0);
   }, [conversationId]);
 
   useEffect(() => {
@@ -210,24 +397,55 @@ export function UserInfoPanel({
       // Fresh conversation (or the very first open): no old list to retain.
       setMedia([]);
       setFiles([]);
+      setMediaTotal(0);
+      setFilesTotal(0);
+      setMediaHasMore(false);
+      setFilesHasMore(false);
+      setMediaLoading(false);
+      setMediaLoadingMore(false);
+      setFilesLoadingMore(false);
+      mediaLoadingMoreRef.current = false;
+      filesLoadingMoreRef.current = false;
       setMediaLoading(true);
     }
     Promise.all([
-      messengerApi.listSharedAttachments(conversationId, ["image", "video"], SHARED_MEDIA_LIMIT),
-      messengerApi.listSharedAttachments(conversationId, ["file", "audio"], SHARED_FILE_LIMIT),
+      messengerApi.listSharedAttachments(conversationId, ["image", "video"], {
+        limit: SHARED_MEDIA_PAGE_SIZE,
+        offset: 0,
+      }),
+      messengerApi.listSharedAttachments(conversationId, ["file", "audio"], {
+        limit: SHARED_FILE_PAGE_SIZE,
+        offset: 0,
+      }),
     ])
-      .then(([mediaRows, fileRows]) => {
+      .then(([mediaPage, filePage]) => {
         if (cancelled) return;
         mediaLoadedForRef.current = conversationId;
-        setMedia(mediaRows);
-        setFiles(fileRows);
+        mediaLenRef.current = mediaPage.items.length;
+        filesLenRef.current = filePage.items.length;
+        mediaHasMoreRef.current = mediaPage.has_more;
+        filesHasMoreRef.current = filePage.has_more;
+        setMedia(mediaPage.items);
+        setMediaTotal(mediaPage.total);
+        setMediaHasMore(mediaPage.has_more);
+        setFiles(filePage.items);
+        setFilesTotal(filePage.total);
+        setFilesHasMore(filePage.has_more);
       })
       .catch(() => {
         // A failed background refresh keeps the already-painted media; only a
         // failed first load falls back to the empty state.
         if (!cancelled && firstLoad) {
+          mediaLenRef.current = 0;
+          filesLenRef.current = 0;
+          mediaHasMoreRef.current = false;
+          filesHasMoreRef.current = false;
           setMedia([]);
           setFiles([]);
+          setMediaTotal(0);
+          setFilesTotal(0);
+          setMediaHasMore(false);
+          setFilesHasMore(false);
         }
       })
       .finally(() => {
@@ -235,6 +453,105 @@ export function UserInfoPanel({
       });
     return () => { cancelled = true; };
   }, [open, conversationId]);
+
+  const loadMoreMedia = useCallback(async () => {
+    if (mediaLoadingMoreRef.current || !mediaHasMoreRef.current) return;
+    const currentConversation = conversationIdRef.current;
+    const offset = mediaLenRef.current;
+    mediaLoadingMoreRef.current = true;
+    setMediaLoadingMore(true);
+    try {
+      const page = await messengerApi.listSharedAttachments(currentConversation, ["image", "video"], {
+        limit: SHARED_MEDIA_PAGE_SIZE,
+        offset,
+      });
+      if (conversationIdRef.current !== currentConversation) return;
+      mediaLenRef.current = offset + page.items.length;
+      mediaHasMoreRef.current = page.has_more;
+      setMedia((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        const next = [...prev, ...page.items.filter((item) => !seen.has(item.id))];
+        mediaLenRef.current = next.length;
+        return next;
+      });
+      setMediaTotal(page.total);
+      setMediaHasMore(page.has_more);
+    } catch {
+      // Keep hasMore so the next scroll can retry.
+    } finally {
+      if (conversationIdRef.current === currentConversation) {
+        mediaLoadingMoreRef.current = false;
+        setMediaLoadingMore(false);
+      }
+    }
+  }, []);
+
+  const loadMoreFiles = useCallback(async () => {
+    if (filesLoadingMoreRef.current || !filesHasMoreRef.current) return;
+    const currentConversation = conversationIdRef.current;
+    const offset = filesLenRef.current;
+    filesLoadingMoreRef.current = true;
+    setFilesLoadingMore(true);
+    try {
+      const page = await messengerApi.listSharedAttachments(currentConversation, ["file", "audio"], {
+        limit: SHARED_FILE_PAGE_SIZE,
+        offset,
+      });
+      if (conversationIdRef.current !== currentConversation) return;
+      filesLenRef.current = offset + page.items.length;
+      filesHasMoreRef.current = page.has_more;
+      setFiles((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        const next = [...prev, ...page.items.filter((item) => !seen.has(item.id))];
+        filesLenRef.current = next.length;
+        return next;
+      });
+      setFilesTotal(page.total);
+      setFilesHasMore(page.has_more);
+    } catch {
+      // Keep hasMore so the next scroll can retry.
+    } finally {
+      if (conversationIdRef.current === currentConversation) {
+        filesLoadingMoreRef.current = false;
+        setFilesLoadingMore(false);
+      }
+    }
+  }, []);
+
+  // Optimised pagination: an IntersectionObserver on a sentinel near the bottom
+  // of the tab panel requests the next page only when it actually scrolls into
+  // view (with a small look-ahead margin), instead of doing work on every scroll.
+  useEffect(() => {
+    if (!open || activeSection !== "media" || !mediaHasMore) return;
+    const root = bodyRef.current;
+    const sentinel = mediaSentinelRef.current;
+    const Observer = window.IntersectionObserver;
+    if (!root || !sentinel || typeof Observer !== "function") return;
+    const observer = new Observer(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) void loadMoreMedia();
+      },
+      { root, rootMargin: "200px 0px" },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [open, activeSection, mediaHasMore, mediaLoading, mediaLoadingMore, media.length, loadMoreMedia]);
+
+  useEffect(() => {
+    if (!open || activeSection !== "files" || !filesHasMore) return;
+    const root = bodyRef.current;
+    const sentinel = filesSentinelRef.current;
+    const Observer = window.IntersectionObserver;
+    if (!root || !sentinel || typeof Observer !== "function") return;
+    const observer = new Observer(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) void loadMoreFiles();
+      },
+      { root, rootMargin: "200px 0px" },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [open, activeSection, filesHasMore, filesLoadingMore, files.length, loadMoreFiles]);
 
   useEffect(() => {
     if (!open || !isGroup || !conversationId) return;
@@ -316,32 +633,6 @@ export function UserInfoPanel({
     }
   }, [userId, blocked, blockBusy, conversationId, setConversationBlockedByMe, loadConversations]);
 
-  const handleSendGift = async () => {
-    if (!selectedGift || sending) return;
-    setSending(true);
-    try {
-      await apiClient.request("/api/v1/gifts/send", {
-        method: "POST",
-        body: JSON.stringify({
-          gift_id: selectedGift.id,
-          recipient_id: userId,
-          message: message.trim() || undefined,
-          is_anonymous: isAnonymous,
-        }),
-      });
-      toast.success(`Подарок «${selectedGift.name}» отправлен!`);
-      setMessage("");
-      setIsAnonymous(false);
-      setShowSendDialog(false);
-      setSelectedGift(null);
-      setGiftVersion((v) => v + 1);
-    } catch (error) {
-      toast.error(error instanceof Error && error.message ? error.message : "Не удалось отправить подарок");
-    } finally {
-      setSending(false);
-    }
-  };
-
   const jumpTo = useCallback((messageId: string) => {
     onJumpToMessage?.(messageId);
     onClose();
@@ -355,8 +646,305 @@ export function UserInfoPanel({
   // is part of both transforms, which lets the release animation continue from
   // the dropped position instead of jumping back to 0 first.
   const panelRef = useRef<HTMLElement | null>(null);
+  const heroRef = useRef<HTMLDivElement | null>(null);
+  const nameRef = useRef<HTMLHeadingElement | null>(null);
+  const presenceRef = useRef<HTMLParagraphElement | null>(null);
+  const usernameRef = useRef<HTMLAnchorElement | null>(null);
+  const flairRef = useRef<HTMLDivElement | null>(null);
+  const balanceRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragState | null>(null);
+  const avatarProgressRef = useRef(0);
+  const avatarAnimRef = useRef<number | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [avatarExpanded, setAvatarExpanded] = useState(false);
+  const [avatarPulling, setAvatarPulling] = useState(false);
+  // Read inside the native touch listeners so their effect never re-subscribes
+  // mid-gesture (folding the avatar changes `avatarExpanded` while the finger
+  // is still down).
+  const avatarExpandedRef = useRef(avatarExpanded);
+  avatarExpandedRef.current = avatarExpanded;
+  const reduceMotionRef = useRef(reduceMotion);
+  reduceMotionRef.current = reduceMotion;
+  // Only real profiles have a photo worth expanding (not groups or notes).
+  const canExpandAvatar = !isGroup && !isNotes;
+
+  const readNodes = useCallback(
+    (): AvatarNodes => ({
+      hero: heroRef.current,
+      name: nameRef.current,
+      presence: presenceRef.current,
+      username: usernameRef.current,
+      flair: flairRef.current,
+      balance: balanceRef.current,
+    }),
+    [],
+  );
+
+  const applyAvatarProgress = useCallback(
+    (progress: number) => {
+      avatarProgressRef.current = progress;
+      paintAvatarGeometry(panelRef.current, readNodes(), progress);
+    },
+    [readNodes],
+  );
+
+  const cancelAvatarAnimation = useCallback(() => {
+    if (avatarAnimRef.current !== null) {
+      cancelAnimationFrame(avatarAnimRef.current);
+      avatarAnimRef.current = null;
+    }
+  }, []);
+
+  const animateAvatarTo = useCallback(
+    (target: number) => {
+      const targetP = Math.max(0, Math.min(1, target));
+      cancelAvatarAnimation();
+      const startP = avatarProgressRef.current;
+      if (
+        reduceMotionRef.current ||
+        Math.abs(targetP - startP) < 0.001 ||
+        typeof requestAnimationFrame !== "function"
+      ) {
+        applyAvatarProgress(targetP);
+        return;
+      }
+      const startedAt = performance.now();
+      const step = () => {
+        const elapsed = performance.now() - startedAt;
+        const t = Math.min(1, Math.max(0, elapsed / AVATAR_RELEASE_MS));
+        const eased = 1 - Math.pow(1 - t, 3);
+        applyAvatarProgress(startP + (targetP - startP) * eased);
+        if (t < 1) {
+          avatarAnimRef.current = requestAnimationFrame(step);
+        } else {
+          avatarAnimRef.current = null;
+          applyAvatarProgress(targetP);
+        }
+      };
+      avatarAnimRef.current = requestAnimationFrame(step);
+    },
+    [applyAvatarProgress, cancelAvatarAnimation],
+  );
+
+  const clearAvatar = useCallback(() => {
+    cancelAvatarAnimation();
+    avatarProgressRef.current = 0;
+    clearAvatarGeometry(panelRef.current, readNodes());
+  }, [cancelAvatarAnimation, readNodes]);
+
+  useEffect(() => {
+    cancelAvatarAnimation();
+    setAvatarExpanded(false);
+    setAvatarPulling(false);
+    avatarProgressRef.current = 0;
+  }, [open, conversationId, canExpandAvatar, cancelAvatarAnimation]);
+
+  useEffect(
+    () => () => {
+      if (avatarAnimRef.current !== null) cancelAnimationFrame(avatarAnimRef.current);
+    },
+    [],
+  );
+
+  // Keep the avatar geometry in sync at rest and whenever the panel content
+  // changes (the caption/flow coordinates depend on the text and balance row).
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    if (!open || !canExpandAvatar || !window.matchMedia(PAGE_MODE_QUERY).matches) {
+      clearAvatar();
+      return;
+    }
+    applyAvatarProgress(avatarProgressRef.current);
+  }, [
+    open,
+    canExpandAvatar,
+    conversationId,
+    displayName,
+    username,
+    flairText,
+    dropsBalance,
+    isOnline,
+    lastSeenAt,
+    presenceHidden,
+    applyAvatarProgress,
+    clearAvatar,
+  ]);
+
+  useEffect(() => {
+    if (!open || !canExpandAvatar) return;
+    const onResize = () => {
+      const panel = panelRef.current;
+      if (!panel) return;
+      if (!window.matchMedia(PAGE_MODE_QUERY).matches) {
+        cancelAvatarAnimation();
+        setAvatarExpanded(false);
+        setAvatarPulling(false);
+        clearAvatar();
+        return;
+      }
+      applyAvatarProgress(avatarProgressRef.current);
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [open, canExpandAvatar, applyAvatarProgress, cancelAvatarAnimation, clearAvatar]);
+
+  // Vertical pull gesture (mobile): pulling down at the top of the page grows
+  // the avatar and unfolds it into a full-width 1:1 square; any upward scroll
+  // from the top folds it back into the circle (direct manipulation first, then
+  // the remaining travel continues as a normal page scroll). Touch Events are
+  // used here (non-passive `touchmove`) so the browser's scroll container
+  // cannot steal the gesture before the pointer handler sees it.
+  useEffect(() => {
+    const el = panelRef.current;
+    if (!el || !open || !canExpandAvatar) return;
+
+    interface TouchPull {
+      startX: number;
+      startY: number;
+      startScrollTop: number;
+      blocked: boolean;
+      expanded: boolean;
+      active: "expand" | "collapse" | null;
+      progress: number;
+      pulling: boolean;
+      folded: boolean;
+    }
+    let pull: TouchPull | null = null;
+
+    const onTouchStart = (event: TouchEvent) => {
+      const touch = event.touches[0];
+      if (!touch || !window.matchMedia(PAGE_MODE_QUERY).matches) {
+        pull = null;
+        return;
+      }
+      if (avatarAnimRef.current !== null) {
+        cancelAvatarAnimation();
+        applyAvatarProgress(avatarExpandedRef.current ? 1 : 0);
+      }
+      const target = event.target instanceof Element ? event.target : null;
+      const expanded = avatarExpandedRef.current;
+      pull = {
+        startX: touch.clientX,
+        startY: touch.clientY,
+        startScrollTop: bodyRef.current?.scrollTop ?? 0,
+        blocked: Boolean(target?.closest("input, textarea, select, [contenteditable='true']")),
+        expanded,
+        active: null,
+        progress: expanded ? 1 : 0,
+        pulling: false,
+        folded: false,
+      };
+    };
+
+    const onTouchMove = (event: TouchEvent) => {
+      const state = pull;
+      if (!state) return;
+      const touch = event.touches[0];
+      if (!touch) return;
+      const dx = touch.clientX - state.startX;
+      const dy = touch.clientY - state.startY;
+
+      if (!state.active) {
+        if (Math.abs(dx) < SWIPE_START_PX && Math.abs(dy) < SWIPE_START_PX) return;
+        if (Math.abs(dx) >= Math.abs(dy)) {
+          // Horizontal swipe-back belongs to the pointer handler.
+          pull = null;
+          return;
+        }
+        if (state.blocked || state.startScrollTop > 0) {
+          pull = null;
+          return;
+        }
+        if (!state.expanded && dy > 0) state.active = "expand";
+        else if (state.expanded && dy < 0) state.active = "collapse";
+        else {
+          pull = null;
+          return;
+        }
+      }
+
+      const progress = Math.max(0, Math.min(1, state.active === "expand"
+        ? dy / AVATAR_EXPAND_PULL_PX
+        : 1 + dy / AVATAR_EXPAND_PULL_PX));
+
+      if (state.active === "collapse" && progress <= 0) {
+        // Folded completely: finish the morph and let the rest of the upward
+        // travel scroll the page in the same gesture.
+        if (!state.folded) {
+          state.folded = true;
+          state.pulling = false;
+          state.progress = 0;
+          // Land the geometry exactly on the circle so the fold never snaps or
+          // shifts the page after the commit.
+          applyAvatarProgress(0);
+          setAvatarPulling(false);
+          setAvatarExpanded(false);
+        }
+        const extra = -dy - AVATAR_EXPAND_PULL_PX;
+        const body = bodyRef.current;
+        if (body && extra > 0) {
+          body.scrollTop = extra;
+          if (event.cancelable) event.preventDefault();
+        }
+        return;
+      }
+
+      if (event.cancelable) event.preventDefault();
+
+      if (!state.pulling) {
+        state.pulling = true;
+        setAvatarPulling(true);
+        panelRef.current?.classList.add("is-avatar-pulling");
+      }
+
+      state.progress = progress;
+      applyAvatarProgress(progress);
+    };
+
+    const onTouchEnd = () => {
+      const state = pull;
+      pull = null;
+      if (!state?.active) return;
+      if (state.folded) {
+        setAvatarPulling(false);
+        setAvatarExpanded(false);
+        applyAvatarProgress(0);
+        return;
+      }
+      const nextExpanded = state.progress >= AVATAR_COMMIT;
+      setAvatarPulling(false);
+      setAvatarExpanded(nextExpanded);
+      animateAvatarTo(nextExpanded ? 1 : 0);
+    };
+
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd);
+    el.addEventListener("touchcancel", onTouchEnd);
+    return () => {
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, [open, canExpandAvatar, applyAvatarProgress, animateAvatarTo, cancelAvatarAnimation]);
+
+  // Any page scroll — wheel, trackpad, scrollbar, keyboard, programmatic —
+  // folds the expanded photo back into the circular avatar.
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body || !open || !canExpandAvatar) return;
+    const onScroll = () => {
+      if (body.scrollTop <= 0) return;
+      if (!avatarExpandedRef.current && avatarProgressRef.current === 0) return;
+      setAvatarExpanded(false);
+      setAvatarPulling(false);
+      animateAvatarTo(0);
+    };
+    body.addEventListener("scroll", onScroll, { passive: true });
+    return () => body.removeEventListener("scroll", onScroll);
+  }, [open, canExpandAvatar, animateAvatarTo]);
 
   const writeDragOffset = useCallback((px: number) => {
     panelRef.current?.style.setProperty("--panel-drag", `${px.toFixed(1)}px`);
@@ -373,15 +961,21 @@ export function UserInfoPanel({
     // would make the swipe work nowhere on the page itself.
     if (!(event.target instanceof Element)) return;
     if (event.target.closest(GESTURE_OWNING_SELECTOR)) return;
+    if (avatarAnimRef.current !== null) {
+      cancelAvatarAnimation();
+      applyAvatarProgress(avatarExpandedRef.current ? 1 : 0);
+    }
     dragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
       startY: event.clientY,
       axis: null,
+      yMode: null,
+      yProgress: avatarExpanded ? 1 : 0,
       lastX: event.clientX,
       lastAt: event.timeStamp,
     };
-  }, [open]);
+  }, [open, avatarExpanded]);
 
   const handlePointerMove = useCallback((event: React.PointerEvent<HTMLElement>) => {
     const drag = dragRef.current;
@@ -393,13 +987,38 @@ export function UserInfoPanel({
     if (!drag.axis) {
       if (Math.abs(dx) < SWIPE_START_PX && Math.abs(dy) < SWIPE_START_PX) return;
       if (Math.abs(dy) > Math.abs(dx)) {
-        // This is a scroll, not a swipe: let the page have it.
-        dragRef.current = null;
-        return;
+        // Touch vertical drags are handled by the Touch Events listener above;
+        // for mouse/pen (narrow desktop window) the pointer drives the avatar.
+        if (event.pointerType === "touch") {
+          dragRef.current = null;
+          return;
+        }
+        const atTop = (bodyRef.current?.scrollTop ?? 0) <= 0;
+        const canExpand = !avatarExpanded && atTop && dy > 0;
+        const canCollapse = avatarExpanded && atTop && dy < 0;
+        if (!canExpand && !canCollapse) {
+          dragRef.current = null;
+          return;
+        }
+        drag.axis = "y";
+        drag.yMode = canExpand ? "expand" : "collapse";
+        setAvatarPulling(true);
+        panelRef.current?.classList.add("is-avatar-pulling");
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+      } else {
+        drag.axis = "x";
+        setDragging(true);
+        event.currentTarget.setPointerCapture?.(event.pointerId);
       }
-      drag.axis = "x";
-      setDragging(true);
-      event.currentTarget.setPointerCapture?.(event.pointerId);
+    }
+
+    if (drag.axis === "y") {
+      const raw = drag.yMode === "expand"
+        ? dy / AVATAR_EXPAND_PULL_PX
+        : 1 + dy / AVATAR_EXPAND_PULL_PX;
+      drag.yProgress = Math.max(0, Math.min(1, raw));
+      applyAvatarProgress(drag.yProgress);
+      return;
     }
 
     drag.lastX = event.clientX;
@@ -408,13 +1027,25 @@ export function UserInfoPanel({
     const width = event.currentTarget.getBoundingClientRect().width || window.innerWidth;
     // Rightwards only: the page entered from the right, so that is "back".
     writeDragOffset(Math.min(width, Math.max(0, dx)));
-  }, [writeDragOffset]);
+  }, [avatarExpanded, writeDragOffset]);
 
   const finishDrag = useCallback(
     (event: React.PointerEvent<HTMLElement>, cancelled: boolean) => {
       const drag = dragRef.current;
       dragRef.current = null;
-      if (!drag || drag.axis !== "x") return;
+      if (!drag) return;
+
+      if (drag.axis === "y") {
+        const nextExpanded = cancelled
+          ? avatarExpandedRef.current
+          : drag.yProgress >= AVATAR_COMMIT;
+        if (!cancelled) setAvatarExpanded(nextExpanded);
+        setAvatarPulling(false);
+        animateAvatarTo(nextExpanded ? 1 : 0);
+        return;
+      }
+
+      if (drag.axis !== "x") return;
 
       const width = event.currentTarget.getBoundingClientRect().width || window.innerWidth;
       const dx = Math.min(width, Math.max(0, event.clientX - drag.startX));
@@ -439,7 +1070,7 @@ export function UserInfoPanel({
 
       <aside
         ref={panelRef}
-        className={`user-info-panel ${open ? "is-open" : ""}${dragging ? " is-dragging" : ""}`}
+        className={`user-info-panel ${open ? "is-open" : ""}${dragging ? " is-dragging" : ""}${avatarPulling ? " is-avatar-pulling" : ""}${avatarExpanded ? " is-avatar-expanded" : ""}`}
         aria-label="Информация о чате"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -503,7 +1134,7 @@ export function UserInfoPanel({
           </DropdownMenuContent>
         </DropdownMenu>
 
-        <div className="user-info-panel-body">
+        <div className="user-info-panel-body" ref={bodyRef}>
           {isGroup ? (
             <>
               <div className="user-info-avatar">
@@ -593,36 +1224,65 @@ export function UserInfoPanel({
             <>
               {isNotes ? (
                 <div className="user-info-hero">
-                  <div className="user-info-avatar">
-                    <div className="notes-avatar">
-                      <span className="notes-avatar-icon"><StickyNote size={30} strokeWidth={2} /></span>
+                  <div className="user-info-photo">
+                    <div className="user-info-avatar">
+                      <div className="notes-avatar">
+                        <span className="notes-avatar-icon"><StickyNote size={30} strokeWidth={2} /></span>
+                      </div>
+                    </div>
+                    <div className="user-info-hero-copy">
+                      <h3 className="user-info-name">Заметки</h3>
+                      <p className="user-info-presence">Шифрование на устройстве</p>
                     </div>
                   </div>
-                  <h3 className="user-info-name">Заметки</h3>
-                  <p className="user-info-presence">Шифрование на устройстве</p>
                 </div>
               ) : (
-                <div className="user-info-hero">
-                  <div className="user-info-avatar">
-                    {avatarSrc ? (
-                      <UserAvatar src={avatarUrl || ""} userId={userId || ""} alt={username || ""} className="h-full w-full" />
-                    ) : (
-                      <span>{getInitials(username || "")}</span>
-                    )}
+                <div className="user-info-hero" ref={heroRef}>
+                  <div className="user-info-photo">
+                    <div className="user-info-avatar">
+                      {avatarSrc ? (
+                        <UserAvatar src={avatarUrl || ""} userId={userId || ""} alt={username || ""} className="h-full w-full" />
+                      ) : (
+                        <span>{getInitials(username || "")}</span>
+                      )}
+                    </div>
+                    <div className="user-info-hero-copy">
+                      <h3 className="user-info-name" ref={nameRef}>
+                        <UserLevelBadge userId={userId || ""} nicknameStyle={usernameStyle} />
+                        <span className="user-info-name-text" style={usernameStyle}>
+                          {displayName || username}
+                        </span>
+                        <UserInlineBadges
+                          userId={userId || ""}
+                          emojiId={profileSummary?.nickname_emoji_id ?? null}
+                          featuredTrophy={featuredTrophy}
+                          className="contents"
+                        />
+                      </h3>
+                      <p className="user-info-presence" ref={presenceRef}>{formatPresence(isOnline ?? null, lastSeenAt ?? null, presenceHidden)}</p>
+                    </div>
                   </div>
-                  <h3 className="user-info-name">{displayName || username}</h3>
                   {userId && username && (
-                    <Link to={`/profile/${userId}`} className="user-info-username" onClick={onClose}>
-                      @{username}
-                      <ExternalLink size={11} />
+                    <Link to={`/profile/${userId}`} className="user-info-username" onClick={onClose} ref={usernameRef} aria-label={`@${username}`}>
+                      <span className="user-info-username-at">@</span>
+                      <span className="user-info-username-handle">{username}</span>
                     </Link>
                   )}
-                  <p className="user-info-presence">{formatPresence(isOnline ?? null, lastSeenAt ?? null, presenceHidden)}</p>
+                  {!isNotes && flairText && (
+                    <div className="user-info-flair" ref={flairRef}>
+                      <ProfileFlair
+                        flair={flairText}
+                        css={profileSummary?.customization?.flair_css ?? undefined}
+                        centered
+                      />
+                    </div>
+                  )}
                   {dropsBalance !== null && (
                     <div
                       className="user-info-balance"
                       title="Баланс дропсов"
                       aria-label={`Баланс: ${dropsBalance} ${formatDropsLabel(dropsBalance)}`}
+                      ref={balanceRef}
                     >
                       <CurrencyIcon kind="drops" className="h-3.5 w-3.5" />
                       <span className="user-info-balance-value">
@@ -631,17 +1291,6 @@ export function UserInfoPanel({
                       <span>{formatDropsLabel(dropsBalance)}</span>
                     </div>
                   )}
-                </div>
-              )}
-
-              {/* No "Профиль" button: the @username above is already the link
-                  to the profile, so the wide button only repeated it. */}
-              {!isNotes && giftCatalog.length > 0 && (
-                <div className="user-info-actions">
-                  <button type="button" className="user-info-action-btn primary" onClick={() => setShowCatalog(true)}>
-                    <Gift size={14} />
-                    Подарить
-                  </button>
                 </div>
               )}
 
@@ -654,7 +1303,7 @@ export function UserInfoPanel({
                   onClick={() => setActiveSection("media")}
                 >
                   Медиа
-                  {media.length > 0 && <span className="user-info-tab-count">{media.length}</span>}
+                  {mediaTotal > 0 && <span className="user-info-tab-count">{mediaTotal}</span>}
                 </button>
                 <button
                   type="button"
@@ -664,7 +1313,7 @@ export function UserInfoPanel({
                   onClick={() => setActiveSection("files")}
                 >
                   Файлы
-                  {files.length > 0 && <span className="user-info-tab-count">{files.length}</span>}
+                  {filesTotal > 0 && <span className="user-info-tab-count">{filesTotal}</span>}
                 </button>
                 {!isNotes && userId && (
                   <button
@@ -697,11 +1346,18 @@ export function UserInfoPanel({
                         {mediaLoading ? (
                           <div className="user-info-media-empty">Загружаем…</div>
                         ) : media.length > 0 ? (
-                          <div className="user-info-media-grid">
-                            {media.map((item) => (
-                              <SharedMediaTile key={item.id} item={item} onOpen={() => jumpTo(item.message_id)} />
-                            ))}
-                          </div>
+                          <>
+                            <div className="user-info-media-grid">
+                              {media.map((item) => (
+                                <SharedMediaTile key={item.id} item={item} onOpen={() => jumpTo(item.message_id)} />
+                              ))}
+                            </div>
+                            {mediaHasMore && (
+                              <div ref={mediaSentinelRef} className="user-info-tab-more" aria-hidden="true">
+                                {mediaLoadingMore ? "Загружаем…" : null}
+                              </div>
+                            )}
+                          </>
                         ) : (
                           <div className="user-info-media-empty">
                             <ImageIcon size={16} />
@@ -714,17 +1370,24 @@ export function UserInfoPanel({
                     {activeSection === "files" && (
                       <div className="user-info-section">
                         {files.length > 0 ? (
-                          <div className="user-info-files">
-                            {files.map((item) => (
-                              <button key={item.id} type="button" className="user-info-file-row" onClick={() => jumpTo(item.message_id)}>
-                                <span className="user-info-file-icon"><FileText size={15} /></span>
-                                <span className="user-info-file-copy">
-                                  <span>{item.name}</span>
-                                  <small>{Math.max(1, Math.round(item.size / 1024))} КБ</small>
-                                </span>
-                              </button>
-                            ))}
-                          </div>
+                          <>
+                            <div className="user-info-files">
+                              {files.map((item) => (
+                                <button key={item.id} type="button" className="user-info-file-row" onClick={() => jumpTo(item.message_id)}>
+                                  <span className="user-info-file-icon"><FileText size={15} /></span>
+                                  <span className="user-info-file-copy">
+                                    <span>{item.name}</span>
+                                    <small>{Math.max(1, Math.round(item.size / 1024))} КБ</small>
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                            {filesHasMore && (
+                              <div ref={filesSentinelRef} className="user-info-tab-more" aria-hidden="true">
+                                {filesLoadingMore ? "Загружаем…" : null}
+                              </div>
+                            )}
+                          </>
                         ) : (
                           <div className="user-info-media-empty">
                             <FileText size={16} />
@@ -737,12 +1400,12 @@ export function UserInfoPanel({
                     {activeSection === "gifts" && !isNotes && userId && (
                       <div className="user-info-section user-info-gifts">
                         <GiftsTab
-                          key={`${userId}-${giftVersion}`}
+                          key={userId}
                           userId={userId}
                           isOwnProfile={false}
                           giftCatalog={giftCatalog}
                           recipientUsername={username || ""}
-                          hideSendButton
+                          senderUsername={myUsername || ""}
                         />
                       </div>
                     )}
@@ -753,32 +1416,6 @@ export function UserInfoPanel({
           )}
         </div>
       </aside>
-
-      <GiftCatalogPickerDialog
-        open={showCatalog}
-        onOpenChange={setShowCatalog}
-        gifts={giftCatalog}
-        onPick={(gift) => {
-          setSelectedGift(gift);
-          setShowCatalog(false);
-          setShowSendDialog(true);
-        }}
-      />
-
-      <GiftSendDialog
-        open={showSendDialog}
-        onOpenChange={setShowSendDialog}
-        gift={selectedGift}
-        recipientUsername={username || ""}
-        senderUsername={myUsername || ""}
-        isSelf={false}
-        message={message}
-        onMessageChange={setMessage}
-        isAnonymous={isAnonymous}
-        onAnonymousChange={setIsAnonymous}
-        sending={sending}
-        onConfirm={() => void handleSendGift()}
-      />
 
       <Dialog open={confirmBlock} onOpenChange={setConfirmBlock}>
         <DialogContent className="max-w-sm">

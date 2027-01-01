@@ -359,6 +359,7 @@ export function clearMessengerDataSync(bumpSession = true): void {
     pinnedMessages: [],
     receipts: new Map(),
     typingUsers: {},
+    botDrafts: {},
     onlineUsers: new Set(),
     isInitialLoading: true,
     isMessagesLoading: false,

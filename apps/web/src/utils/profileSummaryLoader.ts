@@ -74,6 +74,8 @@ export interface ProfileSummary {
   display_name?: string | null;
   avatar_url?: string | null;
   nickname_emoji_id?: string | null;
+  /** Short profile tagline, already gated by flair_visibility on the server. */
+  flair?: string | null;
   /** One gift shown next to the nickname, already privacy-gated by the server. */
   nickname_gift?: NicknameGiftSummary | null;
   is_admin: boolean;

@@ -15,6 +15,7 @@ import (
 	"github.com/gomo6/backend/internal/models"
 	"github.com/gomo6/backend/internal/search"
 	"github.com/gomo6/backend/internal/storage"
+	"github.com/gomo6/backend/internal/webapp"
 )
 
 var witchUUIDRe = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
@@ -59,15 +60,17 @@ func (h *WitchHutHandler) loadOwnedBot(c *gin.Context, userID, botID string) (ma
 	var id, ownerID, botUserID, username, displayName, description, shortDescription, avatarURL string
 	var isActive, showDropsBalance bool
 	var createdAt, updatedAt time.Time
-	var commandsRaw []byte
+	var commandsRaw, menuButtonRaw, allowedDomainsRaw []byte
 	err := h.db.QueryRow(`
 		SELECT b.id::text, b.owner_id::text, b.user_id::text, b.username,
 		       COALESCE(b.display_name, ''), COALESCE(b.description, ''),
 		       COALESCE(b.short_description, ''), COALESCE(u.avatar_url, ''),
-		       b.is_active, b.show_drops_balance, b.created_at, b.updated_at, COALESCE(b.commands, '[]'::jsonb)
+		       b.is_active, b.show_drops_balance, b.created_at, b.updated_at, COALESCE(b.commands, '[]'::jsonb),
+		       COALESCE(b.menu_button, '{"type":"commands"}'::jsonb),
+		       COALESCE(b.web_app_allowed_domains, '[]'::jsonb)
 		FROM bots b JOIN users u ON u.id = b.user_id
 		WHERE b.id = $1 AND b.owner_id = $2
-	`, botID, userID).Scan(&id, &ownerID, &botUserID, &username, &displayName, &description, &shortDescription, &avatarURL, &isActive, &showDropsBalance, &createdAt, &updatedAt, &commandsRaw)
+	`, botID, userID).Scan(&id, &ownerID, &botUserID, &username, &displayName, &description, &shortDescription, &avatarURL, &isActive, &showDropsBalance, &createdAt, &updatedAt, &commandsRaw, &menuButtonRaw, &allowedDomainsRaw)
 	if err != nil {
 		return nil, err
 	}
@@ -76,13 +79,20 @@ func (h *WitchHutHandler) loadOwnedBot(c *gin.Context, userID, botID string) (ma
 	if commands == nil {
 		commands = []bots.BotCommand{}
 	}
+	allowedDomains := []string{}
+	_ = json.Unmarshal(allowedDomainsRaw, &allowedDomains)
+	if allowedDomains == nil {
+		allowedDomains = []string{}
+	}
 	return map[string]any{
 		"id": id, "owner_id": ownerID, "user_id": botUserID, "username": username,
 		"display_name": displayName, "description": description,
 		"short_description": shortDescription, "avatar_url": avatarURL,
 		"is_active": isActive, "show_drops_balance": showDropsBalance,
 		"created_at": createdAt, "updated_at": updatedAt,
-		"commands": commands,
+		"commands":                commands,
+		"menu_button":             json.RawMessage(menuButtonRaw),
+		"web_app_allowed_domains": allowedDomains,
 	}, nil
 }
 
@@ -96,7 +106,9 @@ func (h *WitchHutHandler) ListBots(c *gin.Context) {
 		SELECT b.id::text, b.owner_id::text, b.user_id::text, b.username,
 		       COALESCE(b.display_name, ''), COALESCE(b.description, ''),
 		       COALESCE(b.short_description, ''), COALESCE(u.avatar_url, ''),
-		       b.is_active, b.show_drops_balance, b.created_at, b.updated_at, COALESCE(b.commands, '[]'::jsonb)
+		       b.is_active, b.show_drops_balance, b.created_at, b.updated_at, COALESCE(b.commands, '[]'::jsonb),
+		       COALESCE(b.menu_button, '{"type":"commands"}'::jsonb),
+		       COALESCE(b.web_app_allowed_domains, '[]'::jsonb)
 		FROM bots b JOIN users u ON u.id = b.user_id
 		WHERE b.owner_id = $1
 		ORDER BY b.created_at DESC
@@ -111,8 +123,8 @@ func (h *WitchHutHandler) ListBots(c *gin.Context) {
 		var id, ownerID, botUserID, username, displayName, description, shortDescription, avatarURL string
 		var isActive, showDropsBalance bool
 		var createdAt, updatedAt time.Time
-		var commandsRaw []byte
-		if err := rows.Scan(&id, &ownerID, &botUserID, &username, &displayName, &description, &shortDescription, &avatarURL, &isActive, &showDropsBalance, &createdAt, &updatedAt, &commandsRaw); err != nil {
+		var commandsRaw, menuButtonRaw, allowedDomainsRaw []byte
+		if err := rows.Scan(&id, &ownerID, &botUserID, &username, &displayName, &description, &shortDescription, &avatarURL, &isActive, &showDropsBalance, &createdAt, &updatedAt, &commandsRaw, &menuButtonRaw, &allowedDomainsRaw); err != nil {
 			httpx.ServerError(c, "scan bots", err)
 			return
 		}
@@ -121,13 +133,20 @@ func (h *WitchHutHandler) ListBots(c *gin.Context) {
 		if commands == nil {
 			commands = []bots.BotCommand{}
 		}
+		allowedDomains := []string{}
+		_ = json.Unmarshal(allowedDomainsRaw, &allowedDomains)
+		if allowedDomains == nil {
+			allowedDomains = []string{}
+		}
 		out = append(out, map[string]any{
 			"id": id, "owner_id": ownerID, "user_id": botUserID, "username": username,
 			"display_name": displayName, "description": description,
 			"short_description": shortDescription, "avatar_url": avatarURL,
 			"is_active": isActive, "show_drops_balance": showDropsBalance,
 			"created_at": createdAt, "updated_at": updatedAt,
-			"commands": commands,
+			"commands":                commands,
+			"menu_button":             json.RawMessage(menuButtonRaw),
+			"web_app_allowed_domains": allowedDomains,
 		})
 	}
 	c.JSON(http.StatusOK, models.SuccessResponse(out))
@@ -491,6 +510,73 @@ func (h *WitchHutHandler) SetAvatar(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, models.SuccessResponse(gin.H{"avatar_url": avatarKey}))
+}
+
+// SetMenuButton PUT /api/v1/witchhut/bots/:id/menu-button
+// Lets the owner enable/disable a Web App (Mini App) menu button and set its
+// URL + label from WitchHutBot.
+func (h *WitchHutHandler) SetMenuButton(c *gin.Context) {
+	var req struct {
+		UserID     string          `json:"user_id" binding:"required"`
+		MenuButton json.RawMessage `json:"menu_button"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || !witchUUIDRe.MatchString(req.UserID) {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid request"))
+		return
+	}
+	var exists bool
+	if err := h.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM bots WHERE id = $1 AND owner_id = $2)`, c.Param("id"), req.UserID).Scan(&exists); err != nil || !exists {
+		c.JSON(http.StatusNotFound, models.ErrorResponse("Bot not found"))
+		return
+	}
+	if err := h.bots.SetChatMenuButton(c.Request.Context(), c.Param("id"), req.MenuButton); err != nil {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
+		return
+	}
+	menu, _ := h.bots.GetChatMenuButton(c.Request.Context(), c.Param("id"))
+	c.JSON(http.StatusOK, models.SuccessResponse(gin.H{"menu_button": menu}))
+}
+
+// SetWebAppDomains PUT /api/v1/witchhut/bots/:id/webapp-domains
+// Sets or clears the optional Web App hostname allowlist for the bot. An
+// empty list removes the restriction.
+func (h *WitchHutHandler) SetWebAppDomains(c *gin.Context) {
+	var req struct {
+		UserID  string   `json:"user_id" binding:"required"`
+		Domains []string `json:"domains"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || !witchUUIDRe.MatchString(req.UserID) {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid request"))
+		return
+	}
+	botID := c.Param("id")
+	if !witchUUIDRe.MatchString(botID) {
+		c.JSON(http.StatusNotFound, models.ErrorResponse("Bot not found"))
+		return
+	}
+	domains, err := webapp.NormalizeAllowedDomains(req.Domains)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
+		return
+	}
+	encoded, err := json.Marshal(domains)
+	if err != nil {
+		httpx.ServerError(c, "marshal allowed domains", err)
+		return
+	}
+	res, err := h.db.Exec(`
+		UPDATE bots SET web_app_allowed_domains = $3::jsonb, updated_at = NOW()
+		WHERE id = $1 AND owner_id = $2
+	`, botID, req.UserID, string(encoded))
+	if err != nil {
+		httpx.ServerError(c, "update allowed domains", err)
+		return
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		c.JSON(http.StatusNotFound, models.ErrorResponse("Bot not found"))
+		return
+	}
+	c.JSON(http.StatusOK, models.SuccessResponse(gin.H{"web_app_allowed_domains": domains}))
 }
 
 // RequireBotUsername restricts a group to the configured first-party bot.

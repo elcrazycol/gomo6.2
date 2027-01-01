@@ -39,7 +39,7 @@
   width: min(224px, 100%);
   min-height: 272px;
   padding: 16px 12px 10px;
-  border: 1px solid oklch(var(--border));
+  border: 0;
   border-radius: 16px;
   background: oklch(var(--card));
   color: inherit;

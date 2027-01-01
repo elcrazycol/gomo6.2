@@ -33,16 +33,18 @@ const maxProfileSummaryIDs = 100
 // full role set). For everyone else is_admin is enough — returning a list of
 // every author's roles would expose more than the badge ever shows.
 type ProfileSummary struct {
-	ID              string                 `json:"id"`
-	PublicID        *int64                 `json:"public_id"`
-	Username        string                 `json:"username"`
-	DisplayName     *string                `json:"display_name"`
-	AvatarURL       *string                `json:"avatar_url"`
-	NicknameEmojiID *string                `json:"nickname_emoji_id"`
-	IsAdmin         bool                   `json:"is_admin"`
-	IsBot           bool                   `json:"is_bot"`
-	Roles           []string               `json:"roles,omitempty"`
-	Customization   map[string]interface{} `json:"customization"`
+	ID              string  `json:"id"`
+	PublicID        *int64  `json:"public_id"`
+	Username        string  `json:"username"`
+	DisplayName     *string `json:"display_name"`
+	AvatarURL       *string `json:"avatar_url"`
+	NicknameEmojiID *string `json:"nickname_emoji_id"`
+	// Flair is the short profile tagline (gated by flair_visibility).
+	Flair         *string                `json:"flair,omitempty"`
+	IsAdmin       bool                   `json:"is_admin"`
+	IsBot         bool                   `json:"is_bot"`
+	Roles         []string               `json:"roles,omitempty"`
+	Customization map[string]interface{} `json:"customization"`
 	// FeaturedBadge is the resolved display projection of the user's pinned
 	// badge (nil when none is set or its audience hides it).
 	FeaturedBadge *FeaturedBadgeSummary `json:"featured_badge,omitempty"`
@@ -152,7 +154,7 @@ func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
 	}
 
 	rows, err := h.db.Query(`
-		SELECT u.id::text, u.public_id, u.username, u.display_name, u.avatar_url, u.nickname_emoji_id,
+		SELECT u.id::text, u.public_id, u.username, u.display_name, u.avatar_url, u.nickname_emoji_id, u.flair,
 		       COALESCE(u.drops, 0) AS drops,
 		       EXISTS(SELECT 1 FROM bots b WHERE b.user_id = u.id AND b.is_active = true) AS is_bot
 		FROM users u
@@ -171,8 +173,8 @@ func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
 		var s ProfileSummary
 		var publicID sql.NullInt64
 		var drops sql.NullInt64
-		var displayName, avatarURL, nicknameEmojiID sql.NullString
-		if err := rows.Scan(&s.ID, &publicID, &s.Username, &displayName, &avatarURL, &nicknameEmojiID, &drops, &s.IsBot); err != nil {
+		var displayName, avatarURL, nicknameEmojiID, flair sql.NullString
+		if err := rows.Scan(&s.ID, &publicID, &s.Username, &displayName, &avatarURL, &nicknameEmojiID, &flair, &drops, &s.IsBot); err != nil {
 			httpx.ServerError(c, "handler error", err)
 			return
 		}
@@ -195,6 +197,10 @@ func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
 		if nicknameEmojiID.Valid {
 			v := nicknameEmojiID.String
 			s.NicknameEmojiID = &v
+		}
+		if flair.Valid {
+			v := flair.String
+			s.Flair = &v
 		}
 		summaries = append(summaries, s)
 		resolvedIDs = append(resolvedIDs, s.ID)
@@ -230,6 +236,7 @@ func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
 			summaries[i].DisplayName = nil
 			summaries[i].AvatarURL = nil
 			summaries[i].NicknameEmojiID = nil
+			summaries[i].Flair = nil
 			summaries[i].PublicID = nil
 			summaries[i].IsAdmin = false
 			summaries[i].IsBot = false
@@ -245,6 +252,9 @@ func (h *ProfilesHandler) GetProfileSummaries(c *gin.Context) {
 		if vis.Blocked || !vis.AllowsFor(vis.Config.ProfileVisibility, viewerID, summaries[i].ID) {
 			summaries[i].IsAdmin = false
 			summaries[i].Roles = nil
+		}
+		if vis.Blocked || !vis.AllowsFor(vis.Config.FlairVisibility, viewerID, summaries[i].ID) {
+			summaries[i].Flair = nil
 		}
 	}
 

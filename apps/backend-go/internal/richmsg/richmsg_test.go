@@ -43,7 +43,7 @@ func mustJSON(t *testing.T, v any) string {
 
 func TestMarkdownRichPostCompiles(t *testing.T) {
 	src := "# Итоги недели\n\n" +
-		"Привет **мир** и _курсив_ ~~старое~~ ==важно== ||секрет|| `code` [сайт](https://example.com) [e:em-1] ![👍](tg://emoji?id=em-2)\n\n" +
+		"Привет **мир** и _курсив_ ~~старое~~ ==важно== ||секрет|| `code` [сайт](https://example.com) [e:em-1] ![👍](g6://emoji?id=em-2)\n\n" +
 		"- пункт один\n" +
 		"- [x] сделано\n" +
 		"- [ ] не сделано\n\n" +
@@ -54,7 +54,7 @@ func TestMarkdownRichPostCompiles(t *testing.T) {
 		"---\n\n" +
 		"![Кот](https://example.com/cat.jpg \"Подпись\")\n\n" +
 		"| A | B |\n|---|---|\n| 1 | 2 |\n\n" +
-		"<tg-button-row align=\"center\"><tg-button type=\"url\" style=\"success\" url=\"https://example.com\">Открыть</tg-button><tg-button type=\"callback_data\" data=\"more\">Ещё</tg-button></tg-button-row>"
+		"<g6-button-row align=\"center\"><g6-button type=\"url\" style=\"success\" url=\"https://example.com\">Открыть</g6-button><g6-button type=\"callback_data\" data=\"more\">Ещё</g6-button></g6-button-row>"
 	msg := compileMarkdown(t, src)
 	if len(msg.Blocks) < 10 {
 		t.Fatalf("expected many blocks, got %#v", msg.Blocks)
@@ -117,7 +117,7 @@ func TestMarkdownConsecutiveImagesBecomeGallery(t *testing.T) {
 }
 
 func TestMarkdownInlineHTMLTags(t *testing.T) {
-	msg := compileMarkdown(t, "Привет <u>подчёркнуто</u> <tg-spoiler>тайна</tg-spoiler> <sup>2</sup><br>строка")
+	msg := compileMarkdown(t, "Привет <u>подчёркнуто</u> <g6-spoiler>тайна</g6-spoiler> <sup>2</sup><br>строка")
 	p := msg.Blocks[0]
 	if p.Type != "paragraph" || !strings.Contains(p.Text, "[u]подчёркнуто[/u]") ||
 		!strings.Contains(p.Text, "[blur]тайна[/blur]") || !strings.Contains(p.Text, "[sup]2[/sup]") ||
@@ -128,15 +128,15 @@ func TestMarkdownInlineHTMLTags(t *testing.T) {
 
 func TestHTMLRichPostCompiles(t *testing.T) {
 	src := `<h2>Заголовок</h2>
-<p>Текст <b>жирный</b>, <i>курсив</i>, <u>подчёркнутый</u>, <s>зачёркнутый</s>, <code>код</code>, <mark>маркер</mark>, <sub>sub</sub><sup>sup</sup>, <tg-spoiler>спойлер</tg-spoiler>, <a href="https://example.com">ссылка</a>, <tg-emoji emoji-id="em-1">👍</tg-emoji></p>
+<p>Текст <b>жирный</b>, <i>курсив</i>, <u>подчёркнутый</u>, <s>зачёркнутый</s>, <code>код</code>, <mark>маркер</mark>, <sub>sub</sub><sup>sup</sup>, <g6-spoiler>спойлер</g6-spoiler>, <a href="https://example.com">ссылка</a>, <g6-emoji emoji-id="em-1">👍</g6-emoji></p>
 <ul><li>один</li><li><input type="checkbox" checked>готово</li><li><input type="checkbox">нет</li></ul>
 <blockquote>Цитата<cite>Автор</cite></blockquote>
 <pre><code class="language-python">print(1)</code></pre>
 <hr/>
 <figure><img src="https://example.com/a.jpg"/><figcaption>Фото<cite>Кредит</cite></figcaption></figure>
-<tg-collage><img src="https://example.com/1.jpg"/><img src="https://example.com/2.jpg"/><figcaption>Коллаж</figcaption></tg-collage>
+<g6-collage><img src="https://example.com/1.jpg"/><img src="https://example.com/2.jpg"/><figcaption>Коллаж</figcaption></g6-collage>
 <table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td><b>2</b></td></tr></table>
-<p>Кнопки: <tg-button-row align="right"><tg-button type="url" style="danger" url="https://example.com">Сайт</tg-button><tg-button type="copy_text" text="copy me">Копировать</tg-button><tg-button type="disabled" style="primary">Нельзя</tg-button></tg-button-row></p>`
+<p>Кнопки: <g6-button-row align="right"><g6-button type="url" style="danger" url="https://example.com">Сайт</g6-button><g6-button type="copy_text" text="copy me">Копировать</g6-button><g6-button type="disabled" style="primary">Нельзя</g6-button></g6-button-row></p>`
 	msg := compileHTML(t, src)
 	if len(msg.Blocks) < 8 {
 		t.Fatalf("expected blocks, got %#v", msg.Blocks)
@@ -241,7 +241,6 @@ func TestCompileInputValidation(t *testing.T) {
 		`{"html":"<script>alert(1)</script>"}`,
 		`{"html":"<details><summary>x</summary>y</details>"}`,
 		`{"html":"<p><a href=\"javascript:alert(1)\">x</a></p>"}`,
-		`{"html":"<tg-button-row><tg-button type=\"web_app\" url=\"https://e.com\">x</tg-button></tg-button-row>"}`,
 		"{\"markdown\":\"```go\\nunclosed\"}",
 	}
 	for _, tc := range cases {
@@ -279,11 +278,102 @@ func TestLimits(t *testing.T) {
 }
 
 func TestMarkdownIndentedButtonRow(t *testing.T) {
-	msg := compileMarkdown(t, "Привет\n\n  <tg-button-row align=\"right\">\n    <tg-button type=\"callback_data\" data=\"go\">Вперёд</tg-button>\n  </tg-button-row>")
+	msg := compileMarkdown(t, "Привет\n\n  <g6-button-row align=\"right\">\n    <g6-button type=\"callback_data\" data=\"go\">Вперёд</g6-button>\n  </g6-button-row>")
 	if len(msg.Blocks) != 2 || msg.Blocks[1].Type != "buttons" || len(msg.Blocks[1].Buttons) != 1 {
 		t.Fatalf("blocks=%#v", msg.Blocks)
 	}
 	if err := ValidateMessage(msg); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestThinkingAndDocumentBlocks(t *testing.T) {
+	msg := compileHTML(t, `<g6-thinking>Проверяю факты</g6-thinking><g6-document src="https://example.com/report.pdf" name="report.pdf" mime="application/pdf" size="1234">Годовой отчёт</g6-document>`)
+	if len(msg.Blocks) != 2 {
+		t.Fatalf("expected 2 blocks, got %#v", msg.Blocks)
+	}
+	if msg.Blocks[0].Type != "thinking" || msg.Blocks[0].Text != "Проверяю факты" {
+		t.Fatalf("thinking block: %#v", msg.Blocks[0])
+	}
+	doc := msg.Blocks[1]
+	if doc.Type != "document" || doc.URL != "https://example.com/report.pdf" ||
+		doc.Name != "report.pdf" || doc.Mime != "application/pdf" || doc.Size != 1234 || doc.Caption != "Годовой отчёт" {
+		t.Fatalf("document block: %#v", doc)
+	}
+	plain := PlainText(msg)
+	if !strings.Contains(plain, "Проверяю факты") || !strings.Contains(plain, "report.pdf") {
+		t.Fatalf("plain text missing new blocks: %q", plain)
+	}
+}
+
+func TestDocumentBlockValidation(t *testing.T) {
+	bad := []string{
+		`{"blocks":[{"type":"document","url":"javascript:alert(1)","name":"x"}]}`,
+		`{"blocks":[{"type":"document","name":"x"}]}`,
+		`{"blocks":[{"type":"thinking","text":"` + strings.Repeat("a", MaxTextRunes+1) + `"}]}`,
+	}
+	for _, raw := range bad {
+		if _, err := CompileInput(json.RawMessage(raw)); err == nil {
+			t.Fatalf("expected invalid rich message: %s", raw[:60])
+		}
+	}
+	ok, err := CompileInput(json.RawMessage(`{"blocks":[{"type":"thinking","text":"думаю"},{"type":"document","url":"https://example.com/a.txt","name":"a.txt","size":12}]}`))
+	if err != nil {
+		t.Fatalf("valid thinking/document: %v", err)
+	}
+	if !strings.Contains(ok, `"thinking"`) || !strings.Contains(ok, `"document"`) {
+		t.Fatalf("canonical missing blocks: %s", ok)
+	}
+}
+
+func TestMathBlockSurvivesCompilation(t *testing.T) {
+	msg := compileMarkdown(t, "$$\\frac{a}{b}$$\n\n```math\n\\sqrt{x}\n```")
+	if len(msg.Blocks) != 2 {
+		t.Fatalf("expected two math code blocks: %#v", msg.Blocks)
+	}
+	for _, b := range msg.Blocks {
+		if b.Type != "code" || b.Language != "math" {
+			t.Fatalf("math block mismatch: %#v", b)
+		}
+	}
+}
+
+func TestLegacyTgTagAliasesStillWork(t *testing.T) {
+	msg := compileHTML(t, `<tg-thinking>думаю</tg-thinking><tg-button-row><tg-button type="callback_data" data="ok">Ок</tg-button></tg-button-row>`)
+	if len(msg.Blocks) != 2 || msg.Blocks[0].Type != "thinking" || msg.Blocks[1].Type != "buttons" {
+		t.Fatalf("legacy aliases: %#v", msg.Blocks)
+	}
+	md := compileMarkdown(t, "Текст\n\n<tg-button-row><tg-button type=\"callback_data\" data=\"ok\">Ок</tg-button></tg-button-row>")
+	if md.Blocks[len(md.Blocks)-1].Type != "buttons" {
+		t.Fatalf("legacy markdown alias: %#v", md.Blocks)
+	}
+}
+
+func TestHTMLSpoilerSpanAndInlineCode(t *testing.T) {
+	msg := compileHTML(t, `<p>Тайна: <span class="tg-spoiler">секрет</span> и <code>gomo6_code</code></p>`)
+	if len(msg.Blocks) != 1 {
+		t.Fatalf("blocks=%#v", msg.Blocks)
+	}
+	text := msg.Blocks[0].Text
+	if !strings.Contains(text, "[blur]секрет[/blur]") || !strings.Contains(text, "[code]gomo6_code[/code]") {
+		t.Fatalf("unexpected text: %q", text)
+	}
+}
+
+func TestRichWebAppButton(t *testing.T) {
+	msg := compileHTML(t, `<p><g6-button-row><g6-button type="web_app" url="https://app.example.com/mini" style="primary">Открыть</g6-button></g6-button-row></p>`)
+	if len(msg.Blocks) != 1 || msg.Blocks[0].Type != "buttons" || len(msg.Blocks[0].Buttons) != 1 {
+		t.Fatalf("unexpected blocks: %#v", msg.Blocks)
+	}
+	btn := msg.Blocks[0].Buttons[0]
+	if btn.WebApp == nil || btn.WebApp.URL != "https://app.example.com/mini" {
+		t.Fatalf("unexpected web_app button: %#v", btn)
+	}
+	md := compileMarkdown(t, "Текст\n\n<g6-button-row><g6-button type=\"web_app\" url=\"https://app.example.com/mini\">Открыть</g6-button></g6-button-row>")
+	if md.Blocks[len(md.Blocks)-1].Buttons[0].WebApp == nil {
+		t.Fatalf("expected web_app from markdown row: %#v", md.Blocks)
+	}
+	if _, err := CompileInput([]byte(`{"blocks":[{"type":"buttons","buttons":[{"text":"x","web_app":{"url":"javascript:alert(1)"}}]}]}`)); err == nil {
+		t.Fatal("expected unsafe web_app url rejection")
 	}
 }

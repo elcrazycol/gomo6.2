@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -31,6 +32,9 @@ type fakeBridge struct {
 	editedContent   string
 	editedMarkup    json.RawMessage
 	editedMarkupSet bool
+	editedRich      string
+	uploadedRichURL string
+	draft           *messenger.BotDraftInput
 	mediaExisting   string
 	stickerID       string
 	richContent     string
@@ -176,6 +180,35 @@ func (f *fakeBridge) BotDownloadFile(_ context.Context, _, fileID string) ([]byt
 	}
 	return nil, nil, &messenger.BotAPIError{Status: http.StatusNotFound, Description: "file not found"}
 }
+func (f *fakeBridge) BotEditRichMessage(_ context.Context, _, _, conversationID, messageID, content string, replyMarkup json.RawMessage, markupSet bool) (*messenger.MessageResponse, error) {
+	f.editedRich = content
+	f.editedMarkup = replyMarkup
+	f.editedMarkupSet = markupSet
+	if f.sendErr != nil {
+		return nil, f.sendErr
+	}
+	return &messenger.MessageResponse{ID: messageID, ConversationID: conversationID, Type: "rich", Content: content, SentAt: "2026-01-01T00:00:00Z"}, nil
+}
+
+func (f *fakeBridge) BotUploadRichMedia(_ context.Context, _ string, media messenger.BotMediaInput) (string, error) {
+	if f.sendErr != nil {
+		return "", f.sendErr
+	}
+	if f.uploadedRichURL != "" {
+		return f.uploadedRichURL, nil
+	}
+	return "/storage/v1/object/emojis/rich/test." + media.Kind, nil
+}
+
+func (f *fakeBridge) BotSendDraft(_ context.Context, _, _, _ string, draft messenger.BotDraftInput) error {
+	if f.sendErr != nil {
+		return f.sendErr
+	}
+	d := draft
+	f.draft = &d
+	return nil
+}
+
 func (f *fakeBridge) BotDeleteMessage(context.Context, string, string, string, string) error {
 	return nil
 }
@@ -799,7 +832,7 @@ func TestSendRichMessageMarkdownCompiles(t *testing.T) {
 	c, w := newTestContext("sendRichMessage", map[string]any{
 		"chat_id": "conv-1",
 		"rich_message": map[string]any{
-			"markdown": "# Заголовок\n\nТекст **жирный**\n\n- один\n- два\n\n<tg-button-row align=\"center\"><tg-button type=\"url\" url=\"https://example.com\">Сайт</tg-button></tg-button-row>",
+			"markdown": "# Заголовок\n\nТекст **жирный**\n\n- один\n- два\n\n<g6-button-row align=\"center\"><g6-button type=\"url\" url=\"https://example.com\">Сайт</g6-button></g6-button-row>",
 		},
 	})
 	h.Handle(c)
@@ -879,5 +912,144 @@ func TestRawJSONParamParsesMultipartJSONString(t *testing.T) {
 	var obj map[string]any
 	if err := json.Unmarshal(raw, &obj); err != nil {
 		t.Fatalf("unmarshal parsed raw: %v", err)
+	}
+}
+
+func TestEditMessageTextWithRichMessage(t *testing.T) {
+	bridge := &fakeBridge{}
+	h := NewHandler(nil, bridge)
+	c, w := newTestContext("editMessageText", map[string]any{
+		"chat_id":    "conv-1",
+		"message_id": "m-1",
+		"rich_message": map[string]any{
+			"blocks": []map[string]any{{"type": "paragraph", "text": "обновлено"}},
+		},
+	})
+	h.Handle(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(bridge.editedRich, `"paragraph"`) || !strings.Contains(bridge.editedRich, "обновлено") {
+		t.Fatalf("rich edit content: %q", bridge.editedRich)
+	}
+	out := decode(t, w)
+	res := out["result"].(map[string]any)
+	if _, ok := res["rich_message"]; !ok {
+		t.Fatalf("expected rich_message in result: %#v", res)
+	}
+}
+
+func TestSendMessageDraftAndRichDraft(t *testing.T) {
+	bridge := &fakeBridge{}
+	h := NewHandler(nil, bridge)
+	c, w := newTestContext("sendMessageDraft", map[string]any{
+		"chat_id": "conv-1", "draft_id": "d1", "text": "<b>пишу</b>", "parse_mode": "HTML", "can_stop": true,
+	})
+	h.Handle(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if bridge.draft == nil || bridge.draft.DraftID != "d1" || bridge.draft.Content != "[b]пишу[/b]" || !bridge.draft.CanStop {
+		t.Fatalf("draft: %#v", bridge.draft)
+	}
+	bridge2 := &fakeBridge{}
+	h2 := NewHandler(nil, bridge2)
+	c2, w2 := newTestContext("sendRichMessageDraft", map[string]any{
+		"chat_id": "conv-1", "draft_id": "d2", "can_stop": true,
+		"rich_message": map[string]any{"blocks": []map[string]any{{"type": "thinking", "text": "думаю"}}},
+	})
+	h2.Handle(c2)
+	if w2.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w2.Code, w2.Body.String())
+	}
+	if bridge2.draft == nil || bridge2.draft.Type != "rich" || !strings.Contains(bridge2.draft.Content, `"thinking"`) {
+		t.Fatalf("rich draft: %#v", bridge2.draft)
+	}
+}
+
+func TestSendRichMessageResolvesMediaReferences(t *testing.T) {
+	bridge := &fakeBridge{uploadedRichURL: "/storage/v1/object/emojis/rich/out.txt"}
+	h := NewHandler(nil, bridge)
+	c, w := newTestContext("sendRichMessage", map[string]any{
+		"chat_id": "conv-1",
+		"rich_message": map[string]any{
+			"blocks": []map[string]any{
+				{"type": "image", "url": "g6://photo?id=pic"},
+				{"type": "document", "url": "g6://document?id=doc", "name": "report.txt"},
+			},
+			"media": []map[string]any{
+				{"id": "pic", "type": "photo", "media": "https://example.com/pic.jpg"},
+				{"id": "doc", "type": "document", "media": "attach://file0"},
+			},
+		},
+	})
+	h.Handle(c)
+	// No multipart body: attach://file0 fails, which proves the media resolver ran.
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected attach error without multipart, status=%d body=%s", w.Code, w.Body.String())
+	}
+
+	// Now with a real multipart upload.
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	_ = writer.WriteField("chat_id", "conv-1")
+	_ = writer.WriteField("rich_message", `{"blocks":[{"type":"image","url":"g6://photo?id=pic"},{"type":"document","url":"g6://document?id=doc","name":"report.txt"}],"media":[{"id":"pic","type":"photo","media":"https://example.com/pic.jpg"},{"id":"doc","type":"document","media":"attach://file0","name":"report.txt"}]}`)
+	part, _ := writer.CreateFormFile("file0", "report.txt")
+	_, _ = part.Write([]byte("hello document"))
+	_ = writer.Close()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/bot/sendRichMessage", body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	gin.SetMode(gin.TestMode)
+	w2 := httptest.NewRecorder()
+	c2, _ := gin.CreateTestContext(w2)
+	c2.Request = req
+	c2.Params = gin.Params{{Key: "method", Value: "sendRichMessage"}}
+	c2.Set("bot_id", "bot-1")
+	c2.Set("bot_user_id", "bot-user-1")
+	c2.Set("bot_username", "echo_bot")
+	h.Handle(c2)
+	if w2.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", w2.Code, w2.Body.String())
+	}
+	if !strings.Contains(bridge.richContent, "https://example.com/pic.jpg") || !strings.Contains(bridge.richContent, bridge.uploadedRichURL) {
+		t.Fatalf("resolved rich content: %s", bridge.richContent)
+	}
+	if strings.Contains(bridge.richContent, "g6://") || strings.Contains(bridge.richContent, "gomo6://") || strings.Contains(bridge.richContent, "tg://") {
+		t.Fatalf("unresolved media refs remain: %s", bridge.richContent)
+	}
+}
+
+func TestGetUpdatesRejectsInvalidAllowedUpdates(t *testing.T) {
+	h := NewHandler(nil, &fakeBridge{})
+	c, w := newTestContext("getUpdates", map[string]any{
+		"allowed_updates": []string{"message", "not_a_real_update"},
+	})
+	h.Handle(c)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if w.Header().Get("X-Gomo6-Bot-Api-Version") != bots.APIVersion {
+		t.Fatalf("missing version header: %q", w.Header().Get("X-Gomo6-Bot-Api-Version"))
+	}
+}
+
+func TestSendPhotoInvalidURLReturns400(t *testing.T) {
+	h := NewHandler(nil, &fakeBridge{})
+	c, w := newTestContext("sendPhoto", map[string]any{
+		"chat_id": "conv-1",
+		"photo":   "http://",
+	})
+	h.Handle(c)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestSetMyProfilePhotoMissingPhotoReturns400(t *testing.T) {
+	h := NewHandler(nil, &fakeBridge{})
+	c, w := newTestContext("setMyProfilePhoto", map[string]any{})
+	h.Handle(c)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
 }

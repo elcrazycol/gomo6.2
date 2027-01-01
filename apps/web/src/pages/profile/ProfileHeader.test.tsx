@@ -243,28 +243,21 @@ describe("ProfileHeader QR entry", () => {
   });
 });
 
-describe("ProfileHeader field report menus", () => {
+describe("ProfileHeader three-dot menus", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("keeps only the flair report menu in the header for a foreign profile", async () => {
-    const user = userEvent.setup();
+  it("puts no field report dots next to the flair on a foreign profile", () => {
     renderHeader({
       profile: { ...baseProfile, flair: "флейр" },
       isOwnProfile: false,
       currentUser: { id: "u2" },
     });
 
-    // Avatar reports live in the avatar lightbox; the username report is gone.
     expect(screen.queryByRole("button", { name: "Пожаловаться на аватар" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Пожаловаться на юзернейм" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Пожаловаться на флейр" })).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Пожаловаться на флейр" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Пожаловаться на флейр" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog).toHaveTextContent("на флейр");
+    expect(screen.queryByRole("button", { name: "Пожаловаться на флейр" })).not.toBeInTheDocument();
   });
 
   it("does not offer field report menus on the owner's own profile", () => {

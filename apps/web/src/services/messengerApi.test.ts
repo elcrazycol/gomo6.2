@@ -113,13 +113,16 @@ describe("messengerApi", () => {
       );
     });
 
-    it("lists shared media with an explicit type allow-list", async () => {
-      mockFetch([{ id: "a1", type: "image" }]);
+    it("lists shared media with an explicit type allow-list and offset page", async () => {
+      const page = { items: [{ id: "a1", type: "image" }], total: 12, has_more: true };
+      mockFetch(page);
 
-      await messengerApi.listSharedAttachments("conv-1", ["image", "video"], 9);
+      await expect(
+        messengerApi.listSharedAttachments("conv-1", ["image", "video"], { limit: 9, offset: 18 }),
+      ).resolves.toEqual(page);
 
       expect(global.fetch).toHaveBeenCalledWith(
-        "/api/v1/messenger/conversations/conv-1/attachments?types=image%2Cvideo&limit=9",
+        "/api/v1/messenger/conversations/conv-1/attachments?types=image%2Cvideo&limit=9&offset=18",
         expect.anything(),
       );
     });

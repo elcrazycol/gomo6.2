@@ -291,6 +291,14 @@ npx tsc --noEmit -p apps/docs/tsconfig.json
 
 ## Key gotchas
 
+- **Bot API naming is `g6`, never `tg`.** Canonical links are
+  `g6://photo?id=`, `g6://video?id=`, `g6://document?id=`, `g6://emoji?id=`;
+  canonical rich HTML tags are `<g6-button-row>`, `<g6-button>`, `<g6-emoji>`,
+  `<g6-spoiler>`, `<g6-thinking>`, `<g6-document>`, `<g6-collage>`,
+  `<g6-slideshow>`, `<g6-time>`. Legacy `tg://` / `<tg-*>` inputs remain
+  accepted as aliases only — new code, docs, demos, SDK types and error messages
+  must always use `g6`.
+
 - **Repo is named `gomo6.2`** (not `gomo6`). `restart-service.sh` searches
   `/root/gomo6.2` or `/home/*/gomo6.2`. Wrong directory name = deploy fails.
 - **Local dev stack**: `make dev` writes `.dev.env` (gitignored — full backend env)
@@ -495,5 +503,6 @@ npx tsc --noEmit -p apps/docs/tsconfig.json
 [REALTIME_WEBSOCKET_PATTERN](docs/wiki/REALTIME_WEBSOCKET_PATTERN.md) ·
 [PRESENCE_SYSTEM_DESIGN](docs/wiki/PRESENCE_SYSTEM_DESIGN.md) ·
 [THREAD_ATTACHMENTS_GUIDE](docs/wiki/THREAD_ATTACHMENTS_GUIDE.md) ·
-[MOTION_DESIGN](docs/wiki/MOTION_DESIGN.md) · [MOTION_TASTE](docs/wiki/MOTION_TASTE.md).
+[MOTION_DESIGN](docs/wiki/MOTION_DESIGN.md) · [MOTION_TASTE](docs/wiki/MOTION_TASTE.md) ·
+[UI_TASTE](docs/wiki/UI_TASTE.md).
 Observability stack (VictoriaMetrics + Perses + Alertmanager): `observability/README.md`.

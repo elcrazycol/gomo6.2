@@ -491,7 +491,12 @@ var expectedRoutes = []string{
 	"POST /api/v1/messenger/conversations/:id/delivered",
 	"POST /api/v1/messenger/conversations/:id/pin",
 	"POST /api/v1/messenger/conversations/:id/bot-callback",
+	"POST /api/v1/messenger/conversations/:id/bot-draft/stop",
 	"POST /api/v1/messenger/conversations/:id/inline-result",
+	"POST /api/v1/messenger/conversations/:id/webapp/launch",
+	"POST /api/v1/messenger/conversations/:id/webapp/refresh",
+	"POST /api/v1/messenger/conversations/:id/webapp/data",
+	"POST /api/v1/messenger/conversations/:id/webapp/storage",
 	"POST /api/v1/messenger/inline-query",
 	"PUT /api/v1/messenger/conversations/:id/mute",
 	"PUT /api/v1/messenger/conversations/:id/pin-chat",
@@ -697,6 +702,8 @@ var expectedRoutes = []string{
 	"POST /api/v1/witchhut/bots/:id/toggle",
 	"POST /api/v1/witchhut/bots/:id/regenerate-token",
 	"PUT /api/v1/witchhut/bots/:id/commands",
+	"PUT /api/v1/witchhut/bots/:id/menu-button",
+	"PUT /api/v1/witchhut/bots/:id/webapp-domains",
 	"POST /api/v1/witchhut/bots/:id/avatar",
 
 	// Integrations

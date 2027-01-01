@@ -184,7 +184,7 @@ const StickerPickerPane = memo(function StickerPickerPane({ onSelect, onNavigate
                   className={cn(
                     "grid h-8 w-8 shrink-0 place-items-center rounded-lg transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
                     active
-                      ? "bg-primary/15 text-primary ring-1 ring-inset ring-primary/25"
+                      ? "bg-primary/15 text-primary"
                       : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
                   )}
                 >
@@ -244,7 +244,7 @@ const StickerPickerPane = memo(function StickerPickerPane({ onSelect, onNavigate
                 <Link
                   to="/stickers"
                   onClick={onNavigate}
-                  className="mt-4 inline-flex h-9 items-center justify-center rounded-full border border-border px-4 text-sm font-medium text-foreground transition-colors hover:bg-muted/60"
+                  className="mt-4 inline-flex h-9 items-center justify-center rounded-full bg-muted/50 px-4 text-sm font-medium text-foreground transition-colors hover:bg-muted/70"
                 >
                   Найти стикеры
                 </Link>

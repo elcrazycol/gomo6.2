@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <title>Gomo6 Web App Demo</title>
+  <script src="/webapp-sdk.js"></script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: var(--g6-theme-bg-color, var(--tg-theme-bg-color, #ffffff));
+      --text: var(--g6-theme-text-color, var(--tg-theme-text-color, #111111));
+      --hint: var(--g6-theme-hint-color, var(--tg-theme-hint-color, #6b7280));
+      --card: var(--g6-theme-secondary-bg-color, var(--tg-theme-secondary-bg-color, #f3f4f6));
+      --primary: var(--g6-theme-button-color, var(--tg-theme-button-color, #3b82f6));
+      --primary-text: var(--g6-theme-button-text-color, var(--tg-theme-button-text-color, #ffffff));
+      --link: var(--g6-theme-link-color, var(--tg-theme-link-color, #3b82f6));
+      --border: color-mix(in srgb, var(--text) 14%, transparent);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      min-height: 100dvh;
+      background: var(--bg);
+      color: var(--text);
+      font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding: 18px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+    }
+    .app { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    .hero { display: flex; flex-direction: column; gap: 4px; }
+    .hero h1 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
+    .hero p { margin: 0; color: var(--hint); font-size: 13px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card h2 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--hint); }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 9px; border-radius: 999px;
+      background: color-mix(in srgb, var(--text) 7%, transparent);
+      font-size: 12px; color: var(--text);
+    }
+    .swatch { width: 26px; height: 26px; border-radius: 8px; border: 1px solid var(--border); }
+    textarea {
+      width: 100%; min-height: 84px; resize: vertical;
+      border: 1px solid var(--border); border-radius: 10px;
+      background: var(--bg); color: var(--text);
+      padding: 10px; font: inherit;
+    }
+    button {
+      border: 0; border-radius: 10px; padding: 10px 14px;
+      font: inherit; font-weight: 600; cursor: pointer;
+      background: color-mix(in srgb, var(--text) 10%, transparent);
+      color: var(--text);
+    }
+    button.primary { background: var(--primary); color: var(--primary-text); }
+    button:active { opacity: 0.75; }
+    code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; word-break: break-all; }
+    #log { margin: 0; padding-left: 18px; font-size: 12px; color: var(--hint); max-height: 120px; overflow: auto; }
+    a { color: var(--link); }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <section class="hero">
+      <h1>Gomo6 Web App Demo</h1>
+      <p>Открыт из чата с ботом. Данные ниже пришли через <code>initData</code>.</p>
+    </section>
+
+    <section class="card">
+      <h2>Пользователь</h2>
+      <div id="user-line" class="row"></div>
+      <div class="pill">auth_date: <span id="auth-date">—</span></div>
+      <div class="pill">platform: <span id="platform">—</span></div>
+      <div class="pill">start_param: <span id="start-param">—</span></div>
+      <div class="pill">aud: <code id="aud">—</code></div>
+      <div class="pill">бот: <span id="bot-username">—</span></div>
+      <div class="pill">safe-area: <span id="safe-area">—</span></div>
+    </section>
+
+    <section class="card">
+      <h2>Тема Gomo6</h2>
+      <div id="theme-swatches" class="row"></div>
+      <div class="pill">colorScheme: <span id="scheme">—</span></div>
+    </section>
+
+    <section class="card">
+      <h2>Данные боту</h2>
+      <textarea id="message" placeholder="Что отправить боту?">Привет из Gomo6 Web App!</textarea>
+      <div class="row">
+        <button id="send" class="primary" type="button">Отправить sendData</button>
+        <button id="main-toggle" type="button">Показать MainButton</button>
+        <button id="back-toggle" type="button">Показать BackButton</button>
+      </div>
+      <p style="margin: 0; color: var(--hint); font-size: 12px;">
+        sendData отправит JSON боту как сервисное сообщение <code>web_app_data</code> и закроет приложение.
+      </p>
+    </section>
+
+    <section class="card" id="pay-card" style="display: none">
+      <h2>Оплата дропсами</h2>
+      <p style="margin: 0; color: var(--hint); font-size: 12px;">
+        Счёт создан ботом. Нажми — откроется нативная шторка подтверждения дропсов Gomo6.
+      </p>
+      <div class="pill">payment_id: <code id="pay-id"></code></div>
+      <div class="row">
+        <button id="pay-btn" class="primary" type="button">Оплатить дропсы</button>
+      </div>
+      <p id="pay-status" style="margin: 0; font-size: 13px; color: var(--hint);"></p>
+    </section>
+
+    <section class="card">
+      <h2>Gomo6 WebApp API</h2>
+      <div class="row">
+        <button id="popup-btn" type="button">Попап</button>
+        <button id="confirm-btn" type="button">Подтверждение</button>
+        <button id="refresh-btn" type="button">Обновить initData</button>
+        <button id="link-btn" type="button">Открыть профиль</button>
+      </div>
+      <div class="row">
+        <button id="header-color-btn" type="button">Цвет шапки</button>
+        <button id="fullscreen-btn" type="button">На весь экран</button>
+      </div>
+      <p id="api-status" style="margin: 0; font-size: 13px; color: var(--hint);"></p>
+    </section>
+
+    <section class="card">
+      <h2>CloudStorage</h2>
+      <p style="margin: 0; color: var(--hint); font-size: 12px;">
+        Синхронизируется между устройствами для этого бота и пользователя.
+      </p>
+      <div class="row">
+        <input id="cloud-input" type="text" value="Привет из Web App" style="flex:1; min-width: 180px; border:1px solid var(--border); border-radius:10px; padding:9px 10px; background:var(--bg); color:var(--text); font:inherit;" />
+        <button id="cloud-save" class="primary" type="button">Сохранить</button>
+        <button id="cloud-load" type="button">Прочитать</button>
+        <button id="cloud-keys" type="button">Ключи</button>
+      </div>
+      <p id="cloud-status" style="margin: 0; font-size: 13px; color: var(--hint);"></p>
+    </section>
+
+    <section class="card">
+      <h2>События</h2>
+      <ul id="log"></ul>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      var wa = window.Gomo6 && window.Gomo6.WebApp;
+      if (!wa) return;
+      var user = (wa.initDataUnsafe && wa.initDataUnsafe.user) || {};
+      var userLine = document.getElementById("user-line");
+      function pill(text) {
+        var el = document.createElement("span");
+        el.className = "pill";
+        el.textContent = text;
+        return el;
+      }
+      if (user.username) userLine.appendChild(pill("@" + user.username));
+      if (user.first_name) userLine.appendChild(pill(user.first_name));
+      if (user.id) userLine.appendChild(pill("id: " + user.id));
+      document.getElementById("auth-date").textContent = wa.initDataUnsafe.auth_date
+        ? new Date(wa.initDataUnsafe.auth_date * 1000).toLocaleString("ru-RU")
+        : "—";
+      document.getElementById("platform").textContent = wa.platform + " · SDK " + wa.version;
+      document.getElementById("start-param").textContent = wa.initDataUnsafe.start_param || "—";
+      document.getElementById("aud").textContent = wa.initDataUnsafe.aud || "—";
+      document.getElementById("bot-username").textContent = wa.initDataUnsafe.bot_username ? "@" + wa.initDataUnsafe.bot_username : "—";
+      function renderSafeArea() {
+        var sa = wa.safeAreaInset || {};
+        document.getElementById("safe-area").textContent = [sa.top || 0, sa.right || 0, sa.bottom || 0, sa.left || 0].join("/");
+      }
+      renderSafeArea();
+
+      function renderTheme() {
+        var swatches = document.getElementById("theme-swatches");
+        swatches.innerHTML = "";
+        var keys = ["bg_color", "secondary_bg_color", "text_color", "button_color", "button_text_color", "link_color", "destructive_text_color"];
+        keys.forEach(function (key) {
+          var color = wa.themeParams && wa.themeParams[key];
+          if (!color) return;
+          var sw = document.createElement("span");
+          sw.className = "swatch";
+          sw.style.background = color;
+          sw.title = key + " " + color;
+          swatches.appendChild(sw);
+        });
+        document.getElementById("scheme").textContent = wa.colorScheme;
+      }
+      renderTheme();
+
+      function log(text) {
+        var li = document.createElement("li");
+        li.textContent = text;
+        var list = document.getElementById("log");
+        list.insertBefore(li, list.firstChild);
+        while (list.children.length > 8) list.removeChild(list.lastChild);
+      }
+      ["themeChanged", "viewportChanged", "fullscreenChanged", "activated", "deactivated"].forEach(function (eventName) {
+        wa.onEvent(eventName, function (data) {
+          if (eventName === "themeChanged") renderTheme();
+          if (eventName === "viewportChanged") renderSafeArea();
+          log(eventName + (data ? " " + JSON.stringify(data) : ""));
+        });
+      });
+
+      function send(source) {
+        var text = document.getElementById("message").value || "Привет из Gomo6 Web App!";
+        wa.sendData(JSON.stringify({ source: source, text: text, at: Date.now() }));
+      }
+      document.getElementById("send").addEventListener("click", function () { send("button"); });
+
+      var mainVisible = false;
+      function syncMain() {
+        if (mainVisible) {
+          wa.MainButton.setText("Отправить из MainButton").show();
+        } else {
+          wa.MainButton.hide();
+        }
+        document.getElementById("main-toggle").textContent = mainVisible ? "Скрыть MainButton" : "Показать MainButton";
+      }
+      wa.MainButton.onClick(function () { send("main_button"); });
+      document.getElementById("main-toggle").addEventListener("click", function () {
+        mainVisible = !mainVisible;
+        syncMain();
+      });
+
+      var backVisible = false;
+      wa.BackButton.onClick(function () {
+        log("backButtonClicked");
+        wa.showAlert("Кнопка «Назад» работает — событие backButtonClicked пришло из Gomo6.");
+      });
+      document.getElementById("back-toggle").addEventListener("click", function () {
+        backVisible = !backVisible;
+        if (backVisible) wa.BackButton.show(); else wa.BackButton.hide();
+        document.getElementById("back-toggle").textContent = backVisible ? "Скрыть BackButton" : "Показать BackButton";
+      });
+
+      // Native Drops payment inside the Web App (openInvoice / openDropsPayment).
+      var demoQuery = new URLSearchParams(window.location.search);
+      var payId = demoQuery.get("pay") || "";
+      var payAmount = demoQuery.get("amount") || "5";
+      if (payId) {
+        document.getElementById("pay-card").style.display = "";
+        document.getElementById("pay-id").textContent = payId;
+        document.getElementById("pay-btn").textContent = "Оплатить " + payAmount + " дропсов";
+        document.getElementById("pay-btn").addEventListener("click", function () {
+          var statusEl = document.getElementById("pay-status");
+          statusEl.textContent = "Открываем счёт…";
+          wa.openDropsPayment(payId, function (status) {
+            statusEl.textContent = status === "paid" ? "Оплачено ✓" : "Статус: " + status;
+            log("invoice callback: " + status);
+          });
+        });
+      }
+      wa.onEvent("invoiceClosed", function (data) {
+        if (data) log("invoiceClosed: " + data.status);
+      });
+
+      // New host-bridged WebApp APIs.
+      var apiStatus = document.getElementById("api-status");
+      document.getElementById("popup-btn").addEventListener("click", function () {
+        wa.showPopup({
+          title: "Gomo6 WebApp",
+          message: "Нативный попап из хоста",
+          buttons: [
+            { id: "ok", type: "ok", text: "Отлично" },
+            { id: "delete", type: "destructive", text: "Удалить" },
+            { id: "cancel", type: "close", text: "Закрыть" },
+          ],
+        }, function (buttonId) {
+          apiStatus.textContent = "popup: " + buttonId;
+        });
+      });
+      document.getElementById("confirm-btn").addEventListener("click", function () {
+        wa.showConfirm("Подтвердить действие?", function (ok) {
+          apiStatus.textContent = "confirm: " + ok;
+        });
+      });
+      document.getElementById("refresh-btn").addEventListener("click", function () {
+        apiStatus.textContent = "Обновляем initData…";
+        wa.refreshInitData().then(function (fresh) {
+          apiStatus.textContent = "initData обновлён (exp: " + (wa.initDataUnsafe.exp || "—") + ")";
+          log("initDataRefreshed: len=" + fresh.length);
+        }).catch(function (err) {
+          apiStatus.textContent = "Ошибка: " + (err && err.message || err);
+        });
+      });
+      document.getElementById("link-btn").addEventListener("click", function () {
+        wa.openTelegramLink("g6://profile/" + encodeURIComponent((user.username || "demo")));
+      });
+      document.getElementById("header-color-btn").addEventListener("click", function () {
+        wa.setHeaderColor("#1f6feb");
+        wa.setBottomBarColor("#1f6feb");
+        apiStatus.textContent = "Цвет шапки/нижней панели изменён";
+      });
+      document.getElementById("fullscreen-btn").addEventListener("click", function () {
+        if (wa.isFullscreen) wa.exitFullscreen(); else wa.requestFullscreen();
+        apiStatus.textContent = "isFullscreen: " + wa.isFullscreen;
+      });
+
+      // CloudStorage synchronization (server-backed inside Gomo6).
+      var cloudStatus = document.getElementById("cloud-status");
+      var cloudInput = document.getElementById("cloud-input");
+      document.getElementById("cloud-save")?.addEventListener("click", function () {
+        wa.CloudStorage.setItem("demo_note", cloudInput.value, function (err) {
+          cloudStatus.textContent = err ? "Ошибка: " + err : "Сохранено на сервере ✓";
+          log("cloudStorage.setItem: " + (err || "ok"));
+        });
+      });
+      document.getElementById("cloud-load")?.addEventListener("click", function () {
+        wa.CloudStorage.getItem("demo_note", function (err, value) {
+          if (err) { cloudStatus.textContent = "Ошибка: " + err; return; }
+          cloudInput.value = value == null ? "" : value;
+          cloudStatus.textContent = value == null ? "Ключа ещё нет" : "Загружено: " + value;
+        });
+      });
+      document.getElementById("cloud-keys")?.addEventListener("click", function () {
+        wa.CloudStorage.getKeys(function (err, keys) {
+          cloudStatus.textContent = err ? "Ошибка: " + err : "Ключи: " + ((keys || []).join(", ") || "—");
+        });
+      });
+
+      document.getElementById("close-demo")?.addEventListener("click", function () { wa.close(); });
+      wa.ready();
+      log("WebApp ready");
+    })();
+  </script>
+</body>
+</html>

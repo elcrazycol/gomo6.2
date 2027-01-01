@@ -4,6 +4,10 @@ import { RichMessageContent } from "./RichMessageContent";
 import { parseRichMessageContent, richMessagePlainText, isSafeRichUrl, richButtonKind } from "./core/richMessage";
 import { messengerPlainPreview, messengerTextToCopy } from "./messengerRichTextUtils";
 
+const copyMock = vi.fn((_text: string) => Promise.resolve(true));
+vi.mock("@/utils/clipboard", () => ({ copyTextToClipboard: (text: string) => copyMock(text) }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
 vi.mock("@/components/EmojiInline", () => ({
   EmojiInline: ({ emojiId }: { emojiId: string }) => <span data-testid="emoji">{emojiId}</span>,
 }));
@@ -106,10 +110,13 @@ describe("rich URL and button safety", () => {
     expect(isSafeRichUrl("javascript:alert(1)")).toBe("");
     expect(isSafeRichUrl("data:image/png;base64,AAA")).toBe("");
     expect(isSafeRichUrl("tg://emoji?id=1")).toBe("");
+    expect(isSafeRichUrl("g6://emoji?id=1")).toBe("");
   });
 
   it("classifies button actions", () => {
     expect(richButtonKind({ text: "x", url: "https://e.com" })).toBe("url");
+    expect(richButtonKind({ text: "x", web_app: { url: "https://e.com/app" } })).toBe("web_app");
+    expect(richButtonKind({ text: "x", web_app: { url: "javascript:1" } })).toBe("none");
     expect(richButtonKind({ text: "x", url: "javascript:1" })).toBe("none");
     expect(richButtonKind({ text: "x", callback_data: "c" })).toBe("callback");
     expect(richButtonKind({ text: "x", copy_text: "c" })).toBe("copy");
@@ -145,6 +152,24 @@ describe("RichMessageContent", () => {
     expect(screen.getByRole("button", { name: "Нельзя" })).toBeDisabled();
   });
 
+  it("copies a rich code block on header-button or pre click", () => {
+    copyMock.mockClear();
+    const doc = parseRichMessageContent(JSON.stringify(fullDoc))!;
+    const { container } = render(<RichMessageContent doc={doc} messageId="m1" />);
+    fireEvent.click(container.querySelector(".rich-message-code-copy")!);
+    expect(copyMock).toHaveBeenCalledWith('fmt.Println("hi")');
+    fireEvent.click(container.querySelector(".rich-message-code-body")!);
+    expect(copyMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("copies inline [code] text inside rich paragraphs on click", () => {
+    copyMock.mockClear();
+    const doc = parseRichMessageContent(JSON.stringify({ v: 1, blocks: [{ type: "paragraph", text: "токен [code]abc123[/code]" }] }))!;
+    render(<RichMessageContent doc={doc} messageId="m1" />);
+    fireEvent.click(screen.getByRole("button", { name: "abc123" }));
+    expect(copyMock).toHaveBeenCalledWith("abc123");
+  });
+
   it("invokes callbacks for body buttons and inline query", () => {
     const doc = parseRichMessageContent(JSON.stringify(fullDoc))!;
     const onBotCallback = vi.fn();
@@ -178,5 +203,70 @@ describe("RichMessageContent", () => {
     expect(container.querySelector("img")).toBeNull();
     expect(container.querySelector("a")).toBeNull();
     expect(screen.getByRole("button", { name: "Bad" })).toBeDisabled();
+  });
+});
+describe("Rich v2 blocks", () => {
+  it("renders thinking, math and document blocks", () => {
+    const doc = parseRichMessageContent(JSON.stringify({
+      v: 1,
+      blocks: [
+        { type: "thinking", text: "Проверяю факты" },
+        { type: "code", language: "math", text: "\\frac{a}{b}" },
+        { type: "document", url: "https://example.com/report.pdf", name: "report.pdf", mime: "application/pdf", size: 2048, caption: "Отчёт" },
+      ],
+    }))!;
+    expect(doc).not.toBeNull();
+    const { container } = render(<RichMessageContent doc={doc} messageId="m1" />);
+    const thinking = container.querySelector(".rich-message-thinking");
+    expect(thinking).not.toBeNull();
+    expect(thinking?.getAttribute("aria-label")).toBe("Проверяю факты");
+    expect(thinking?.querySelectorAll(".rich-message-thinking-dots i")).toHaveLength(3);
+    expect(container.querySelector(".rich-message-math .math-frac")).not.toBeNull();
+    const link = screen.getByRole("link", { name: /report\.pdf/i });
+    expect(link.getAttribute("href")).toBe("https://example.com/report.pdf");
+    expect(screen.getByText("Отчёт")).toBeTruthy();
+  });
+
+  it("allows root-relative rich media/button URLs but rejects protocol-relative", () => {
+    expect(isSafeRichUrl("/storage/v1/object/emojis/rich/a.txt")).toBe("/storage/v1/object/emojis/rich/a.txt");
+    expect(isSafeRichUrl("//evil.example/x")).toBe("");
+    expect(isSafeRichUrl("javascript:alert(1)")).toBe("");
+  });
+});
+
+describe("RichMessageContent deep links", () => {
+  it("opens root-relative rich button URLs in the same tab (inline keyboard parity)", () => {
+    const doc = parseRichMessageContent(JSON.stringify({
+      v: 1,
+      blocks: [{ type: "buttons", buttons: [{ text: "Открыть чат", url: "/messages?user=bot-1" }] }],
+    }))!;
+    render(<RichMessageContent doc={doc} messageId="m1" />);
+    const link = screen.getByRole("link", { name: /Открыть чат/ });
+    expect(link.getAttribute("href")).toBe("/messages?user=bot-1");
+    expect(link.getAttribute("target")).toBeNull();
+  });
+
+  it("opens external rich button URLs in a new tab", () => {
+    const doc = parseRichMessageContent(JSON.stringify({
+      v: 1,
+      blocks: [{ type: "buttons", buttons: [{ text: "Сайт", url: "https://gomo6.wtf" }] }],
+    }))!;
+    render(<RichMessageContent doc={doc} messageId="m1" />);
+    const link = screen.getByRole("link", { name: /Сайт/ });
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+});
+
+describe("RichMessageContent web_app buttons", () => {
+  it("renders a web_app button and opens the app via callback", () => {
+    const onBotWebApp = vi.fn();
+    const doc = parseRichMessageContent(JSON.stringify({
+      v: 1,
+      blocks: [{ type: "buttons", buttons: [{ text: "Открыть приложение", web_app: { url: "https://app.example.com/mini" } }] }],
+    }))!;
+    render(<RichMessageContent doc={doc} messageId="m1" onBotWebApp={onBotWebApp} />);
+    fireEvent.click(screen.getByRole("button", { name: /Открыть приложение/ }));
+    expect(onBotWebApp).toHaveBeenCalledWith("https://app.example.com/mini", "Открыть приложение");
   });
 });

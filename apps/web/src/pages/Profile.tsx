@@ -23,7 +23,6 @@ import { useProfileData } from "./profile/useProfileData";
 import { warmProfilePageRow, peekWarmedProfilePageRow } from "@/routes/data/profileData";
 import { useProfileEditing } from "./profile/useProfileEditing";
 import { ProfileHeader } from "./profile/ProfileHeader";
-import { ProfileFieldReportMenu } from "@/components/profile/ProfileFieldReportMenu";
 import { ProfileStats } from "./profile/ProfileStats";
 import { ProfileEditPanel } from "./profile/ProfileEditPanel";
 import { ProfileTabs, type ProfileTab } from "./profile/ProfileTabs";
@@ -987,11 +986,6 @@ const Profile = () => {
     [profile?.bio_attachments],
   );
 
-  // Foreign-profile bio report entry point (field target = profile owner id).
-  const bioReportMenu = profile && !isOwnProfile && currentUser ? (
-    <ProfileFieldReportMenu field="bio" userId={profile.id} fieldLabel="описание профиля" />
-  ) : null;
-
   // Forum layout styling — the main column becomes a stack of the same panels
   // as the side column; the owner's background is rendered as a blurred
   // full-page backdrop behind the whole profile (see below).
@@ -1317,7 +1311,6 @@ const Profile = () => {
                           <ProcessedContent content={profile.bio || ""} contentJson={(profile as { bio_json?: unknown }).bio_json} defaultTextAlign="center" currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
                         </MediaAttachmentsProvider>
                       </div>
-                      {bioReportMenu}
                     </div>
                   )}
                 </div>
@@ -1430,7 +1423,6 @@ const Profile = () => {
                         <ProcessedContent content={profile.bio as string} contentJson={(profile as { bio_json?: unknown }).bio_json} defaultTextAlign="center" currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
                       </MediaAttachmentsProvider>
                     </div>
-                    {bioReportMenu}
                   </div>
                 )}
               </div>
@@ -1494,7 +1486,6 @@ const Profile = () => {
                       <ProcessedContent content={profile.bio} contentJson={(profile as { bio_json?: unknown }).bio_json} defaultTextAlign="center" currentUserId={currentUser?.id || null} isAdmin={isModerator} currentUsername={currentUserUsername} currentUserColor={currentUserColor} postAuthorId={profile.id} postAuthorPublicId={profile.public_id} authorUsername={profile.username} />
                     </MediaAttachmentsProvider>
                   </div>
-                  {bioReportMenu}
                 </div>
               )}
 
@@ -1540,7 +1531,6 @@ const Profile = () => {
             avatars={data.avatarHistory}
             initialIndex={data.avatarGalleryIndex}
             canDelete={isOwnProfile}
-            reportUserId={!isOwnProfile && currentUser && profile ? profile.id : undefined}
             morph={galleryMorph}
             onClose={closeAvatarGallery}
             onDelete={data.deleteAvatar}

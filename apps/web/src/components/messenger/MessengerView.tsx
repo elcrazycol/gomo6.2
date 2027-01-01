@@ -323,10 +323,11 @@ export const MessengerView = () => {
     const convId = await createConversation(userId);
     if (convId) {
       const start = searchParams.get("start");
-      setSearchParams(
-        start ? { conversation: convId, user: userId, start } : { conversation: convId, user: userId },
-        { replace: true },
-      );
+      const startapp = searchParams.get("startapp");
+      const params: Record<string, string> = { conversation: convId, user: userId };
+      if (start) params.start = start;
+      if (startapp) params.startapp = startapp;
+      setSearchParams(params, { replace: true });
       selectConversation(convId);
       setSidebarOpen(false);
     }
@@ -341,6 +342,19 @@ export const MessengerView = () => {
       if (conv.other_user_id) params.user = conv.other_user_id;
       setSearchParams(params, { replace: true });
     }
+  }, [selectConversation, setSearchParams]);
+
+  // The chat-list Web App button opens the bot chat and immediately launches
+  // the bot's menu Mini App (ChatView handles the `openapp` token).
+  const handleOpenListBotWebApp = useCallback((conv: { id: string; other_user_id?: string | null }) => {
+    selectConversation(conv.id);
+    setSidebarOpen(false);
+    const params: Record<string, string> = {
+      conversation: conv.id,
+      openapp: String(Date.now()),
+    };
+    if (conv.other_user_id) params.user = conv.other_user_id;
+    setSearchParams(params, { replace: true });
   }, [selectConversation, setSearchParams]);
 
   const handleTyping = useCallback((isTyping: boolean) => {
@@ -443,6 +457,7 @@ export const MessengerView = () => {
             <ConversationList
               onStartChat={handleStartChat}
               onSelectConversation={handleSelectConversation}
+              onOpenBotWebApp={handleOpenListBotWebApp}
               targetUserId={searchParams.get("user")}
               isCollapsed={sidebarCollapsed}
             />

@@ -20,23 +20,28 @@ import (
 
 	"github.com/gomo6/backend/internal/richmsg"
 	"github.com/gomo6/backend/internal/storage"
+	"github.com/gomo6/backend/internal/webapp"
 	"github.com/gomo6/backend/internal/websocket"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/redis/go-redis/v9"
 )
 
 const (
+	// APIVersion is returned in the X-Gomo6-Bot-Api-Version response header
+	// and getMe so clients can negotiate the Bot API surface.
+	APIVersion = "2.0"
 	// UpdateRetention is how long undelivered updates stay readable.
 	UpdateRetention    = 72 * time.Hour
-	maxWebhookAttempts = 3
+	maxWebhookAttempts = 5
 )
 
 // DefaultAllowedUpdates is the Phase 1 update set. An empty allowed_updates
 // stored for a bot means "all supported types".
-var DefaultAllowedUpdates = []string{"message", "edited_message", "message_deleted", "my_chat_member", "callback_query", "inline_query", "chosen_inline_result", "message_reaction", "drops_payment"}
+var DefaultAllowedUpdates = []string{"message", "edited_message", "message_deleted", "my_chat_member", "callback_query", "inline_query", "chosen_inline_result", "message_reaction", "drops_payment", "message_generation_stopped"}
 
 var supportedUpdateTypes = map[string]bool{
-	"message": true, "edited_message": true, "message_deleted": true, "my_chat_member": true, "callback_query": true, "inline_query": true, "chosen_inline_result": true, "message_reaction": true, "drops_payment": true,
+	"message": true, "edited_message": true, "message_deleted": true, "my_chat_member": true, "callback_query": true, "inline_query": true, "chosen_inline_result": true, "message_reaction": true, "drops_payment": true, "message_generation_stopped": true,
 }
 
 // Bot is the subset of a bot row the Bot API and update router need.
@@ -137,6 +142,7 @@ type MessageObjectInput struct {
 	ReplyMarkup    json.RawMessage
 	Attachments    []map[string]any
 	Payload        json.RawMessage
+	WebAppData     map[string]any
 }
 
 // BuildMessageObject returns the clean Bot API message shape used in updates
@@ -160,7 +166,10 @@ func BuildMessageObject(in MessageObjectInput) map[string]any {
 		msgType = "text"
 	}
 	if msgType == "rich" {
-		if richText := richmsg.PlainTextFromContent(in.Text); richText != "" {
+		if _, derr := richmsg.Decode(strings.TrimSpace(in.Text)); derr == nil {
+			plain = richmsg.PlainTextFromContent(in.Text)
+			entities = nil
+		} else if richText := richmsg.PlainTextFromContent(in.Text); richText != "" {
 			plain = richText
 			entities = nil
 		}
@@ -289,7 +298,49 @@ func BuildMessageObject(in MessageObjectInput) map[string]any {
 			msg["photo"] = photos
 		}
 	}
+	if msgType == "rich" {
+		if decoded, derr := richmsg.Decode(strings.TrimSpace(in.Text)); derr == nil {
+			if raw, merr := json.Marshal(decoded); merr == nil {
+				msg["rich_message"] = json.RawMessage(raw)
+			}
+		}
+	}
+	if shared := usersSharedFromPayload(in.Payload); shared != nil {
+		msg["users_shared"] = shared
+	}
+	if len(in.WebAppData) > 0 {
+		msg["web_app_data"] = in.WebAppData
+	}
 	return msg
+}
+
+// usersSharedFromPayload converts a reply-keyboard request_user reply payload
+// into the Telegram-like users_shared object a bot receives with the message.
+func usersSharedFromPayload(raw json.RawMessage) map[string]any {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var payload struct {
+		RequestUser *struct {
+			RequestID string `json:"request_id"`
+			UserID    string `json:"user_id"`
+			Username  string `json:"username"`
+		} `json:"request_user"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil || payload.RequestUser == nil || payload.RequestUser.UserID == "" {
+		return nil
+	}
+	out := map[string]any{
+		"users": []map[string]any{{
+			"id":       payload.RequestUser.UserID,
+			"is_bot":   false,
+			"username": payload.RequestUser.Username,
+		}},
+	}
+	if payload.RequestUser.RequestID != "" {
+		out["request_id"] = payload.RequestUser.RequestID
+	}
+	return out
 }
 
 // stickerFromPayload maps the canonical sticker snapshot stored on a message
@@ -471,6 +522,7 @@ func (s *Service) EnqueueMessageEvent(ctx context.Context, ev MessageEvent) erro
 					ReplyTo:        ev.ReplyTo,
 					EditedAt:       ev.EditedAt,
 					ReplyMarkup:    ReplyMarkupFromPayload(ev.Payload),
+					Attachments:    ev.Attachments,
 					Payload:        ev.Payload,
 				})
 				if ev.ReplyTo != nil && *ev.ReplyTo != "" {
@@ -563,6 +615,14 @@ func (s *Service) EnqueueUpdate(ctx context.Context, botID, updateType string, p
 // GetUpdates implements long polling. An offset > 0 confirms everything below
 // it (deletes confirmed rows and advances last_update_id).
 func (s *Service) GetUpdates(ctx context.Context, botID string, offset int64, limit int, timeout time.Duration) ([]map[string]any, error) {
+	return s.GetUpdatesWithAllowed(ctx, botID, offset, limit, timeout, nil)
+}
+
+// GetUpdatesWithAllowed is GetUpdates with the optional per-call
+// allowed_updates filter (Telegram getUpdates parameter). An empty list means
+// no extra filter: the bot's stored allowed_updates was already applied when
+// updates were enqueued.
+func (s *Service) GetUpdatesWithAllowed(ctx context.Context, botID string, offset int64, limit int, timeout time.Duration, allowed []string) ([]map[string]any, error) {
 	if limit <= 0 {
 		limit = 100
 	}
@@ -583,7 +643,7 @@ func (s *Service) GetUpdates(ctx context.Context, botID string, offset int64, li
 
 	deadline := time.Now().Add(timeout)
 	for {
-		updates, err := s.fetchUpdates(ctx, botID, limit)
+		updates, err := s.fetchUpdates(ctx, botID, limit, allowed)
 		if err != nil {
 			return nil, err
 		}
@@ -598,8 +658,23 @@ func (s *Service) GetUpdates(ctx context.Context, botID string, offset int64, li
 	}
 }
 
-func (s *Service) fetchUpdates(ctx context.Context, botID string, limit int) ([]map[string]any, error) {
-	rows, err := s.db.QueryContext(ctx, `
+func (s *Service) fetchUpdates(ctx context.Context, botID string, limit int, allowed ...[]string) ([]map[string]any, error) {
+	var rows *sql.Rows
+	var err error
+	if len(allowed) > 0 && len(allowed[0]) > 0 {
+		rows, err = s.db.QueryContext(ctx, `
+		SELECT u.id, u.payload
+		FROM bot_updates u
+		JOIN bots b ON b.id = u.bot_id
+		WHERE u.bot_id = $1
+		  AND u.id > b.last_update_id
+		  AND u.expires_at > NOW()
+		  AND u.update_type = ANY($3)
+		ORDER BY u.id ASC
+		LIMIT $2
+	`, botID, limit, pq.Array(allowed[0]))
+	} else {
+		rows, err = s.db.QueryContext(ctx, `
 		SELECT u.id, u.payload
 		FROM bot_updates u
 		JOIN bots b ON b.id = u.bot_id
@@ -609,6 +684,7 @@ func (s *Service) fetchUpdates(ctx context.Context, botID string, limit int) ([]
 		ORDER BY u.id ASC
 		LIMIT $2
 	`, botID, limit)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -647,27 +723,46 @@ func ReplyMarkupFromPayload(payload json.RawMessage) json.RawMessage {
 }
 
 type inlineButton struct {
-	Text                         string  `json:"text"`
-	CallbackData                 string  `json:"callback_data,omitempty"`
-	URL                          string  `json:"url,omitempty"`
-	SwitchInlineQuery            *string `json:"switch_inline_query,omitempty"`
-	SwitchInlineQueryCurrentChat *string `json:"switch_inline_query_current_chat,omitempty"`
-	DropsPaymentID               string  `json:"drops_payment_id,omitempty"`
+	Text                         string       `json:"text"`
+	CallbackData                 string       `json:"callback_data,omitempty"`
+	URL                          string       `json:"url,omitempty"`
+	SwitchInlineQuery            *string      `json:"switch_inline_query,omitempty"`
+	SwitchInlineQueryCurrentChat *string      `json:"switch_inline_query_current_chat,omitempty"`
+	DropsPaymentID               string       `json:"drops_payment_id,omitempty"`
+	WebApp                       *webapp.Info `json:"web_app,omitempty"`
+	CopyText                     string       `json:"copy_text,omitempty"`
+	Style                        string       `json:"style,omitempty"`
+	Disabled                     bool         `json:"disabled,omitempty"`
 }
 
 type inlineKeyboard struct {
 	InlineKeyboard [][]inlineButton `json:"inline_keyboard"`
 }
 
+type replyButtonRequestUser struct {
+	RequestID string `json:"request_id,omitempty"`
+	IsBot     *bool  `json:"is_bot,omitempty"`
+}
+
 type replyButton struct {
-	Text string `json:"text"`
+	Text        string                  `json:"text"`
+	RequestUser *replyButtonRequestUser `json:"request_user,omitempty"`
+	WebApp      *webapp.Info            `json:"web_app,omitempty"`
 }
 
 type replyKeyboard struct {
-	ReplyKeyboard   [][]replyButton `json:"reply_keyboard"`
-	ResizeKeyboard  bool            `json:"resize_keyboard,omitempty"`
-	OneTimeKeyboard bool            `json:"one_time_keyboard,omitempty"`
-	RemoveKeyboard  bool            `json:"remove_keyboard,omitempty"`
+	ReplyKeyboard         [][]replyButton `json:"reply_keyboard"`
+	ResizeKeyboard        bool            `json:"resize_keyboard,omitempty"`
+	OneTimeKeyboard       bool            `json:"one_time_keyboard,omitempty"`
+	RemoveKeyboard        bool            `json:"remove_keyboard,omitempty"`
+	InputFieldPlaceholder string          `json:"input_field_placeholder,omitempty"`
+	Selective             bool            `json:"selective,omitempty"`
+}
+
+type forceReplyMarkup struct {
+	ForceReply            bool   `json:"force_reply"`
+	InputFieldPlaceholder string `json:"input_field_placeholder,omitempty"`
+	Selective             bool   `json:"selective,omitempty"`
 }
 
 // ValidateReplyMarkup checks and normalizes the Bot API reply_markup subset:
@@ -683,8 +778,31 @@ func ValidateReplyMarkup(raw json.RawMessage) (json.RawMessage, error) {
 	}
 	_, hasInline := probe["inline_keyboard"]
 	_, hasReply := probe["reply_keyboard"]
-	if hasInline && hasReply {
-		return nil, errors.New("reply_markup cannot contain both inline_keyboard and reply_keyboard")
+	_, hasForceReply := probe["force_reply"]
+	kinds := 0
+	if hasInline {
+		kinds++
+	}
+	if hasReply {
+		kinds++
+	}
+	if hasForceReply {
+		kinds++
+	}
+	if kinds > 1 {
+		return nil, errors.New("reply_markup must contain only one of inline_keyboard, reply_keyboard or force_reply")
+	}
+	if hasForceReply {
+		var fr forceReplyMarkup
+		if err := json.Unmarshal(raw, &fr); err != nil || !fr.ForceReply {
+			return nil, errors.New("invalid force_reply")
+		}
+		fr.InputFieldPlaceholder = strings.TrimSpace(fr.InputFieldPlaceholder)
+		if len([]rune(fr.InputFieldPlaceholder)) > 128 {
+			return nil, errors.New("input_field_placeholder must be at most 128 characters")
+		}
+		out, _ := json.Marshal(fr)
+		return out, nil
 	}
 	if hasInline {
 		var kb inlineKeyboard
@@ -709,6 +827,24 @@ func ValidateReplyMarkup(raw json.RawMessage) (json.RawMessage, error) {
 				if btn.Text == "" || len([]rune(btn.Text)) > 64 {
 					return nil, errors.New("button text must be 1..64 characters")
 				}
+				btn.Style = strings.ToLower(strings.TrimSpace(btn.Style))
+				switch btn.Style {
+				case "", "primary", "success", "danger", "link":
+				default:
+					return nil, errors.New("button style must be primary, success, danger or link")
+				}
+				if btn.Disabled {
+					btn.CallbackData = ""
+					btn.URL = ""
+					btn.SwitchInlineQuery = nil
+					btn.SwitchInlineQueryCurrentChat = nil
+					btn.DropsPaymentID = ""
+					btn.WebApp = nil
+					btn.CopyText = ""
+					total++
+					continue
+				}
+				btn.URL = strings.TrimSpace(btn.URL)
 				actions := 0
 				if btn.CallbackData != "" {
 					actions++
@@ -725,11 +861,24 @@ func ValidateReplyMarkup(raw json.RawMessage) (json.RawMessage, error) {
 				if btn.DropsPaymentID != "" {
 					actions++
 				}
+				if btn.WebApp != nil {
+					actions++
+					if err := webapp.ValidateURL(btn.WebApp.URL); err != nil {
+						return nil, err
+					}
+					btn.WebApp.URL = strings.TrimSpace(btn.WebApp.URL)
+				}
+				if btn.CopyText != "" {
+					actions++
+				}
 				if actions != 1 {
-					return nil, errors.New("button must have exactly one of callback_data, url, switch_inline_query, switch_inline_query_current_chat or drops_payment_id")
+					return nil, errors.New("button must have exactly one of callback_data, url, web_app, copy_text, switch_inline_query, switch_inline_query_current_chat or drops_payment_id")
 				}
 				if len(btn.CallbackData) > 64 {
 					return nil, errors.New("callback_data must be at most 64 bytes")
+				}
+				if len([]rune(btn.CopyText)) > 256 {
+					return nil, errors.New("copy_text must be at most 256 characters")
 				}
 				if btn.DropsPaymentID != "" {
 					if _, err := uuid.Parse(btn.DropsPaymentID); err != nil {
@@ -743,9 +892,14 @@ func ValidateReplyMarkup(raw json.RawMessage) (json.RawMessage, error) {
 					return nil, errors.New("switch_inline_query_current_chat must be at most 256 characters")
 				}
 				if btn.URL != "" {
+					if len(btn.URL) > 2048 {
+						return nil, errors.New("button url is too long")
+					}
 					lower := strings.ToLower(btn.URL)
-					if !strings.HasPrefix(lower, "https://") && !strings.HasPrefix(lower, "http://") {
-						return nil, errors.New("button url must be http(s)")
+					isHTTP := strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "http://")
+					isDeepLink := strings.HasPrefix(btn.URL, "/") && !strings.HasPrefix(btn.URL, "//")
+					if !isHTTP && !isDeepLink {
+						return nil, errors.New("button url must be http(s) or a Gomo6 deep link path")
 					}
 				}
 				total++
@@ -757,7 +911,7 @@ func ValidateReplyMarkup(raw json.RawMessage) (json.RawMessage, error) {
 		out, _ := json.Marshal(kb)
 		return out, nil
 	}
-	if hasReply || probe["remove_keyboard"] != nil || probe["resize_keyboard"] != nil || probe["one_time_keyboard"] != nil {
+	if hasReply || probe["remove_keyboard"] != nil || probe["resize_keyboard"] != nil || probe["one_time_keyboard"] != nil || probe["input_field_placeholder"] != nil || probe["selective"] != nil {
 		var kb replyKeyboard
 		if err := json.Unmarshal(raw, &kb); err != nil {
 			return nil, errors.New("invalid reply_keyboard")
@@ -768,6 +922,10 @@ func ValidateReplyMarkup(raw json.RawMessage) (json.RawMessage, error) {
 		if len(kb.ReplyKeyboard) == 0 || len(kb.ReplyKeyboard) > 10 {
 			return nil, errors.New("reply_keyboard must have 1..10 rows")
 		}
+		kb.InputFieldPlaceholder = strings.TrimSpace(kb.InputFieldPlaceholder)
+		if len([]rune(kb.InputFieldPlaceholder)) > 128 {
+			return nil, errors.New("input_field_placeholder must be at most 128 characters")
+		}
 		total := 0
 		for _, row := range kb.ReplyKeyboard {
 			if len(row) == 0 || len(row) > 8 {
@@ -777,6 +935,21 @@ func ValidateReplyMarkup(raw json.RawMessage) (json.RawMessage, error) {
 				row[i].Text = strings.TrimSpace(row[i].Text)
 				if row[i].Text == "" || len([]rune(row[i].Text)) > 64 {
 					return nil, errors.New("reply button text must be 1..64 characters")
+				}
+				if row[i].RequestUser != nil && row[i].WebApp != nil {
+					return nil, errors.New("reply button must have only one of request_user or web_app")
+				}
+				if row[i].RequestUser != nil {
+					row[i].RequestUser.RequestID = strings.TrimSpace(row[i].RequestUser.RequestID)
+					if len([]rune(row[i].RequestUser.RequestID)) > 64 {
+						return nil, errors.New("request_user.request_id must be at most 64 characters")
+					}
+				}
+				if row[i].WebApp != nil {
+					if err := webapp.ValidateURL(row[i].WebApp.URL); err != nil {
+						return nil, err
+					}
+					row[i].WebApp.URL = strings.TrimSpace(row[i].WebApp.URL)
 				}
 				total++
 			}
@@ -817,6 +990,9 @@ type CallbackEvent struct {
 	MessageContent string
 	MessageSentAt  time.Time
 	Data           string
+	// Payload preserves the message's reply_markup (and sticker/forward
+	// metadata) on the callback_query.message object.
+	Payload json.RawMessage
 }
 
 // EnqueueCallbackQuery records the pending callback and appends a
@@ -861,6 +1037,7 @@ func (s *Service) EnqueueCallbackQuery(ctx context.Context, ev CallbackEvent) (s
 			"message": BuildMessageObject(MessageObjectInput{
 				ID: ev.MessageID, ConversationID: ev.ConversationID, SenderID: botUserID,
 				SenderUsername: botUsername, Type: ev.MessageType, Text: ev.MessageContent, SentAt: ev.MessageSentAt, IsBotSender: true,
+				ReplyMarkup: ReplyMarkupFromPayload(ev.Payload), Payload: ev.Payload,
 			}),
 			"chat_instance": ev.ConversationID,
 			"data":          ev.Data,
@@ -992,6 +1169,59 @@ func generateSecret() (string, error) {
 		return "", err
 	}
 	return hex.EncodeToString(buf), nil
+}
+
+// ClaimWebAppURLs registers canonical Web App URLs for a bot. A URL claimed by
+// a bot owned by a different user cannot be used as a web_app entry point by
+// another bot (anti-impersonation). Same-owner bots may share a Mini App URL.
+func (s *Service) ClaimWebAppURLs(ctx context.Context, botID string, urls []string) error {
+	if s == nil || s.db == nil || len(urls) == 0 {
+		return nil
+	}
+	var ownerID string
+	var allowedRaw []byte
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT owner_id::text, COALESCE(web_app_allowed_domains, '[]'::jsonb)
+		FROM bots WHERE id = $1
+	`, botID).Scan(&ownerID, &allowedRaw); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return errors.New("bot not found")
+		}
+		return err
+	}
+	var allowed []string
+	if len(allowedRaw) > 0 {
+		_ = json.Unmarshal(allowedRaw, &allowed)
+	}
+	for _, raw := range urls {
+		if len(allowed) > 0 && !webapp.DomainAllowed(raw, allowed) {
+			return errors.New("web_app url domain is not allowed for this bot")
+		}
+		canon := webapp.CanonicalURL(raw)
+		if canon == "" {
+			continue
+		}
+		if _, err := s.db.ExecContext(ctx, `
+			INSERT INTO bot_webapp_urls (url, bot_id, owner_id)
+			VALUES ($1, $2, $3)
+			ON CONFLICT (url) DO NOTHING
+		`, canon, botID, ownerID); err != nil {
+			return err
+		}
+		var claimedBy string
+		if err := s.db.QueryRowContext(ctx, `SELECT owner_id::text FROM bot_webapp_urls WHERE url = $1`, canon).Scan(&claimedBy); err != nil {
+			return err
+		}
+		if claimedBy != ownerID {
+			return errors.New("web_app url is already used by another bot")
+		}
+	}
+	return nil
+}
+
+// ValidateAllowedUpdates validates a Bot API allowed_updates list.
+func ValidateAllowedUpdates(allowed []string) ([]string, error) {
+	return validateAllowedUpdates(allowed)
 }
 
 func validateAllowedUpdates(allowed []string) ([]string, error) {
@@ -1130,7 +1360,7 @@ func (s *Service) deliverWebhook(ctx context.Context, botID, botUserID, botUsern
 			break
 		}
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("User-Agent", "gomo6-bot-api/1.0")
+		req.Header.Set("User-Agent", "gomo6-bot-api/"+APIVersion)
 		if secret != "" {
 			req.Header.Set("X-Gomo6-Bot-Secret", secret)
 		}
@@ -1151,8 +1381,9 @@ func (s *Service) deliverWebhook(ctx context.Context, botID, botUserID, botUsern
 		}
 		cancel()
 		if attempt < maxWebhookAttempts {
+			backoff := time.Duration(int64(time.Second) << uint(attempt-1)) // 1s, 2s, 4s, 8s
 			select {
-			case <-time.After(time.Duration(attempt) * time.Second):
+			case <-time.After(backoff):
 			case <-ctx.Done():
 				return
 			}

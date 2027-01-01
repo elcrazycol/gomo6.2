@@ -163,7 +163,7 @@ const DevScrollOverlay = import.meta.env.DEV
  */
 export const MessageList = memo(
   forwardRef<MessageListHandle, MessageListProps>(function MessageList(
-    { renderMessage, renderVersion, messagesOverride, unreadBoundaryAt },
+    { renderMessage, renderVersion, messagesOverride, unreadBoundaryAt, trailing, trailingKey },
     ref,
   ) {
     const conversationId = useMessengerStore((s) => s.selectedConversationId);
@@ -318,6 +318,7 @@ export const MessageList = memo(
       /** Distance from the top to the bottom of the content, after the write. */
       bottomOffset: number;
       tailKey: string | null;
+      trailingKey: string | null;
       /** The mounted window this commit left behind (for the dev counters). */
       sliceStart: number;
       sliceEnd: number;
@@ -983,6 +984,7 @@ export const MessageList = memo(
           && bottomOffset - previous.clientHeight <= AT_BOTTOM_THRESHOLD;
         const isAtBottomNow = bottomOffset - clientHeight <= AT_BOTTOM_THRESHOLD;
         const tailMoved = previous !== null && tailKey !== previous.tailKey;
+        const trailingMoved = previous !== null && (trailingKey == null ? null : String(trailingKey)) !== previous.trailingKey;
 
         // The reader's anchor: a row whose scroll coordinate (content offset of
         // its top) is invariant under scrolling, so the delta it moved by IS the
@@ -1012,6 +1014,7 @@ export const MessageList = memo(
           containerTop,
           clientHeight,
           tailKey,
+          trailingKey: trailingKey == null ? null : String(trailingKey),
           sliceStart: derived.start,
           sliceEnd: derived.end,
         };
@@ -1159,6 +1162,10 @@ export const MessageList = memo(
               });
             }
           }
+        } else if (trailingMoved && followingRef.current) {
+          // Ephemeral bot draft grew while the reader follows the tail: stay
+          // glued to the bottom without an arrival glide.
+          pin = true;
         } else if (pendingBottomGlide) {
           // Telegram Web's scroll-to-bottom button: cover everything the reader
           // cannot see at once, then glide the last stretch down.
@@ -1280,6 +1287,7 @@ export const MessageList = memo(
       derived.start,
       derived.end,
       tailKey,
+      trailingKey,
       following,
       initial.restore,
       flashMessage,
@@ -1594,6 +1602,7 @@ export const MessageList = memo(
                 may ever be picked as a scroll anchor. */}
             <div ref={topSentinelRef} className="chat-scroll-sentinel scroll-sentinel-top" aria-hidden="true" />
             {rows}
+            {trailing}
             <div ref={bottomSentinelRef} className="chat-scroll-sentinel scroll-sentinel-bottom" aria-hidden="true" />
             <div ref={bottomTriggerRef} className="fab-trigger" aria-hidden="true" />
           </div>

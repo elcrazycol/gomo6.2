@@ -33,6 +33,10 @@ import type {
   TransferDropsParams,
   MessageReactionUpdate,
   MyChatMemberUpdate,
+  MessageGenerationStopped,
+  SendMessageDraftParams,
+  SendRichMessageDraftParams,
+  InputRichMessage as InputRichMessageType,
   ChatAction,
   ReplyMarkup,
   GetChatParams,
@@ -55,6 +59,7 @@ import type {
   Update,
   User,
   WebhookInfo,
+  WebAppData,
 } from "./types/bot.js";
 
 export class BotApiError extends Error {
@@ -108,6 +113,21 @@ export class MessageContext {
   /** Sticker snapshot for `type: "sticker"` messages. */
   get sticker(): Sticker | undefined {
     return this.message.sticker;
+  }
+
+  /** Canonical rich-message document (for `type: "rich"` messages). */
+  get richMessage() {
+    return this.message.rich_message;
+  }
+
+  /** Result of a reply-keyboard `request_user` button. */
+  get usersShared() {
+    return this.message.users_shared;
+  }
+
+  /** Data sent by a Web App (present on `web_app_data` service messages). */
+  get webAppData(): WebAppData | undefined {
+    return this.message.web_app_data;
   }
 
   get chatId(): string {
@@ -242,11 +262,21 @@ export class MessageContext {
     });
   }
 
+  /** Edit this rich message in place with a new rich-message document. */
+  async editRich(richMessage: InputRichMessage, options: { reply_markup?: import("./types/bot.js").InlineKeyboardMarkup } = {}): Promise<Message> {
+    return this.bot.editMessageText({
+      chat_id: this.chatId,
+      message_id: this.messageId,
+      rich_message: richMessage,
+      reply_markup: options.reply_markup,
+    });
+  }
+
   async delete(): Promise<true> {
     return this.bot.deleteMessage({ chat_id: this.chatId, message_id: this.messageId });
   }
 
-  async sendChatAction(action: "typing" = "typing"): Promise<true> {
+  async sendChatAction(action: ChatAction = "typing"): Promise<true> {
     return this.bot.sendChatAction({ chat_id: this.chatId, action });
   }
 }
@@ -302,6 +332,17 @@ export class CallbackContext {
     return this.callbackQuery.from;
   }
 
+  /** Canonical rich-message document of the message the button is on (if rich). */
+  get richMessage() {
+    return this.callbackQuery.message?.rich_message;
+  }
+
+  /** Inline keyboard attached to the message the button is on. */
+  get replyMarkup() {
+    const markup = this.callbackQuery.message?.reply_markup;
+    return markup && "inline_keyboard" in markup ? markup : undefined;
+  }
+
   /** Sends a new message into the chat where the button was tapped. */
   async reply(text: string, options: MessageContextOptions = {}): Promise<Message> {
     return this.bot.sendMessage({
@@ -345,6 +386,18 @@ export class CallbackContext {
     if (!message) throw new Error("callback_query has no message to delete");
     return this.bot.deleteMessage({ chat_id: message.chat.id, message_id: message.message_id });
   }
+
+  /** Edits the rich message the button is on in place. */
+  async editRich(richMessage: InputRichMessage, options: { reply_markup?: import("./types/bot.js").InlineKeyboardMarkup } = {}): Promise<Message> {
+    const message = this.callbackQuery.message;
+    if (!message) throw new Error("callback_query has no message to edit");
+    return this.bot.editMessageText({
+      chat_id: message.chat.id,
+      message_id: message.message_id,
+      rich_message: richMessage,
+      reply_markup: options.reply_markup,
+    });
+  }
 }
 
 export class InlineQueryContext {
@@ -374,13 +427,21 @@ export class InlineQueryContext {
     return this.inlineQuery.from;
   }
 
-  async answer(results: InlineQueryResult[], options: { cache_time?: number; is_personal?: boolean; next_offset?: string } = {}): Promise<true> {
+  async answer(results: InlineQueryResult[], options: {
+    cache_time?: number;
+    is_personal?: boolean;
+    next_offset?: string;
+    switch_pm_text?: string;
+    switch_pm_parameter?: string;
+  } = {}): Promise<true> {
     return this.bot.answerInlineQuery({
       inline_query_id: this.inlineQuery.id,
       results,
       cache_time: options.cache_time,
       is_personal: options.is_personal,
       next_offset: options.next_offset,
+      switch_pm_text: options.switch_pm_text,
+      switch_pm_parameter: options.switch_pm_parameter,
     });
   }
 }
@@ -441,6 +502,54 @@ export class MyChatMemberContext {
   }
 }
 
+export class MessageGenerationStoppedContext {
+  readonly update: Update;
+  readonly stopped: MessageGenerationStopped;
+  readonly bot: Bot;
+
+  constructor(bot: Bot, update: Update, stopped: MessageGenerationStopped) {
+    this.bot = bot;
+    this.update = update;
+    this.stopped = stopped;
+  }
+
+  get draftId(): string {
+    return this.stopped.draft_id;
+  }
+
+  get chatId(): string {
+    return this.stopped.chat.id;
+  }
+
+  get from(): User {
+    return this.stopped.user;
+  }
+}
+
+export class DropsPaymentContext {
+  readonly update: Update;
+  readonly payment: BotDropsPayment;
+  readonly bot: Bot;
+
+  constructor(bot: Bot, update: Update, payment: BotDropsPayment) {
+    this.bot = bot;
+    this.update = update;
+    this.payment = payment;
+  }
+
+  get id(): string {
+    return this.payment.id;
+  }
+
+  get status(): string {
+    return this.payment.status;
+  }
+
+  get chatId(): string {
+    return this.payment.chat_id;
+  }
+}
+
 export type MessageHandler = (ctx: MessageContext) => void | Promise<void>;
 export type DeletedHandler = (ctx: DeletedMessageContext) => void | Promise<void>;
 export type CallbackHandler = (ctx: CallbackContext) => void | Promise<void>;
@@ -448,6 +557,8 @@ export type InlineQueryHandler = (ctx: InlineQueryContext) => void | Promise<voi
 export type ChosenInlineResultHandler = (ctx: ChosenInlineResultContext) => void | Promise<void>;
 export type MessageReactionHandler = (ctx: MessageReactionContext) => void | Promise<void>;
 export type MyChatMemberHandler = (ctx: MyChatMemberContext) => void | Promise<void>;
+export type MessageGenerationStoppedHandler = (ctx: MessageGenerationStoppedContext) => void | Promise<void>;
+export type DropsPaymentHandler = (ctx: DropsPaymentContext) => void | Promise<void>;
 export type UpdateHandler = (update: Update) => void | Promise<void>;
 export type ErrorHandler = (error: Error) => void | Promise<void>;
 
@@ -489,6 +600,8 @@ export class Bot {
   private readonly chosenInlineResultHandlers = new Set<ChosenInlineResultHandler>();
   private readonly messageReactionHandlers = new Set<MessageReactionHandler>();
   private readonly myChatMemberHandlers = new Set<MyChatMemberHandler>();
+  private readonly generationStoppedHandlers = new Set<MessageGenerationStoppedHandler>();
+  private readonly dropsPaymentHandlers = new Set<DropsPaymentHandler>();
   private readonly updateHandlers = new Set<UpdateHandler>();
   private readonly errorHandlers = new Set<ErrorHandler>();
   private readonly commandHandlers = new Map<string, Set<MessageHandler>>();
@@ -589,7 +702,55 @@ export class Bot {
   }
 
   sendRichMessage(params: SendRichMessageParams): Promise<Message> {
-    return this.call<Message>("sendRichMessage", { ...params });
+    return this.callWithRichMedia<Message>("sendRichMessage", { ...params });
+  }
+
+  /** Streams an ephemeral text draft (not persisted in chat history). */
+  sendMessageDraft(params: SendMessageDraftParams): Promise<{ draft_id: string }> {
+    return this.call<{ draft_id: string }>("sendMessageDraft", { ...params });
+  }
+
+  /** Streams an ephemeral rich draft (not persisted in chat history). */
+  sendRichMessageDraft(params: SendRichMessageDraftParams): Promise<{ draft_id: string }> {
+    return this.callWithRichMedia<{ draft_id: string }>("sendRichMessageDraft", { ...params });
+  }
+
+  /** Sends a rich call, uploading any Blob inside rich_message.media as multipart. */
+  private callWithRichMedia<T>(method: string, params: Record<string, unknown>): Promise<T> {
+    const rich = params.rich_message as (InputRichMessage & { media?: Array<{ media?: unknown }> }) | undefined;
+    const media = rich?.media;
+    const hasBlob = Array.isArray(media) && media.some(
+      (item) => typeof Blob !== "undefined" && item && item.media instanceof Blob,
+    );
+    if (!hasBlob) return this.call<T>(method, params);
+    const form = new FormData();
+    const blobs: Array<{ field: string; blob: Blob; filename: string }> = [];
+    const clonedRich = {
+      ...rich,
+      media: (media ?? []).map((item, index) => {
+        if (typeof Blob !== "undefined" && item?.media instanceof Blob) {
+          const field = `rich_media_${index}`;
+          const filename = typeof File !== "undefined" && item.media instanceof File
+            ? item.media.name
+            : (typeof (item as { name?: unknown }).name === "string" && (item as { name?: string }).name)
+              || field;
+          blobs.push({ field, blob: item.media, filename });
+          return { ...item, media: `attach://${field}` };
+        }
+        return item;
+      }),
+    };
+    for (const [key, value] of Object.entries({ ...params, rich_message: clonedRich })) {
+      if (key === "rich_message") {
+        form.append(key, JSON.stringify(value));
+      } else if (value !== undefined && value !== null) {
+        form.append(key, typeof value === "object" ? JSON.stringify(value) : String(value));
+      }
+    }
+    for (const entry of blobs) {
+      form.append(entry.field, entry.blob, entry.filename);
+    }
+    return this.call<T>(method, {}, form);
   }
 
   sendMediaGroup(params: SendMediaGroupParams): Promise<Message> {
@@ -626,6 +787,9 @@ export class Bot {
   }
 
   editMessageText(params: EditMessageTextParams): Promise<Message> {
+    if (params.rich_message) {
+      return this.callWithRichMedia<Message>("editMessageText", { ...params });
+    }
     return this.call<Message>("editMessageText", { ...params });
   }
 
@@ -785,9 +949,11 @@ export class Bot {
   on(event: "chosen_inline_result", handler: ChosenInlineResultHandler): this;
   on(event: "message_reaction", handler: MessageReactionHandler): this;
   on(event: "my_chat_member", handler: MyChatMemberHandler): this;
+  on(event: "message_generation_stopped", handler: MessageGenerationStoppedHandler): this;
+  on(event: "drops_payment", handler: DropsPaymentHandler): this;
   on(event: "update", handler: UpdateHandler): this;
   on(event: "error", handler: ErrorHandler): this;
-  on(event: string, handler: MessageHandler | DeletedHandler | CallbackHandler | InlineQueryHandler | ChosenInlineResultHandler | MessageReactionHandler | MyChatMemberHandler | UpdateHandler | ErrorHandler): this {
+  on(event: string, handler: MessageHandler | DeletedHandler | CallbackHandler | InlineQueryHandler | ChosenInlineResultHandler | MessageReactionHandler | MyChatMemberHandler | MessageGenerationStoppedHandler | DropsPaymentHandler | UpdateHandler | ErrorHandler): this {
     switch (event) {
       case "message":
         this.messageHandlers.add(handler as MessageHandler);
@@ -812,6 +978,12 @@ export class Bot {
         break;
       case "my_chat_member":
         this.myChatMemberHandlers.add(handler as MyChatMemberHandler);
+        break;
+      case "message_generation_stopped":
+        this.generationStoppedHandlers.add(handler as MessageGenerationStoppedHandler);
+        break;
+      case "drops_payment":
+        this.dropsPaymentHandlers.add(handler as DropsPaymentHandler);
         break;
       case "update":
         this.updateHandlers.add(handler as UpdateHandler);
@@ -878,6 +1050,12 @@ export class Bot {
     } else if (update.my_chat_member) {
       const ctx = new MyChatMemberContext(this, update, update.my_chat_member);
       for (const handler of this.myChatMemberHandlers) await safeRun(() => handler(ctx));
+    } else if (update.message_generation_stopped) {
+      const ctx = new MessageGenerationStoppedContext(this, update, update.message_generation_stopped);
+      for (const handler of this.generationStoppedHandlers) await safeRun(() => handler(ctx));
+    } else if (update.drops_payment) {
+      const ctx = new DropsPaymentContext(this, update, update.drops_payment);
+      for (const handler of this.dropsPaymentHandlers) await safeRun(() => handler(ctx));
     }
   }
 

@@ -24,14 +24,22 @@
   justify-content: center;
   width: 38px;
   height: 38px;
-  border: 1px solid oklch(var(--border) / 0.55);
+  border: 0;
   border-radius: 50%;
-  background: oklch(var(--background) / 0.72);
-  backdrop-filter: blur(14px) saturate(1.4);
-  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  background-color: oklch(var(--card) / 0.78);
+  background-image: linear-gradient(
+    135deg,
+    oklch(1 0 0 / 0.05) 0%,
+    oklch(1 0 0 / 0) 45%,
+    oklch(0 0 0 / 0.04) 100%
+  );
+  -webkit-backdrop-filter: blur(max(var(--surface-blur, 0px), 12px)) saturate(1.35);
+  backdrop-filter: blur(max(var(--surface-blur, 0px), 12px)) saturate(1.35);
   color: oklch(var(--foreground));
   cursor: pointer;
-  box-shadow: 0 1px 6px oklch(0 0 0 / 0.12);
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.07),
+    0 2px 10px -4px oklch(0 0 0 / 0.35);
   transition: background-color 0.15s ease, transform 0.15s ease;
 }
 
@@ -45,7 +53,7 @@
 
 .user-info-panel-back:hover,
 .user-info-panel-more:hover {
-  background: oklch(var(--background) / 0.9);
+  background-color: oklch(var(--card) / 0.92);
 }
 
 .user-info-panel-back:active,
@@ -102,16 +110,42 @@
 }
 
 .user-info-avatar {
-  width: 80px;
-  height: 80px;
-  border-radius: 50%;
+  position: relative;
+  width: var(--avatar-size, 96px);
+  height: var(--avatar-size, 96px);
+  border-radius: var(--avatar-radius, 50%);
   overflow: hidden;
   background: oklch(var(--muted));
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  border: 2px solid oklch(var(--border));
+  border: 0;
+}
+
+/* Frosted footer over the photo: follows the pull progress (`--avatar-caption-m`)
+   and is clipped by the avatar's own radius, so the blur fades in while the
+   photo unfolds and fades out while it folds back. */
+.user-info-avatar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 46%;
+  z-index: 1;
+  pointer-events: none;
+  opacity: var(--avatar-caption-m, 0);
+  -webkit-backdrop-filter: blur(14px) saturate(1.1);
+  backdrop-filter: blur(14px) saturate(1.1);
+  -webkit-mask-image: linear-gradient(to top, #000 28%, transparent 100%);
+  mask-image: linear-gradient(to top, #000 28%, transparent 100%);
+  background: linear-gradient(
+    to top,
+    oklch(0 0 0 / 0.62) 0%,
+    oklch(0 0 0 / 0.3) 55%,
+    transparent 100%
+  );
 }
 
 .user-info-avatar img {
@@ -120,8 +154,14 @@
   object-fit: cover;
 }
 
+/* The shared avatar renders a round wrapper of its own; inside the hero it
+   follows the pull-to-expand radius so the square reveal has no hidden circle. */
+.user-info-avatar .user-avatar {
+  border-radius: var(--avatar-radius, 50%);
+}
+
 .user-info-avatar span {
-  font-size: 28px;
+  font-size: calc(var(--avatar-size, 96px) * 0.3);
   font-weight: 700;
   color: oklch(var(--muted-foreground));
 }
@@ -136,19 +176,39 @@
 .user-info-username {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+  margin-top: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: transparent;
   font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
   color: oklch(var(--primary));
   text-decoration: none;
-  transition: opacity 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.user-info-username-at {
+  font-weight: 500;
+  color: oklch(var(--muted-foreground));
+  transition: color 0.15s ease;
+}
+
+.user-info-username-handle {
+  letter-spacing: 0.01em;
 }
 
 .user-info-username:hover {
-  opacity: 0.8;
+  background: oklch(var(--primary) / 0.1);
+}
+
+.user-info-username:hover .user-info-username-at {
+  color: oklch(var(--primary) / 0.75);
 }
 
 .user-info-presence {
-  font-size: 12px;
+  font-size: 12.5px;
   color: oklch(var(--muted-foreground));
   margin: 0;
 }
@@ -156,12 +216,12 @@
 .user-info-balance {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  margin-top: 6px;
-  padding: 3px 8px;
-  border: 1px solid oklch(var(--border));
+  gap: 5px;
+  margin-top: 8px;
+  padding: 5px 11px;
+  border: 0;
   border-radius: 999px;
-  background: oklch(var(--muted) / 0.4);
+  background: oklch(var(--muted) / 0.55);
   font-size: 12px;
   color: oklch(var(--muted-foreground));
 }
@@ -172,45 +232,49 @@
   font-variant-numeric: tabular-nums;
 }
 
-.user-info-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 8px;
-  width: 100%;
-  max-width: 240px;
-}
-
 .user-info-action-btn {
-  flex: 1;
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 8px 14px;
-  border-radius: 8px;
-  border: 1px solid oklch(var(--border));
+  min-height: 36px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 0;
   background: oklch(var(--card));
   color: oklch(var(--foreground));
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
   font-family: inherit;
   cursor: pointer;
   text-decoration: none;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  transition: background-color 0.15s ease, transform 0.15s ease, opacity 0.15s ease;
 }
 
 .user-info-action-btn:hover {
   background: oklch(var(--thread-hover));
 }
 
+.user-info-action-btn:active {
+  transform: scale(0.97);
+}
+
+.user-info-action-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
 .user-info-action-btn.primary {
-  background: oklch(var(--primary));
-  color: oklch(var(--primary-foreground));
+  padding: 8px 18px;
+  background: oklch(var(--primary) / 0.15);
+  color: oklch(var(--primary));
   border-color: transparent;
 }
 
 .user-info-action-btn.primary:hover {
-  opacity: 0.9;
+  background: oklch(var(--primary) / 0.24);
+  opacity: 1;
 }
 
 /* Mobile: a full page pushed in from the RIGHT (not a bottom sheet).
@@ -254,14 +318,42 @@
     transition: none;
   }
 
+  /* Avatar pull-to-expand geometry. `--avatar-size`, `--avatar-radius` and
+     `--avatar-bleed` are driven by the pull gesture (0 = circle, 1 = the
+     full-width 1:1 square at the very top of the page). The defaults keep the
+     circular hero when nothing is being pulled. */
+  .user-info-panel {
+    --avatar-size: 96px;
+    --avatar-radius: 50%;
+    --avatar-bleed: 0;
+  }
+
   /* No title bar on the page: the floating back button is the only chrome.
      The body starts under it, with enough top room for the button not to sit
-     on the avatar. */
+     on the avatar. The top pad collapses as the avatar bleeds to the screen
+     edge so the expanded square sits flush under the status bar. */
   .user-info-panel .user-info-panel-body {
-    padding: calc(56px + env(safe-area-inset-top, 0px)) 16px calc(28px + env(safe-area-inset-bottom, 0px));
+    padding: calc((56px + env(safe-area-inset-top, 0px)) * (1 - var(--avatar-bleed, 0))) 16px calc(28px + env(safe-area-inset-bottom, 0px));
     overscroll-behavior-y: contain;
     /* The vertical list still scrolls; horizontal drags belong to the page. */
     touch-action: pan-y;
+  }
+
+  /* Full-bleed hero: at bleed 1 it cancels the body's 16px gutters and
+     stretches to the viewport width, so the 1:1 avatar spans the phone.
+     All geometry is written per frame by the pull gesture (no CSS transitions:
+     the finger and the release spring drive the same progress value). */
+  .user-info-panel .user-info-hero {
+    max-width: none;
+    width: calc(100% + 32px * var(--avatar-bleed, 0));
+    margin-left: calc(-16px * var(--avatar-bleed, 0));
+    margin-right: calc(-16px * var(--avatar-bleed, 0));
+    padding-top: calc(18px * (1 - var(--avatar-bleed, 0)));
+  }
+
+  .user-info-panel.is-avatar-pulling {
+    user-select: none;
+    -webkit-user-select: none;
   }
 }
 
@@ -310,6 +402,11 @@
     grid-template-columns: 48px minmax(0, 1fr);
     gap: 12px;
     padding: 12px 20px;
+  }
+
+  .conversation-webapp-btn {
+    right: 20px;
+    bottom: 12px;
   }
 
   .conversation-card .avatar {
@@ -475,7 +572,7 @@
   }
 
   .composer-row {
-    gap: 6px;
+    gap: 0;
   }
 
   .composer-input-pill {
@@ -484,9 +581,8 @@
     box-shadow: 0 2px 10px -4px oklch(0 0 0 / 0.35);
   }
 
-  .composer-input-pill:focus-within,
-  .composer.is-sheet-open .composer-input-pill {
-    border-color: oklch(var(--primary));
+  .voice-record {
+    background: oklch(var(--card));
   }
 
   .conversation-list {
@@ -553,16 +649,21 @@
     border-radius: 0;
   }
 
+  .conversation-webapp-btn {
+    right: 10px;
+    bottom: 8px;
+  }
+
   .chat-topbar {
-    padding: 6px 10px;
-    padding-top: max(6px, env(safe-area-inset-top));
+    padding: 4px 10px 0;
+    padding-top: max(4px, env(safe-area-inset-top, 0px));
     background: transparent;
   }
 
   /* The floating header grows by the status-bar inset on a notched phone; the
      list's top padding and the date pill follow the same variable. */
   .chat-view-dnd-root {
-    --chat-topbar-height: calc(62px + env(safe-area-inset-top, 0px));
+    --chat-topbar-height: calc(49px + max(4px, env(safe-area-inset-top, 0px)));
   }
 
   .chat-topbar-main {
@@ -579,7 +680,8 @@
     min-width: 0;
   }
 
-  .messenger-back-button {
+  .messenger-back-button,
+  .chat-topbar-menu-btn {
     width: 38px;
     height: 38px;
   }
@@ -676,8 +778,8 @@
      the composer then sat on the home indicator. */
 
   .send-button {
-    width: 38px;
-    height: 38px;
+    width: var(--composer-control);
+    height: var(--composer-control);
   }
 }
 
@@ -902,7 +1004,7 @@
 .notes-filter-bar button {
   flex-shrink: 0;
   padding: 5px 12px;
-  border: 1px solid oklch(var(--border));
+  border: 0;
   border-radius: 999px;
   background: oklch(var(--card));
   color: oklch(var(--muted-foreground));
@@ -915,12 +1017,11 @@
 
 .notes-filter-bar button:hover {
   color: oklch(var(--foreground));
-  border-color: oklch(var(--primary) / 0.35);
+  background: oklch(var(--thread-hover));
 }
 
 .notes-filter-bar button.is-active {
   background: oklch(var(--primary));
-  border-color: transparent;
   color: oklch(var(--primary-foreground));
 }
 
@@ -963,9 +1064,9 @@
   gap: 4px;
   max-width: 180px;
   padding: 2px 8px;
-  border: 1px solid oklch(var(--primary) / 0.2);
+  border: 0;
   border-radius: 999px;
-  background: oklch(var(--primary) / 0.08);
+  background: oklch(var(--primary) / 0.12);
   color: oklch(var(--primary));
   font: inherit;
   font-size: 11px;
@@ -1156,7 +1257,7 @@
 
 .notes-tag-suggestion {
   padding: 3px 9px;
-  border: 1px solid oklch(var(--border));
+  border: 0;
   border-radius: 999px;
   background: oklch(var(--card));
   color: oklch(var(--muted-foreground));
@@ -1167,8 +1268,8 @@
 }
 
 .notes-tag-suggestion:hover {
-  border-color: oklch(var(--primary) / 0.35);
-  color: oklch(var(--primary));
+  background: oklch(var(--thread-hover));
+  color: oklch(var(--foreground));
 }
 
 .notes-organize-footer {
@@ -1181,7 +1282,7 @@
 
 .notes-organize-cancel {
   padding: 7px 14px;
-  border: 1px solid oklch(var(--input));
+  border: 0;
   border-radius: 8px;
   background: oklch(var(--card));
   color: oklch(var(--foreground));
@@ -1273,7 +1374,7 @@
   grid-template-rows: 1fr auto;
   /* Height of the floating header. The list reserves it as top padding (the
      first message starts under the bar) and the date pill clears it. */
-  --chat-topbar-height: 62px;
+  --chat-topbar-height: 53px;
   /* Span every row of .chat-panel (auto 1fr auto) so the wrapper always fills
      the panel height — a plain height:100% would resolve against an auto-sized
      grid row and could collapse the chat layout. */
@@ -1571,7 +1672,7 @@
   justify-content: center;
   gap: 6px;
   padding: 9px 12px;
-  border: 1px solid oklch(var(--border));
+  border: 0;
   border-radius: 10px;
   background: oklch(var(--card));
   color: oklch(var(--foreground));
@@ -1583,7 +1684,6 @@
 }
 
 .notes-key-secondary:hover:not(:disabled) {
-  border-color: oklch(var(--primary) / 0.35);
   background: oklch(var(--muted) / 0.45);
 }
 
@@ -1630,7 +1730,7 @@
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
-  border: 1px solid oklch(var(--border));
+  border: 0;
   border-radius: 10px;
   background: oklch(var(--muted) / 0.28);
   color: oklch(var(--foreground));
@@ -1644,7 +1744,6 @@
 
 .notes-key-action:hover:not(:disabled) {
   background: oklch(var(--muted) / 0.55);
-  border-color: oklch(var(--primary) / 0.35);
 }
 
 .notes-key-state {
@@ -1763,5 +1862,23 @@
   .notes-key-input {
     font-size: 16px;
     padding: 11px 12px;
+  }
+}
+
+
+/* Tailwind's sm breakpoint: composer text becomes 16px/24px, so the whole
+   control lane grows to 36px (buttons + icons stay centered on the same line). */
+@media (min-width: 640px) {
+  .composer-input-pill {
+    --composer-control: 36px;
+  }
+
+}
+
+/* Keep the compact phone topbar height authoritative over the base token
+   declared later in this file (the date pill and message padding follow it). */
+@media (max-width: 980px) {
+  .chat-view-dnd-root {
+    --chat-topbar-height: calc(49px + max(4px, env(safe-area-inset-top, 0px)));
   }
 }

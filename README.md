@@ -82,7 +82,7 @@ Every screenshot below is a real instance running the [demo dataset](scripts/see
 | **i18n** | Russian and English UI with community translation proposals and voting |
 | **PWA & delivery** | Installable PWA with service-worker caching, HTTP/3, zstd/gzip compression, split bundles |
 | **Observability** | Self-hosted VictoriaMetrics stack (vmagent → VictoriaMetrics → vmalert → Alertmanager/Telegram, Perses dashboards), Prometheus metrics, Sentry RUM |
-| **Developer platform** | OAuth 2.0 / OpenID Connect provider with a consent flow and a developer dashboard for apps and bots; the bot SDK lives in this repo and is still early-stage |
+| **Developer platform** | OAuth 2.0 / OpenID Connect provider with a consent flow and a developer dashboard for apps and bots; bots are built with the published [`@gomo6/bot`](https://www.npmjs.com/package/@gomo6/bot) TypeScript SDK |
 
 ## Tech stack
 
@@ -149,7 +149,29 @@ Demo sign-in: `demo@gomo6.local` / `gomo6-demo-9f3k2x` (also `alice@` and `bob@`
 | [`apps/backend-go`](apps/backend-go) | Go + Gin + Postgres + Redis + Meilisearch + Garage | REST API and WebSocket hub |
 | [`apps/docs`](apps/docs) | TypeScript + Vite | Developer documentation |
 | [`apps/dev-dashboard`](apps/dev-dashboard) | TypeScript + Vite | Developer portal: OAuth apps, bots, gifts |
-| [`packages/bot-sdk`](packages/bot-sdk) | TypeScript | Bot SDK (early stage) |
+| [`packages/bot-sdk`](packages/bot-sdk) | TypeScript | Bot SDK — published as [`@gomo6/bot`](https://www.npmjs.com/package/@gomo6/bot) |
+
+## Bots & `@gomo6/bot`
+
+Build bots on the Gomo6 Bot API with the official TypeScript SDK — already published on npm:
+
+```bash
+npm install @gomo6/bot
+```
+
+```ts
+import { Bot } from "@gomo6/bot";
+
+const bot = new Bot({ token: process.env.GOMO6_BOT_TOKEN! });
+
+bot.command("start", (ctx) => ctx.reply("Привет!"));
+bot.on("message", (ctx) => ctx.reply(`Эхо: ${ctx.text}`));
+
+await bot.startPolling();
+```
+
+The package also ships Web App helpers (`@gomo6/bot/webapp`, `@gomo6/bot/webapp/react`, `/webapp-sdk.js`) and `validateWebAppInitData` for server-side init-data checks.
+Full guide, method reference and recipes: **[docs/wiki/BOT_API.md](docs/wiki/BOT_API.md)** and **[docs.gomo6.wtf/bots](https://docs.gomo6.wtf/bots)**.
 
 ## Deployment
 
@@ -163,7 +185,7 @@ The VPS is small (1 vCPU / 1 GB) and never builds anything — it only pulls ima
 
 ## Documentation
 
-- **Developer docs** — the live docs site ([`apps/docs`](apps/docs)): bot quick start, events, API and OAuth 2.0 flow guides
+- **Developer docs** — the live docs site ([`apps/docs`](apps/docs)): bot quick start, API and OAuth 2.0 flow guides; install the bot SDK from npm as [`@gomo6/bot`](https://www.npmjs.com/package/@gomo6/bot)
 - **Wiki** ([`docs/wiki`](docs/wiki)) — deployment, Docker setup, OAuth API, messenger security model, realtime WebSocket patterns, presence design, attachments
 - **Changelog** — [CHANGELOG.md](CHANGELOG.md) (Keep a Changelog + SemVer; the version lives in [`VERSION`](VERSION))
 - **Security** — [SECURITY.md](SECURITY.md): how to report vulnerabilities privately, scope and response times

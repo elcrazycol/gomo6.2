@@ -18,6 +18,12 @@ API.
   - **Аватар** — следующим сообщением отправить фото;
   - **Команды** — список строк `/start - Начать`, `/echo* - Повторить`
     (звёздочка = `takes_args: true`);
+  - **Mini App** — включить Web App: спросит HTTPS-адрес (localhost по HTTP
+    разрешён для разработки) и текст кнопки меню; можно изменить URL, выключить
+    Mini App или перейти в чат с ботом (Mini App запускается из его меню —
+    в чате WitchHutBot контекст принадлежал бы WitchHutBot); рядом кнопка
+    **Домены Mini App** — опциональный allowlist хостов (`app.example.com`,
+    `*.example.com`, `-` снимает ограничение);
   - **Новый токен** — подтверждение и перевыпуск (старый сразу гаснет);
   - **Показать/скрыть баланс в профиле** — `show_drops_balance` (по умолчанию скрыт; баланс дропсов бота виден в профиле и карточке чата);
   - **Выключить/Включить** — `is_active`;
@@ -45,6 +51,9 @@ API.
   `RequireBotUsername("witchhutbot")` (env `WITCHHUT_BOT_USERNAME`): токен
   любого другого бота получает `403`. Все методы принимают `user_id`
   пользователя из чата и проверяют, что бот принадлежит именно ему.
+- Mini App: `PUT /api/v1/witchhut/bots/:id/menu-button` (`user_id`,
+  `menu_button: {type:"web_app", text, web_app:{url}}` или `{type:"commands"}`);
+  валидация URL — общая с Bot API (`https`, либо `http` для localhost/dev).
 - Аватар: пользователь отправляет фото в чат; WitchHutBot передаёт
   `attachment_id` в `POST /api/v1/witchhut/bots/:id/avatar`; backend проверяет,
   что вложение лежит в чате с WitchHutBot, снимает метаданные и кладёт
@@ -88,3 +97,24 @@ npm run dev --workspace @gomo6/witchhut-bot
 | `WITCHHUT_BOT_TOKEN` | токен `@witchhutbot` (обязателен для процесса) |
 | `GOMO6_API_BASE` | адрес backend (в compose `http://backend:8080`) |
 | `WITCHHUT_BOT_USERNAME` | username, которому разрешён management API (по умолчанию `witchhutbot`) |
+
+## Домены Mini App (allowlist)
+
+В экране Mini App есть кнопка **«Домены Mini App»** — можно задать список
+разрешённых хостов (через запятую/пробел), например:
+
+```
+app.example.com, *.example.com
+```
+
+- точный хост совпадает с хостом URL (порт игнорируется);
+- `*.example.com` разрешает поддомены (сам `example.com` нужно указать
+  отдельно);
+- `-` в ответе снимает ограничение (разрешены любые валидные адреса);
+- если список непустой, бот не сможет отправить `web_app`-кнопку/меню/rich с
+  URL вне списка (`web_app url domain is not allowed for this bot`), а запуск
+  такого URL будет отклонён.
+
+Backend: `PUT /api/v1/witchhut/bots/:id/webapp-domains`
+(`{ user_id, domains: string[] }`), поле `web_app_allowed_domains` есть в
+`GET /api/v1/witchhut/bots/:id` и списке ботов.

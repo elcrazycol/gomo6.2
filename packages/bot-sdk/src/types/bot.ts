@@ -4,6 +4,10 @@ export interface BotUser {
   username: string;
   first_name?: string;
   description?: string;
+  api_version?: string;
+  can_join_groups?: boolean;
+  can_read_all_group_messages?: boolean;
+  supports_inline_queries?: boolean;
 }
 
 export interface User {
@@ -45,6 +49,27 @@ export interface Sticker {
   animated: boolean;
 }
 
+export interface RichMessageDocument {
+  v?: number;
+  blocks: RichMessageBlock[];
+}
+
+export interface UsersShared {
+  request_id?: string;
+  users: User[];
+}
+
+export interface WebAppInfo {
+  /** HTTPS URL (localhost HTTP is allowed in dev). */
+  url: string;
+}
+
+/** Service message payload sent by a Web App via Gomo6.WebApp.sendData. */
+export interface WebAppData {
+  data: string;
+  button_text: string;
+}
+
 export interface Message {
   message_id: string;
   conversation_id?: string;
@@ -61,6 +86,12 @@ export interface Message {
   reply_to_message?: Message;
   edited_at?: string;
   reply_markup?: ReplyMarkup;
+  /** Canonical rich-message document (present on `type: "rich"` messages). */
+  rich_message?: RichMessageDocument;
+  /** Result of a reply-keyboard `request_user` button. */
+  users_shared?: UsersShared;
+  /** Present on a `web_app_data` service message sent by a Web App. */
+  web_app_data?: WebAppData;
   photo?: Array<{ file_id: string; file_unique_id?: string; width?: number; height?: number; file_size?: number; mime_type?: string }>;
   video?: { file_id: string; file_unique_id?: string; width?: number; height?: number; duration?: number; file_name?: string; mime_type?: string; file_size?: number };
   document?: { file_id: string; file_unique_id?: string; file_name?: string; mime_type?: string; file_size?: number };
@@ -96,18 +127,41 @@ export interface MessageDeleted {
   chat: Chat;
 }
 
+export interface MessageGenerationStopped {
+  chat: Chat;
+  user: User;
+  draft_id: string;
+  date: number;
+}
+
 export interface InlineKeyboardButton {
   text: string;
   callback_data?: string;
+  /** http(s) URL or a Gomo6 deep-link path starting with `/`. */
   url?: string;
+  /** Opens an interactive Web App (Mini App) in the bot chat. */
+  web_app?: WebAppInfo;
   switch_inline_query?: string;
   switch_inline_query_current_chat?: string;
   /** Opens the user's drops payment confirmation sheet for this payment request. */
   drops_payment_id?: string;
+  /** Copies the text to the user's clipboard. */
+  copy_text?: string;
+  /** Visual style: primary | success | danger | link. */
+  style?: "primary" | "success" | "danger" | "link";
+  /** Renders the button inactive. */
+  disabled?: boolean;
 }
 
 export interface ReplyKeyboardButton {
   text: string;
+  /** Opens the in-app user picker; the message arrives with `users_shared`. */
+  request_user?: {
+    request_id?: string;
+    is_bot?: boolean;
+  };
+  /** Opens an interactive Web App (Mini App). */
+  web_app?: WebAppInfo;
 }
 
 export interface InlineKeyboardMarkup {
@@ -119,9 +173,17 @@ export interface ReplyKeyboardMarkup {
   resize_keyboard?: boolean;
   one_time_keyboard?: boolean;
   remove_keyboard?: boolean;
+  input_field_placeholder?: string;
+  selective?: boolean;
 }
 
-export type ReplyMarkup = InlineKeyboardMarkup | ReplyKeyboardMarkup;
+export interface ForceReplyMarkup {
+  force_reply: true;
+  input_field_placeholder?: string;
+  selective?: boolean;
+}
+
+export type ReplyMarkup = InlineKeyboardMarkup | ReplyKeyboardMarkup | ForceReplyMarkup;
 
 export interface InlineQuery {
   id: string;
@@ -140,10 +202,74 @@ export interface InlineQueryResultArticle {
     message_text: string;
     parse_mode?: "HTML";
   };
-  reply_markup?: ReplyMarkup;
+  reply_markup?: InlineKeyboardMarkup;
 }
 
-export type InlineQueryResult = InlineQueryResultArticle;
+export interface InlineQueryResultRich {
+  type: "rich";
+  id: string;
+  title: string;
+  description?: string;
+  thumb_url?: string;
+  input_message_content: {
+    rich_message: InputRichMessage;
+  };
+  reply_markup?: InlineKeyboardMarkup;
+}
+
+export interface InlineQueryResultPhoto {
+  type: "photo";
+  id: string;
+  title?: string;
+  description?: string;
+  thumb_url?: string;
+  photo_url: string;
+  caption?: string;
+  parse_mode?: "HTML";
+  reply_markup?: InlineKeyboardMarkup;
+}
+
+export interface InlineQueryResultVideo {
+  type: "video";
+  id: string;
+  title?: string;
+  description?: string;
+  thumb_url?: string;
+  video_url: string;
+  caption?: string;
+  parse_mode?: "HTML";
+  reply_markup?: InlineKeyboardMarkup;
+}
+
+export interface InlineQueryResultDocument {
+  type: "document";
+  id: string;
+  title?: string;
+  description?: string;
+  thumb_url?: string;
+  document_url: string;
+  caption?: string;
+  parse_mode?: "HTML";
+  reply_markup?: InlineKeyboardMarkup;
+}
+
+export interface InlineQueryResultSticker {
+  type: "sticker";
+  id: string;
+  title?: string;
+  description?: string;
+  thumb_url?: string;
+  sticker: string;
+  reply_markup?: InlineKeyboardMarkup;
+}
+
+export type InlineQueryResult =
+  | InlineQueryResultArticle
+  | InlineQueryResultRich
+  | InlineQueryResultPhoto
+  | InlineQueryResultVideo
+  | InlineQueryResultDocument
+  | InlineQueryResultSticker;
 
 export interface BotDropsPayment {
   id: string;
@@ -196,6 +322,9 @@ export interface AnswerInlineQueryParams {
   cache_time?: number;
   is_personal?: boolean;
   next_offset?: string;
+  /** Button text shown under the inline results to open the bot chat. */
+  switch_pm_text?: string;
+  switch_pm_parameter?: string;
 }
 
 export interface ChosenInlineResult {
@@ -224,6 +353,8 @@ export interface Update {
   chosen_inline_result?: ChosenInlineResult;
   message_reaction?: MessageReactionUpdate;
   my_chat_member?: MyChatMemberUpdate;
+  message_generation_stopped?: MessageGenerationStopped;
+  drops_payment?: BotDropsPayment;
   [key: string]: unknown;
 }
 
@@ -294,7 +425,9 @@ export interface RichMessageImage {
 export interface RichMessageButton {
   text: string;
   url?: string;
+  web_app?: WebAppInfo;
   callback_data?: string;
+  drops_payment_id?: string;
   copy_text?: string;
   switch_inline_query?: string;
   style?: "primary" | "success" | "danger" | "link";
@@ -307,22 +440,37 @@ export type RichMessageBlock =
   | { type: "list"; ordered?: boolean; items: RichMessageListItem[] }
   | { type: "quote"; text: string; author?: string }
   | { type: "code"; language?: string; text: string }
+  | { type: "thinking"; text?: string }
   | { type: "divider" }
   | { type: "image"; url: string; caption?: string; credit?: string }
   | { type: "gallery"; images: RichMessageImage[] }
+  | { type: "document"; url: string; name?: string; mime?: string; size?: number; caption?: string; credit?: string }
   | { type: "table"; header?: string[]; rows?: string[][] }
   | { type: "buttons"; align?: "left" | "center" | "right"; buttons: RichMessageButton[] };
+
+/** One media item of InputRichMessage.media, referenced from blocks/markdown/html
+ * as `g6://photo?id=<id>`, `g6://video?id=<id>` or `g6://document?id=<id>`. */
+export interface InputRichMessageMedia {
+  id?: string;
+  type?: "photo" | "video" | "document";
+  /** URL, file_id or Blob (sent as attach://rich_media_<n>). */
+  media: MediaInput;
+  name?: string;
+  mime?: string;
+}
 
 /**
  * Input for `sendRichMessage`: exactly one of `markdown`, `html` or `blocks`.
  * Inline text supports messenger wire marks (`**bold**`, `_italic_`,
  * `~~strike~~`, `==mark==`, `||spoiler||`, `` `code` ``, `[text](https://…)`)
- * and custom emojis `![👍](tg://emoji?id=<uuid>)` / `[e:<uuid>]`.
+ * and custom emojis `![👍](g6://emoji?id=<uuid>)` / `[e:<uuid>]`.
  */
 export interface InputRichMessage {
   markdown?: string;
   html?: string;
-  blocks?: RichMessageBlock[];
+  /** Either a block array or a canonical `{ v, blocks }` document. */
+  blocks?: RichMessageBlock[] | RichMessageDocument;
+  media?: InputRichMessageMedia[];
 }
 
 export interface SendRichMessageParams {
@@ -331,6 +479,28 @@ export interface SendRichMessageParams {
   reply_to_message_id?: string;
   reply_markup?: ReplyMarkup;
   client_id?: string;
+}
+
+export interface SendMessageDraftParams {
+  chat_id: string;
+  /** Stable draft id for this streaming session. */
+  draft_id: string;
+  text?: string;
+  parse_mode?: "HTML";
+  entities?: MessageEntity[];
+  /** Show a Stop button; tapping it delivers `message_generation_stopped`. */
+  can_stop?: boolean;
+  /** Optional reply target shown on the draft bubble from the first frame. */
+  reply_to_message_id?: string;
+}
+
+export interface SendRichMessageDraftParams {
+  chat_id: string;
+  draft_id: string;
+  rich_message: InputRichMessage;
+  can_stop?: boolean;
+  /** Optional reply target shown on the draft bubble from the first frame. */
+  reply_to_message_id?: string;
 }
 
 export interface SendStickerParams {
@@ -345,9 +515,12 @@ export interface SendStickerParams {
 export interface EditMessageTextParams {
   chat_id: string;
   message_id: string;
-  text: string;
+  /** Omit when passing `rich_message`. */
+  text?: string;
   parse_mode?: "HTML";
   entities?: MessageEntity[];
+  /** Replaces the content of a rich message in place. */
+  rich_message?: InputRichMessage;
   reply_markup?: InlineKeyboardMarkup;
 }
 
@@ -449,10 +622,22 @@ export interface SetMyShortDescriptionParams {
   short_description?: string;
 }
 
-export interface MenuButton {
-  type: "default" | "commands";
+export interface MenuButtonDefault {
+  type: "default";
+}
+
+export interface MenuButtonCommands {
+  type: "commands";
   text?: string;
 }
+
+export interface MenuButtonWebApp {
+  type: "web_app";
+  text: string;
+  web_app: WebAppInfo;
+}
+
+export type MenuButton = MenuButtonDefault | MenuButtonCommands | MenuButtonWebApp;
 
 export interface SetChatMenuButtonParams {
   chat_id?: string;
@@ -511,4 +696,4 @@ export interface SetMyCommandsParams {
   commands: BotCommand[];
 }
 
-export type BotUpdateType = "message" | "edited_message" | "message_deleted" | "my_chat_member" | "callback_query" | "inline_query" | "chosen_inline_result" | "message_reaction" | "drops_payment";
+export type BotUpdateType = "message" | "edited_message" | "message_deleted" | "my_chat_member" | "callback_query" | "inline_query" | "chosen_inline_result" | "message_reaction" | "drops_payment" | "message_generation_stopped";

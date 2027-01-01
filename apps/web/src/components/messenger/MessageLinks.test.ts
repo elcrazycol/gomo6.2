@@ -36,6 +36,16 @@ describe('parseMessageLinks', () => {
     ]);
   });
 
+  it('keeps app/file URLs on localhost/gomo6 as external links', () => {
+    const result = parseMessageLinks('App: http://localhost:8081/webapp-demo.html');
+    expect(result[1]).toEqual({
+      type: 'link',
+      url: 'http://localhost:8081/webapp-demo.html',
+      linkType: 'external',
+      params: {},
+    });
+  });
+
   it('detects thread links', () => {
     const result = parseMessageLinks('Look https://gomo6.wtf/g/myboard/thread/abc-123');
     expect(result).toEqual([

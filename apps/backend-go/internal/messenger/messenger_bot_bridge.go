@@ -512,6 +512,7 @@ type BotInfoResponse struct {
 	DisplayName string            `json:"display_name,omitempty"`
 	Description string            `json:"description,omitempty"`
 	Commands    []bots.BotCommand `json:"commands"`
+	MenuButton  json.RawMessage   `json:"menu_button,omitempty"`
 }
 
 // GetConversationBotInfo returns bot metadata for a 1:1 conversation whose peer
@@ -537,9 +538,10 @@ func (h *MessengerHandler) GetConversationBotInfo(c *gin.Context) {
 		return
 	}
 	var info BotInfoResponse
-	var raw []byte
+	var raw, menuRaw []byte
 	err := h.lookupDB().QueryRowContext(c.Request.Context(), `
-		SELECT b.username, COALESCE(b.display_name, ''), COALESCE(b.description, ''), COALESCE(b.commands, '[]'::jsonb)
+		SELECT b.username, COALESCE(b.display_name, ''), COALESCE(b.description, ''), COALESCE(b.commands, '[]'::jsonb),
+		       COALESCE(b.menu_button, '{"type":"commands"}'::jsonb)
 		FROM chat_conversations c
 		JOIN chat_members peer ON peer.conversation_id = c.id AND peer.user_id <> $2
 		JOIN bots b ON b.user_id = peer.user_id AND b.is_active = true
@@ -548,7 +550,7 @@ func (h *MessengerHandler) GetConversationBotInfo(c *gin.Context) {
 		  AND COALESCE(c.is_notes, false) = false
 		  AND COALESCE(c.is_service, false) = false
 		LIMIT 1
-	`, conversationID, claims.UserID).Scan(&info.Username, &info.DisplayName, &info.Description, &raw)
+	`, conversationID, claims.UserID).Scan(&info.Username, &info.DisplayName, &info.Description, &raw, &menuRaw)
 	if errors.Is(err, sql.ErrNoRows) {
 		c.JSON(http.StatusOK, models.SuccessResponse(empty))
 		return
@@ -564,6 +566,9 @@ func (h *MessengerHandler) GetConversationBotInfo(c *gin.Context) {
 	}
 	if info.Commands == nil {
 		info.Commands = []bots.BotCommand{}
+	}
+	if len(menuRaw) > 0 {
+		info.MenuButton = json.RawMessage(menuRaw)
 	}
 	c.JSON(http.StatusOK, models.SuccessResponse(info))
 }

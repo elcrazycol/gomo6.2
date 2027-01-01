@@ -1,6 +1,7 @@
 package messenger
 
 import (
+	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -87,8 +88,11 @@ func TestListSharedAttachments_ReturnsNewestFirst(t *testing.T) {
 	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
 
 	expectConversationAccess(mock, testConv1, testUser1, testUser2, false, false, false, "server")
+	mock.ExpectQuery(`SELECT COUNT\(\*\)::int`).
+		WithArgs(testConv1, pq.Array([]string{"image", "video"})).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(5))
 	mock.ExpectQuery(`FROM message_attachments a\s+JOIN chat_messages m`).
-		WithArgs(testConv1, pq.Array([]string{"image", "video"}), maxSharedAttachments).
+		WithArgs(testConv1, pq.Array([]string{"image", "video"}), maxSharedAttachments, 0).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "message_id", "url", "type", "name", "size", "mime", "meta", "sent_at",
 		}).
@@ -107,16 +111,64 @@ func TestListSharedAttachments_ReturnsNewestFirst(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
 	}
-	data, err := stripJSONArray(w.Body.Bytes())
-	if err != nil {
+	var payload struct {
+		Data struct {
+			Items   []map[string]interface{} `json:"items"`
+			Total   int                      `json:"total"`
+			HasMore bool                     `json:"has_more"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if len(data) != 2 {
-		t.Fatalf("expected 2 attachments, got %d", len(data))
+	if len(payload.Data.Items) != 2 || payload.Data.Total != 5 || !payload.Data.HasMore {
+		t.Fatalf("unexpected page: %+v", payload.Data)
 	}
-	first := data[0].(map[string]interface{})
+	first := payload.Data.Items[0]
 	if first["id"] != "a-1" || first["type"] != "image" {
 		t.Fatalf("unexpected first attachment: %v", first)
+	}
+}
+
+func TestListSharedAttachments_OffsetPaginatesAndTotalIsReal(t *testing.T) {
+	handler, mock := setupMessengerHandler(t)
+	claims := &auth.Claims{UserID: testUser1, Username: "testuser"}
+
+	expectConversationAccess(mock, testConv1, testUser1, testUser2, false, false, false, "server")
+	mock.ExpectQuery(`SELECT COUNT\(\*\)::int`).
+		WithArgs(testConv1, pq.Array([]string{"image", "video"})).
+		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(4))
+	mock.ExpectQuery(`FROM message_attachments a\s+JOIN chat_messages m`).
+		WithArgs(testConv1, pq.Array([]string{"image", "video"}), 2, 3).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "message_id", "url", "type", "name", "size", "mime", "meta", "sent_at",
+		}).
+			AddRow("a-4", testMsg1, "user-1/messenger/old.jpg", "image", "old.jpg", 512, "image/jpeg", nil, "2026-01-01T09:00:00Z"))
+
+	c, w := testutil.NewGETContextWithParams(
+		"/api/v1/messenger/conversations/"+testConv1+"/attachments?types=image,video&limit=2&offset=3",
+		nil,
+		map[string]string{"id": testConv1},
+	)
+	c.Set("claims", claims)
+
+	handler.ListSharedAttachments(c)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var payload struct {
+		Data struct {
+			Items   []map[string]interface{} `json:"items"`
+			Total   int                      `json:"total"`
+			HasMore bool                     `json:"has_more"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(payload.Data.Items) != 1 || payload.Data.Total != 4 || payload.Data.HasMore {
+		t.Fatalf("unexpected page: %+v", payload.Data)
 	}
 }
 
@@ -180,11 +232,17 @@ func TestListSharedAttachments_PeerBlockedReturnsEmpty(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
 	}
-	data, err := stripJSONArray(w.Body.Bytes())
-	if err != nil {
+	var payload struct {
+		Data struct {
+			Items   []map[string]interface{} `json:"items"`
+			Total   int                      `json:"total"`
+			HasMore bool                     `json:"has_more"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if len(data) != 0 {
-		t.Fatalf("expected no shared media for the blocked side, got %d", len(data))
+	if len(payload.Data.Items) != 0 || payload.Data.Total != 0 || payload.Data.HasMore {
+		t.Fatalf("expected no shared media for the blocked side, got %+v", payload.Data)
 	}
 }

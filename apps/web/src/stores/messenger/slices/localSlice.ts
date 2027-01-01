@@ -17,6 +17,16 @@ import { deleteOutbox, listOutbox } from "@/components/messenger/core/outbox";
 import type { MessengerSet, MessengerGet } from "../sliceTypes";
 import { getMessengerState } from "../storeContext";
 
+// Ephemeral bot drafts expire after 30s without an update (Telegram-like).
+const BOT_DRAFT_TTL_MS = 30_000;
+const botDraftExpiryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function clearBotDraftTimer(conversationId: string) {
+  const timer = botDraftExpiryTimers.get(conversationId);
+  if (timer) clearTimeout(timer);
+  botDraftExpiryTimers.delete(conversationId);
+}
+
 export function createLocalSlice(set: MessengerSet, get: MessengerGet): Partial<MessengerStore> {
   return {
   // ── Local actions ─────────────────────────────────────────────────────
@@ -57,6 +67,34 @@ export function createLocalSlice(set: MessengerSet, get: MessengerGet): Partial<
   },
 
   setError: (error) => set({ error }),
+
+  setBotDraft: (draft) => {
+    clearBotDraftTimer(draft.conversationId);
+    const timer = setTimeout(() => {
+      botDraftExpiryTimers.delete(draft.conversationId);
+      const current = get().botDrafts?.[draft.conversationId];
+      if (!current || current.draftId !== draft.draftId) return;
+      const next = { ...get().botDrafts };
+      delete next[draft.conversationId];
+      set({ botDrafts: next });
+    }, BOT_DRAFT_TTL_MS);
+    botDraftExpiryTimers.set(draft.conversationId, timer);
+    set((s) => ({
+      botDrafts: { ...s.botDrafts, [draft.conversationId]: draft },
+    }));
+  },
+
+  clearBotDraft: (conversationId, draftId) => {
+    set((s) => {
+      const current = s.botDrafts[conversationId];
+      if (!current) return s;
+      if (draftId && current.draftId !== draftId) return s;
+      clearBotDraftTimer(conversationId);
+      const next = { ...s.botDrafts };
+      delete next[conversationId];
+      return { botDrafts: next };
+    });
+  },
 
   addMessage: (message) => {
     // A deleted message must never come back: not from a stale cache, not from

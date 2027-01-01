@@ -3,6 +3,7 @@ package messenger
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
@@ -132,11 +133,16 @@ func (h *MessengerHandler) ListConversations(c *gin.Context) {
 			-- to place the "Unread messages" marker and to open a chat there
 			-- instead of at the newest message (Telegram does the same).
 			cm.last_read_at,
-			cm.pinned_at
+			cm.pinned_at,
+			CASE WHEN NOT c.is_group AND NOT c.is_notes AND NOT %[1]s AND b.id IS NOT NULL
+			     THEN true ELSE false END AS other_is_bot,
+			CASE WHEN NOT c.is_group AND NOT c.is_notes AND NOT %[1]s
+			     THEN b.menu_button ELSE NULL END AS other_menu_button
 		FROM chat_members cm
 		INNER JOIN chat_conversations c ON c.id = cm.conversation_id
 		LEFT JOIN chat_members cm2 ON cm2.conversation_id = cm.conversation_id AND cm2.user_id != $1 AND c.is_group = false
 		LEFT JOIN users ou ON ou.id = cm2.user_id AND c.is_group = false
+		LEFT JOIN bots b ON b.user_id = ou.id AND b.is_active = true
 		LEFT JOIN privacy_settings ps_ou ON ps_ou.user_id = ou.id
 		WHERE cm.user_id = $1
 		ORDER BY (cm.pinned_at IS NULL), cm.pinned_at DESC, c.last_message_at DESC NULLS LAST
@@ -155,6 +161,8 @@ func (h *MessengerHandler) ListConversations(c *gin.Context) {
 		var otherAccount sql.NullInt64
 		var otherOnline sql.NullBool
 		var otherLastReadAt, myLastReadAt, myPinnedAt sql.NullString
+		var otherIsBot bool
+		var otherMenuRaw []byte
 		var preview, lastMsgAt, lastMsgSender, pinnedMsg sql.NullString
 		var groupName, groupAvatar sql.NullString
 		var encryptionMode sql.NullString
@@ -171,6 +179,7 @@ func (h *MessengerHandler) ListConversations(c *gin.Context) {
 			&otherID, &otherUsername, &otherDisplayName, &otherNicknameEmojiID,
 			&otherAvatar, &otherAccount, &otherOnline, &otherLastSeen,
 			&otherLastReadAt, &myLastReadAt, &myPinnedAt,
+			&otherIsBot, &otherMenuRaw,
 		); err != nil {
 			httpx.ServerError(c, "scan conversation row", err)
 			return
@@ -251,6 +260,10 @@ func (h *MessengerHandler) ListConversations(c *gin.Context) {
 		}
 		if otherLastReadAt.Valid {
 			conv.OtherLastReadAt = &otherLastReadAt.String
+		}
+		conv.OtherIsBot = otherIsBot
+		if len(otherMenuRaw) > 0 && string(otherMenuRaw) != "null" {
+			conv.OtherMenuButton = json.RawMessage(otherMenuRaw)
 		}
 
 		conversations = append(conversations, conv)

@@ -809,12 +809,24 @@
   max-width: 560px;
 }
 
-.user-info-actions {
-  max-width: none;
-}
-
 .user-info-gifts {
   margin-top: 4px;
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Let the gifts tab fill the remaining panel height so GiftsTab's own sticky
+   «Подарить» pill floats at the bottom of the profile sheet even when the
+   collection is empty (same behaviour as the site profile page). */
+.user-info-gifts > div {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.user-info-gifts .sticky {
+  margin-top: auto;
 }
 
 /* Tab panels slide horizontally like pages; the old page leaves to the side
@@ -823,20 +835,27 @@
   position: relative;
   width: 100%;
   overflow-x: clip;
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
 }
 
 .user-info-tab-panel {
   width: 100%;
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
 }
 
 .user-info-tabs {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 12px;
-  background: oklch(var(--muted) / 0.4);
+  gap: 4px;
+  margin-top: 4px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .user-info-tab {
@@ -844,25 +863,26 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
-  padding: 6px 8px;
+  padding: 8px 8px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 999px;
   background: transparent;
   color: oklch(var(--muted-foreground));
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .user-info-tab:hover {
+  background: oklch(var(--foreground) / 0.05);
   color: oklch(var(--foreground));
 }
 
 .user-info-tab.is-active {
-  background: oklch(var(--card));
-  color: oklch(var(--foreground));
+  background: oklch(var(--primary) / 0.15);
+  color: oklch(var(--primary));
 }
 
 .user-info-tab-count {
@@ -875,20 +895,102 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 18px 0 4px;
+  padding: 18px 0 8px;
   text-align: center;
 }
 
+/* Photo + identity caption wrappers: in the resting circle layout they are
+   `display: contents`, so the existing centred stack (avatar → name →
+   username → presence → balance) is untouched; the expanded mobile mode
+   turns them into a real positioned box to overlay the caption on the photo. */
+.user-info-hero .user-info-photo,
+.user-info-hero .user-info-hero-copy {
+  display: contents;
+}
+
 .user-info-hero .user-info-name {
-  margin: 10px 0 2px;
+  order: 1;
 }
 
 .user-info-hero .user-info-presence {
-  margin-top: 4px;
+  order: 2;
+}
+
+.user-info-hero .user-info-username {
+  order: 3;
+}
+
+.user-info-hero .user-info-flair {
+  order: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 6px;
+  max-width: 100%;
+}
+
+.user-info-hero .user-info-flair [data-testid="profile-flair"] {
+  max-width: 100%;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.user-info-hero .user-info-balance {
+  order: 5;
+}
+
+.user-info-hero .user-info-avatar {
+  box-shadow: 0 8px 22px -12px oklch(0 0 0 / calc(0.4 * (1 - var(--avatar-bleed, 0))));
+}
+
+/* Identity caption: the same elements glide onto the expanded photo (driven
+   frame-by-frame from the pull progress), so they need their own layer above
+   the photo and its frosted footer. */
+.user-info-hero .user-info-name,
+.user-info-hero .user-info-presence {
+  position: relative;
+  z-index: 2;
+  transform-origin: left top;
+}
+
+.user-info-hero .user-info-name {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-width: 100%;
+  margin: 12px 0 0;
+  font-size: 19px;
+  line-height: 1.25;
+  color: oklch(var(--foreground));
+  color: color-mix(
+    in oklch,
+    oklch(var(--foreground)) calc((1 - var(--avatar-caption-m, 0)) * 100%),
+    oklch(1 0 0)
+  );
+  text-shadow: 0 1px 10px oklch(0 0 0 / calc(var(--avatar-caption-m, 0) * 0.45));
+}
+
+.user-info-hero .user-info-name-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.user-info-hero .user-info-presence {
+  margin-top: 5px;
+  color: oklch(var(--muted-foreground));
+  color: color-mix(
+    in oklch,
+    oklch(var(--muted-foreground)) calc((1 - var(--avatar-caption-m, 0)) * 100%),
+    oklch(1 0 0)
+  );
+  text-shadow: 0 1px 8px oklch(0 0 0 / calc(var(--avatar-caption-m, 0) * 0.4));
 }
 
 .user-info-section {
-  margin: 10px 0 4px;
+  margin: 12px 0 4px;
 }
 
 .user-info-section-head {
@@ -989,6 +1091,18 @@
   background: oklch(var(--muted) / 0.35);
   color: oklch(var(--muted-foreground));
   font-size: 12px;
+}
+
+/* Infinite-scroll sentinel / page loader under the media grid and files list. */
+.user-info-tab-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 22px;
+  padding: 8px 0 2px;
+  color: oklch(var(--muted-foreground));
+  font-size: 12px;
+  pointer-events: none;
 }
 
 .user-info-files {
@@ -1160,7 +1274,7 @@
   width: min(224px, 100%);
   min-height: 272px;
   padding: 16px 12px 10px;
-  border: 1px solid oklch(var(--border));
+  border: 0;
   border-radius: 16px;
   background: oklch(var(--card));
   color: inherit;
@@ -1317,6 +1431,7 @@
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
+  min-height: var(--composer-control);
 }
 
 .composer-action-slot .composer-mic,

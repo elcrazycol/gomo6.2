@@ -63,6 +63,9 @@ export function parseMessageLinks(content: string): LinkSegment[] {
     // Try internal patterns (longest first)
     let matched = false;
     for (const pattern of PATTERNS) {
+      // A URL whose last path segment looks like a file (app.html, doc.pdf)
+      // must stay an external link, not a board preview.
+      if (pattern.type === "board" && /\.[A-Za-z0-9]+(?:[?#]|$)/.test(url)) continue;
       const m = url.match(pattern.regex);
       if (m) {
         segments.push({

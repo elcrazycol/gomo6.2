@@ -1,11 +1,8 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { Lock, MessageCircle, StickyNote, FileUp } from "lucide-react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { AppWindow, Lock, MessageCircle, StickyNote, FileUp } from "lucide-react";
 import { toast } from "sonner";
 import { PentagramLoader } from "@/components/PentagramLoader";
-import { isAnimatedAvatarUrl } from "@/components/UserAvatar";
-import { storageUrl } from "@/utils/storage";
-import { toViewportRect } from "@/utils/domRect";
 import {
   getConversationReadThrough,
   isMessageDeleted,
@@ -49,7 +46,10 @@ import { openVideoEditor } from "@/stores/videoEditorStore";
 import { useFileDrop } from "@/hooks/useFileDrop";
 import type { GomoRichEditorHandle } from "@/components/GomoRichEditor";
 import { isMessengerTextEmpty, messengerTextToCopy, messengerTextToPlain } from "../messengerRichTextUtils";
-import type { Attachment, BotCommand, BotReplyMarkup, InlineQueryResult, MessageView } from "../types";
+import type { Attachment, BotCommand, BotMenuButton, BotReplyButton, BotReplyMarkup, InlineQueryResult, MessageView } from "../types";
+import { BotDraftBubble } from "../BotDraftBubble";
+import { BotWebAppOverlay, type BotWebAppSession } from "../BotWebAppOverlay";
+import { BotUserPickerDialog, type PickedBotUser } from "../BotUserPickerDialog";
 import { indexById } from "../core/messageModel";
 import { flushDrafts, readDraft, writeDraft } from "../core/drafts";
 import { dataUrlExtension, dataUrlToBlob } from "@/utils/dataUrl";
@@ -80,8 +80,10 @@ export const ChatView = memo(function ChatView({
 }: Props) {
   const language = useLanguageStore((state) => state.language);
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const conversation = useMessengerStore(selectSelectedConversation);
   const messages = useMessengerStore((s) => s.messages);
+  const lastMessageId = messages.length > 0 ? messages[messages.length - 1]?.id ?? null : null;
   // O(1) lookups by server id for quoted replies and the pinned message —
   // renderMessage used to scan the whole array per quoted bubble.
   const messageById = useMemo(() => indexById(messages), [messages]);
@@ -91,6 +93,8 @@ export const ChatView = memo(function ChatView({
   const connection = useMessengerConnection();
 
   const sendMessage = useMessengerStore((s) => s.sendMessage);
+  const clearBotDraft = useMessengerStore((s) => s.clearBotDraft);
+  const botDrafts = useMessengerStore((s) => s.botDrafts);
   const insertPendingMessage = useMessengerStore((s) => s.insertPendingMessage);
   const updateAttachmentProgress = useMessengerStore((s) => s.updateAttachmentProgress);
   const failPendingMessage = useMessengerStore((s) => s.failPendingMessage);
@@ -107,6 +111,8 @@ export const ChatView = memo(function ChatView({
 
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editingContent, setEditingContent] = useState<string>("");
+  const [requestUserPick, setRequestUserPick] = useState<{ requestId?: string } | null>(null);
+  const [dismissedKeyboardId, setDismissedKeyboardId] = useState<string | null>(null);
   // Erasures are journaled outside React state; this tick re-runs the banner
   // cleanup below the moment one lands.
   const deletedMessagesVersion = useDeletedMessagesVersion();
@@ -146,7 +152,10 @@ export const ChatView = memo(function ChatView({
     applyDraft(next, editingMessageId === null);
   }, [applyDraft, editingMessageId]);
   const [showUserInfo, setShowUserInfo] = useState(false);
+  const [composerAttachSignal, setComposerAttachSignal] = useState(0);
   const [botCommands, setBotCommands] = useState<BotCommand[]>([]);
+  const [botMenuButton, setBotMenuButton] = useState<BotMenuButton | null>(null);
+  const [webAppSession, setWebAppSession] = useState<BotWebAppSession | null>(null);
   const [showNotesInfo, setShowNotesInfo] = useState(false);
   const [giftDetailId, setGiftDetailId] = useState<string | null>(null);
   const [giftDetailRecipientId, setGiftDetailRecipientId] = useState<string | null>(null);
@@ -357,23 +366,6 @@ export const ChatView = memo(function ChatView({
   }, [isNotesChat, storedPinnedMessages, conversation?.pinned_message_id, messageById, deletedMessagesVersion]);
   const pinnedIdSet = useMemo(() => new Set(pinnedMessages.map((pin) => pin.id)), [pinnedMessages]);
 
-  const openConversationProfile = useCallback((element: HTMLElement) => {
-    if (!conversation?.other_user_id || conversation.is_group || conversation.is_notes) return;
-
-    const from = toViewportRect(element.getBoundingClientRect());
-    const rawAvatar = conversation.other_avatar_url;
-    const avatarSrc = rawAvatar ? storageUrl("post-images", rawAvatar) || rawAvatar : null;
-    const profileAvatarOrigin = from && avatarSrc && !isAnimatedAvatarUrl(avatarSrc)
-      ? { from, src: avatarSrc }
-      : undefined;
-
-    navigate(`/profile/${conversation.other_user_id}`, {
-      state: profileAvatarOrigin
-        ? { originAvatarRect: profileAvatarOrigin.from, originAvatarSrc: profileAvatarOrigin.src }
-        : undefined,
-    });
-  }, [conversation, navigate]);
-
   const handleOpenUserProfile = useCallback((userId: string) => {
     if (!userId) return;
     navigate(`/profile/${userId}`);
@@ -437,18 +429,70 @@ export const ChatView = memo(function ChatView({
   // Notes are a normal chronological list — pinned notes included, exactly like
   // Telegram keeps a pinned message in its place in the history. The compact
   // banner above the list is only a shortcut.
-  const replyKeyboardMarkup = useMemo<BotReplyMarkup | null>(() => {
+  const botKeyboardState = useMemo<{
+    messageId: string;
+    markup: BotReplyMarkup | null;
+    forceReply: boolean;
+    placeholder: string;
+  } | null>(() => {
     if (!conversation || conversation.is_notes || conversation.is_group) return null;
+    let userRepliedAfter = false;
     for (let i = messages.length - 1; i >= 0; i -= 1) {
       const msg = messages[i];
-      if (msg.sender_user_id === me?.id) continue;
+      if (msg.sender_user_id === me?.id) {
+        userRepliedAfter = true;
+        continue;
+      }
       const markup = replyMarkupOf(msg);
       if (!markup) continue;
       if (markup.remove_keyboard) return null;
-      if (markup.reply_keyboard && markup.reply_keyboard.length > 0) return markup;
+      const placeholder = markup.input_field_placeholder?.trim() ?? "";
+      if (markup.force_reply) {
+        // force_reply is one-shot: once the user has sent a message after it,
+        // the hint (and placeholder) must disappear.
+        return userRepliedAfter
+          ? null
+          : { messageId: msg.id, markup: null, forceReply: true, placeholder: placeholder || "Напиши ответ боту…" };
+      }
+      if (markup.reply_keyboard && markup.reply_keyboard.length > 0) {
+        // A one-time keyboard is spent as soon as the user sends any message
+        // after it (including a request_user pick), even across reloads.
+        if (markup.one_time_keyboard && userRepliedAfter) return null;
+        return { messageId: msg.id, markup, forceReply: false, placeholder };
+      }
     }
     return null;
   }, [conversation?.id, conversation?.is_notes, conversation?.is_group, messages, me?.id]);
+
+  // force_reply is Telegram's one-shot reply prompt: focus the composer as
+  // soon as such a message arrives (placeholder alone was not enough).
+  const forceReplyMessageId = botKeyboardState?.forceReply ? botKeyboardState.messageId : null;
+  const canFocusForceReply = Boolean(conversation && !conversation.is_group && !conversation.is_notes);
+  useEffect(() => {
+    if (!forceReplyMessageId || !canFocusForceReply) return;
+    const raf = requestAnimationFrame(() => composerRef.current?.focus());
+    return () => cancelAnimationFrame(raf);
+  }, [forceReplyMessageId, canFocusForceReply, composerRef]);
+
+  const replyKeyboardMarkup = useMemo<BotReplyMarkup | null>(() => {
+    const state = botKeyboardState;
+    if (!state || !state.markup) return null;
+    if (state.markup.one_time_keyboard && dismissedKeyboardId === state.messageId) return null;
+    return state.markup;
+  }, [botKeyboardState, dismissedKeyboardId]);
+
+  const keyboardPlaceholder = (() => {
+    const state = botKeyboardState;
+    if (!state) return undefined;
+    if (
+      state.markup?.one_time_keyboard
+      && dismissedKeyboardId === state.messageId
+    ) {
+      return undefined;
+    }
+    return state.placeholder || undefined;
+  })();
+  const botComposerPlaceholder = keyboardPlaceholder;
 
   // 1:1 chat with a *_bot peer (backend enforces the username suffix).
   const isBotChat = Boolean(
@@ -458,17 +502,32 @@ export const ChatView = memo(function ChatView({
     && conversation.other_username?.endsWith("bot"),
   );
 
-  // Bot command menu for the composer (1:1 chat with a *_bot peer).
+  // Bot command menu + chat menu button for the composer (1:1 bot chat).
+  // Re-fetch when a new message arrives so setChatMenuButton/setMyCommands
+  // changes made by a command show up without reopening the chat.
+  const botInfoConversationRef = useRef<string | null>(null);
   useEffect(() => {
-    setBotCommands([]);
     const conv = conversation;
-    if (!conv || conv.is_group || conv.is_notes) return;
-    if (!conv.other_username?.endsWith("bot")) return;
+    const isBotPeer = Boolean(conv && !conv.is_group && !conv.is_notes && conv.other_username?.endsWith("bot"));
+    if (!conv || !isBotPeer) {
+      setBotCommands([]);
+      setBotMenuButton(null);
+      botInfoConversationRef.current = null;
+      return;
+    }
+    if (botInfoConversationRef.current !== conv.id) {
+      setBotCommands([]);
+      setBotMenuButton(null);
+      botInfoConversationRef.current = conv.id;
+    }
     if (typeof messengerApi.getConversationBot !== "function") return;
     let cancelled = false;
     void messengerApi.getConversationBot(conv.id)
       .then((info) => {
-        if (!cancelled && info?.is_bot) setBotCommands(info.commands ?? []);
+        if (!cancelled && info?.is_bot) {
+          setBotCommands(info.commands ?? []);
+          setBotMenuButton(info.menu_button ?? null);
+        }
       })
       .catch(() => {
         // Bot metadata is an enhancement; the composer works without it.
@@ -476,7 +535,7 @@ export const ChatView = memo(function ChatView({
     return () => {
       cancelled = true;
     };
-  }, [conversation?.id, conversation?.other_username, conversation?.is_group, conversation?.is_notes]);
+  }, [conversation?.id, conversation?.other_username, conversation?.is_group, conversation?.is_notes, lastMessageId]);
 
   // The unread boundary is captured when the conversation is opened: while the
   // reader reads, their own read line advances and would take the marker away
@@ -940,6 +999,124 @@ export const ChatView = memo(function ChatView({
     void Promise.resolve(sendMessage(text, clientId, replyTo)).catch(() => "");
   }, [conversation, replyToMessage, setDraft, sendMessage]);
 
+  const handleBotReplyKeyboardPress = useCallback((text: string) => {
+    const state = botKeyboardState;
+    if (state?.markup?.one_time_keyboard) setDismissedKeyboardId(state.messageId);
+    sendTextImmediate(text);
+  }, [botKeyboardState, sendTextImmediate]);
+
+  const openBotWebApp = useCallback(async (url: string, buttonText?: string) => {
+    if (!conversation || !url) return;
+    try {
+      const res = await messengerApi.launchBotWebApp(conversation.id, url);
+      setWebAppSession({
+        conversationId: conversation.id,
+        url,
+        initData: res.init_data,
+        buttonText,
+        botUsername: res.bot_username ?? conversation.other_username,
+        botDisplayName: res.bot_display_name ?? conversation.other_display_name,
+        startParam: res.start_param || undefined,
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Не удалось открыть Web App");
+    }
+  }, [conversation]);
+
+  const handleBotReplyWebApp = useCallback((url: string, buttonText?: string) => {
+    const state = botKeyboardState;
+    if (state?.markup?.one_time_keyboard) setDismissedKeyboardId(state.messageId);
+    void openBotWebApp(url, buttonText);
+  }, [botKeyboardState, openBotWebApp]);
+
+  // Direct link `/messages?user=<bot>&startapp=<param>`: launch the bot's
+  // Web App menu button once its bot metadata has loaded.
+  const startAppHandledRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!conversation || !isBotChat) return;
+    const startApp = (searchParams.get("startapp") || "").trim();
+    if (!startApp) return;
+    const key = `${conversation.id}:${startApp}`;
+    if (startAppHandledRef.current === key) return;
+    const menu = botMenuButton;
+    if (!menu || menu.type !== "web_app" || !menu.web_app?.url) return;
+    startAppHandledRef.current = key;
+    const next = new URLSearchParams(searchParams);
+    next.delete("startapp");
+    setSearchParams(next, { replace: true });
+    try {
+      const url = new URL(menu.web_app.url);
+      url.searchParams.set("startapp", startApp);
+      void openBotWebApp(url.toString(), menu.text);
+    } catch {
+      toast.error("У бота некорректный адрес Mini App");
+    }
+  }, [conversation, isBotChat, searchParams, botMenuButton, openBotWebApp, setSearchParams]);
+
+  // Chat-list Web App button: `?openapp=<token>` launches the bot's menu
+  // Mini App once the selected conversation and its bot metadata are ready.
+  const openAppHandledRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!conversation || !isBotChat) return;
+    const token = searchParams.get("openapp");
+    if (!token) return;
+    const key = `${conversation.id}:${token}`;
+    if (openAppHandledRef.current === key) return;
+    const menu = botMenuButton;
+    if (!menu || menu.type !== "web_app" || !menu.web_app?.url) return;
+    openAppHandledRef.current = key;
+    const next = new URLSearchParams(searchParams);
+    next.delete("openapp");
+    setSearchParams(next, { replace: true });
+    void openBotWebApp(menu.web_app.url, menu.text);
+  }, [conversation, isBotChat, searchParams, botMenuButton, openBotWebApp, setSearchParams]);
+
+  const handleWebAppSendData = useCallback(async (data: string, buttonText?: string) => {
+    if (!conversation) throw new Error("Чат не выбран");
+    try {
+      const msg = await messengerApi.sendBotWebAppData(conversation.id, data, buttonText ?? webAppSession?.buttonText);
+      if (msg) useMessengerStore.getState().addMessage(msg);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Не удалось отправить данные боту");
+      throw err;
+    }
+  }, [conversation, webAppSession?.buttonText]);
+
+  const handleBotRequestUser = useCallback((button: BotReplyButton) => {
+    setRequestUserPick({ requestId: button.request_user?.request_id });
+    const state = botKeyboardState;
+    if (state?.markup?.one_time_keyboard) setDismissedKeyboardId(state.messageId);
+  }, [botKeyboardState]);
+
+  const handlePickedUser = useCallback((user: PickedBotUser) => {
+    const request = requestUserPick;
+    setRequestUserPick(null);
+    if (!conversation || !request) return;
+    const clientId = `c${Date.now().toString(36)}_u${Math.random().toString(36).slice(2, 8)}`;
+    const replyTo = replyToMessage?.id ?? undefined;
+    setReplyToMessage(null);
+    requestAnimationFrame(() => messageListRef.current?.scrollToBottom());
+    void Promise.resolve(sendMessage(`@${user.username}`, clientId, replyTo, undefined, conversation.id, {
+      payload: {
+        request_user: {
+          ...(request.requestId ? { request_id: request.requestId } : {}),
+          user_id: user.id,
+          username: user.username,
+        },
+      },
+    })).catch(() => "");
+  }, [conversation, requestUserPick, replyToMessage, sendMessage]);
+
+  const selectedBotDraft = conversation ? botDrafts?.[conversation.id] ?? null : null;
+  const handleStopBotDraft = useCallback(() => {
+    const draft = selectedBotDraft;
+    if (!conversation || !draft) return;
+    if (typeof clearBotDraft === "function") clearBotDraft(conversation.id, draft.draftId);
+    void messengerApi.stopBotDraft(conversation.id, draft.draftId).catch(() => {
+      toast.error("Не удалось остановить генерацию");
+    });
+  }, [conversation, selectedBotDraft, clearBotDraft]);
+
   // Stable across renders: message rows keep this callback while memoized, so
   // a command link must always reach the latest `sendTextImmediate` (draft /
   // reply state) rather than the closure captured when the row mounted.
@@ -969,6 +1146,13 @@ export const ChatView = memo(function ChatView({
   const handleInlineQuery = useCallback(async (username: string, query: string, offset = "") => {
     return messengerApi.inlineQuery(username, query, offset);
   }, []);
+
+  const handleInlineSwitchPm = useCallback((botUserId: string, parameter: string) => {
+    if (!botUserId) return;
+    const params = new URLSearchParams({ user: botUserId });
+    if (parameter) params.set("start", parameter);
+    navigate(`/messages?${params.toString()}`);
+  }, [navigate]);
 
   const handleInlineResult = useCallback(async (inlineQueryId: string, result: InlineQueryResult) => {
     if (!conversation) return;
@@ -1113,6 +1297,18 @@ export const ChatView = memo(function ChatView({
         );
       }
 
+      if (msg.type === "web_app_data") {
+        return (
+          <div data-message-id={msg.id}>
+            {dateLabel && <div className="date-separator"><span>{dateLabel}</span></div>}
+            <div className="chat-service-line bot-webapp-data-line">
+              <AppWindow size={12} aria-hidden="true" />
+              <span>Данные Web App отправлены боту</span>
+            </div>
+          </div>
+        );
+      }
+
       const isInlineBotMessage = !conversation.is_group
         && !conversation.is_notes
         && msg.sender_user_id !== me.id
@@ -1161,6 +1357,7 @@ export const ChatView = memo(function ChatView({
             onJumpToMessage={handleJumpToMessage}
             onBotCallback={handleBotCallback}
             onBotSwitchInline={handleBotSwitchInline}
+            onBotWebApp={openBotWebApp}
             onBotCommand={isBotChat ? handleSendCommand : undefined}
             onForward={conversation.encryption_mode === "e2e" ? undefined : handleForwardSingle}
             onOpenProfile={handleOpenUserProfile}
@@ -1192,6 +1389,7 @@ export const ChatView = memo(function ChatView({
       handleJumpToMessage,
       handleBotCallback,
       handleBotSwitchInline,
+      openBotWebApp,
       handleSendCommand,
       isBotChat,
       handleForwardSingle,
@@ -1266,8 +1464,9 @@ export const ChatView = memo(function ChatView({
             typingUsername={typingUsername}
             onBack={handleBack}
             onOpenInfo={() => setShowUserInfo(true)}
-            onOpenProfile={openConversationProfile}
             onOpenSearch={openSearch}
+            hasComposerText={messengerTextToPlain(draft).length > 0}
+            onAttach={() => setComposerAttachSignal((n) => n + 1)}
           />
         )}
 
@@ -1345,6 +1544,15 @@ export const ChatView = memo(function ChatView({
             renderVersion={renderVersion}
             messagesOverride={messages}
             unreadBoundaryAt={unreadBoundaryRef.current?.at}
+            trailing={selectedBotDraft && !searchOpen
+              ? <BotDraftBubble
+                  draft={selectedBotDraft}
+                  quotedMessage={selectedBotDraft.replyToMessageId
+                    ? messageById.get(selectedBotDraft.replyToMessageId) ?? null
+                    : null}
+                />
+              : null}
+            trailingKey={selectedBotDraft ? `${selectedBotDraft.draftId}:${selectedBotDraft.updatedAt}` : null}
           />
         )}
       </div>
@@ -1395,9 +1603,16 @@ export const ChatView = memo(function ChatView({
         onSendCommand={handleSendCommand}
         onInlineQuery={!conversation.is_group && !conversation.is_notes ? handleInlineQuery : undefined}
         onInlineResult={!conversation.is_group && !conversation.is_notes ? handleInlineResult : undefined}
+        onInlineSwitchPm={!conversation.is_group && !conversation.is_notes ? handleInlineSwitchPm : undefined}
         botReplyMarkup={replyKeyboardMarkup}
-        onBotReplyKeyboardPress={sendTextImmediate}
-        placeholder={conversation.is_notes ? "Запиши мысль..." : undefined}
+        onBotReplyKeyboardPress={handleBotReplyKeyboardPress}
+        onBotRequestUser={handleBotRequestUser}
+        onBotWebApp={handleBotReplyWebApp}
+        botMenuButton={botMenuButton}
+        canStopDraft={Boolean(selectedBotDraft?.canStop)}
+        onStopDraft={handleStopBotDraft}
+        placeholder={conversation.is_notes ? "Запиши мысль..." : botComposerPlaceholder}
+        attachSignal={composerAttachSignal}
       />
       )}
 
@@ -1433,6 +1648,22 @@ export const ChatView = memo(function ChatView({
             handleSendStaged(next);
           })();
         }}
+      />
+
+      <BotWebAppOverlay
+        session={webAppSession}
+        onClose={() => setWebAppSession(null)}
+        onSendData={handleWebAppSendData}
+        onNavigate={(to) => {
+          setWebAppSession(null);
+          navigate(to);
+        }}
+      />
+
+      <BotUserPickerDialog
+        open={Boolean(requestUserPick)}
+        onClose={() => setRequestUserPick(null)}
+        onPick={handlePickedUser}
       />
 
       {/* Notes security dialog (self-chat): passphrase/recovery unlock + backup */}

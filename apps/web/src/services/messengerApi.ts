@@ -28,6 +28,11 @@ export interface SharedAttachment {
   meta: string | null;
   created_at: string;
 }
+export interface SharedAttachmentsPage {
+  items: SharedAttachment[];
+  total: number;
+  has_more: boolean;
+}
 const TOKEN = () => apiClient.getToken() ?? "";
 
 async function tryRefreshToken(force = false): Promise<string | null> {
@@ -344,6 +349,61 @@ export const messengerApi = {
     });
   },
 
+  /** Issues signed initData for opening a Web App from a 1:1 bot chat. */
+  async launchBotWebApp(conversationId: string, url: string): Promise<{
+    init_data: string;
+    aud?: string;
+    start_param?: string;
+    bot_username?: string;
+    bot_display_name?: string;
+  }> {
+    return req(`/conversations/${conversationId}/webapp/launch`, {
+      method: "POST",
+      body: JSON.stringify({ url }),
+    });
+  },
+
+  /** Re-issues fresh signed initData for an already open Web App. */
+  async refreshBotWebApp(conversationId: string, url: string): Promise<{
+    init_data: string;
+    aud?: string;
+    start_param?: string;
+    bot_username?: string;
+    bot_display_name?: string;
+  }> {
+    return req(`/conversations/${conversationId}/webapp/refresh`, {
+      method: "POST",
+      body: JSON.stringify({ url }),
+    });
+  },
+
+  /** Sends data from a Web App to the bot and persists the service message. */
+  async sendBotWebAppData(conversationId: string, data: string, buttonText?: string): Promise<MessageView> {
+    return req<MessageView>(`/conversations/${conversationId}/webapp/data`, {
+      method: "POST",
+      body: JSON.stringify({ data, button_text: buttonText ?? "" }),
+    });
+  },
+
+  /** Host bridge for Telegram.WebApp.CloudStorage (per-bot/user sync). */
+  async webAppStorage(
+    conversationId: string,
+    payload: { op: string; key?: string; keys?: string[]; value?: string },
+  ): Promise<{ value?: string | null; values?: Record<string, string>; keys?: string[]; ok?: boolean }> {
+    return req(`/conversations/${conversationId}/webapp/storage`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
+  /** Presses «Стоп» on a streaming bot draft: clears it and notifies the bot. */
+  async stopBotDraft(conversationId: string, draftId: string): Promise<{ stopped: boolean }> {
+    return req(`/conversations/${conversationId}/bot-draft/stop`, {
+      method: "POST",
+      body: JSON.stringify({ draft_id: draftId }),
+    });
+  },
+
   // ── Search ────────────────────────────────────────────────────────────
   async searchMessages(conversationId: string, query: string, limit = 50): Promise<MessageView[]> {
     const params = new URLSearchParams({ q: query, limit: String(limit) });
@@ -447,11 +507,12 @@ export const messengerApi = {
   async listSharedAttachments(
     conversationId: string,
     types: Array<"image" | "video" | "audio" | "file"> = ["image", "video", "audio", "file"],
-    limit?: number,
-  ): Promise<SharedAttachment[]> {
+    options: { limit?: number; offset?: number } = {},
+  ): Promise<SharedAttachmentsPage> {
     const params = new URLSearchParams({ types: types.join(",") });
-    if (limit !== undefined) params.set("limit", String(limit));
-    return req<SharedAttachment[]>(`/conversations/${conversationId}/attachments?${params.toString()}`);
+    if (options.limit !== undefined) params.set("limit", String(options.limit));
+    if (options.offset !== undefined) params.set("offset", String(options.offset));
+    return req<SharedAttachmentsPage>(`/conversations/${conversationId}/attachments?${params.toString()}`);
   },
 
   async getGroupMembers(groupId: string): Promise<GroupMember[]> {

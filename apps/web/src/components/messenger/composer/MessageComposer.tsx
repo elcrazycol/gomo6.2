@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { SendHorizontal, Pencil, Paperclip, Smile, Search, Keyboard } from "lucide-react";
+import { AppWindow, SendHorizontal, Pencil, Paperclip, Smile, Sticker, Search, Keyboard, Square } from "lucide-react";
 import { GomoRichEditor, type GomoRichEditorHandle } from "@/components/GomoRichEditor";
 import {
   EmojiPanel,
@@ -23,7 +23,7 @@ import {
   messengerTextToPlain,
   isMessengerTextEmpty,
 } from "../messengerRichTextUtils";
-import type { Attachment, BotCommand, BotReplyMarkup, InlineQueryResult, MessageView, UploadingFile } from "../types";
+import type { Attachment, BotCommand, BotMenuButton, BotReplyMarkup, InlineQueryResult, MessageView, UploadingFile } from "../types";
 import { VoiceRecorder } from "../VoiceRecorder";
 import { ComposerBanners } from "../ComposerBanners";
 import { ComposerAttachSheet } from "../ComposerAttachSheet";
@@ -58,13 +58,36 @@ interface Props {
   /** Send a no-args command immediately from the command menu. */
   onSendCommand?: (command: string) => void;
   /** Inline mode: @bot query search + choosing a result. */
-  onInlineQuery?: (username: string, query: string, offset?: string) => Promise<{ inline_query_id: string; results: InlineQueryResult[]; next_offset?: string; cache_time?: number; is_personal?: boolean }>;
+  onInlineQuery?: (username: string, query: string, offset?: string) => Promise<{
+    inline_query_id: string;
+    results: InlineQueryResult[];
+    next_offset?: string;
+    cache_time?: number;
+    is_personal?: boolean;
+    switch_pm_text?: string;
+    switch_pm_parameter?: string;
+    bot_user_id?: string;
+    bot_username?: string;
+  }>;
   onInlineResult?: (inlineQueryId: string, result: InlineQueryResult) => Promise<void>;
+  /** Inline switch_pm action: open the bot's chat (optionally with /start param). */
+  onInlineSwitchPm?: (botUserId: string, parameter: string) => void;
   /** Latest bot reply keyboard markup (a button in the composer toggles it). */
   botReplyMarkup?: BotReplyMarkup | null;
   /** Send a reply-keyboard button's text immediately. */
   onBotReplyKeyboardPress?: (text: string) => void;
+  /** Reply-keyboard request_user button: open the user picker. */
+  onBotRequestUser?: (button: import("../types").BotReplyButton) => void;
+  /** Open a Web App (Mini App) URL from a bot button/menu. */
+  onBotWebApp?: (url: string, buttonText?: string) => void;
+  /** Bot's chat menu button (web_app opens a Mini App). */
+  botMenuButton?: BotMenuButton | null;
+  /** Streaming bot draft can be stopped: show the Stop button in the send slot. */
+  canStopDraft?: boolean;
+  onStopDraft?: () => void;
   placeholder?: string;
+  /** Increment to open the attachment flow from outside (chat menu). */
+  attachSignal?: number;
 }
 
 /**
@@ -115,9 +138,16 @@ export const MessageComposer = memo(function MessageComposer({
   onSendCommand,
   onInlineQuery,
   onInlineResult,
+  onInlineSwitchPm,
   botReplyMarkup,
   onBotReplyKeyboardPress,
+  onBotRequestUser,
+  onBotWebApp,
+  botMenuButton,
+  canStopDraft = false,
+  onStopDraft,
   placeholder,
+  attachSignal = 0,
 }: Props) {
   const editorRef = useRef<GomoRichEditorHandle>(null);
   // Stable editor ref callback: keeps the local handle and mirrors it into
@@ -171,6 +201,23 @@ export const MessageComposer = memo(function MessageComposer({
   const botKeyboardAvailable = Boolean(
     onBotReplyKeyboardPress && botReplyMarkup?.reply_keyboard && botReplyMarkup.reply_keyboard.length > 0,
   );
+  const botKeyboardSignature = useMemo(
+    () => (botKeyboardAvailable ? JSON.stringify(botReplyMarkup?.reply_keyboard ?? []) : ""),
+    [botKeyboardAvailable, botReplyMarkup],
+  );
+  const lastBotKeyboardSignatureRef = useRef("");
+  useEffect(() => {
+    if (!botKeyboardAvailable) {
+      lastBotKeyboardSignatureRef.current = "";
+      return;
+    }
+    if (isTouch || !botKeyboardSignature) return;
+    if (lastBotKeyboardSignatureRef.current === botKeyboardSignature) return;
+    lastBotKeyboardSignatureRef.current = botKeyboardSignature;
+    // Telegram shows a bot's reply keyboard the moment the message carrying it
+    // arrives; desktop shows it as the compact panel above the composer.
+    setBotKeyboardOpen(true);
+  }, [botKeyboardAvailable, botKeyboardSignature, isTouch]);
 
   useEffect(() => () => {
     if (attachCloseTimerRef.current) clearTimeout(attachCloseTimerRef.current);
@@ -324,6 +371,10 @@ export const MessageComposer = memo(function MessageComposer({
     loading: boolean;
     loadingMore: boolean;
     error: string | null;
+    switchPmText: string;
+    switchPmParameter: string;
+    botUserId: string;
+    botUsername: string;
   } | null>(null);
   const inlineGenerationRef = useRef(0);
   useEffect(() => {
@@ -334,7 +385,10 @@ export const MessageComposer = memo(function MessageComposer({
     }
     setInlineState((prev) => (prev && prev.key === inlineMatch.key
       ? prev
-      : { key: inlineMatch.key, queryId: "", results: [], nextOffset: "", loading: true, loadingMore: false, error: null }));
+      : {
+          key: inlineMatch.key, queryId: "", results: [], nextOffset: "", loading: true, loadingMore: false, error: null,
+          switchPmText: "", switchPmParameter: "", botUserId: "", botUsername: "",
+        }));
     const timer = setTimeout(() => {
       void onInlineQuery(inlineMatch.username, inlineMatch.query)
         .then((res) => {
@@ -347,11 +401,18 @@ export const MessageComposer = memo(function MessageComposer({
             loading: false,
             loadingMore: false,
             error: null,
+            switchPmText: res.switch_pm_text ?? "",
+            switchPmParameter: res.switch_pm_parameter ?? "",
+            botUserId: res.bot_user_id ?? "",
+            botUsername: res.bot_username ?? "",
           });
         })
         .catch(() => {
           if (generation !== inlineGenerationRef.current) return;
-          setInlineState({ key: inlineMatch.key, queryId: "", results: [], nextOffset: "", loading: false, loadingMore: false, error: "Не удалось получить подсказки" });
+          setInlineState({
+            key: inlineMatch.key, queryId: "", results: [], nextOffset: "", loading: false, loadingMore: false,
+            error: "Не удалось получить подсказки", switchPmText: "", switchPmParameter: "", botUserId: "", botUsername: "",
+          });
         });
     }, 220);
     return () => clearTimeout(timer);
@@ -386,6 +447,10 @@ export const MessageComposer = memo(function MessageComposer({
           results: [...prev.results, ...appended],
           nextOffset: res.next_offset ?? "",
           loadingMore: false,
+          switchPmText: res.switch_pm_text ?? prev.switchPmText,
+          switchPmParameter: res.switch_pm_parameter ?? prev.switchPmParameter,
+          botUserId: res.bot_user_id ?? prev.botUserId,
+          botUsername: res.bot_username ?? prev.botUsername,
         };
       });
     } catch {
@@ -573,13 +638,16 @@ export const MessageComposer = memo(function MessageComposer({
   // tapped — the new EmojiPanel owns opening itself, so we only hand the slot
   // over and let the sheet unmount immediately (no exit slide over the emoji).
   const handleEmojiTriggerClick = useCallback(() => {
+    // Empty composer → stickers first; once the user is typing → emoji first.
+    const preferred = hasContent || !onSendSticker ? "emoji" : "stickers";
+    emojiPanelRef.current?.setPickerMode?.(preferred);
     if (swap.open && activeSheet) {
       skipAttachCloseAnimationRef.current = true;
       setClosingSheet(null);
       setActiveSheet(null);
       swap.closePanel(false);
     }
-  }, [activeSheet, swap]);
+  }, [activeSheet, swap, hasContent, onSendSticker]);
 
   // Paperclip / attach sheet (touch): opens in the keyboard slot; switching
   // from the emoji panel transfers the frozen slot without a bounce.
@@ -610,6 +678,14 @@ export const MessageComposer = memo(function MessageComposer({
     hapticTick(6);
     swap.toggle();
   }, [activeSheet, swap]);
+
+  const lastAttachSignalRef = useRef(attachSignal);
+  useEffect(() => {
+    if (attachSignal === lastAttachSignalRef.current) return;
+    lastAttachSignalRef.current = attachSignal;
+    if (isTouch) handleAttachTrigger();
+    else openFilePicker();
+  }, [attachSignal, isTouch, handleAttachTrigger, openFilePicker]);
 
   // Bot reply keyboard trigger (inside the input pill, left of emoji).
   // Touch: opens the buttons in the software keyboard's slot, like the emoji
@@ -1189,7 +1265,7 @@ useEffect(() => {
     const row = rootRef.current?.querySelector(".composer-row");
     if (!row) return;
     const targets = Array.from(
-      row.querySelectorAll<HTMLElement>(":scope > .composer-attach-btn-wrap, :scope > .composer-input-pill, :scope > .send-button"),
+      row.querySelectorAll<HTMLElement>(".composer-input-pill > *:not(.composer-action-slot)"),
     );
     targets.forEach((element) => element.toggleAttribute("inert", voiceRowLocked));
     return () => targets.forEach((element) => element.removeAttribute("inert"));
@@ -1204,7 +1280,7 @@ useEffect(() => {
       onMouseDown={(e) => e.preventDefault()}
       onClick={handleSubmit}
     >
-      {isEditing ? <Pencil size={16} /> : <SendHorizontal size={16} />}
+      {isEditing ? <Pencil size={18} /> : <SendHorizontal size={18} />}
     </button>
   );
 
@@ -1236,7 +1312,7 @@ useEffect(() => {
         aria-pressed={emojiOpen}
         onClick={handleEmojiTriggerClick}
       >
-        <Smile size={14} />
+        {hasContent ? <Smile size={18} /> : <Sticker size={18} />}
       </button>
     </EmojiPanel>
   );
@@ -1244,6 +1320,21 @@ useEffect(() => {
   const botKeyboardActive = isTouch
     ? swap.open && activeSheet === "bot"
     : botKeyboardOpen;
+  const botMenuWebApp = botMenuButton?.type === "web_app" && botMenuButton.web_app?.url ? botMenuButton : null;
+  const botMenuButtonEl = botMenuWebApp ? (
+    <button
+      type="button"
+      className="composer-bot-menu-btn"
+      title={botMenuWebApp.text || "Открыть Web App"}
+      aria-label={botMenuWebApp.text || "Открыть Web App"}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => onBotWebApp?.(botMenuWebApp.web_app.url, botMenuWebApp.text)}
+    >
+      <AppWindow size={15} aria-hidden="true" />
+      <span>{botMenuWebApp.text || "Web App"}</span>
+    </button>
+  ) : null;
+
   const botKeyboardTrigger = botKeyboardAvailable ? (
     <button
       type="button"
@@ -1254,7 +1345,7 @@ useEffect(() => {
       onMouseDown={(e) => e.preventDefault()}
       onClick={handleBotKeyboardTrigger}
     >
-      <Keyboard size={15} />
+      <Keyboard size={18} />
     </button>
   ) : null;
 
@@ -1291,6 +1382,7 @@ useEffect(() => {
       onKeyDownCapture={handleCommandKeyDownCapture}
       className={`composer${isSending ? " is-sending" : ""}${swap.open || emojiOpen ? " is-sheet-open" : ""}`}
     >
+      {attachFileInput}
       {inlineMenuOpen && (
         <div className="composer-command-menu composer-inline-menu" role="listbox" aria-label="Inline-подсказки">
           {inlineState!.loading ? (
@@ -1339,6 +1431,21 @@ useEffect(() => {
               )}
             </>
           )}
+          {inlineState?.switchPmText && onInlineSwitchPm && (
+            <button
+              type="button"
+              className="composer-inline-switchpm"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                editorRef.current?.clear();
+                lastEditorDraftRef.current = "";
+                setInlineState(null);
+                onInlineSwitchPm(inlineState.botUserId, inlineState.switchPmParameter);
+              }}
+            >
+              ↗ {inlineState.switchPmText}
+            </button>
+          )}
         </div>
       )}
       {commandSuggestions.length > 0 && (
@@ -1375,22 +1482,24 @@ useEffect(() => {
         <BotReplyKeyboard
           markup={botReplyMarkup}
           onPress={onBotReplyKeyboardPress}
-          onCollapse={() => setBotKeyboardOpen(false)}
+          onRequestUser={onBotRequestUser}
+          onWebApp={onBotWebApp}
           className="is-inline"
         />
       )}
 
       <div className="composer-row">
-        {/* Left of the input: the paperclip only. */}
-        <div className="composer-attach-btn-wrap">
-          {attachFileInput}
-          {attachButton}
-        </div>
-
-        {/* The input pill — bot keyboard (left) and emoji trigger live inside
-            it, on the right of the text field. */}
-        <div className={`composer-input-pill${botKeyboardAvailable ? " has-bot-keyboard-trigger" : ""}`}>
+        {/* One unified pill: paperclip, text field, bot/emoji controls and the
+            mic/send action all live inside the same capsule. */}
+        <div className={`composer-input-pill${botKeyboardAvailable ? " has-bot-keyboard-trigger" : ""}${botMenuButtonEl ? " has-bot-menu-button" : ""}`}>
+          {botMenuButtonEl}
+          {emojiPicker}
           <div className="composer-input-area" onPaste={handleEditorPaste}>
+            {!isEditing && (
+              <span className="composer-input-placeholder" aria-hidden="true">
+                {placeholder ?? "Сообщение"}
+              </span>
+            )}
             <GomoRichEditor
               ref={handleEditorRef}
               resetKey={editorResetKey}
@@ -1398,7 +1507,7 @@ useEffect(() => {
               contentJson={editorJson}
               onChange={handleEditorChange}
               onSubmit={handleSubmit}
-              placeholder={isEditing ? "" : placeholder ?? "Напиши сообщение..."}
+              placeholder={isEditing ? "" : placeholder ?? "Сообщение"}
               minHeightClassName="min-h-[20px]"
               maxHeightClassName="max-h-[128px] overflow-y-auto overscroll-contain"
               showToolbar={false}
@@ -1406,29 +1515,44 @@ useEffect(() => {
             />
           </div>
 
-          {botKeyboardTrigger}
+          {!hasContent && botKeyboardTrigger}
 
-          {emojiPicker}
+          {!hasContent && (
+            <div className="composer-attach-btn-wrap">
+              {attachButton}
+            </div>
+          )}
 
           {remaining < 100 && plainDraft.length > 0 && (
             <span className={`composer-counter ${remaining < 20 ? "is-critical" : ""}`}>
               {remaining}
             </span>
           )}
-        </div>
 
-        {/* Telegram's single round action button: microphone while the field is
-            empty, send as soon as there is something to send. One fixed slot,
-            so the swap is a quiet pop instead of a row reflow. */}
-        <div className="composer-action-slot">
-          {showVoiceRecorder && onSendVoice ? (
-            <VoiceRecorder
-              onSend={onSendVoice}
-              onRowLockChange={setVoiceRowLocked}
-            />
-          ) : (
-            sendButton
-          )}
+          {/* Telegram's single round action button: microphone while the field
+              is empty, send as soon as there is something to send. One fixed
+              slot inside the pill, so the swap is a quiet pop, not a reflow. */}
+          <div className="composer-action-slot">
+            {canStopDraft && onStopDraft ? (
+              <button
+                type="button"
+                className="send-button is-stop"
+                aria-label="Остановить генерацию"
+                title="Остановить генерацию"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={onStopDraft}
+              >
+                <Square size={12} fill="currentColor" aria-hidden="true" />
+              </button>
+            ) : showVoiceRecorder && onSendVoice ? (
+              <VoiceRecorder
+                onSend={onSendVoice}
+                onRowLockChange={setVoiceRowLocked}
+              />
+            ) : (
+              sendButton
+            )}
+          </div>
         </div>
       </div>
 
@@ -1447,10 +1571,8 @@ useEffect(() => {
           markup={botKeyboardAvailable ? botReplyMarkup : null}
           height={swap.height || 300}
           onPress={(text) => onBotReplyKeyboardPress?.(text)}
-          onClose={() => {
-            setActiveSheet(null);
-            if (swap.open) swap.closePanel(true);
-          }}
+          onRequestUser={onBotRequestUser}
+          onWebApp={onBotWebApp}
         />
       )}
     </div>

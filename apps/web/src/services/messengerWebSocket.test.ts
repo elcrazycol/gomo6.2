@@ -107,12 +107,15 @@ describe("messengerWebSocket", () => {
       expect(mockWsService.on).toHaveBeenCalledWith("conversation_updated", expect.any(Function));
       expect(mockWsService.on).toHaveBeenCalledWith("member_left", expect.any(Function));
       expect(mockWsService.on).toHaveBeenCalledWith("messenger_refresh", expect.any(Function));
+      expect(mockWsService.on).toHaveBeenCalledWith("bot_callback_answer", expect.any(Function));
+      expect(mockWsService.on).toHaveBeenCalledWith("bot_message_draft", expect.any(Function));
+      expect(mockWsService.on).toHaveBeenCalledWith("bot_draft_cleared", expect.any(Function));
     });
 
     it("does not double-register handlers", () => {
       messengerWs.connect();
       messengerWs.connect();
-      expect(mockWsService.on).toHaveBeenCalledTimes(14);
+      expect(mockWsService.on).toHaveBeenCalledTimes(16);
     });
   });
 

@@ -74,6 +74,8 @@ export type WebSocketMessageType =
   | 'profile_updated'
   | 'gomosub_member_changed'
   | 'bot_callback_answer'
+  | 'bot_message_draft'
+  | 'bot_draft_cleared'
   | 'disconnected';
 
 export interface WebSocketMessage {

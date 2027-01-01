@@ -2,6 +2,10 @@ import { describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MessengerRichText } from "./MessengerRichText";
 
+const copyMock = vi.fn((_text: string) => Promise.resolve(true));
+vi.mock("@/utils/clipboard", () => ({ copyTextToClipboard: (text: string) => copyMock(text) }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
 vi.mock("@/components/EmojiInline", () => ({
   EmojiInline: ({ emojiId }: { emojiId?: string }) => (
     <span data-testid="emoji-inline">{emojiId}</span>
@@ -9,8 +13,14 @@ vi.mock("@/components/EmojiInline", () => ({
 }));
 
 vi.mock("@/components/MentionLink", () => ({
-  MentionLink: ({ username }: { username: string }) => (
-    <a href={`/profile/${username}`} data-testid="mention-link">@{username}</a>
+  MentionLink: ({ username, disableHoverCard }: { username: string; disableHoverCard?: boolean }) => (
+    <a
+      href={`/profile/${username}`}
+      data-testid="mention-link"
+      data-hovercard={disableHoverCard ? "off" : "on"}
+    >
+      @{username}
+    </a>
   ),
 }));
 
@@ -94,12 +104,24 @@ describe("MessengerRichText", () => {
     const mention = screen.getByTestId("mention-link");
     expect(mention).toHaveTextContent("@bob");
     expect(mention).toHaveAttribute("href", "/profile/bob");
+    expect(mention).toHaveAttribute("data-hovercard", "off");
   });
 
   it("keeps slash commands as plain text when no bot handler is present", () => {
     render(<MessengerRichText text="Нажми /start" />);
     expect(screen.queryByRole("button", { name: "/start" })).toBeNull();
     expect(screen.getByText("Нажми /start")).toBeInTheDocument();
+  });
+
+  it("copies inline monospace text on click", async () => {
+    copyMock.mockClear();
+    render(<MessengerRichText text="Код: [code]gomo6_abc123[/code]" />);
+    const code = screen.getByRole("button", { name: "gomo6_abc123" });
+    expect(code.tagName).toBe("BUTTON");
+    expect(code.className).toContain("msg-inline-code");
+    fireEvent.click(code);
+    expect(copyMock).toHaveBeenCalledWith("gomo6_abc123");
+    await screen.findByText("gomo6_abc123");
   });
 
   it("turns /commands into clickable send-on-tap links in a bot chat", () => {

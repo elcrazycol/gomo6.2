@@ -11,9 +11,11 @@ import (
 )
 
 var (
-	wireTagRe = regexp.MustCompile(`\[/?(?:b|i|u|s|blur|col(?:=[^\]]*)?|size(?:=[^\]]*)?|url(?:=[^\]]*)?|e:[^\]]+)\]`)
+	wireTagRe = regexp.MustCompile(`\[/?(?:b|i|u|s|blur|mark|code|sub|sup|col(?:=[^\]]*)?|size(?:=[^\]]*)?|url(?:=[^\]]*)?|e:[^\]]+)\]`)
 	htmlTagRe = regexp.MustCompile(`(?is)<\s*(/?)\s*([a-z][a-z0-9-]*)([^>]*)>`)
 	hrefRe    = regexp.MustCompile(`(?i)href\s*=\s*"([^"]*)"`)
+	classRe   = regexp.MustCompile(`(?i)class\s*=\s*("([^"]*)"|'([^']*)')`)
+	emojiIDRe = regexp.MustCompile(`(?i)emoji-id\s*=\s*"([A-Za-z0-9_-]{1,64})"`)
 )
 
 // WireToPlain strips the messenger's BBCode-ish wire format for Bot API text.
@@ -34,7 +36,8 @@ func WireToPlain(wire string) string {
 
 // FormatOutgoing converts Bot API text (parse_mode "" or "HTML") into the
 // messenger wire format. HTML supports the safe subset the client renders:
-// b/strong, i/em, u, s/strike/del, tg-spoiler/spoiler and a[href].
+// b/strong, i/em, u, s/strike/del, code, mark, sub, sup,
+// g6-spoiler/tg-spoiler/spoiler, span.tg-spoiler, g6-emoji/tg-emoji and a[href].
 func FormatOutgoing(text, parseMode string) (string, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -64,8 +67,9 @@ func htmlToWire(input string) (string, error) {
 	var b strings.Builder
 	stack := []string{}
 	last := 0
+	emojiSkip := 0
 	for _, m := range htmlTagRe.FindAllStringSubmatchIndex(input, -1) {
-		if m[0] > last {
+		if m[0] > last && emojiSkip == 0 {
 			b.WriteString(html.UnescapeString(input[last:m[0]]))
 		}
 		closing := input[m[2]:m[3]] == "/"
@@ -75,6 +79,45 @@ func htmlToWire(input string) (string, error) {
 
 		if tag == "br" && !closing {
 			b.WriteString("\n")
+			continue
+		}
+		// Telegram custom emoji inline tag: <tg-emoji emoji-id="…">👍</tg-emoji>
+		// (canonical for Gomo6 is <g6-emoji>; both are accepted).
+		if tag == "tg-emoji" || tag == "g6-emoji" {
+			if closing {
+				if emojiSkip > 0 {
+					emojiSkip--
+				}
+				continue
+			}
+			m := emojiIDRe.FindStringSubmatch(attrs)
+			if len(m) < 2 || !customEmojiIDRe.MatchString(m[1]) {
+				return "", errors.New("emoji tag requires a valid emoji-id")
+			}
+			b.WriteString("[e:" + m[1] + "]")
+			emojiSkip++
+			continue
+		}
+		// Telegram spoiler span: <span class="tg-spoiler">…</span>.
+		if tag == "span" {
+			if closing {
+				if len(stack) == 0 || stack[len(stack)-1] != "blur" {
+					return "", errors.New("unsupported HTML tag <span>")
+				}
+				stack = stack[:len(stack)-1]
+				b.WriteString("[/blur]")
+				continue
+			}
+			cm := classRe.FindStringSubmatch(attrs)
+			classes := ""
+			if len(cm) >= 3 {
+				classes = cm[2] + cm[3]
+			}
+			if !strings.Contains(strings.ToLower(classes), "tg-spoiler") && !strings.Contains(strings.ToLower(classes), "g6-spoiler") {
+				return "", errors.New("unsupported HTML tag <span>")
+			}
+			stack = append(stack, "blur")
+			b.WriteString("[blur]")
 			continue
 		}
 		var wireName string
@@ -87,8 +130,16 @@ func htmlToWire(input string) (string, error) {
 			wireName = "u"
 		case "s", "strike", "del":
 			wireName = "s"
-		case "tg-spoiler", "spoiler":
+		case "g6-spoiler", "tg-spoiler", "spoiler":
 			wireName = "blur"
+		case "code":
+			wireName = "code"
+		case "mark":
+			wireName = "mark"
+		case "sub":
+			wireName = "sub"
+		case "sup":
+			wireName = "sup"
 		case "a":
 			if closing {
 				if len(stack) == 0 || stack[len(stack)-1] != "a" {
@@ -123,7 +174,7 @@ func htmlToWire(input string) (string, error) {
 			b.WriteString("[" + wireName + "]")
 		}
 	}
-	if last < len(input) {
+	if last < len(input) && emojiSkip == 0 {
 		b.WriteString(html.UnescapeString(input[last:]))
 	}
 	if len(stack) > 0 {
@@ -223,6 +274,14 @@ func WireToPlainAndEntities(wire string) (string, []map[string]any) {
 			typ = "spoiler"
 		case "url":
 			typ = "text_link"
+		case "code":
+			typ = "code"
+		case "mark":
+			typ = "mark"
+		case "sub":
+			typ = "sub"
+		case "sup":
+			typ = "sup"
 		}
 		if typ == "" {
 			continue
@@ -322,7 +381,7 @@ func FormatOutgoingWithEntities(text string, entitiesRaw json.RawMessage, parseM
 			return "", errors.New("entity offset or length is out of range")
 		}
 		switch typ {
-		case "bold", "italic", "underline", "strikethrough", "spoiler":
+		case "bold", "italic", "underline", "strikethrough", "spoiler", "code", "mark", "sub", "sup":
 		case "text_link":
 			if !safeHref(ent.URL) || strings.ContainsAny(ent.URL, "[]\r\n") {
 				return "", errors.New("unsupported text_link url")
@@ -388,6 +447,14 @@ func FormatOutgoingWithEntities(text string, entitiesRaw json.RawMessage, parseM
 					b.WriteString("[s]" + inner + "[/s]")
 				case "spoiler":
 					b.WriteString("[blur]" + inner + "[/blur]")
+				case "code":
+					b.WriteString("[code]" + inner + "[/code]")
+				case "mark":
+					b.WriteString("[mark]" + inner + "[/mark]")
+				case "sub":
+					b.WriteString("[sub]" + inner + "[/sub]")
+				case "sup":
+					b.WriteString("[sup]" + inner + "[/sup]")
 				case "text_link":
 					b.WriteString("[url=" + child.url + "]" + inner + "[/url]")
 				}

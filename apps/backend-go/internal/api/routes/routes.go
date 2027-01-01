@@ -1123,7 +1123,12 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 				messengerWrite.POST("/messenger/conversations/:id/delivered", messengerHandler.MarkDelivered)
 				messengerWrite.POST("/messenger/conversations/:id/pin", messengerHandler.TogglePin)
 				messengerWrite.POST("/messenger/conversations/:id/bot-callback", messengerHandler.SendBotCallback)
+				messengerWrite.POST("/messenger/conversations/:id/bot-draft/stop", messengerHandler.StopBotDraft)
 				messengerWrite.POST("/messenger/conversations/:id/inline-result", messengerHandler.SendInlineResult)
+				messengerWrite.POST("/messenger/conversations/:id/webapp/launch", messengerHandler.LaunchBotWebApp)
+				messengerWrite.POST("/messenger/conversations/:id/webapp/refresh", messengerHandler.RefreshBotWebApp)
+				messengerWrite.POST("/messenger/conversations/:id/webapp/data", messengerHandler.SendBotWebAppData)
+				messengerWrite.POST("/messenger/conversations/:id/webapp/storage", messengerHandler.WebAppStorage)
 				messengerWrite.PUT("/messenger/conversations/:id/mute", messengerHandler.SetMuted)
 				messengerWrite.PUT("/messenger/conversations/:id/pin-chat", messengerHandler.SetChatPinned)
 				messengerWrite.DELETE("/messenger/conversations/:id", messengerHandler.DeleteConversation)
@@ -1568,7 +1573,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		bots.POST("/:id/regenerate-token", botsHandler.RegenerateToken)
 	}
 
-	// Bot API v1 (token auth: Authorization: Bearer gomo6_bot_...)
+	// Bot API v2.0 (token auth: Authorization: Bearer gomo6_bot_...)
 	botAPIHandler := botapi.NewHandler(botsService, messengerHandler)
 	botAPIHandler.SetDropsService(botDropsService)
 	botAPI := api.Group("/bot")
@@ -1597,6 +1602,8 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		witchHut.POST("/bots/:id/toggle", witchHutHandler.ToggleBot)
 		witchHut.POST("/bots/:id/regenerate-token", witchHutHandler.RegenerateToken)
 		witchHut.PUT("/bots/:id/commands", witchHutHandler.SetCommands)
+		witchHut.PUT("/bots/:id/menu-button", witchHutHandler.SetMenuButton)
+		witchHut.PUT("/bots/:id/webapp-domains", witchHutHandler.SetWebAppDomains)
 		witchHut.POST("/bots/:id/avatar", witchHutHandler.SetAvatar)
 	}
 

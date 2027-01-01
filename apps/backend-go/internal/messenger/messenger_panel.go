@@ -82,9 +82,18 @@ type SharedAttachment struct {
 	CreatedAt string  `json:"created_at"`
 }
 
+// SharedAttachmentsResponse is one page of shared media/files together with the
+// conversation-wide total, so the panel can show the real count and load older
+// pages on scroll.
+type SharedAttachmentsResponse struct {
+	Items   []SharedAttachment `json:"items"`
+	Total   int                `json:"total"`
+	HasMore bool               `json:"has_more"`
+}
+
 // ListSharedAttachments returns the newest media/files of one conversation.
 //
-//	GET /api/v1/messenger/conversations/:id/attachments?types=image,video&limit=60
+//	GET /api/v1/messenger/conversations/:id/attachments?types=image,video&limit=60&offset=0
 //
 // Privacy is the caller's membership check: only members reach the query, and
 // the conversation id in the WHERE clause is what scopes the rows.
@@ -105,7 +114,9 @@ func (h *MessengerHandler) ListSharedAttachments(c *gin.Context) {
 	}
 	// The blocked side sees the chat erased: no shared media, no files.
 	if access.PeerBlockedMe && !access.IsGroup && !access.IsNotes {
-		c.JSON(http.StatusOK, models.SuccessResponse([]SharedAttachment{}))
+		c.JSON(http.StatusOK, models.SuccessResponse(SharedAttachmentsResponse{
+			Items: []SharedAttachment{},
+		}))
 		return
 	}
 
@@ -120,6 +131,15 @@ func (h *MessengerHandler) ListSharedAttachments(c *gin.Context) {
 			limit = parsed
 		}
 	}
+	offset := 0
+	if raw := c.Query("offset"); raw != "" {
+		parsed, convErr := strconv.Atoi(raw)
+		if convErr != nil || parsed < 0 {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid offset"))
+			return
+		}
+		offset = parsed
+	}
 	types := []string{"image", "video", "audio", "file"}
 	if raw := c.Query("types"); raw != "" {
 		parsed, ok := parseAttachmentTypes(raw)
@@ -128,6 +148,19 @@ func (h *MessengerHandler) ListSharedAttachments(c *gin.Context) {
 			return
 		}
 		types = parsed
+	}
+
+	var total int
+	if err := h.dbFor(c).QueryRow(`
+		SELECT COUNT(*)::int
+		FROM message_attachments a
+		JOIN chat_messages m ON m.id = a.message_id
+		WHERE m.conversation_id = $1
+		  AND m.is_deleted = false
+		  AND a.type = ANY($2)
+	`, conversationID, pq.Array(types)).Scan(&total); err != nil {
+		httpx.ServerError(c, "count shared attachments", err)
+		return
 	}
 
 	rows, err := h.dbFor(c).Query(`
@@ -139,8 +172,8 @@ func (h *MessengerHandler) ListSharedAttachments(c *gin.Context) {
 		  AND m.is_deleted = false
 		  AND a.type = ANY($2)
 		ORDER BY m.sent_at DESC, a.sort_order ASC, a.id ASC
-		LIMIT $3
-	`, conversationID, pq.Array(types), limit)
+		LIMIT $3 OFFSET $4
+	`, conversationID, pq.Array(types), limit, offset)
 	if err != nil {
 		httpx.ServerError(c, "list shared attachments", err)
 		return
@@ -164,7 +197,11 @@ func (h *MessengerHandler) ListSharedAttachments(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, models.SuccessResponse(attachments))
+	c.JSON(http.StatusOK, models.SuccessResponse(SharedAttachmentsResponse{
+		Items:   attachments,
+		Total:   total,
+		HasMore: offset+len(attachments) < total,
+	}))
 }
 
 // parseAttachmentTypes accepts a comma-separated allow-list, bounded to the

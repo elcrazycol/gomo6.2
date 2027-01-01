@@ -27,6 +27,7 @@ export interface RichImage {
 export interface RichButton {
   text: string;
   url?: string;
+  web_app?: { url?: string };
   callback_data?: string;
   drops_payment_id?: string;
   copy_text?: string;
@@ -51,6 +52,9 @@ export interface RichBlock {
   rows?: string[][];
   align?: string;
   buttons?: RichButton[];
+  name?: string;
+  mime?: string;
+  size?: number;
 }
 
 export interface RichMessageDoc {
@@ -69,6 +73,8 @@ const SUPPORTED_BLOCKS = new Set([
   "gallery",
   "table",
   "buttons",
+  "thinking",
+  "document",
 ]);
 
 /** Parses canonical rich-message JSON; returns null for ordinary text. */
@@ -134,6 +140,14 @@ export function richMessagePlainText(doc: RichMessageDoc | null | undefined, max
       case "list":
         for (const item of block.items ?? []) push(item.text);
         break;
+      case "thinking":
+        if (block.text?.trim()) parts.push(block.text.trim());
+        break;
+      case "document":
+        push(block.name);
+        push(block.caption);
+        push(block.credit);
+        break;
       case "code":
         if (block.text?.trim()) parts.push(block.text.trim());
         break;
@@ -165,15 +179,24 @@ export function richMessagePlainText(doc: RichMessageDoc | null | undefined, max
   return `${cut.slice(0, lastSpace > maxLength * 0.6 ? lastSpace : maxLength).trimEnd()}…`;
 }
 
-/** Only http(s) URLs may be used for images and buttons. */
+/** Only http(s) URLs or root-relative Gomo6 paths may be used for rich media/buttons. */
 export function isSafeRichUrl(raw: string | undefined): string {
+  const trimmed = (raw ?? "").trim();
+  if (/^https?:\/\/[^\s]+$/i.test(trimmed)) return trimmed;
+  if (/^\/(?!\/)[^\s]*$/.test(trimmed)) return trimmed;
+  return "";
+}
+
+/** Web App URLs are absolute http(s) URLs (https in production). */
+export function isSafeWebAppUrl(raw: string | undefined): string {
   const trimmed = (raw ?? "").trim();
   return /^https?:\/\/[^\s]+$/i.test(trimmed) ? trimmed : "";
 }
 
 /** Button action discriminator for the renderer. */
-export function richButtonKind(button: RichButton): "disabled" | "url" | "callback" | "payment" | "copy" | "switch_inline" | "none" {
+export function richButtonKind(button: RichButton): "disabled" | "web_app" | "url" | "callback" | "payment" | "copy" | "switch_inline" | "none" {
   if (button.disabled) return "disabled";
+  if (button.web_app?.url && isSafeWebAppUrl(button.web_app.url)) return "web_app";
   if (button.url && isSafeRichUrl(button.url)) return "url";
   if (button.callback_data) return "callback";
   if (button.drops_payment_id) return "payment";

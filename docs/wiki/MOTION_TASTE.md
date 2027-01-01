@@ -5,6 +5,9 @@ subjective acceptance criteria collected by iterating live with the owner; the
 numbers below are the configurations that survived that iteration. Treat this
 file as "do not re-litigate without a direct request".
 
+Static visual language (no button borders, primary accents, composer layout):
+see [UI_TASTE.md](UI_TASTE.md).
+
 Reference feel: Telegram iOS / Telegram Web K. Everything is **physics** —
 springs with velocity, interruptible, transform-only. If a change makes the UI
 feel like "a web page with CSS transitions", it is wrong.

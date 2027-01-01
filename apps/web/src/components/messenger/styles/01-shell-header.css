@@ -377,6 +377,52 @@ main.is-messenger-page {
   background: oklch(var(--primary) / 0.18);
 }
 
+.conversation-card.has-webapp .conversation-meta {
+  padding-right: 106px;
+}
+
+.conversation-webapp-btn {
+  position: absolute;
+  right: 14px;
+  bottom: 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 96px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: oklch(var(--primary));
+  color: oklch(var(--primary-foreground));
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+
+.conversation-webapp-btn:hover {
+  opacity: 0.9;
+}
+
+.conversation-webapp-btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-webapp-btn svg {
+  flex: 0 0 auto;
+}
+
+.sidebar-panel.is-collapsed .conversation-webapp-btn {
+  display: none;
+}
+
+.sidebar-panel.is-collapsed .conversation-card.has-webapp .conversation-meta {
+  padding-right: 0;
+}
+
 /* Unread accent bar */
 .conversation-card.has-unread::before {
   content: "";
@@ -636,7 +682,7 @@ main.is-messenger-page {
   align-items: center;
   gap: 8px;
   min-height: var(--chat-topbar-height, 70px);
-  padding: 8px 12px;
+  padding: 2px 12px;
   border-bottom: 0;
   background: transparent;
   box-shadow: none;
@@ -658,43 +704,55 @@ main.is-messenger-page {
   flex: 1 1 auto;
   min-width: 0;
   max-width: 100%;
-  /* No left padding: the avatar sits flush against the capsule's edge, so the
-     rounded end follows the avatar's circle exactly. */
-  padding: 2px 16px 2px 2px;
-  border: 1px solid oklch(var(--input));
-  border-radius: 999px;
-  background: oklch(var(--background));
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  padding: 2.5px 16px 2.5px 2.5px;
+  border: 0;
+  border-radius: 20px;
+  isolation: isolate;
+  position: relative;
+  background-color: oklch(var(--card) / 0.78);
+  background-image: linear-gradient(
+    135deg,
+    oklch(1 0 0 / 0.05) 0%,
+    oklch(1 0 0 / 0) 45%,
+    oklch(0 0 0 / 0.04) 100%
+  );
+  -webkit-backdrop-filter: blur(max(var(--surface-blur, 0px), 12px)) saturate(1.35);
+  backdrop-filter: blur(max(var(--surface-blur, 0px), 12px)) saturate(1.35);
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.07),
+    0 2px 10px -4px oklch(0 0 0 / 0.35);
+  transition: background-color 0.15s ease;
 }
 
-/* Sized so the capsule's end cap (height / 2) is the avatar's radius. */
+.chat-topbar-pill::before,
+.messenger-back-button::before,
+.chat-topbar-menu-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: calc(0.07 + 0.18 * var(--surface-grain, 0));
+  mix-blend-mode: soft-light;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23g)'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+}
+
 .chat-topbar-pill .avatar.small {
   width: 44px;
   height: 44px;
+  border-radius: 18px;
+}
+
+/* UserAvatar defaults to a full circle; in the chat header it follows the
+   pill's softer corner radius instead. */
+.chat-topbar-pill .avatar .user-avatar {
+  border-radius: inherit;
 }
 
 .chat-topbar:hover .chat-topbar-pill {
-  border-color: oklch(var(--input) / 0.85);
-  background: oklch(var(--card));
-}
-
-.chat-topbar-profile-trigger {
-  /* `flex`, not `block`: the round avatar inside is inline-level, so a block
-     button added a line box under it — the button measured 50px for a 44px
-     avatar and the capsule's bottom gap came out visibly bigger than the top. */
-  display: flex;
-  flex: 0 0 auto;
-  padding: 0;
-  border: 0;
-  border-radius: 9999px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-
-.chat-topbar-profile-trigger:focus-visible {
-  outline: 2px solid oklch(var(--ring));
-  outline-offset: 3px;
+  background-color: oklch(var(--card) / 0.9);
 }
 
 .chat-topbar-main > div:last-child {
@@ -712,6 +770,7 @@ main.is-messenger-page {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  line-height: 20px;
 }
 
 /* Prevent UserBadge's internal overflow:hidden + min-width:0 from collapsing */
@@ -743,11 +802,13 @@ main.is-messenger-page {
 
 .presence-copy {
   margin-top: 2px;
+  margin-bottom: 3px;
   color: oklch(var(--muted-foreground));
   font-size: 12px;
 }
 
-.messenger-back-button {
+.messenger-back-button,
+.chat-topbar-menu-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -756,16 +817,48 @@ main.is-messenger-page {
   flex: 0 0 auto;
   padding: 0;
   border-radius: 50%;
-  border: 1px solid oklch(var(--input));
-  background: oklch(var(--background));
+  border: 0;
+  isolation: isolate;
+  position: relative;
+  background-color: oklch(var(--card) / 0.78);
+  background-image: linear-gradient(
+    135deg,
+    oklch(1 0 0 / 0.05) 0%,
+    oklch(1 0 0 / 0) 45%,
+    oklch(0 0 0 / 0.04) 100%
+  );
+  -webkit-backdrop-filter: blur(max(var(--surface-blur, 0px), 12px)) saturate(1.35);
+  backdrop-filter: blur(max(var(--surface-blur, 0px), 12px)) saturate(1.35);
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.07),
+    0 2px 10px -4px oklch(0 0 0 / 0.35);
   color: inherit;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  transition: background-color 0.15s ease;
 }
 
-.messenger-back-button:hover {
-  background: oklch(var(--card));
-  border-color: oklch(var(--input) / 0.85);
+.messenger-back-button:hover,
+.chat-topbar-menu-btn:hover {
+  background-color: oklch(var(--card) / 0.9);
+}
+
+.chat-topbar-menu-btn {
+  position: relative;
+}
+
+.chat-topbar-menu-attach-badge {
+  position: absolute;
+  z-index: 2;
+  right: 5px;
+  bottom: 5px;
+  color: oklch(var(--primary));
+  pointer-events: none;
+}
+
+.chat-topbar-menu-btn:focus-visible,
+.chat-topbar-menu-btn[data-state="open"] {
+  outline: none;
+  background-color: oklch(var(--card) / 0.9);
 }
 
 /* ── Pinned message banner ── */
@@ -1256,3 +1349,12 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   text-transform: lowercase;
 }
 
+
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .chat-topbar-pill,
+  .messenger-back-button,
+  .chat-topbar-menu-btn {
+    background-color: oklch(var(--card) / 0.94);
+  }
+}

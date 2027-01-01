@@ -1,14 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { UserInfoPanel } from "./UserInfoPanel";
 
-const { api, apiClient, store } = vi.hoisted(() => ({
+const { api, apiClient, store, summaryState } = vi.hoisted(() => ({
   api: {
     listBlocks: vi.fn().mockResolvedValue([]),
     blockUser: vi.fn().mockResolvedValue({ blocked: true }),
     unblockUser: vi.fn().mockResolvedValue({ blocked: false }),
     setMuted: vi.fn().mockResolvedValue({ muted: true }),
-    listSharedAttachments: vi.fn().mockResolvedValue([]),
+    listSharedAttachments: vi.fn().mockResolvedValue({ items: [], total: 0, has_more: false }),
     getGroupMembers: vi.fn().mockResolvedValue([]),
     addGroupMembers: vi.fn().mockResolvedValue({ added: 1 }),
   },
@@ -18,6 +18,7 @@ const { api, apiClient, store } = vi.hoisted(() => ({
     setConversationBlockedByMe: vi.fn(),
     loadConversations: vi.fn().mockResolvedValue([]),
   },
+  summaryState: { current: null as null | Record<string, unknown> },
 }));
 
 vi.mock("@/services/messengerApi", () => ({ messengerApi: api }));
@@ -39,6 +40,9 @@ vi.mock("./utils", () => ({
   getGroupInitials: (name: string | null) => (name || "ГР").slice(0, 2).toUpperCase(),
 }));
 vi.mock("@/components/DropsBalance", () => ({ DropsBalance: () => null }));
+vi.mock("@/hooks/useProfileSummary", () => ({
+  useProfileSummary: () => summaryState.current,
+}));
 vi.mock("./attachmentMedia", () => ({
   useAuthenticatedAttachmentUrl: (_attachment: unknown, key: string) => key,
 }));
@@ -78,8 +82,9 @@ const baseProps = {
 describe("UserInfoPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    summaryState.current = null;
     api.listBlocks.mockResolvedValue([]);
-    api.listSharedAttachments.mockResolvedValue([]);
+    api.listSharedAttachments.mockResolvedValue({ items: [], total: 0, has_more: false });
     apiClient.request.mockResolvedValue({ success: true, data: [] });
   });
 
@@ -87,7 +92,7 @@ describe("UserInfoPanel", () => {
     render(<UserInfoPanel {...baseProps} />);
 
     expect(screen.getByText("Алиса")).toBeInTheDocument();
-    expect(screen.getByText("@alice")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /@alice/ })).toHaveTextContent("@alice");
     expect(screen.getByText("в сети")).toBeInTheDocument();
     // The @username is the only way into the profile — no duplicate wide button.
     expect(screen.queryByRole("link", { name: "Профиль" })).not.toBeInTheDocument();
@@ -96,6 +101,43 @@ describe("UserInfoPanel", () => {
     expect(screen.getByRole("button", { name: "Ещё" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: /уведомления/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: /Заблокировать/ })).not.toBeInTheDocument();
+  });
+
+  it("renders the profile flair below the username", () => {
+    summaryState.current = {
+      id: "user-1",
+      username: "alice",
+      drops_balance: 5,
+      flair: "звезда",
+      customization: { flair_css: "color: gold" },
+    };
+    const { container } = render(<UserInfoPanel {...baseProps} />);
+    const flair = container.querySelector('.user-info-flair [data-testid="profile-flair"]') as HTMLElement;
+    expect(flair).not.toBeNull();
+    expect(flair).toHaveTextContent("звезда");
+    expect(flair.style.color).toBe("gold");
+    const username = container.querySelector(".user-info-username") as HTMLElement;
+    expect(Boolean(username.compareDocumentPosition(flair) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+  });
+
+  it("renders the nickname with its custom style and level badge", () => {
+    summaryState.current = {
+      id: "user-1",
+      username: "alice",
+      display_name: "Алиса",
+      pass_level: 4,
+      pass_level_xp: 10,
+      pass_level_span: 100,
+      customization: { username_css: "color: rgb(255, 0, 0)" },
+    };
+    const { container } = render(<UserInfoPanel {...baseProps} />);
+    const name = container.querySelector(".user-info-name") as HTMLElement;
+    const text = name.querySelector(".user-info-name-text") as HTMLElement;
+    expect(text).toHaveTextContent("Алиса");
+    expect(text.style.color).toContain("255");
+    expect(name.querySelector('[data-testid="pass-level-badge"]')).not.toBeNull();
+    expect(name.querySelector('[data-testid="user-inline-badges"]')).not.toBeNull();
+    expect(container.querySelector(".user-info-username svg")).toBeNull();
   });
 
   const openMenu = async () => {
@@ -119,7 +161,9 @@ describe("UserInfoPanel", () => {
     const onClose = vi.fn();
     const onJumpToMessage = vi.fn();
     api.listSharedAttachments.mockImplementation(async (_id, types) =>
-      types.includes("image") ? [media("a1", "image", "msg-7")] : [],
+      types.includes("image")
+        ? { items: [media("a1", "image", "msg-7")], total: 1, has_more: false }
+        : { items: [], total: 0, has_more: false },
     );
 
     const { container } = render(
@@ -127,7 +171,10 @@ describe("UserInfoPanel", () => {
     );
 
     await waitFor(() => expect(container.querySelectorAll(".user-info-media-tile")).toHaveLength(1));
-    expect(api.listSharedAttachments).toHaveBeenCalledWith("conv-1", ["image", "video"], 9);
+    expect(api.listSharedAttachments).toHaveBeenCalledWith("conv-1", ["image", "video"], {
+      limit: 24,
+      offset: 0,
+    });
 
     fireEvent.click(container.querySelector(".user-info-media-tile") as HTMLElement);
     expect(onJumpToMessage).toHaveBeenCalledWith("msg-7");
@@ -137,8 +184,12 @@ describe("UserInfoPanel", () => {
   it("renders files on their own tab", async () => {
     api.listSharedAttachments.mockImplementation(async (_id, types) =>
       types.includes("file")
-        ? [{ ...media("doc", "image", "msg-9"), type: "file", name: "notes.pdf" }]
-        : [],
+        ? {
+            items: [{ ...media("doc", "image", "msg-9"), type: "file", name: "notes.pdf" }],
+            total: 1,
+            has_more: false,
+          }
+        : { items: [], total: 0, has_more: false },
     );
     render(<UserInfoPanel {...baseProps} />);
 
@@ -147,6 +198,67 @@ describe("UserInfoPanel", () => {
     expect(screen.queryByText("notes.pdf")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: /Файлы/ }));
     expect(await screen.findByText("notes.pdf")).toBeInTheDocument();
+  });
+
+  it("shows the real totals on the media and files tabs", async () => {
+    api.listSharedAttachments.mockImplementation(async (_id, types) =>
+      types.includes("image")
+        ? { items: [media("a1", "image")], total: 128, has_more: true }
+        : { items: [], total: 34, has_more: true },
+    );
+    render(<UserInfoPanel {...baseProps} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: /Медиа/ })).toHaveTextContent("128");
+      expect(screen.getByRole("tab", { name: /Файлы/ })).toHaveTextContent("34");
+    });
+  });
+
+  it("loads the next media page when the sentinel scrolls into view", async () => {
+    api.listSharedAttachments.mockImplementation(async (_id, types, options: { offset?: number } = {}) => {
+      if (types.includes("image")) {
+        if ((options.offset ?? 0) === 0) {
+          return { items: [media("a1", "image")], total: 2, has_more: true };
+        }
+        return { items: [media("a2", "image")], total: 2, has_more: false };
+      }
+      return { items: [], total: 0, has_more: false };
+    });
+    let ioCallback: IntersectionObserverCallback | null = null;
+    class MockIntersectionObserver {
+      root = null;
+      rootMargin = "";
+      thresholds = [];
+      constructor(callback: IntersectionObserverCallback) {
+        ioCallback = callback;
+      }
+      observe = vi.fn();
+      unobserve = vi.fn();
+      disconnect = vi.fn();
+      takeRecords = () => [];
+    }
+    const originalObserver = window.IntersectionObserver;
+    window.IntersectionObserver = MockIntersectionObserver as unknown as typeof window.IntersectionObserver;
+    globalThis.IntersectionObserver = window.IntersectionObserver;
+
+    const { container } = render(<UserInfoPanel {...baseProps} />);
+    await waitFor(() => expect(container.querySelectorAll(".user-info-media-tile")).toHaveLength(1));
+    await waitFor(() => expect(ioCallback).not.toBeNull());
+
+    await act(async () => {
+      ioCallback!(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+    });
+
+    await waitFor(() => expect(container.querySelectorAll(".user-info-media-tile")).toHaveLength(2));
+    expect(api.listSharedAttachments).toHaveBeenCalledWith("conv-1", ["image", "video"], {
+      limit: 24,
+      offset: 1,
+    });
+    window.IntersectionObserver = originalObserver;
+    globalThis.IntersectionObserver = originalObserver;
   });
 
   it("switches to the Gifts tab and shows the same gifts grid as the profile", async () => {
@@ -305,6 +417,106 @@ describe("UserInfoPanel", () => {
     firePointer(panel, "pointerup", { clientX: 50 });
 
     expect(onClose).not.toHaveBeenCalled();
+    matchMedia.mockRestore();
+  });
+
+  function fireTouch(
+    element: Element,
+    type: "touchstart" | "touchmove" | "touchend",
+    clientY: number,
+  ) {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.assign(event, {
+      touches: type === "touchend" ? [] : [{ clientX: 20, clientY }],
+    });
+    fireEvent(element, event);
+  }
+
+  it("expands the avatar into a full-width 1:1 square on pull-down", () => {
+    const matchMedia = mockPageMode();
+    render(<UserInfoPanel {...baseProps} />);
+
+    const panel = screen.getByLabelText("Информация о чате");
+    fireTouch(panel, "touchstart", 200);
+    fireTouch(panel, "touchmove", 360);
+
+    expect(panel.className).toContain("is-avatar-pulling");
+    expect(panel.style.getPropertyValue("--avatar-radius")).toBe("0.00%");
+    expect(panel.style.getPropertyValue("--avatar-bleed")).toBe("1.000");
+    // The caption is already on the photo while the finger is still down.
+    expect(panel.style.getPropertyValue("--avatar-caption-m")).toBe("1.000");
+    expect((panel.querySelector(".user-info-name") as HTMLElement).style.transform)
+      .toContain("scale(1.1579)");
+
+    fireTouch(panel, "touchend", 360);
+    expect(panel.className).toContain("is-avatar-expanded");
+    expect(panel.className).not.toContain("is-avatar-pulling");
+    matchMedia.mockRestore();
+  });
+
+  it("snaps the avatar back when the pull is released too early", async () => {
+    const matchMedia = mockPageMode();
+    render(<UserInfoPanel {...baseProps} />);
+
+    const panel = screen.getByLabelText("Информация о чате");
+    fireTouch(panel, "touchstart", 200);
+    fireTouch(panel, "touchmove", 230);
+    fireTouch(panel, "touchend", 230);
+
+    expect(panel.className).not.toContain("is-avatar-expanded");
+    await waitFor(() => {
+      expect(panel.style.getPropertyValue("--avatar-size")).toBe("96.0px");
+      expect(panel.style.getPropertyValue("--avatar-caption-m")).toBe("0.000");
+    });
+    matchMedia.mockRestore();
+  });
+
+  it("folds the expanded avatar on an upward drag anywhere on the page", () => {
+    const matchMedia = mockPageMode();
+    const { container } = render(<UserInfoPanel {...baseProps} />);
+
+    const panel = screen.getByLabelText("Информация о чате");
+    fireTouch(panel, "touchstart", 200);
+    fireTouch(panel, "touchmove", 360);
+    fireTouch(panel, "touchend", 360);
+    expect(panel.className).toContain("is-avatar-expanded");
+
+    // jsdom has no layout, so scrollTop is stubbed to observe the hand-off.
+    const body = container.querySelector(".user-info-panel-body") as HTMLElement;
+    let scrollTop = 0;
+    Object.defineProperty(body, "scrollTop", {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => { scrollTop = value; },
+    });
+
+    // The drag starts on the body, not the hero: any scroll folds the photo.
+    fireTouch(panel, "touchstart", 400);
+    fireTouch(panel, "touchmove", 240);
+    expect(panel.className).not.toContain("is-avatar-expanded");
+
+    // Travel past the fold continues as a normal page scroll.
+    fireTouch(panel, "touchmove", 190);
+    expect(body.scrollTop).toBe(50);
+    fireTouch(panel, "touchend", 190);
+    matchMedia.mockRestore();
+  });
+
+  it("folds the expanded avatar when the page is scrolled", () => {
+    const matchMedia = mockPageMode();
+    const { container } = render(<UserInfoPanel {...baseProps} />);
+    const panel = screen.getByLabelText("Информация о чате");
+
+    fireTouch(panel, "touchstart", 200);
+    fireTouch(panel, "touchmove", 360);
+    fireTouch(panel, "touchend", 360);
+    expect(panel.className).toContain("is-avatar-expanded");
+
+    const body = container.querySelector(".user-info-panel-body") as HTMLElement;
+    Object.defineProperty(body, "scrollTop", { configurable: true, value: 40 });
+    fireEvent.scroll(body);
+
+    expect(panel.className).not.toContain("is-avatar-expanded");
     matchMedia.mockRestore();
   });
 });

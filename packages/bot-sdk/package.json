@@ -1,14 +1,15 @@
 {
   "name": "@gomo6/bot",
-  "version": "0.3.0",
-  "description": "Bot SDK for gomo6 social network",
+  "version": "0.4.0",
+  "description": "TypeScript SDK for Gomo6 bots: Bot API, long polling/webhooks, rich messages, Web Apps and the legacy GomoBot WebSocket client",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "files": [
-    "dist"
+    "dist",
+    "README.md"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node scripts/copy-webapp-sdk.mjs",
     "dev": "tsc -p tsconfig.build.json --watch",
     "clean": "rm -rf dist"
   },
@@ -25,5 +26,49 @@
   "engines": {
     "node": ">=18"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./webapp": {
+      "types": "./dist/webapp/index.d.ts",
+      "default": "./dist/webapp/index.js"
+    },
+    "./webapp/react": {
+      "types": "./dist/webapp/react.d.ts",
+      "default": "./dist/webapp/react.js"
+    },
+    "./webapp-sdk.js": "./dist/webapp-sdk.js"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "homepage": "https://docs.gomo6.wtf/bots",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/elcrazycol/gomo6.2.git",
+    "directory": "packages/bot-sdk"
+  },
+  "bugs": {
+    "url": "https://github.com/elcrazycol/gomo6.2/issues"
+  },
+  "keywords": [
+    "gomo6",
+    "bot",
+    "bot-api",
+    "sdk",
+    "typescript",
+    "web-app",
+    "mini-apps"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
 }

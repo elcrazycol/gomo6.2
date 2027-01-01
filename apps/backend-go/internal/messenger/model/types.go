@@ -32,6 +32,11 @@ type ConversationResponse struct {
 	// lets the client show the real read status of my last message in the list.
 	OtherLastReadAt      *string `json:"other_last_read_at"`
 	OtherLastDeliveredAt *string `json:"other_last_delivered_at"`
+	// Bot peer metadata for the chat-list row (1:1 only): whether the peer is
+	// an active bot and its menu_button (e.g. a web_app entry point rendered
+	// as a button on the right side of the conversation row).
+	OtherIsBot      bool            `json:"other_is_bot"`
+	OtherMenuButton json.RawMessage `json:"other_menu_button,omitempty"`
 	// BlockedByMe tells the UI to replace the composer with Telegram's
 	// "unblock" panel. It is only ever true for the blocker: the blocked side
 	// gets no flag (and no hint) — its peer simply looks offline.

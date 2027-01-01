@@ -3,16 +3,20 @@ package richmsg
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
+	"github.com/gomo6/backend/internal/webapp"
 	"golang.org/x/net/html"
 )
 
 // FromHTML compiles the simplified rich HTML subset into blocks. Supported:
 // headings, paragraphs, formatting/inline tags, lists/tasks, blockquotes,
-// pre/code, hr, img/figure, tg-collage/tg-slideshow (images), tables and
-// tg-button-row/tg-button inside the message body.
+// pre/code, hr, img/figure, g6-collage/g6-slideshow (images), tables and
+// g6-button-row/g6-button inside the message body. Legacy <tg-*> tags are
+// normalized to the canonical <g6-*> names before parsing.
 func FromHTML(src string) (*Message, error) {
+	src = normalizeG6Tags(src)
 	if strings.TrimSpace(src) == "" {
 		return nil, errors.New("html is empty")
 	}
@@ -63,7 +67,7 @@ func isBlockTag(tag string) bool {
 	switch tag {
 	case "h1", "h2", "h3", "h4", "h5", "h6", "p", "div", "section", "article", "header", "footer",
 		"ul", "ol", "blockquote", "pre", "hr", "img", "figure", "tg-collage", "tg-slideshow",
-		"table", "tg-button-row", "details":
+		"table", "tg-button-row", "tg-thinking", "tg-document", "details":
 		return true
 	}
 	return false
@@ -252,6 +256,43 @@ func parseHTMLBlockNodes(root *html.Node) ([]Block, error) {
 				} else {
 					blocks = append(blocks, Block{Type: "gallery", Images: images})
 				}
+			case "tg-thinking":
+				text, err := htmlInlineChildren(n)
+				if err != nil {
+					return err
+				}
+				blocks = append(blocks, Block{Type: "thinking", Text: strings.TrimSpace(text)})
+			case "tg-document":
+				src := strings.TrimSpace(htmlAttr(n, "src"))
+				if src == "" {
+					return errors.New("g6-document requires src")
+				}
+				name := strings.TrimSpace(htmlAttr(n, "name"))
+				if name == "" {
+					name = "Файл"
+				}
+				size, _ := strconv.ParseInt(strings.TrimSpace(htmlAttr(n, "size")), 10, 64)
+				text, err := htmlInlineChildren(n)
+				if err != nil {
+					return err
+				}
+				caption := strings.TrimSpace(htmlAttr(n, "caption"))
+				if text = strings.TrimSpace(text); text != "" {
+					if caption != "" {
+						caption = caption + " " + text
+					} else {
+						caption = text
+					}
+				}
+				blocks = append(blocks, Block{
+					Type:    "document",
+					URL:     src,
+					Name:    name,
+					Mime:    strings.TrimSpace(htmlAttr(n, "mime")),
+					Size:    size,
+					Caption: caption,
+					Credit:  strings.TrimSpace(htmlAttr(n, "credit")),
+				})
 			case "table":
 				table, ok, err := parseHTMLTable(n)
 				if err != nil {
@@ -368,7 +409,7 @@ func htmlInlineNode(n *html.Node) (string, error) {
 	case "tg-emoji":
 		id := strings.TrimSpace(htmlAttr(n, "emoji-id"))
 		if !customEmojiIDRe.MatchString(id) {
-			return "", errors.New("tg-emoji requires a valid emoji-id")
+			return "", errors.New("g6-emoji requires a valid emoji-id")
 		}
 		return "[e:" + id + "]", nil
 	case "tg-time":
@@ -382,7 +423,13 @@ func htmlInlineNode(n *html.Node) (string, error) {
 			return children, nil
 		}
 		return "", errors.New("unsupported link href")
-	case "span", "small", "cite", "time":
+	case "span":
+		classes := strings.ToLower(htmlAttr(n, "class"))
+		if strings.Contains(classes, "tg-spoiler") || strings.Contains(classes, "g6-spoiler") {
+			return "[blur]" + children + "[/blur]", nil
+		}
+		return children, nil
+	case "small", "cite", "time":
 		return children, nil
 	case "script", "style", "iframe":
 		return "", fmt.Errorf("unsupported HTML tag <%s>", tag)
@@ -594,7 +641,7 @@ func parseHTMLButtonRow(fragment string) (Block, error) {
 	}
 	row := findHTMLElement(doc, "tg-button-row")
 	if row == nil {
-		return Block{}, errors.New("tg-button-row is required")
+		return Block{}, errors.New("g6-button-row is required")
 	}
 	return parseHTMLButtonRowNode(row)
 }
@@ -619,6 +666,8 @@ func parseHTMLButtonRowNode(row *html.Node) (Block, error) {
 		switch typ {
 		case "url":
 			btn.URL = strings.TrimSpace(htmlAttr(c, "url"))
+		case "web_app":
+			btn.WebApp = &webapp.Info{URL: strings.TrimSpace(htmlAttr(c, "url"))}
 		case "callback_data":
 			btn.CallbackData = htmlAttr(c, "data")
 		case "copy_text":
@@ -628,12 +677,12 @@ func parseHTMLButtonRowNode(row *html.Node) (Block, error) {
 		case "disabled":
 			btn.Disabled = true
 		default:
-			return Block{}, fmt.Errorf("unsupported tg-button type %q", typ)
+			return Block{}, fmt.Errorf("unsupported g6-button type %q", typ)
 		}
 		block.Buttons = append(block.Buttons, btn)
 	}
 	if len(block.Buttons) == 0 {
-		return Block{}, errors.New("tg-button-row requires at least one tg-button")
+		return Block{}, errors.New("g6-button-row requires at least one g6-button")
 	}
 	return block, nil
 }

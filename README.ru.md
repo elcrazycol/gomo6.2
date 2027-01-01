@@ -82,7 +82,7 @@ gomo6 — социальная сеть целиком: персональная
 | **Локализация** | Русский и английский интерфейс с предложениями переводов от сообщества и голосованием за них |
 | **PWA и доставка** | Устанавливаемое PWA с кешем service worker, HTTP/3, сжатие zstd/gzip, разделённые бандлы |
 | **Наблюдаемость** | Свой стек VictoriaMetrics (vmagent → VictoriaMetrics → vmalert → Alertmanager/Telegram, дашборды Perses), метрики Prometheus, Sentry RUM |
-| **Платформа для разработчиков** | OAuth 2.0 / OpenID Connect с экраном согласия и панель разработчика для приложений и ботов; SDK для ботов живёт в этом же репозитории и пока ранний |
+| **Платформа для разработчиков** | OAuth 2.0 / OpenID Connect с экраном согласия и панель разработчика для приложений и ботов; боты пишутся на опубликованном TypeScript-SDK [`@gomo6/bot`](https://www.npmjs.com/package/@gomo6/bot) |
 
 ## Стек
 
@@ -149,7 +149,29 @@ make seed        # идемпотентные демо-данные: профи�
 | [`apps/backend-go`](apps/backend-go) | Go + Gin + Postgres + Redis + Meilisearch + Garage | REST API и WebSocket-хаб |
 | [`apps/docs`](apps/docs) | TypeScript + Vite | Документация для разработчиков |
 | [`apps/dev-dashboard`](apps/dev-dashboard) | TypeScript + Vite | Панель разработчика: OAuth-приложения, боты, подарки |
-| [`packages/bot-sdk`](packages/bot-sdk) | TypeScript | SDK для ботов (ранняя стадия) |
+| [`packages/bot-sdk`](packages/bot-sdk) | TypeScript | SDK для ботов — публикуется как [`@gomo6/bot`](https://www.npmjs.com/package/@gomo6/bot) |
+
+## Боты и `@gomo6/bot`
+
+Боты для Gomo6 пишутся через официальный TypeScript-SDK к Bot API — он уже опубликован в npm:
+
+```bash
+npm install @gomo6/bot
+```
+
+```ts
+import { Bot } from "@gomo6/bot";
+
+const bot = new Bot({ token: process.env.GOMO6_BOT_TOKEN! });
+
+bot.command("start", (ctx) => ctx.reply("Привет!"));
+bot.on("message", (ctx) => ctx.reply(`Эхо: ${ctx.text}`));
+
+await bot.startPolling();
+```
+
+В пакете также есть хелперы для Web Apps (`@gomo6/bot/webapp`, `@gomo6/bot/webapp/react`, `/webapp-sdk.js`) и `validateWebAppInitData` для серверной проверки initData.
+Полное руководство, справочник методов и рецепты: **[docs/wiki/BOT_API.md](docs/wiki/BOT_API.md)** и **[docs.gomo6.wtf/bots](https://docs.gomo6.wtf/bots)**.
 
 ## Деплой
 
@@ -163,7 +185,7 @@ VPS маленький (1 vCPU / 1 ГБ) и не собирает ничего �
 
 ## Документация
 
-- **Документация для разработчиков** — живой сайт ([`apps/docs`](apps/docs)): быстрый старт для ботов, события, API и сценарии OAuth 2.0
+- **Документация для разработчиков** — живой сайт ([`apps/docs`](apps/docs)): быстрый старт для ботов, API и сценарии OAuth 2.0; SDK для ботов ставится из npm как [`@gomo6/bot`](https://www.npmjs.com/package/@gomo6/bot)
 - **Wiki** ([`docs/wiki`](docs/wiki)) — деплой, Docker, OAuth API, модель безопасности мессенджера, паттерны WebSocket, дизайн системы присутствия, вложения
 - **История версий** — [CHANGELOG.md](CHANGELOG.md) (Keep a Changelog + SemVer, версия в файле [`VERSION`](VERSION))
 - **Безопасность** — [SECURITY.md](SECURITY.md): как приватно сообщить об уязвимости, область и сроки

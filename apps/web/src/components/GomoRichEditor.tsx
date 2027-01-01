@@ -520,10 +520,21 @@ export const GomoRichEditor = forwardRef<GomoRichEditorHandle, GomoRichEditorPro
       },
       handlePaste: (view: EditorView, event: ClipboardEvent) => {
         const files = Array.from(event.clipboardData?.files ?? []);
-        if (files.length === 0 || !onFilesPastedRef.current) return false;
-        event.preventDefault();
-        onFilesPastedRef.current(files, view.state.selection.from);
-        return true;
+        if (files.length > 0 && onFilesPastedRef.current) {
+          event.preventDefault();
+          onFilesPastedRef.current(files, view.state.selection.from);
+          return true;
+        }
+        // Copying "/command" from a message bubble brings a trailing newline;
+        // pasting it used to create a second empty paragraph that stuck the
+        // composer at two lines. Collapse single-line pastes to one line.
+        const plain = event.clipboardData?.getData("text/plain") ?? "";
+        if (plain && /^[^\r\n]+[\r\n]+\s*$/.test(plain)) {
+          event.preventDefault();
+          view.dispatch(view.state.tr.insertText(plain.trim()));
+          return true;
+        }
+        return false;
       },
       handleKeyDown: (view: EditorView, event: KeyboardEvent) =>
         handleKeyDownEmojiDelete(view, event),
@@ -536,6 +547,25 @@ export const GomoRichEditor = forwardRef<GomoRichEditorHandle, GomoRichEditorPro
       handleChange(e);
     },
   });
+
+  // Keep the placeholder in sync when the parent changes it without remounting
+  // the editor (e.g. a bot's `force_reply` / `input_field_placeholder` arrives
+  // while the composer is already open).
+  useEffect(() => {
+    if (!editor) return;
+    const ext = editor.extensionManager.extensions.find((e) => e.name === "placeholder");
+    if (ext) {
+      (ext.options as { placeholder?: string }).placeholder = placeholder;
+    }
+    try {
+      editor.view.dispatch(editor.state.tr);
+    } catch {
+      // The view can be mid-teardown during unmount.
+    }
+    editorContainerRef.current
+      ?.querySelectorAll<HTMLElement>(".ProseMirror p")
+      .forEach((p) => p.setAttribute("data-placeholder", placeholder));
+  }, [editor, placeholder]);
 
   useEffect(() => {
     if (editor && autoFocus) {

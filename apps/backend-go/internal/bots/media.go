@@ -45,7 +45,7 @@ func FetchMediaURL(ctx context.Context, rawURL string) (data []byte, filename st
 	if err != nil {
 		return nil, "", "", errors.New("invalid media url")
 	}
-	req.Header.Set("User-Agent", "gomo6-bot-api/1.0")
+	req.Header.Set("User-Agent", "gomo6-bot-api/"+APIVersion)
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, "", "", errors.New("failed to fetch media")

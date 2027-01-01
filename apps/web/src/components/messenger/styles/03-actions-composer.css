@@ -231,7 +231,7 @@
   height: 38px;
   flex: 0 0 38px;
   padding: 0;
-  border: 1px solid oklch(var(--border) / 0.55);
+  border: 0;
   border-radius: 50%;
   background: oklch(var(--card) / 0.72);
   color: oklch(var(--foreground));
@@ -243,7 +243,6 @@
 .chat-selection-btn:hover,
 .chat-selection-btn:focus-visible {
   background: oklch(var(--card));
-  border-color: oklch(var(--primary) / 0.35);
   outline: none;
 }
 
@@ -439,32 +438,26 @@
   position: relative;
   display: flex;
   align-items: flex-end;
-  gap: 8px;
+  gap: 0;
   min-width: 0;
 }
 
-/* ── Input pill: one quiet line, grows on focus ── */
+/* ── One unified input pill (Telegram desktop style): paperclip, text,
+   bot/emoji controls and mic/send all live inside the same capsule. ── */
 
 .composer-input-pill {
   position: relative;
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
+  --composer-control: 32px;
   display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 7px 6px 7px 12px;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 4px 5px;
   border: 1px solid oklch(var(--input));
-  border-radius: 22px;
+  border-radius: 24px;
   background: oklch(var(--background));
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.composer-input-pill:focus-within,
-/* A keyboard-slot sheet (emoji panel / touch attach) blurs the editor —
-   keep the pill looking focused. */
-.composer.is-sheet-open .composer-input-pill {
-  border-color: oklch(var(--primary));
-  box-shadow: 0 0 0 2px oklch(var(--primary) / 0.15);
 }
 
 /* The editor area flexes to fill the pill; the emoji trigger is a flex item
@@ -472,6 +465,9 @@
 .composer-input-area {
   flex: 1 1 auto;
   min-width: 0;
+  box-sizing: border-box;
+  min-height: var(--composer-control);
+  padding: 6px 2px;
 }
 
 /* Height is driven entirely by the Tailwind min/max-height classes on the
@@ -487,10 +483,9 @@
 
 .composer-counter {
   position: absolute;
-  /* Left of the formatting toggle + emoji trigger, which occupy the pill's
-     right edge. */
-  right: 66px;
-  bottom: 4px;
+  /* Left of the right-side controls (emoji + action button) inside the pill. */
+  right: 72px;
+  bottom: 3px;
   font-size: 10px;
   font-variant-numeric: tabular-nums;
   color: oklch(var(--muted-foreground));
@@ -501,14 +496,15 @@
   color: oklch(var(--destructive));
 }
 
-/* ── Attach button (paperclip) — always sits on the left of the input row ── */
+/* ── Attach button (paperclip) — inside the unified pill on the left ── */
 
 .composer-attach-btn-wrap {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  flex: 0 0 36px;
+  width: var(--composer-control);
+  height: var(--composer-control);
+  flex: 0 0 var(--composer-control);
 }
 
 /* ── Send button ── */
@@ -517,9 +513,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 42px;
-  height: 42px;
-  border: 1px solid oklch(var(--input));
+  width: var(--composer-control);
+  height: var(--composer-control);
+  border: 0;
   border-radius: 50%;
   background: oklch(var(--primary));
   color: oklch(var(--primary-foreground));
@@ -561,8 +557,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: var(--composer-control);
+  height: var(--composer-control);
   border: none;
   border-radius: 50%;
   background: transparent;
@@ -692,7 +688,7 @@
   width: 100%;
   min-height: 60px;
   padding: 9px 12px;
-  border: 1px solid oklch(var(--border) / 0.8);
+  border: 0;
   border-radius: 16px;
   background: oklch(var(--background));
   color: oklch(var(--foreground));
@@ -707,8 +703,7 @@
 }
 
 .composer-attach-action.is-primary {
-  border-color: oklch(var(--primary) / 0.32);
-  background: oklch(var(--primary) / 0.06);
+  background: oklch(var(--primary) / 0.1);
 }
 
 .composer-attach-icon {
@@ -776,9 +771,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
-  flex: 0 0 26px;
+  width: var(--composer-control);
+  height: var(--composer-control);
+  flex: 0 0 var(--composer-control);
   border: none;
   border-radius: 50%;
   background: transparent;
@@ -804,9 +799,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
-  flex: 0 0 26px;
+  width: var(--composer-control);
+  height: var(--composer-control);
+  flex: 0 0 var(--composer-control);
   border: none;
   border-radius: 50%;
   background: transparent;
@@ -826,7 +821,7 @@
 }
 
 .composer-input-pill.has-bot-keyboard-trigger .composer-counter {
-  right: 96px;
+  right: 104px;
 }
 
 /* ── Pending attachments preview ── */
@@ -1402,7 +1397,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid oklch(var(--input));
+  border: 0;
   border-radius: var(--radius);
   background: oklch(var(--card));
   color: inherit;
@@ -1501,7 +1496,7 @@
   justify-content: center;
   width: 40px;
   height: 40px;
-  border: 1px solid oklch(var(--input));
+  border: 0;
   border-radius: 50%;
   /* Same glass as the header capsule and the composer: it belongs to the same
      floating layer, not to the list. */

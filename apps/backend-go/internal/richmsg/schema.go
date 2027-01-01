@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"github.com/gomo6/backend/internal/webapp"
 )
 
 const (
@@ -26,9 +28,11 @@ const (
 	MaxTableRows     = 50
 	MaxCallbackData  = 64
 	MaxButtonText    = 64
-	MaxCopyText      = 512
+	MaxCopyText      = 256
 	MaxURL           = 2048
 	MaxHeadingLevel  = 6
+	MaxDocNameRunes  = 128
+	MaxDocMimeRunes  = 100
 )
 
 // Message is the canonical stored rich-message document.
@@ -54,6 +58,9 @@ type Block struct {
 	Rows     [][]string `json:"rows,omitempty"`
 	Align    string     `json:"align,omitempty"`
 	Buttons  []Button   `json:"buttons,omitempty"`
+	Name     string     `json:"name,omitempty"`
+	Mime     string     `json:"mime,omitempty"`
+	Size     int64      `json:"size,omitempty"`
 }
 
 type ListItem struct {
@@ -68,14 +75,15 @@ type Image struct {
 }
 
 type Button struct {
-	Text              string `json:"text"`
-	URL               string `json:"url,omitempty"`
-	CallbackData      string `json:"callback_data,omitempty"`
-	DropsPaymentID    string `json:"drops_payment_id,omitempty"`
-	CopyText          string `json:"copy_text,omitempty"`
-	SwitchInlineQuery string `json:"switch_inline_query,omitempty"`
-	Style             string `json:"style,omitempty"`
-	Disabled          bool   `json:"disabled,omitempty"`
+	Text              string       `json:"text"`
+	URL               string       `json:"url,omitempty"`
+	CallbackData      string       `json:"callback_data,omitempty"`
+	DropsPaymentID    string       `json:"drops_payment_id,omitempty"`
+	WebApp            *webapp.Info `json:"web_app,omitempty"`
+	CopyText          string       `json:"copy_text,omitempty"`
+	SwitchInlineQuery string       `json:"switch_inline_query,omitempty"`
+	Style             string       `json:"style,omitempty"`
+	Disabled          bool         `json:"disabled,omitempty"`
 }
 
 // Input is the Bot API InputRichMessage shape: exactly one of markdown/html/blocks.
@@ -219,6 +227,10 @@ func PlainText(msg *Message) string {
 			if t := strings.TrimSpace(b.Text); t != "" {
 				parts = append(parts, t)
 			}
+		case "thinking":
+			if t := strings.TrimSpace(b.Text); t != "" {
+				parts = append(parts, t)
+			}
 		case "image":
 			if b.Caption != "" {
 				if t := wirePlain(b.Caption); t != "" {
@@ -232,6 +244,16 @@ func PlainText(msg *Message) string {
 						parts = append(parts, t)
 					}
 				}
+			}
+		case "document":
+			if t := wirePlain(b.Name); t != "" {
+				parts = append(parts, t)
+			}
+			if t := wirePlain(b.Caption); t != "" {
+				parts = append(parts, t)
+			}
+			if t := wirePlain(b.Credit); t != "" {
+				parts = append(parts, t)
 			}
 		case "table":
 			for _, row := range b.Rows {
@@ -361,11 +383,37 @@ func ValidateMessage(msg *Message) error {
 			if len([]rune(b.Language)) > 32 {
 				return fmt.Errorf("block %d: code language is too long", i)
 			}
+		case "thinking":
+			if err := addText(b.Text); err != nil {
+				return err
+			}
 		case "divider":
 		case "image":
 			mediaCount++
 			if err := validateMediaURL(b.URL); err != nil {
 				return fmt.Errorf("block %d: %w", i, err)
+			}
+			if err := addText(b.Caption); err != nil {
+				return err
+			}
+			if err := addText(b.Credit); err != nil {
+				return err
+			}
+		case "document":
+			mediaCount++
+			if err := validateDocumentURL(b.URL); err != nil {
+				return fmt.Errorf("block %d: %w", i, err)
+			}
+			b.Name = strings.TrimSpace(b.Name)
+			if len([]rune(b.Name)) > MaxDocNameRunes {
+				return fmt.Errorf("block %d: document name is too long", i)
+			}
+			b.Mime = strings.TrimSpace(b.Mime)
+			if len([]rune(b.Mime)) > MaxDocMimeRunes {
+				return fmt.Errorf("block %d: document mime is too long", i)
+			}
+			if b.Size < 0 {
+				return fmt.Errorf("block %d: document size must be non-negative", i)
 			}
 			if err := addText(b.Caption); err != nil {
 				return err
@@ -462,9 +510,30 @@ func validateMediaURL(raw string) error {
 	if len(raw) > MaxURL {
 		return errors.New("image url is too long")
 	}
+	if strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//") {
+		return nil
+	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return errors.New("image url must be http(s)")
+		return errors.New("image url must be http(s) or a root-relative storage path")
+	}
+	return nil
+}
+
+func validateDocumentURL(raw string) error {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return errors.New("document url is required")
+	}
+	if len(raw) > MaxURL {
+		return errors.New("document url is too long")
+	}
+	if strings.HasPrefix(raw, "/") && !strings.HasPrefix(raw, "//") {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return errors.New("document url must be http(s) or a root-relative storage path")
 	}
 	return nil
 }
@@ -484,6 +553,7 @@ func validateButton(b *Button) error {
 		b.URL = ""
 		b.CallbackData = ""
 		b.DropsPaymentID = ""
+		b.WebApp = nil
 		b.CopyText = ""
 		b.SwitchInlineQuery = ""
 		return nil
@@ -494,9 +564,11 @@ func validateButton(b *Button) error {
 		if len(b.URL) > MaxURL {
 			return errors.New("button url is too long")
 		}
-		u, err := url.Parse(b.URL)
-		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-			return errors.New("button url must be http(s)")
+		if !strings.HasPrefix(b.URL, "/") || strings.HasPrefix(b.URL, "//") {
+			u, err := url.Parse(b.URL)
+			if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+				return errors.New("button url must be http(s) or a root-relative path")
+			}
 		}
 	}
 	if b.CallbackData != "" {
@@ -511,6 +583,13 @@ func validateButton(b *Button) error {
 			return errors.New("drops_payment_id is too long")
 		}
 	}
+	if b.WebApp != nil {
+		actions++
+		if err := webapp.ValidateURL(b.WebApp.URL); err != nil {
+			return err
+		}
+		b.WebApp.URL = strings.TrimSpace(b.WebApp.URL)
+	}
 	if b.CopyText != "" {
 		actions++
 		if len([]rune(b.CopyText)) > MaxCopyText {
@@ -524,7 +603,7 @@ func validateButton(b *Button) error {
 		}
 	}
 	if actions != 1 {
-		return errors.New("button must have exactly one action (url, callback_data, drops_payment_id, copy_text or switch_inline_query)")
+		return errors.New("button must have exactly one action (url, web_app, callback_data, drops_payment_id, copy_text or switch_inline_query)")
 	}
 	return nil
 }
