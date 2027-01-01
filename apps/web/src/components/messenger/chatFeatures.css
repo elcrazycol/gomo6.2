@@ -751,11 +751,6 @@
 }
 .bot-draft-content.is-empty { color: oklch(var(--muted-foreground)); font-style: italic; }
 .bot-draft-content .rich-message { max-width: 100%; }
-/* While a long streamed answer grows, fade its bottom line like Telegram. */
-.bot-draft-bubble-inner.is-long .bot-draft-content {
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent 100%);
-}
 .bot-draft-thinking { display: inline-flex; align-items: center; gap: 7px; }
 .bot-draft-pulse {
   width: 6px;

@@ -530,21 +530,21 @@ async function sendThinkingPost(chatId: string, replyTo?: string) {
     reply_to_message_id: replyTo,
     rich_message: {
       blocks: [
-        { type: "heading", level: 2, text: "🧠 Блок thinking" },
+        { type: "heading", level: 2, text: "🧠 Rich-блок thinking (статичный)" },
         {
           type: "thinking",
-          text: "Сначала проверил факты [b]и[/b] пересчитал ответ — этот блок показывает ход размышлений модели.",
+          text: "Это обычный блок внутри rich-сообщения — НЕ стрим. Он показывает ход размышлений модели в готовом ответе.",
         },
         {
           type: "paragraph",
-          text: "Ответ готов: [b]2 + 2 = 4[/b]. В блоках работает разметка [code][b]…[/b][/code].",
+          text: "Ответ готов: [b]2 + 2 = 4[/b]. Живой стриминг с обновлением текста и кнопкой остановки — команда /stream.",
         },
         {
           type: "buttons",
           align: "center",
           buttons: [
+            { text: "🎬 Живой /stream", callback_data: "demo:stream", style: "success" },
             { text: "🧮 Math", callback_data: "demo:math", style: "primary" },
-            { text: "🔄 Rich v2", callback_data: "demo:richv2" },
           ],
         },
       ],
