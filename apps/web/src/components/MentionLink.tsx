@@ -6,6 +6,8 @@ import { useMentionProfile } from "@/utils/mentionProfiles";
 
 interface MentionLinkProps {
   username: string;
+  /** Messenger surfaces skip the mini-profile preview on mention hover/tap. */
+  disableHoverCard?: boolean;
 }
 
 const inlineMention =
@@ -22,7 +24,7 @@ const inlineMention =
  * nothing); the mention loader re-resolves on every `profile-cache:invalidate`
  * so an avatar or privacy change is reflected while the page stays open.
  */
-export const MentionLink = ({ username }: MentionLinkProps) => {
+export const MentionLink = ({ username, disableHoverCard = false }: MentionLinkProps) => {
   const handle = username.trim().replace(/^@+/, "");
   const { profile, loaded } = useMentionProfile(handle);
 
@@ -55,16 +57,20 @@ export const MentionLink = ({ username }: MentionLinkProps) => {
     if (!to) {
       return <span className={linkClass}>{content}</span>;
     }
+    const link = (
+      <Link
+        to={to}
+        className={linkClass}
+        title={`Профиль пользователя @${profile.username}`}
+        data-mention-link={profile.username}
+      >
+        {content}
+      </Link>
+    );
+    if (disableHoverCard) return link;
     return (
       <ProfileHoverCard userId={profile.id} inline>
-        <Link
-          to={to}
-          className={linkClass}
-          title={`Профиль пользователя @${profile.username}`}
-          data-mention-link={profile.username}
-        >
-          {content}
-        </Link>
+        {link}
       </ProfileHoverCard>
     );
   }

@@ -125,7 +125,7 @@ function TextWithMentions({ text }: { text: string }) {
     <>
       {parts.map((part, partIndex) =>
         part.type === "mention" ? (
-          <MentionLink key={partIndex} username={part.username || ""} />
+          <MentionLink key={partIndex} username={part.username || ""} disableHoverCard />
         ) : (
           <React.Fragment key={partIndex}>{part.text}</React.Fragment>
         ),

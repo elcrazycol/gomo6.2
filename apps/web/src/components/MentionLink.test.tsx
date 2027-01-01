@@ -67,6 +67,19 @@ describe("MentionLink", () => {
     expect(mockRequest.mock.calls[0][0]).toContain("/api/v1/profiles/mentions?usernames=bob");
   });
 
+  it("can skip the mini-profile hover card (messenger mentions)", async () => {
+    respond([{ id: "u-msg", username: "bob", avatar_url: null }]);
+    render(<MentionLink username="bob" disableHoverCard />);
+    await waitFor(() => expect(screen.getByRole("link")).toHaveAttribute("href", "/profile/u-msg"));
+    expect(screen.queryByTestId("profile-hover-card")).not.toBeInTheDocument();
+  });
+
+  it("wraps the mention in the mini-profile hover card by default", async () => {
+    respond([{ id: "u-card", username: "bob", avatar_url: null }]);
+    render(<MentionLink username="bob" />);
+    await waitFor(() => expect(screen.getByTestId("profile-hover-card")).toBeInTheDocument());
+  });
+
   it("renders without an avatar when the user has none", async () => {
     respond([{ id: "u2", username: "shaytan", display_name: "шайтан", avatar_url: null }]);
     render(<MentionLink username="shaytan" />);

@@ -10,7 +10,9 @@ vi.mock("@/services/messengerSearch", () => ({
   searchConversationMessages: vi.fn(),
 }));
 vi.mock("@/components/UserBadge", () => ({
-  UserBadge: ({ username }: { username: string }) => <span>{username}</span>,
+  UserBadge: ({ username, disableHoverCard }: { username: string; disableHoverCard?: boolean }) => (
+    <span data-hovercard={disableHoverCard ? "off" : "on"}>{username}</span>
+  ),
 }));
 vi.mock("@/components/UserAvatar", () => ({
   UserAvatar: () => <span data-testid="avatar" />,
@@ -90,6 +92,11 @@ describe("ChatTopbar long-press search", () => {
     fireEvent.click(document.querySelector(".chat-topbar-pill") as HTMLElement);
     expect(props.onOpenInfo).toHaveBeenCalledOnce();
     expect(props.onOpenSearch).not.toHaveBeenCalled();
+  });
+
+  it("shows the topbar nickname without the mini-profile hover card", () => {
+    renderTopbar();
+    expect(document.querySelector(".chat-topbar-username [data-hovercard='off']")).not.toBeNull();
   });
 
   it("cancels the long press when the finger moves away", () => {

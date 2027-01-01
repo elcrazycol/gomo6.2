@@ -13,8 +13,14 @@ vi.mock("@/components/EmojiInline", () => ({
 }));
 
 vi.mock("@/components/MentionLink", () => ({
-  MentionLink: ({ username }: { username: string }) => (
-    <a href={`/profile/${username}`} data-testid="mention-link">@{username}</a>
+  MentionLink: ({ username, disableHoverCard }: { username: string; disableHoverCard?: boolean }) => (
+    <a
+      href={`/profile/${username}`}
+      data-testid="mention-link"
+      data-hovercard={disableHoverCard ? "off" : "on"}
+    >
+      @{username}
+    </a>
   ),
 }));
 
@@ -98,6 +104,7 @@ describe("MessengerRichText", () => {
     const mention = screen.getByTestId("mention-link");
     expect(mention).toHaveTextContent("@bob");
     expect(mention).toHaveAttribute("href", "/profile/bob");
+    expect(mention).toHaveAttribute("data-hovercard", "off");
   });
 
   it("keeps slash commands as plain text when no bot handler is present", () => {
