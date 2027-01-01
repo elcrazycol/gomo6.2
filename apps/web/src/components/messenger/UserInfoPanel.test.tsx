@@ -352,7 +352,7 @@ describe("UserInfoPanel", () => {
     matchMedia.mockRestore();
   });
 
-  it("folds the expanded avatar back when dragging up on the hero", () => {
+  it("folds the expanded avatar on an upward drag anywhere on the page", () => {
     const matchMedia = mockPageMode();
     const { container } = render(<UserInfoPanel {...baseProps} />);
 
@@ -362,10 +362,40 @@ describe("UserInfoPanel", () => {
     fireTouch(panel, "touchend", 360);
     expect(panel.className).toContain("is-avatar-expanded");
 
-    const hero = container.querySelector(".user-info-hero") as Element;
-    fireTouch(hero, "touchstart", 400);
-    fireTouch(hero, "touchmove", 100);
-    fireTouch(panel, "touchend", 100);
+    // jsdom has no layout, so scrollTop is stubbed to observe the hand-off.
+    const body = container.querySelector(".user-info-panel-body") as HTMLElement;
+    let scrollTop = 0;
+    Object.defineProperty(body, "scrollTop", {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => { scrollTop = value; },
+    });
+
+    // The drag starts on the body, not the hero: any scroll folds the photo.
+    fireTouch(panel, "touchstart", 400);
+    fireTouch(panel, "touchmove", 240);
+    expect(panel.className).not.toContain("is-avatar-expanded");
+
+    // Travel past the fold continues as a normal page scroll.
+    fireTouch(panel, "touchmove", 190);
+    expect(body.scrollTop).toBe(50);
+    fireTouch(panel, "touchend", 190);
+    matchMedia.mockRestore();
+  });
+
+  it("folds the expanded avatar when the page is scrolled", () => {
+    const matchMedia = mockPageMode();
+    const { container } = render(<UserInfoPanel {...baseProps} />);
+    const panel = screen.getByLabelText("Информация о чате");
+
+    fireTouch(panel, "touchstart", 200);
+    fireTouch(panel, "touchmove", 360);
+    fireTouch(panel, "touchend", 360);
+    expect(panel.className).toContain("is-avatar-expanded");
+
+    const body = container.querySelector(".user-info-panel-body") as HTMLElement;
+    Object.defineProperty(body, "scrollTop", { configurable: true, value: 40 });
+    fireEvent.scroll(body);
 
     expect(panel.className).not.toContain("is-avatar-expanded");
     matchMedia.mockRestore();

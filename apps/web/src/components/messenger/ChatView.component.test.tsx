@@ -339,7 +339,7 @@ describe("ChatView", () => {
     });
   });
 
-  describe("profile navigation from the chat avatar", () => {
+  describe("chat topbar avatar", () => {
     beforeEach(() => {
       mockStore.me = { id: "me-1", username: "me" };
       mockStore.conversations = [mockConversation({ other_avatar_url: "/avatar.jpg" })];
@@ -347,29 +347,13 @@ describe("ChatView", () => {
       mockStore.messages = [mockMessage()];
     });
 
-    it("carries the tapped avatar's viewport box into the profile route", () => {
-      vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
-        x: 14, y: 24, width: 40, height: 40,
-      } as DOMRect);
-
+    it("opens the chat info panel instead of navigating to the profile", () => {
       render(<ChatView {...defaultProps} />);
-      fireEvent.click(screen.getByRole("button", { name: "Открыть профиль" }));
+      const avatar = document.querySelector(".chat-topbar-pill .avatar") as HTMLElement;
+      fireEvent.click(avatar);
 
-      expect(mockNavigate).toHaveBeenCalledWith("/profile/other-1", {
-        state: {
-          originAvatarRect: { x: 14, y: 24, width: 40, height: 40 },
-          originAvatarSrc: "/avatar.jpg",
-        },
-      });
-    });
-
-    it("still opens the profile normally when there is no avatar image", () => {
-      mockStore.conversations = [mockConversation()];
-
-      render(<ChatView {...defaultProps} />);
-      fireEvent.click(screen.getByRole("button", { name: "Открыть профиль" }));
-
-      expect(mockNavigate).toHaveBeenCalledWith("/profile/other-1", { state: undefined });
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(screen.getByTestId("user-info-panel")).toBeInTheDocument();
     });
   });
 

@@ -65,7 +65,6 @@ describe("ChatTopbar long-press search", () => {
       typingUsername: null,
       onBack: vi.fn(),
       onOpenInfo: vi.fn(),
-      onOpenProfile: vi.fn(),
       onOpenSearch: vi.fn(),
       ...overrides,
     };

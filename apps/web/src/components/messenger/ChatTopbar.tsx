@@ -23,7 +23,6 @@ interface Props {
   typingUsername?: string | null;
   onBack: () => void;
   onOpenInfo: () => void;
-  onOpenProfile: (element: HTMLElement) => void;
   onOpenSearch: () => void;
   /** Composer contains text: paperclip moves into the menu button. */
   hasComposerText?: boolean;
@@ -41,7 +40,6 @@ export function ChatTopbar({
   typingUsername,
   onBack,
   onOpenInfo,
-  onOpenProfile,
   onOpenSearch,
   hasComposerText = false,
   onAttach,
@@ -126,28 +124,18 @@ export function ChatTopbar({
           onContextMenu={handleContextMenu}
         >
           {conversation.other_user_id && !conversation.is_group && !conversation.is_notes ? (
-            <button
-              type="button"
-              className="chat-topbar-profile-trigger"
-              aria-label="Открыть профиль"
-              onClick={(event) => {
-                event.stopPropagation();
-                onOpenProfile(event.currentTarget);
-              }}
-            >
-              <div className="avatar small">
-                {conversation.other_avatar_url ? (
-                  <UserAvatar
-                    src={conversation.other_avatar_url}
-                    userId={conversation.other_user_id}
-                    alt={conversation.other_username || ""}
-                    className="w-full h-full"
-                  />
-                ) : (
-                  <span>{getInitials(conversation.other_username || "")}</span>
-                )}
-              </div>
-            </button>
+            <div className="avatar small">
+              {conversation.other_avatar_url ? (
+                <UserAvatar
+                  src={conversation.other_avatar_url}
+                  userId={conversation.other_user_id}
+                  alt={conversation.other_username || ""}
+                  className="w-full h-full"
+                />
+              ) : (
+                <span>{getInitials(conversation.other_username || "")}</span>
+              )}
+            </div>
           ) : (
             <div className="avatar small">
               {conversation.is_notes ? (

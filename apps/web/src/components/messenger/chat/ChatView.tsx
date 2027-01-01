@@ -3,9 +3,6 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { AppWindow, Lock, MessageCircle, StickyNote, FileUp } from "lucide-react";
 import { toast } from "sonner";
 import { PentagramLoader } from "@/components/PentagramLoader";
-import { isAnimatedAvatarUrl } from "@/components/UserAvatar";
-import { storageUrl } from "@/utils/storage";
-import { toViewportRect } from "@/utils/domRect";
 import {
   getConversationReadThrough,
   isMessageDeleted,
@@ -368,23 +365,6 @@ export const ChatView = memo(function ChatView({
     return [...pinnedById.values()];
   }, [isNotesChat, storedPinnedMessages, conversation?.pinned_message_id, messageById, deletedMessagesVersion]);
   const pinnedIdSet = useMemo(() => new Set(pinnedMessages.map((pin) => pin.id)), [pinnedMessages]);
-
-  const openConversationProfile = useCallback((element: HTMLElement) => {
-    if (!conversation?.other_user_id || conversation.is_group || conversation.is_notes) return;
-
-    const from = toViewportRect(element.getBoundingClientRect());
-    const rawAvatar = conversation.other_avatar_url;
-    const avatarSrc = rawAvatar ? storageUrl("post-images", rawAvatar) || rawAvatar : null;
-    const profileAvatarOrigin = from && avatarSrc && !isAnimatedAvatarUrl(avatarSrc)
-      ? { from, src: avatarSrc }
-      : undefined;
-
-    navigate(`/profile/${conversation.other_user_id}`, {
-      state: profileAvatarOrigin
-        ? { originAvatarRect: profileAvatarOrigin.from, originAvatarSrc: profileAvatarOrigin.src }
-        : undefined,
-    });
-  }, [conversation, navigate]);
 
   const handleOpenUserProfile = useCallback((userId: string) => {
     if (!userId) return;
@@ -1484,7 +1464,6 @@ export const ChatView = memo(function ChatView({
             typingUsername={typingUsername}
             onBack={handleBack}
             onOpenInfo={() => setShowUserInfo(true)}
-            onOpenProfile={openConversationProfile}
             onOpenSearch={openSearch}
             hasComposerText={messengerTextToPlain(draft).length > 0}
             onAttach={() => setComposerAttachSignal((n) => n + 1)}

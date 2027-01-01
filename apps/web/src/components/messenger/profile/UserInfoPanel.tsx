@@ -110,8 +110,6 @@ interface DragState {
   /** Which way the vertical drag morphs the hero avatar. */
   yMode: "expand" | "collapse" | null;
   yProgress: number;
-  /** Whether the drag began on the hero (collapse only works from there). */
-  fromHero: boolean;
   lastX: number;
   lastAt: number;
 }
@@ -393,6 +391,11 @@ export function UserInfoPanel({
   const [dragging, setDragging] = useState(false);
   const [avatarExpanded, setAvatarExpanded] = useState(false);
   const [avatarPulling, setAvatarPulling] = useState(false);
+  // Read inside the native touch listeners so their effect never re-subscribes
+  // mid-gesture (folding the avatar changes `avatarExpanded` while the finger
+  // is still down).
+  const avatarExpandedRef = useRef(avatarExpanded);
+  avatarExpandedRef.current = avatarExpanded;
   // Only real profiles have a photo worth expanding (not groups or notes).
   const canExpandAvatar = !isGroup && !isNotes;
 
@@ -434,10 +437,11 @@ export function UserInfoPanel({
   }, [open, canExpandAvatar, avatarPulling, avatarExpanded]);
 
   // Vertical pull gesture (mobile): pulling down at the top of the page grows
-  // the avatar and unfolds it into a full-width 1:1 square; dragging up on the
-  // expanded photo folds it back into the circle. Touch Events are used here
-  // (non-passive `touchmove`) so the browser's scroll container cannot steal
-  // the gesture before the pointer handler sees it.
+  // the avatar and unfolds it into a full-width 1:1 square; any upward scroll
+  // from the top folds it back into the circle (direct manipulation first, then
+  // the remaining travel continues as a normal page scroll). Touch Events are
+  // used here (non-passive `touchmove`) so the browser's scroll container
+  // cannot steal the gesture before the pointer handler sees it.
   useEffect(() => {
     const el = panelRef.current;
     if (!el || !open || !canExpandAvatar) return;
@@ -446,11 +450,12 @@ export function UserInfoPanel({
       startX: number;
       startY: number;
       startScrollTop: number;
-      onHero: boolean;
       blocked: boolean;
       expanded: boolean;
       active: "expand" | "collapse" | null;
       progress: number;
+      pulling: boolean;
+      folded: boolean;
     }
     let pull: TouchPull | null = null;
 
@@ -461,15 +466,17 @@ export function UserInfoPanel({
         return;
       }
       const target = event.target instanceof Element ? event.target : null;
+      const expanded = avatarExpandedRef.current;
       pull = {
         startX: touch.clientX,
         startY: touch.clientY,
         startScrollTop: bodyRef.current?.scrollTop ?? 0,
-        onHero: Boolean(target?.closest(".user-info-hero")),
         blocked: Boolean(target?.closest("input, textarea, select, [contenteditable='true']")),
-        expanded: avatarExpanded,
+        expanded,
         active: null,
-        progress: avatarExpanded ? 1 : 0,
+        progress: expanded ? 1 : 0,
+        pulling: false,
+        folded: false,
       };
     };
 
@@ -493,29 +500,62 @@ export function UserInfoPanel({
           return;
         }
         if (!state.expanded && dy > 0) state.active = "expand";
-        else if (state.expanded && state.onHero && dy < 0) state.active = "collapse";
+        else if (state.expanded && dy < 0) state.active = "collapse";
         else {
           pull = null;
           return;
         }
+      }
+
+      const progress = Math.max(0, Math.min(1, state.active === "expand"
+        ? dy / AVATAR_EXPAND_PULL_PX
+        : 1 + dy / AVATAR_EXPAND_PULL_PX));
+
+      if (state.active === "collapse" && progress <= 0) {
+        // Folded completely: finish the morph and let the rest of the upward
+        // travel scroll the page in the same gesture.
+        if (!state.folded) {
+          state.folded = true;
+          state.pulling = false;
+          state.progress = 0;
+          // Land the geometry exactly on the circle while transitions are off,
+          // so the fold never snaps or shifts the page after the commit.
+          writeAvatarProgress(panelRef.current, 0);
+          setAvatarPulling(false);
+          setAvatarExpanded(false);
+        }
+        const extra = -dy - AVATAR_EXPAND_PULL_PX;
+        const body = bodyRef.current;
+        if (body && extra > 0) {
+          body.scrollTop = extra;
+          if (event.cancelable) event.preventDefault();
+        }
+        return;
+      }
+
+      if (event.cancelable) event.preventDefault();
+
+      if (!state.pulling) {
+        state.pulling = true;
         setAvatarPulling(true);
         // Apply the no-transition class before the first geometry write so the
         // avatar tracks the finger instead of easing behind it.
         panelRef.current?.classList.add("is-avatar-pulling");
       }
 
-      if (event.cancelable) event.preventDefault();
-      const raw = state.active === "expand"
-        ? dy / AVATAR_EXPAND_PULL_PX
-        : 1 + dy / AVATAR_EXPAND_PULL_PX;
-      state.progress = Math.max(0, Math.min(1, raw));
-      writeAvatarProgress(panelRef.current, state.progress);
+      state.progress = progress;
+      writeAvatarProgress(panelRef.current, progress);
     };
 
     const onTouchEnd = () => {
       const state = pull;
       pull = null;
       if (!state?.active) return;
+      if (state.folded) {
+        setAvatarPulling(false);
+        setAvatarExpanded(false);
+        return;
+      }
       const nextExpanded = state.progress >= AVATAR_COMMIT;
       setAvatarPulling(false);
       setAvatarExpanded(nextExpanded);
@@ -531,7 +571,21 @@ export function UserInfoPanel({
       el.removeEventListener("touchend", onTouchEnd);
       el.removeEventListener("touchcancel", onTouchEnd);
     };
-  }, [open, canExpandAvatar, avatarExpanded]);
+  }, [open, canExpandAvatar]);
+
+  // Any page scroll — wheel, trackpad, scrollbar, keyboard, programmatic —
+  // folds the expanded photo back into the circular avatar.
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body || !open || !canExpandAvatar) return;
+    const onScroll = () => {
+      if (body.scrollTop <= 0) return;
+      setAvatarExpanded((prev) => (prev ? false : prev));
+      setAvatarPulling((prev) => (prev ? false : prev));
+    };
+    body.addEventListener("scroll", onScroll, { passive: true });
+    return () => body.removeEventListener("scroll", onScroll);
+  }, [open, canExpandAvatar]);
 
   const writeDragOffset = useCallback((px: number) => {
     panelRef.current?.style.setProperty("--panel-drag", `${px.toFixed(1)}px`);
@@ -555,7 +609,6 @@ export function UserInfoPanel({
       axis: null,
       yMode: null,
       yProgress: avatarExpanded ? 1 : 0,
-      fromHero: Boolean(event.target.closest(".user-info-hero")),
       lastX: event.clientX,
       lastAt: event.timeStamp,
     };
@@ -579,7 +632,7 @@ export function UserInfoPanel({
         }
         const atTop = (bodyRef.current?.scrollTop ?? 0) <= 0;
         const canExpand = !avatarExpanded && atTop && dy > 0;
-        const canCollapse = avatarExpanded && atTop && dy < 0 && drag.fromHero;
+        const canCollapse = avatarExpanded && atTop && dy < 0;
         if (!canExpand && !canCollapse) {
           dragRef.current = null;
           return;

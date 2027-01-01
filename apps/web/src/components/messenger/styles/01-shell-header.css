@@ -755,25 +755,6 @@ main.is-messenger-page {
   background-color: oklch(var(--card) / 0.9);
 }
 
-.chat-topbar-profile-trigger {
-  /* `flex`, not `block`: the round avatar inside is inline-level, so a block
-     button added a line box under it — the button measured 50px for a 44px
-     avatar and the capsule's bottom gap came out visibly bigger than the top. */
-  display: flex;
-  flex: 0 0 auto;
-  padding: 0;
-  border: 0;
-  border-radius: 14px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-
-.chat-topbar-profile-trigger:focus-visible {
-  outline: 2px solid oklch(var(--ring));
-  outline-offset: 3px;
-}
-
 .chat-topbar-main > div:last-child {
   min-width: 0;
 }
