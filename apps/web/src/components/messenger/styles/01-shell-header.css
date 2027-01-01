@@ -377,23 +377,26 @@ main.is-messenger-page {
   background: oklch(var(--primary) / 0.18);
 }
 
-.conversation-card.has-webapp {
-  grid-template-columns: 44px minmax(0, 1fr) auto;
+.conversation-card.has-webapp .conversation-meta {
+  padding-right: 106px;
 }
 
 .conversation-webapp-btn {
+  position: absolute;
+  right: 14px;
+  bottom: 9px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  align-self: center;
   max-width: 96px;
-  padding: 6px 10px;
+  height: 24px;
+  padding: 0 9px;
   border-radius: 999px;
   background: oklch(var(--primary));
   color: oklch(var(--primary-foreground));
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1;
   cursor: pointer;
   transition: opacity 0.15s ease;
 }
@@ -414,6 +417,10 @@ main.is-messenger-page {
 
 .sidebar-panel.is-collapsed .conversation-webapp-btn {
   display: none;
+}
+
+.sidebar-panel.is-collapsed .conversation-card.has-webapp .conversation-meta {
+  padding-right: 0;
 }
 
 /* Unread accent bar */

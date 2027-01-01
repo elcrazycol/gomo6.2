@@ -312,6 +312,11 @@
     padding: 12px 20px;
   }
 
+  .conversation-webapp-btn {
+    right: 20px;
+    bottom: 12px;
+  }
+
   .conversation-card .avatar {
     width: 48px;
     height: 48px;
@@ -551,6 +556,11 @@
   .conversation-card {
     padding: 8px 10px;
     border-radius: 0;
+  }
+
+  .conversation-webapp-btn {
+    right: 10px;
+    bottom: 8px;
   }
 
   .chat-topbar {
