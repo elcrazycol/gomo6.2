@@ -110,6 +110,7 @@
 }
 
 .user-info-avatar {
+  position: relative;
   width: var(--avatar-size, 96px);
   height: var(--avatar-size, 96px);
   border-radius: var(--avatar-radius, 50%);
@@ -120,10 +121,31 @@
   justify-content: center;
   flex-shrink: 0;
   border: 0;
-  transition:
-    width 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-    height 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-    border-radius 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Frosted footer over the photo: follows the pull progress (`--avatar-caption-m`)
+   and is clipped by the avatar's own radius, so the blur fades in while the
+   photo unfolds and fades out while it folds back. */
+.user-info-avatar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 46%;
+  z-index: 1;
+  pointer-events: none;
+  opacity: var(--avatar-caption-m, 0);
+  -webkit-backdrop-filter: blur(14px) saturate(1.1);
+  backdrop-filter: blur(14px) saturate(1.1);
+  -webkit-mask-image: linear-gradient(to top, #000 28%, transparent 100%);
+  mask-image: linear-gradient(to top, #000 28%, transparent 100%);
+  background: linear-gradient(
+    to top,
+    oklch(0 0 0 / 0.62) 0%,
+    oklch(0 0 0 / 0.3) 55%,
+    transparent 100%
+  );
 }
 
 .user-info-avatar img {
@@ -296,95 +318,18 @@
     overscroll-behavior-y: contain;
     /* The vertical list still scrolls; horizontal drags belong to the page. */
     touch-action: pan-y;
-    transition: padding-top 0.34s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   /* Full-bleed hero: at bleed 1 it cancels the body's 16px gutters and
-     stretches to the viewport width, so the 1:1 avatar spans the phone. */
+     stretches to the viewport width, so the 1:1 avatar spans the phone.
+     All geometry is written per frame by the pull gesture (no CSS transitions:
+     the finger and the release spring drive the same progress value). */
   .user-info-panel .user-info-hero {
     max-width: none;
     width: calc(100% + 32px * var(--avatar-bleed, 0));
     margin-left: calc(-16px * var(--avatar-bleed, 0));
     margin-right: calc(-16px * var(--avatar-bleed, 0));
     padding-top: calc(18px * (1 - var(--avatar-bleed, 0)));
-    transition:
-      width 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-      margin-left 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-      margin-right 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-      padding-top 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-      padding-bottom 0.34s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .user-info-panel.is-avatar-expanded .user-info-hero {
-    padding-bottom: 10px;
-  }
-
-  /* Expanded photo mode: the name + presence caption sits on the bottom-left
-     of the photo, over a blurred/darkened gradient strip, like Telegram's
-     full-width profile header. */
-  .user-info-panel.is-avatar-expanded .user-info-photo {
-    display: block;
-    position: relative;
-    width: 100%;
-    flex: 0 0 auto;
-  }
-
-  .user-info-panel.is-avatar-expanded .user-info-photo::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 46%;
-    z-index: 1;
-    pointer-events: none;
-    -webkit-backdrop-filter: blur(14px) saturate(1.1);
-    backdrop-filter: blur(14px) saturate(1.1);
-    -webkit-mask-image: linear-gradient(to top, #000 28%, transparent 100%);
-    mask-image: linear-gradient(to top, #000 28%, transparent 100%);
-    background: linear-gradient(
-      to top,
-      oklch(0 0 0 / 0.62) 0%,
-      oklch(0 0 0 / 0.3) 55%,
-      transparent 100%
-    );
-  }
-
-  .user-info-panel.is-avatar-expanded .user-info-hero-copy {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    position: absolute;
-    left: 16px;
-    right: 16px;
-    bottom: 14px;
-    z-index: 2;
-    text-align: left;
-  }
-
-  .user-info-panel.is-avatar-expanded .user-info-hero-copy .user-info-name {
-    order: 0;
-    margin: 0;
-    font-size: 22px;
-    line-height: 1.2;
-    color: oklch(1 0 0);
-    text-shadow: 0 1px 10px oklch(0 0 0 / 0.45);
-  }
-
-  .user-info-panel.is-avatar-expanded .user-info-hero-copy .user-info-presence {
-    order: 0;
-    margin: 0;
-    font-size: 13px;
-    color: oklch(1 0 0 / 0.82);
-    text-shadow: 0 1px 8px oklch(0 0 0 / 0.4);
-  }
-
-  /* While the finger drives the geometry, nothing may lag behind it. */
-  .user-info-panel.is-avatar-pulling .user-info-avatar,
-  .user-info-panel.is-avatar-pulling .user-info-panel-body,
-  .user-info-panel.is-avatar-pulling .user-info-hero {
-    transition: none;
   }
 
   .user-info-panel.is-avatar-pulling {

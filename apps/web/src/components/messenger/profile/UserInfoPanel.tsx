@@ -80,21 +80,124 @@ const AVATAR_EXPAND_PULL_PX = 160;
 /** Share of the pull that locks the avatar in its new state on release. */
 const AVATAR_COMMIT = 0.5;
 
+/** Release animation duration; matches the old CSS spring feel. */
+const AVATAR_RELEASE_MS = 340;
+const AVATAR_NAME_SCALE = 22 / 19;
+const AVATAR_PRESENCE_SCALE = 13 / 12.5;
+/** Left inset of the caption over the expanded photo. */
+const AVATAR_CAPTION_LEFT = 16;
+/** Bottom inset of the caption over the expanded photo. */
+const AVATAR_CAPTION_BOTTOM = 14;
+const AVATAR_CAPTION_GAP = 2;
+
+interface AvatarNodes {
+  hero: HTMLElement | null;
+  name: HTMLElement | null;
+  presence: HTMLElement | null;
+  username: HTMLElement | null;
+  balance: HTMLElement | null;
+}
+
 /**
- * Writes the pull gesture's geometry onto the panel as CSS variables. The
- * avatar first grows as a circle, then its corners square off and it bleeds to
- * the full viewport width (1:1 aspect, edge to edge).
+ * One progress value (0 = resting circle, 1 = full-width 1:1 photo) drives the
+ * whole expand/collapse morph: the avatar geometry, the frosted footer and the
+ * name/status caption gliding onto the photo. Writing it per frame (instead of
+ * CSS transitions) lets the finger, the release spring and the caption move in
+ * perfect lockstep.
  */
-function writeAvatarProgress(panel: HTMLElement | null, progress: number) {
+function paintAvatarGeometry(
+  panel: HTMLElement | null,
+  nodes: AvatarNodes,
+  progress: number,
+) {
   if (!panel) return;
   const p = Math.max(0, Math.min(1, progress));
   const width = panel.getBoundingClientRect().width || window.innerWidth;
   const size = AVATAR_BASE_PX + (width - AVATAR_BASE_PX) * p;
   const radius = p <= 0.5 ? 50 : 50 * (1 - (p - 0.5) / 0.5);
   const bleed = p <= 0.55 ? 0 : Math.min(1, (p - 0.55) / 0.4);
+  // The caption starts moving once the photo is almost full width and uses a
+  // smoothstep so it never starts or ends with a jerk.
+  const caption = bleed * bleed * (3 - 2 * bleed);
+
   panel.style.setProperty("--avatar-size", `${size.toFixed(1)}px`);
   panel.style.setProperty("--avatar-radius", `${radius.toFixed(2)}%`);
   panel.style.setProperty("--avatar-bleed", bleed.toFixed(3));
+  panel.style.setProperty("--avatar-caption-m", caption.toFixed(3));
+
+  const { hero, name, presence, username, balance } = nodes;
+  if (!hero || !name || !presence) return;
+
+  const nameW = name.offsetWidth;
+  const nameH = name.offsetHeight;
+  const presW = presence.offsetWidth;
+  const presH = presence.offsetHeight;
+  const userH = username?.offsetHeight ?? 0;
+  const balH = balance?.offsetHeight ?? 0;
+
+  // Natural flow positions (mirrors the mobile hero CSS: 18px top pad that
+  // collapses with the bleed, then the stacked margins below the avatar).
+  const padTop = 18 * (1 - bleed);
+  const nameNatTop = padTop + size + 12;
+  const userNatTop = nameNatTop + nameH + 4;
+  const presNatTop = userNatTop + userH + 5;
+  const balNatTop = presNatTop + presH + 8;
+
+  const nameScale = 1 + (AVATAR_NAME_SCALE - 1) * caption;
+  const presScale = 1 + (AVATAR_PRESENCE_SCALE - 1) * caption;
+
+  const targetPresTop = size - AVATAR_CAPTION_BOTTOM - presH * presScale;
+  const targetNameTop = targetPresTop - AVATAR_CAPTION_GAP - nameH * nameScale;
+
+  const nameNatLeft = (width - nameW) / 2;
+  const presNatLeft = (width - presW) / 2;
+
+  const nameLeft = nameNatLeft + (AVATAR_CAPTION_LEFT - nameNatLeft) * caption;
+  const nameTop = nameNatTop + (targetNameTop - nameNatTop) * caption;
+  name.style.transformOrigin = "left top";
+  name.style.transform = `translate(${(nameLeft - nameNatLeft).toFixed(2)}px, ${(nameTop - nameNatTop).toFixed(2)}px) scale(${nameScale.toFixed(4)})`;
+
+  const presLeft = presNatLeft + (AVATAR_CAPTION_LEFT - presNatLeft) * caption;
+  const presTop = presNatTop + (targetPresTop - presNatTop) * caption;
+  presence.style.transformOrigin = "left top";
+  presence.style.transform = `translate(${(presLeft - presNatLeft).toFixed(2)}px, ${(presTop - presNatTop).toFixed(2)}px) scale(${presScale.toFixed(4)})`;
+
+  const targetUserTop = size + 4;
+  const userTop = userNatTop + (targetUserTop - userNatTop) * caption;
+  if (username) {
+    username.style.transformOrigin = "left top";
+    username.style.transform = `translateY(${(userTop - userNatTop).toFixed(2)}px)`;
+  }
+
+  const targetBalTop = targetUserTop + userH + 8;
+  const balTop = balNatTop + (targetBalTop - balNatTop) * caption;
+  if (balance) {
+    balance.style.transformOrigin = "left top";
+    balance.style.transform = `translateY(${(balTop - balNatTop).toFixed(2)}px)`;
+  }
+
+  // The caption is still in the flow while it overlays the photo, so the hero
+  // gives its leftover height back with a negative bottom margin: whatever is
+  // below the hero lands exactly where the expanded stack ends.
+  const naturalBottom =
+    padTop + size + 12 + nameH + 4 + userH + 5 + presH + (balance ? 8 + balH : 0);
+  const expandedBottom = balance ? targetBalTop + balH : targetUserTop + userH;
+  hero.style.marginBottom = `${((expandedBottom - naturalBottom) * caption).toFixed(1)}px`;
+}
+
+function clearAvatarGeometry(panel: HTMLElement | null, nodes: AvatarNodes) {
+  if (panel) {
+    panel.style.removeProperty("--avatar-size");
+    panel.style.removeProperty("--avatar-radius");
+    panel.style.removeProperty("--avatar-bleed");
+    panel.style.removeProperty("--avatar-caption-m");
+  }
+  if (nodes.hero) nodes.hero.style.removeProperty("margin-bottom");
+  for (const el of [nodes.name, nodes.presence, nodes.username, nodes.balance]) {
+    if (!el) continue;
+    el.style.removeProperty("transform");
+    el.style.removeProperty("transform-origin");
+  }
 }
 
 interface DragState {
@@ -387,7 +490,14 @@ export function UserInfoPanel({
   // the dropped position instead of jumping back to 0 first.
   const panelRef = useRef<HTMLElement | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
+  const heroRef = useRef<HTMLDivElement | null>(null);
+  const nameRef = useRef<HTMLHeadingElement | null>(null);
+  const presenceRef = useRef<HTMLParagraphElement | null>(null);
+  const usernameRef = useRef<HTMLAnchorElement | null>(null);
+  const balanceRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragState | null>(null);
+  const avatarProgressRef = useRef(0);
+  const avatarAnimRef = useRef<number | null>(null);
   const [dragging, setDragging] = useState(false);
   const [avatarExpanded, setAvatarExpanded] = useState(false);
   const [avatarPulling, setAvatarPulling] = useState(false);
@@ -396,45 +506,129 @@ export function UserInfoPanel({
   // is still down).
   const avatarExpandedRef = useRef(avatarExpanded);
   avatarExpandedRef.current = avatarExpanded;
+  const reduceMotionRef = useRef(reduceMotion);
+  reduceMotionRef.current = reduceMotion;
   // Only real profiles have a photo worth expanding (not groups or notes).
   const canExpandAvatar = !isGroup && !isNotes;
 
+  const readNodes = useCallback(
+    (): AvatarNodes => ({
+      hero: heroRef.current,
+      name: nameRef.current,
+      presence: presenceRef.current,
+      username: usernameRef.current,
+      balance: balanceRef.current,
+    }),
+    [],
+  );
+
+  const applyAvatarProgress = useCallback(
+    (progress: number) => {
+      avatarProgressRef.current = progress;
+      paintAvatarGeometry(panelRef.current, readNodes(), progress);
+    },
+    [readNodes],
+  );
+
+  const cancelAvatarAnimation = useCallback(() => {
+    if (avatarAnimRef.current !== null) {
+      cancelAnimationFrame(avatarAnimRef.current);
+      avatarAnimRef.current = null;
+    }
+  }, []);
+
+  const animateAvatarTo = useCallback(
+    (target: number) => {
+      const targetP = Math.max(0, Math.min(1, target));
+      cancelAvatarAnimation();
+      const startP = avatarProgressRef.current;
+      if (
+        reduceMotionRef.current ||
+        Math.abs(targetP - startP) < 0.001 ||
+        typeof requestAnimationFrame !== "function"
+      ) {
+        applyAvatarProgress(targetP);
+        return;
+      }
+      const startedAt = performance.now();
+      const step = () => {
+        const elapsed = performance.now() - startedAt;
+        const t = Math.min(1, Math.max(0, elapsed / AVATAR_RELEASE_MS));
+        const eased = 1 - Math.pow(1 - t, 3);
+        applyAvatarProgress(startP + (targetP - startP) * eased);
+        if (t < 1) {
+          avatarAnimRef.current = requestAnimationFrame(step);
+        } else {
+          avatarAnimRef.current = null;
+          applyAvatarProgress(targetP);
+        }
+      };
+      avatarAnimRef.current = requestAnimationFrame(step);
+    },
+    [applyAvatarProgress, cancelAvatarAnimation],
+  );
+
+  const clearAvatar = useCallback(() => {
+    cancelAvatarAnimation();
+    avatarProgressRef.current = 0;
+    clearAvatarGeometry(panelRef.current, readNodes());
+  }, [cancelAvatarAnimation, readNodes]);
+
   useEffect(() => {
+    cancelAvatarAnimation();
     setAvatarExpanded(false);
     setAvatarPulling(false);
-  }, [open, conversationId, canExpandAvatar]);
+    avatarProgressRef.current = 0;
+  }, [open, conversationId, canExpandAvatar, cancelAvatarAnimation]);
 
-  // Keep the avatar geometry in sync at rest: the inline variables are what the
-  // CSS transitions animate between the circle (0) and the square (1).
+  useEffect(
+    () => () => {
+      if (avatarAnimRef.current !== null) cancelAnimationFrame(avatarAnimRef.current);
+    },
+    [],
+  );
+
+  // Keep the avatar geometry in sync at rest and whenever the panel content
+  // changes (the caption/flow coordinates depend on the text and balance row).
   useLayoutEffect(() => {
-    const el = panelRef.current;
-    if (!el) return;
+    const panel = panelRef.current;
+    if (!panel) return;
     if (!open || !canExpandAvatar || !window.matchMedia(PAGE_MODE_QUERY).matches) {
-      el.style.removeProperty("--avatar-size");
-      el.style.removeProperty("--avatar-radius");
-      el.style.removeProperty("--avatar-bleed");
+      clearAvatar();
       return;
     }
-    // While the finger/pointer drives the values, leave them untouched.
-    if (avatarPulling) return;
-    writeAvatarProgress(el, avatarExpanded ? 1 : 0);
-  }, [open, avatarPulling, avatarExpanded, canExpandAvatar, conversationId]);
+    applyAvatarProgress(avatarProgressRef.current);
+  }, [
+    open,
+    canExpandAvatar,
+    conversationId,
+    displayName,
+    username,
+    dropsBalance,
+    isOnline,
+    lastSeenAt,
+    presenceHidden,
+    applyAvatarProgress,
+    clearAvatar,
+  ]);
 
   useEffect(() => {
     if (!open || !canExpandAvatar) return;
     const onResize = () => {
-      const el = panelRef.current;
-      if (!el) return;
+      const panel = panelRef.current;
+      if (!panel) return;
       if (!window.matchMedia(PAGE_MODE_QUERY).matches) {
+        cancelAvatarAnimation();
         setAvatarExpanded(false);
         setAvatarPulling(false);
+        clearAvatar();
         return;
       }
-      if (!avatarPulling) writeAvatarProgress(el, avatarExpanded ? 1 : 0);
+      applyAvatarProgress(avatarProgressRef.current);
     };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, [open, canExpandAvatar, avatarPulling, avatarExpanded]);
+  }, [open, canExpandAvatar, applyAvatarProgress, cancelAvatarAnimation, clearAvatar]);
 
   // Vertical pull gesture (mobile): pulling down at the top of the page grows
   // the avatar and unfolds it into a full-width 1:1 square; any upward scroll
@@ -464,6 +658,10 @@ export function UserInfoPanel({
       if (!touch || !window.matchMedia(PAGE_MODE_QUERY).matches) {
         pull = null;
         return;
+      }
+      if (avatarAnimRef.current !== null) {
+        cancelAvatarAnimation();
+        applyAvatarProgress(avatarExpandedRef.current ? 1 : 0);
       }
       const target = event.target instanceof Element ? event.target : null;
       const expanded = avatarExpandedRef.current;
@@ -518,9 +716,9 @@ export function UserInfoPanel({
           state.folded = true;
           state.pulling = false;
           state.progress = 0;
-          // Land the geometry exactly on the circle while transitions are off,
-          // so the fold never snaps or shifts the page after the commit.
-          writeAvatarProgress(panelRef.current, 0);
+          // Land the geometry exactly on the circle so the fold never snaps or
+          // shifts the page after the commit.
+          applyAvatarProgress(0);
           setAvatarPulling(false);
           setAvatarExpanded(false);
         }
@@ -538,13 +736,11 @@ export function UserInfoPanel({
       if (!state.pulling) {
         state.pulling = true;
         setAvatarPulling(true);
-        // Apply the no-transition class before the first geometry write so the
-        // avatar tracks the finger instead of easing behind it.
         panelRef.current?.classList.add("is-avatar-pulling");
       }
 
       state.progress = progress;
-      writeAvatarProgress(panelRef.current, progress);
+      applyAvatarProgress(progress);
     };
 
     const onTouchEnd = () => {
@@ -554,11 +750,13 @@ export function UserInfoPanel({
       if (state.folded) {
         setAvatarPulling(false);
         setAvatarExpanded(false);
+        applyAvatarProgress(0);
         return;
       }
       const nextExpanded = state.progress >= AVATAR_COMMIT;
       setAvatarPulling(false);
       setAvatarExpanded(nextExpanded);
+      animateAvatarTo(nextExpanded ? 1 : 0);
     };
 
     el.addEventListener("touchstart", onTouchStart, { passive: true });
@@ -571,7 +769,7 @@ export function UserInfoPanel({
       el.removeEventListener("touchend", onTouchEnd);
       el.removeEventListener("touchcancel", onTouchEnd);
     };
-  }, [open, canExpandAvatar]);
+  }, [open, canExpandAvatar, applyAvatarProgress, animateAvatarTo, cancelAvatarAnimation]);
 
   // Any page scroll — wheel, trackpad, scrollbar, keyboard, programmatic —
   // folds the expanded photo back into the circular avatar.
@@ -580,12 +778,14 @@ export function UserInfoPanel({
     if (!body || !open || !canExpandAvatar) return;
     const onScroll = () => {
       if (body.scrollTop <= 0) return;
-      setAvatarExpanded((prev) => (prev ? false : prev));
-      setAvatarPulling((prev) => (prev ? false : prev));
+      if (!avatarExpandedRef.current && avatarProgressRef.current === 0) return;
+      setAvatarExpanded(false);
+      setAvatarPulling(false);
+      animateAvatarTo(0);
     };
     body.addEventListener("scroll", onScroll, { passive: true });
     return () => body.removeEventListener("scroll", onScroll);
-  }, [open, canExpandAvatar]);
+  }, [open, canExpandAvatar, animateAvatarTo]);
 
   const writeDragOffset = useCallback((px: number) => {
     panelRef.current?.style.setProperty("--panel-drag", `${px.toFixed(1)}px`);
@@ -602,6 +802,10 @@ export function UserInfoPanel({
     // would make the swipe work nowhere on the page itself.
     if (!(event.target instanceof Element)) return;
     if (event.target.closest(GESTURE_OWNING_SELECTOR)) return;
+    if (avatarAnimRef.current !== null) {
+      cancelAvatarAnimation();
+      applyAvatarProgress(avatarExpandedRef.current ? 1 : 0);
+    }
     dragRef.current = {
       pointerId: event.pointerId,
       startX: event.clientX,
@@ -654,7 +858,7 @@ export function UserInfoPanel({
         ? dy / AVATAR_EXPAND_PULL_PX
         : 1 + dy / AVATAR_EXPAND_PULL_PX;
       drag.yProgress = Math.max(0, Math.min(1, raw));
-      writeAvatarProgress(panelRef.current, drag.yProgress);
+      applyAvatarProgress(drag.yProgress);
       return;
     }
 
@@ -673,10 +877,12 @@ export function UserInfoPanel({
       if (!drag) return;
 
       if (drag.axis === "y") {
-        if (!cancelled) setAvatarExpanded(drag.yProgress >= AVATAR_COMMIT);
-        // Dropping `is-avatar-pulling` and writing the resting geometry happen
-        // in the same layout-effect commit, so the release animates smoothly.
+        const nextExpanded = cancelled
+          ? avatarExpandedRef.current
+          : drag.yProgress >= AVATAR_COMMIT;
+        if (!cancelled) setAvatarExpanded(nextExpanded);
         setAvatarPulling(false);
+        animateAvatarTo(nextExpanded ? 1 : 0);
         return;
       }
 
@@ -872,7 +1078,7 @@ export function UserInfoPanel({
                   </div>
                 </div>
               ) : (
-                <div className="user-info-hero">
+                <div className="user-info-hero" ref={heroRef}>
                   <div className="user-info-photo">
                     <div className="user-info-avatar">
                       {avatarSrc ? (
@@ -882,12 +1088,12 @@ export function UserInfoPanel({
                       )}
                     </div>
                     <div className="user-info-hero-copy">
-                      <h3 className="user-info-name">{displayName || username}</h3>
-                      <p className="user-info-presence">{formatPresence(isOnline ?? null, lastSeenAt ?? null, presenceHidden)}</p>
+                      <h3 className="user-info-name" ref={nameRef}>{displayName || username}</h3>
+                      <p className="user-info-presence" ref={presenceRef}>{formatPresence(isOnline ?? null, lastSeenAt ?? null, presenceHidden)}</p>
                     </div>
                   </div>
                   {userId && username && (
-                    <Link to={`/profile/${userId}`} className="user-info-username" onClick={onClose}>
+                    <Link to={`/profile/${userId}`} className="user-info-username" onClick={onClose} ref={usernameRef}>
                       @{username}
                       <ExternalLink size={11} />
                     </Link>
@@ -897,6 +1103,7 @@ export function UserInfoPanel({
                       className="user-info-balance"
                       title="Баланс дропсов"
                       aria-label={`Баланс: ${dropsBalance} ${formatDropsLabel(dropsBalance)}`}
+                      ref={balanceRef}
                     >
                       <CurrencyIcon kind="drops" className="h-3.5 w-3.5" />
                       <span className="user-info-balance-value">

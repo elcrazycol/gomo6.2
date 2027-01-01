@@ -331,6 +331,10 @@ describe("UserInfoPanel", () => {
     expect(panel.className).toContain("is-avatar-pulling");
     expect(panel.style.getPropertyValue("--avatar-radius")).toBe("0.00%");
     expect(panel.style.getPropertyValue("--avatar-bleed")).toBe("1.000");
+    // The caption is already on the photo while the finger is still down.
+    expect(panel.style.getPropertyValue("--avatar-caption-m")).toBe("1.000");
+    expect((panel.querySelector(".user-info-name") as HTMLElement).style.transform)
+      .toContain("scale(1.1579)");
 
     fireTouch(panel, "touchend", 360);
     expect(panel.className).toContain("is-avatar-expanded");
@@ -338,7 +342,7 @@ describe("UserInfoPanel", () => {
     matchMedia.mockRestore();
   });
 
-  it("snaps the avatar back when the pull is released too early", () => {
+  it("snaps the avatar back when the pull is released too early", async () => {
     const matchMedia = mockPageMode();
     render(<UserInfoPanel {...baseProps} />);
 
@@ -348,7 +352,10 @@ describe("UserInfoPanel", () => {
     fireTouch(panel, "touchend", 230);
 
     expect(panel.className).not.toContain("is-avatar-expanded");
-    expect(panel.style.getPropertyValue("--avatar-size")).toBe("96.0px");
+    await waitFor(() => {
+      expect(panel.style.getPropertyValue("--avatar-size")).toBe("96.0px");
+      expect(panel.style.getPropertyValue("--avatar-caption-m")).toBe("0.000");
+    });
     matchMedia.mockRestore();
   });
 

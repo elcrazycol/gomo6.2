@@ -908,30 +908,41 @@
 }
 
 .user-info-hero .user-info-avatar {
-  box-shadow: 0 8px 22px -12px oklch(0 0 0 / 0.4);
-  transition:
-    width 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-    height 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-    border-radius 0.34s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.34s ease;
+  box-shadow: 0 8px 22px -12px oklch(0 0 0 / calc(0.4 * (1 - var(--avatar-bleed, 0))));
 }
 
-.user-info-panel.is-avatar-expanded .user-info-hero .user-info-avatar {
-  box-shadow: none;
-}
-
-.user-info-panel.is-avatar-pulling .user-info-hero .user-info-avatar {
-  transition: none;
+/* Identity caption: the same elements glide onto the expanded photo (driven
+   frame-by-frame from the pull progress), so they need their own layer above
+   the photo and its frosted footer. */
+.user-info-hero .user-info-name,
+.user-info-hero .user-info-presence {
+  position: relative;
+  z-index: 2;
+  transform-origin: left top;
 }
 
 .user-info-hero .user-info-name {
   margin: 12px 0 0;
   font-size: 19px;
   line-height: 1.25;
+  color: oklch(var(--foreground));
+  color: color-mix(
+    in oklch,
+    oklch(var(--foreground)) calc((1 - var(--avatar-caption-m, 0)) * 100%),
+    oklch(1 0 0)
+  );
+  text-shadow: 0 1px 10px oklch(0 0 0 / calc(var(--avatar-caption-m, 0) * 0.45));
 }
 
 .user-info-hero .user-info-presence {
   margin-top: 5px;
+  color: oklch(var(--muted-foreground));
+  color: color-mix(
+    in oklch,
+    oklch(var(--muted-foreground)) calc((1 - var(--avatar-caption-m, 0)) * 100%),
+    oklch(1 0 0)
+  );
+  text-shadow: 0 1px 8px oklch(0 0 0 / calc(var(--avatar-caption-m, 0) * 0.4));
 }
 
 .user-info-section {
