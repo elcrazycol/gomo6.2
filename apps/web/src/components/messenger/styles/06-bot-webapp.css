@@ -208,11 +208,34 @@
   line-height: 1;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  transition: gap 0.24s cubic-bezier(0.22, 1, 0.36, 1), padding 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .composer-bot-menu-btn span {
+  display: inline-block;
+  max-width: 110px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  opacity: 1;
+  transition: max-width 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease;
+}
+
+/* While the user is typing, the app menu collapses to its icon only — the
+   label slides/collapses left and the input gets the space back. */
+.composer-input-pill:has(.composer-input-area:focus-within) .composer-bot-menu-btn {
+  gap: 0;
+  padding: 0 9px;
+}
+.composer-input-pill:has(.composer-input-area:focus-within) .composer-bot-menu-btn span {
+  max-width: 0;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer-bot-menu-btn,
+  .composer-bot-menu-btn span {
+    transition: none;
+  }
 }
 .composer-bot-menu-btn:hover { background: oklch(var(--primary) / 0.2); }
 .composer-bot-menu-btn:active { opacity: 0.7; }
