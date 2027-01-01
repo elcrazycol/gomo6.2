@@ -563,15 +563,15 @@
   }
 
   .chat-topbar {
-    padding: 0 10px;
-    padding-top: env(safe-area-inset-top, 0px);
+    padding: 4px 10px 0;
+    padding-top: max(4px, env(safe-area-inset-top, 0px));
     background: transparent;
   }
 
   /* The floating header grows by the status-bar inset on a notched phone; the
      list's top padding and the date pill follow the same variable. */
   .chat-view-dnd-root {
-    --chat-topbar-height: calc(49px + env(safe-area-inset-top, 0px));
+    --chat-topbar-height: calc(49px + max(4px, env(safe-area-inset-top, 0px)));
   }
 
   .chat-topbar-main {
@@ -1787,6 +1787,6 @@
    declared later in this file (the date pill and message padding follow it). */
 @media (max-width: 980px) {
   .chat-view-dnd-root {
-    --chat-topbar-height: calc(49px + env(safe-area-inset-top, 0px));
+    --chat-topbar-height: calc(49px + max(4px, env(safe-area-inset-top, 0px)));
   }
 }
