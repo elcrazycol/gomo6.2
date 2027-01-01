@@ -916,10 +916,11 @@ bot.on("callback_query", async (ctx) => {
 - Web Apps покрывают базовый сценарий (кнопки/меню, `initData`, тема,
   `MainButton`/`SecondaryButton`/`BackButton`, `sendData` → `web_app_data`).
   Поддерживаются оплаты дропсами внутри Web App (`openDropsPayment` /
-  `openInvoice("g6://drops?id=…")`). Вне первого этапа: inline-mode Mini Apps,
-  `answerWebAppQuery`/`query_id`, прямые ссылки/main Mini App, attachment menu,
-  внешние платёжные провайдеры/Telegram Stars, биометрия/датчики/геолокация,
-  синхронизируемый CloudStorage (сейчас — локальный fallback).
+  `openInvoice("g6://drops?id=…")`), синхронизируемый CloudStorage и прямые
+  ссылки `/messages?user=<bot>&startapp=…`. Вне первого этапа: inline-mode
+  Mini Apps, `answerWebAppQuery`/`query_id`, attachment menu, внешние платёжные
+  провайдеры/Telegram Stars, биометрия/датчики/геолокация, полноценный мост для
+  сайтов, запрещающих iframe (сейчас — кнопка открытия в новой вкладке).
 - Голосовые/аудио-отправка, платежи провайдеров, игры и управление
   стикер-паками — вне scope (входящие голосовые/аудио приходят, отправка медиа —
   фото/видео/документ/альбом; экономика — дропсы).
@@ -1044,6 +1045,17 @@ Mini Apps, но с собственным мостом и подписанным
   сохранённую конфигурацию, `GetConversationBotInfo` — поле `menu_button`.
 - Кнопка в rich-сообщении (`blocks` / HTML / Markdown).
 
+Кроме кнопок, приложение бота можно открыть прямой ссылкой:
+
+```
+/messages?user=<user_id_бота>&startapp=<параметр>
+```
+
+Клиент откроет чат с ботом и (если у бота `menu_button: web_app`) запустит его
+Web App, добавив `?startapp=<параметр>` к URL. В `initData` придёт `start_param`
+и в hash — `tgWebAppStartParam`. В карточке бота (панель профиля чата) при
+настроенном `menu_button: web_app` появляется кнопка «Открыть приложение».
+
 Политика URL:
 
 - production — только `https://`;
@@ -1144,13 +1156,69 @@ Telegram.WebApp.sendData(JSON.stringify({ action: "order", id: 42 }));
 - `MainButton` / `SecondaryButton`: `setText`, `onClick`, `offClick`, `show`,
   `hide`, `enable`, `disable`, `showProgress`, `hideProgress`, `setParams`;
 - `BackButton`: `show`, `hide`, `onClick`, `offClick`;
+- `CloudStorage`: `getItem`, `getItems`, `setItem`, `removeItem`, `removeItems`,
+  `getKeys` — реальная синхронизация между устройствами для пары бот+пользователь;
+  лимиты: ключ `1..128` (`A-Za-z0-9_-`), значение `≤ 4096` байт, `≤ 1024` ключей;
+- `openInvoice("g6://drops?id=…", cb)` / `openDropsPayment(paymentId, cb)` —
+  нативная оплата дропсами (см. ниже);
 - CSS-переменные: `--tg-theme-*`, `--tg-color-scheme`,
   `--tg-viewport-height`, `--tg-viewport-stable-height`;
 - события: `themeChanged`, `viewportChanged`, `activated`, `deactivated`,
   `mainButtonClicked`, `secondaryButtonClicked`, `backButtonClicked`,
-  `popupClosed`;
-- `CloudStorage` в текущей версии — локальный fallback (localStorage), не
-  синхронизируется между устройствами.
+  `invoiceClosed`, `popupClosed`;
+- `CloudStorage` синхронизируется через хост и сервер Gomo6 (per-bot + user):
+  ключ `1..128` символов `[A-Za-z0-9_-]`, значение до `4096` байт, до `1024`
+  ключей; вне хоста (отдельная вкладка) — локальный fallback.
+
+### Окно Web App в веб-клиенте
+
+- На ПК — плавающее портретное окно (по умолчанию ~448×780), можно двигать за
+  шапку и менять размер за края/углы; кнопка «Развернуть» / двойной клик по
+  шапке разворачивает на весь экран.
+- Позиция и размер запоминаются **отдельно для каждого бота**
+  (`localStorage: gomo6:webapp-window:v2:<username>`).
+- В шапке всегда есть «Открыть в новой вкладке» (полезно для отладки и сайтов,
+  которые запрещают iframe).
+- Если приложение не загрузилось за 12 секунд, показывается понятная ошибка с
+  кнопками «Повторить» и «В новой вкладке» (частые причины:
+  `X-Frame-Options: DENY` или `Content-Security-Policy: frame-ancestors`).
+- На мобильных — полноэкранный режим с `safe-area`; при изменении размера окна
+  хост шлёт `viewport_changed`, SDK обновляет `viewportHeight` и CSS-переменные.
+
+### SDK в npm (`@gomo6/bot`)
+
+Браузерный скрипт `/webapp-sdk.js` доступен и в npm-пакете:
+
+```html
+<!-- вариант через Gomo6 -->
+<script src="https://gomo6.wtf/webapp-sdk.js"></script>
+<!-- или из установленного @gomo6/bot -->
+<script src="/node_modules/@gomo6/bot/dist/webapp-sdk.js"></script>
+```
+
+Для TypeScript/React-приложений в `@gomo6/bot` есть типы и хуки:
+
+```ts
+import { getWebApp, hasWebApp, getWebAppSdkUrl } from "@gomo6/bot/webapp";
+import { useWebApp, useWebAppInitData, useWebAppTheme, useMainButton, useBackButton } from "@gomo6/bot/webapp/react";
+
+const webApp = getWebApp();
+webApp.ready();
+webApp.expand();
+
+function PaymentButton() {
+  const webApp = useWebApp();
+  useMainButton({
+    text: "Оплатить 5 дропсов",
+    onClick: () => webApp.openDropsPayment(paymentId, (status) => console.log(status)),
+  });
+  useBackButton({ visible: true, onClick: () => webApp.close() });
+  return null;
+}
+```
+
+Подпути пакета: `@gomo6/bot/webapp`, `@gomo6/bot/webapp/react`,
+`@gomo6/bot/webapp-sdk.js`.
 
 Демо-страница платформы: [`/webapp-demo.html`](../../apps/web/public/webapp-demo.html)
 (исходник SDK: [`apps/web/public/webapp-sdk.js`](../../apps/web/public/webapp-sdk.js)).
@@ -1238,13 +1306,13 @@ Telegram.WebApp.openInvoice(`g6://drops?id=${payment.id}`, (status) => {});
 
 ### Ограничения первого этапа
 
-- Нет inline-mode Mini Apps, `answerWebAppQuery`/`query_id`, прямых ссылок
-  (`startapp` передаётся через `?startapp=` в URL кнопки), attachment menu.
-- Нет реальной синхронизации CloudStorage, платежей/инвойсов, геолокации,
-  биометрии, датчиков.
+- Нет inline-mode Mini Apps, `answerWebAppQuery`/`query_id`, attachment menu.
+- Нет внешних платёжных провайдеров/Telegram Stars, геолокации, биометрии,
+  датчиков.
 - Сайты, запрещающие встраивание (`X-Frame-Options: DENY` /
-  `Content-Security-Policy: frame-ancestors`), не откроются в iframe — для них
-  нужен отдельный fallback (в следующих версиях).
+  `Content-Security-Policy: frame-ancestors`), не откроются в iframe — окно
+  покажет ошибку и кнопку «Открыть в новой вкладке» (там будут доступны
+  `initData`/тема, но без моста `sendData`/MainButton).
 
 ## 15. WitchHutBot
 

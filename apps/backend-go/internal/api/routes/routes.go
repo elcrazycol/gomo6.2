@@ -1127,6 +1127,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 				messengerWrite.POST("/messenger/conversations/:id/inline-result", messengerHandler.SendInlineResult)
 				messengerWrite.POST("/messenger/conversations/:id/webapp/launch", messengerHandler.LaunchBotWebApp)
 				messengerWrite.POST("/messenger/conversations/:id/webapp/data", messengerHandler.SendBotWebAppData)
+				messengerWrite.POST("/messenger/conversations/:id/webapp/storage", messengerHandler.WebAppStorage)
 				messengerWrite.PUT("/messenger/conversations/:id/mute", messengerHandler.SetMuted)
 				messengerWrite.PUT("/messenger/conversations/:id/pin-chat", messengerHandler.SetChatPinned)
 				messengerWrite.DELETE("/messenger/conversations/:id", messengerHandler.DeleteConversation)
@@ -1600,6 +1601,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		witchHut.POST("/bots/:id/toggle", witchHutHandler.ToggleBot)
 		witchHut.POST("/bots/:id/regenerate-token", witchHutHandler.RegenerateToken)
 		witchHut.PUT("/bots/:id/commands", witchHutHandler.SetCommands)
+		witchHut.PUT("/bots/:id/menu-button", witchHutHandler.SetMenuButton)
 		witchHut.POST("/bots/:id/avatar", witchHutHandler.SetAvatar)
 	}
 

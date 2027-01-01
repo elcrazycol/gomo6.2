@@ -115,6 +115,20 @@
     </section>
 
     <section class="card">
+      <h2>CloudStorage</h2>
+      <p style="margin: 0; color: var(--hint); font-size: 12px;">
+        Синхронизируется между устройствами для этого бота и пользователя.
+      </p>
+      <div class="row">
+        <input id="cloud-input" type="text" value="Привет из Web App" style="flex:1; min-width: 180px; border:1px solid var(--border); border-radius:10px; padding:9px 10px; background:var(--bg); color:var(--text); font:inherit;" />
+        <button id="cloud-save" class="primary" type="button">Сохранить</button>
+        <button id="cloud-load" type="button">Прочитать</button>
+        <button id="cloud-keys" type="button">Ключи</button>
+      </div>
+      <p id="cloud-status" style="margin: 0; font-size: 13px; color: var(--hint);"></p>
+    </section>
+
+    <section class="card">
       <h2>События</h2>
       <ul id="log"></ul>
     </section>
@@ -224,6 +238,28 @@
       }
       wa.onEvent("invoiceClosed", function (data) {
         if (data) log("invoiceClosed: " + data.status);
+      });
+
+      // CloudStorage synchronization (server-backed inside Gomo6).
+      var cloudStatus = document.getElementById("cloud-status");
+      var cloudInput = document.getElementById("cloud-input");
+      document.getElementById("cloud-save")?.addEventListener("click", function () {
+        wa.CloudStorage.setItem("demo_note", cloudInput.value, function (err) {
+          cloudStatus.textContent = err ? "Ошибка: " + err : "Сохранено на сервере ✓";
+          log("cloudStorage.setItem: " + (err || "ok"));
+        });
+      });
+      document.getElementById("cloud-load")?.addEventListener("click", function () {
+        wa.CloudStorage.getItem("demo_note", function (err, value) {
+          if (err) { cloudStatus.textContent = "Ошибка: " + err; return; }
+          cloudInput.value = value == null ? "" : value;
+          cloudStatus.textContent = value == null ? "Ключа ещё нет" : "Загружено: " + value;
+        });
+      });
+      document.getElementById("cloud-keys")?.addEventListener("click", function () {
+        wa.CloudStorage.getKeys(function (err, keys) {
+          cloudStatus.textContent = err ? "Ошибка: " + err : "Ключи: " + ((keys || []).join(", ") || "—");
+        });
       });
 
       document.getElementById("close-demo")?.addEventListener("click", function () { wa.close(); });

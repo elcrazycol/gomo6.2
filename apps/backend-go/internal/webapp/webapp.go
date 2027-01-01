@@ -27,6 +27,12 @@ const (
 	InitDataTTL = 15 * time.Minute
 	// MaxDataBytes is the maximum payload accepted from a Web App (Telegram parity).
 	MaxDataBytes = 4096
+	// CloudStorage limits (Telegram parity): key 1..128 [A-Za-z0-9_-],
+	// value up to 4096 bytes, at most 1024 keys per bot/user.
+	MaxStorageKeyLen       = 128
+	MaxStorageValueBytes   = 4096
+	MaxStorageKeys         = 1024
+	MaxStorageItemsPerCall = 100
 )
 
 var startParamRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)

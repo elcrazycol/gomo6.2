@@ -40,6 +40,11 @@ interface BotInfo {
   is_active: boolean;
   show_drops_balance: boolean;
   commands: Array<{ command: string; description: string; takes_args?: boolean }>;
+  menu_button?: {
+    type: "default" | "commands" | "web_app" | string;
+    text?: string;
+    web_app?: { url?: string };
+  };
 }
 
 type Flow =
@@ -48,7 +53,9 @@ type Flow =
   | { type: "set_description"; botId: string }
   | { type: "set_short"; botId: string }
   | { type: "set_avatar"; botId: string }
-  | { type: "set_commands"; botId: string };
+  | { type: "set_commands"; botId: string }
+  | { type: "set_webapp_url"; botId: string }
+  | { type: "set_webapp_text"; botId: string; url: string };
 
 const flows = new Map<string, Flow>();
 const handledMessages = new Set<string>();
@@ -88,6 +95,8 @@ const helpText = [
   "/help — эта справка",
   "",
   "Бот создаётся в личном чате и работает через Bot API. Токен показывается один раз — храни его в секрете.",
+  "",
+  "В карточке бота есть «Mini App»: включи Web App, укажи HTTPS-адрес и текст кнопки меню.",
 ].join("\n");
 
 function cardText(info: BotInfo): string {
@@ -97,12 +106,16 @@ function cardText(info: BotInfo): string {
   const cmds = info.commands?.length
     ? info.commands.map((c) => `/${c.command}${c.takes_args ? "*" : ""}`).join(" ")
     : "—";
+  const webApp = info.menu_button?.type === "web_app" && info.menu_button.web_app?.url
+    ? `🌐 включена · «${escapeHtml(info.menu_button.text || "Открыть")}» · ${escapeHtml(info.menu_button.web_app.url)}`
+    : "выключена";
   return [
     `<b>@${escapeHtml(info.username)}</b> · ${status}`,
     `Имя: ${escapeHtml(info.display_name || info.username)}`,
     `Описание: ${desc}`,
     `Короткое описание: ${short}`,
     `Команды: ${cmds}`,
+    `Mini App: ${webApp}`,
     `Аватар: ${info.avatar_url ? "есть" : "нет"}`,
     `Баланс в профиле: ${info.show_drops_balance ? "показывается" : "скрыт"}`,
     `${info.id}`,
@@ -122,6 +135,9 @@ function cardKeyboard(info: BotInfo): InlineKeyboardMarkup {
       ],
       [
         { text: "Команды", callback_data: botButton(info.id, "commands") },
+        { text: "🌐 Mini App", callback_data: botButton(info.id, "webapp") },
+      ],
+      [
         { text: "Новый токен", callback_data: botButton(info.id, "token") },
       ],
       [
@@ -195,6 +211,41 @@ async function startCreate(ctx: MessageContext): Promise<void> {
   );
 }
 
+function isValidWebAppUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    if (u.username || u.password || u.hash) return false;
+    if (u.protocol === "https:") return Boolean(u.hostname);
+    if (u.protocol === "http:") {
+      const h = u.hostname.toLowerCase();
+      return h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]";
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+async function startWebAppUrlFlow(ctx: CallbackContext | MessageContext, botId: string, edit = false): Promise<void> {
+  flows.set(flowKey(ctx as MessageContext), { type: "set_webapp_url", botId });
+  const prompt = [
+    "🌐 <b>Mini App (Web App)</b>",
+    "",
+    "Отправь адрес приложения. В продакшене — <b>https://</b> (для локальной разработки можно http://localhost/127.0.0.1).",
+    "Например: <code>https://app.example.com/mini</code>",
+    "",
+    "После адреса спрошу текст кнопки меню. /cancel — отмена.",
+  ].join("\n");
+  if (edit && "callbackQuery" in ctx) {
+    const message = ctx.callbackQuery.message;
+    if (message) {
+      await bot.editMessageText({ chat_id: message.chat.id, message_id: message.message_id, text: prompt, parse_mode: "HTML", reply_markup: { inline_keyboard: [] } });
+      return;
+    }
+  }
+  await bot.sendMessage({ chat_id: (ctx as MessageContext).chatId, text: prompt, parse_mode: "HTML" });
+}
+
 function findBotByUsername(bots: BotInfo[], raw: string): BotInfo | undefined {
   const username = raw.trim().replace(/^@/, "").toLowerCase();
   return bots.find((b) => b.username.toLowerCase() === username);
@@ -252,7 +303,7 @@ bot.command("start", async (ctx) => {
     return;
   }
   await ctx.reply(
-    "Привет! Я <b>WitchHutBot</b> — помогу создать бота и настроить его: имя, описание, аватар, команды и токен.\n\nВыбери действие:",
+    "Привет! Я <b>WitchHutBot</b> — помогу создать бота и настроить его: имя, описание, аватар, команды, Mini App и токен.\n\nВыбери действие:",
     { parse_mode: "HTML", reply_markup: mainMenu },
   );
 });
@@ -427,6 +478,40 @@ bot.on("message", async (ctx) => {
       await sendCard(ctx.chatId, ctx.from.id, flow.botId);
       return;
     }
+    if (flow.type === "set_webapp_url") {
+      const url = text.trim();
+      if (!isValidWebAppUrl(url)) {
+        await ctx.reply("Некорректный адрес. Нужен https://… (или http://localhost/…) без #fragment и логина/пароля. Попробуй ещё раз или /cancel.");
+        return;
+      }
+      flows.set(key, { type: "set_webapp_text", botId: flow.botId, url });
+      await ctx.reply(
+        "Теперь отправь текст кнопки меню (1–64 символа).\nОтправь «-», чтобы использовать «Открыть». /cancel — отмена.",
+      );
+      return;
+    }
+    if (flow.type === "set_webapp_text") {
+      const buttonText = text === "-" ? "Открыть" : text;
+      if (buttonText.length < 1 || buttonText.length > 64) {
+        await ctx.reply("Текст кнопки должен быть от 1 до 64 символов. Попробуй ещё раз или /cancel.");
+        return;
+      }
+      await api(`/bots/${flow.botId}/menu-button`, {
+        method: "PUT",
+        body: {
+          user_id: ctx.from.id,
+          menu_button: {
+            type: "web_app",
+            text: buttonText,
+            web_app: { url: flow.url },
+          },
+        },
+      });
+      flows.delete(key);
+      await ctx.reply(`Mini App включена: кнопка «${escapeHtml(buttonText)}» → ${escapeHtml(flow.url)}.`);
+      await sendCard(ctx.chatId, ctx.from.id, flow.botId);
+      return;
+    }
   } catch (err) {
     await ctx.reply(`Ошибка: ${escapeHtml((err as Error).message)}`);
   }
@@ -528,6 +613,55 @@ bot.on("callback_query", async (ctx) => {
       await showList(ctx, "Бот удалён");
       return;
     }
+    if (action === "webapp") {
+      const info = await getBot(userId, botId);
+      const wa = info.menu_button?.type === "web_app" ? info.menu_button : null;
+      if (!wa?.web_app?.url) {
+        await ctx.answer();
+        await startWebAppUrlFlow(ctx, botId, true);
+        return;
+      }
+      await ctx.answer();
+      const text = [
+        "🌐 <b>Mini App включена</b>",
+        "",
+        `Кнопка меню: <b>${escapeHtml(wa.text || "Открыть")}</b>`,
+        `URL: <code>${escapeHtml(wa.web_app.url)}</code>`,
+        "",
+        "Изменить адрес/текст или выключить:",
+      ].join("\n");
+      const kb: InlineKeyboardMarkup = {
+        inline_keyboard: [
+          [
+            { text: "✏️ Изменить URL", callback_data: botButton(botId, "webapp_edit") },
+            { text: "🚀 Открыть", web_app: { url: wa.web_app.url } },
+          ],
+          [
+            { text: "🚫 Выключить Mini App", callback_data: botButton(botId, "webapp_disable") },
+          ],
+          [
+            { text: "← К боту", callback_data: botButton(botId, "refresh") },
+          ],
+        ],
+      };
+      const message = ctx.callbackQuery.message;
+      if (message) await bot.editMessageText({ chat_id: message.chat.id, message_id: message.message_id, text, parse_mode: "HTML", reply_markup: kb });
+      else await bot.sendMessage({ chat_id: ctx.chatId, text, parse_mode: "HTML", reply_markup: kb });
+      return;
+    }
+    if (action === "webapp_edit") {
+      await ctx.answer();
+      await startWebAppUrlFlow(ctx, botId, true);
+      return;
+    }
+    if (action === "webapp_disable") {
+      await api(`/bots/${botId}/menu-button`, {
+        method: "PUT",
+        body: { user_id: userId, menu_button: { type: "commands" } },
+      });
+      await showCard(ctx, userId, botId, "Mini App выключена");
+      return;
+    }
     if (["name", "desc", "short", "avatar", "commands"].includes(action)) {
       await ctx.answer();
       const message = ctx.callbackQuery.message;
@@ -565,7 +699,7 @@ async function bootstrap(): Promise<void> {
     await bot.setMyName({ name: "WitchHutBot" });
     await bot.setMyShortDescription({ short_description: "Хижина ведьмы: создание и управление ботами" });
     await bot.setMyDescription({
-      description: "WitchHutBot помогает создавать ботов в gomo6 и управлять ими: имя, описание, аватар, команды и токены.",
+      description: "WitchHutBot помогает создавать ботов в gomo6 и управлять ими: имя, описание, аватар, команды, Mini App и токены.",
     });
     await bot.setChatMenuButton({ menu_button: { type: "commands" } });
     await bot.setMyCommands({

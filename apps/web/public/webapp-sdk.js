@@ -212,7 +212,8 @@
     selectionChanged: function () { try { if (navigator.vibrate) navigator.vibrate(4); } catch (_) {} return HapticFeedback; }
   };
 
-  // Minimal local-backed CloudStorage (same-key callbacks, not synced across devices yet).
+  // CloudStorage: synced via the Gomo6 host bridge (bot_id + user_id on the
+  // server); standalone (opened outside the host) falls back to localStorage.
   var CLOUD_PREFIX = "gomo6-webapp-cloud:";
   function cloudKey(key) { return CLOUD_PREFIX + String(key); }
   function callbackDone(cb, err, result) { if (typeof cb === "function") { try { cb(err || null, result); } catch (e) { console.error(e); } } }
@@ -221,29 +222,75 @@
     var args = Array.prototype.slice.call(arguments, 1);
     try { cb.apply(null, args); } catch (e) { console.error(e); }
   }
+  var cloudSeq = 0;
+  var pendingCloud = {};
+  function isEmbedded() { return !!(window.parent && window.parent !== window); }
+  function cloudBridgeRequest(op, payload, cb) {
+    if (!isEmbedded()) return false;
+    var requestId = "cs-" + (++cloudSeq) + "-" + Date.now();
+    var done = false;
+    var timer = setTimeout(function () {
+      if (done) return;
+      done = true;
+      delete pendingCloud[requestId];
+      cb("timeout", null);
+    }, 10000);
+    pendingCloud[requestId] = function (error, result) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      delete pendingCloud[requestId];
+      cb(error || null, result || {});
+    };
+    var data = { requestId: requestId, op: op };
+    if (payload) Object.keys(payload).forEach(function (k) { data[k] = payload[k]; });
+    post("web_app_cloud_storage", data);
+    return true;
+  }
   var CloudStorage = {
     setItem: function (key, value, cb) {
+      if (cloudBridgeRequest("set", { key: String(key), value: String(value) }, function (error, result) {
+        callbackDone(cb, error, error ? false : !!(result && result.ok !== false));
+      })) return;
       try { window.localStorage.setItem(cloudKey(key), String(value)); callbackDone(cb, null, true); }
       catch (e) { callbackDone(cb, String(e.message || e), false); }
     },
     getItem: function (key, cb) {
+      if (cloudBridgeRequest("get", { key: String(key) }, function (error, result) {
+        var value = result && Object.prototype.hasOwnProperty.call(result, "value") ? result.value : null;
+        callbackDone(cb, error, value);
+      })) return;
       try { callbackDone(cb, null, window.localStorage.getItem(cloudKey(key))); }
       catch (e) { callbackDone(cb, String(e.message || e), null); }
     },
     getItems: function (keys, cb) {
+      var list = (keys || []).map(String);
+      if (cloudBridgeRequest("get_many", { keys: list }, function (error, result) {
+        callbackDone(cb, error, (result && result.values) || {});
+      })) return;
       var out = {};
-      try { (keys || []).forEach(function (k) { out[k] = window.localStorage.getItem(cloudKey(k)); }); callbackDone(cb, null, out); }
+      try { list.forEach(function (k) { out[k] = window.localStorage.getItem(cloudKey(k)); }); callbackDone(cb, null, out); }
       catch (e) { callbackDone(cb, String(e.message || e), {}); }
     },
     removeItem: function (key, cb) {
+      if (cloudBridgeRequest("remove", { key: String(key) }, function (error, result) {
+        callbackDone(cb, error, error ? false : !!(result && result.ok !== false));
+      })) return;
       try { window.localStorage.removeItem(cloudKey(key)); callbackDone(cb, null, true); }
       catch (e) { callbackDone(cb, String(e.message || e), false); }
     },
     removeItems: function (keys, cb) {
-      try { (keys || []).forEach(function (k) { window.localStorage.removeItem(cloudKey(k)); }); callbackDone(cb, null, true); }
+      var list = (keys || []).map(String);
+      if (cloudBridgeRequest("remove_many", { keys: list }, function (error, result) {
+        callbackDone(cb, error, error ? false : !!(result && result.ok !== false));
+      })) return;
+      try { list.forEach(function (k) { window.localStorage.removeItem(cloudKey(k)); }); callbackDone(cb, null, true); }
       catch (e) { callbackDone(cb, String(e.message || e), false); }
     },
     getKeys: function (cb) {
+      if (cloudBridgeRequest("get_keys", {}, function (error, result) {
+        callbackDone(cb, error, (result && result.keys) || []);
+      })) return;
       var out = [];
       try {
         for (var i = 0; i < window.localStorage.length; i++) {
@@ -281,6 +328,8 @@
     get isVerticalSwipesEnabled() { return true; },
     get isFullscreen() { return false; },
     get isOrientationLocked() { return false; },
+    safeAreaInset: { top: 0, bottom: 0, left: 0, right: 0 },
+    contentSafeAreaInset: { top: 0, bottom: 0, left: 0, right: 0 },
     MainButton: main.button,
     SecondaryButton: secondary.button,
     BackButton: BackButton,
@@ -405,6 +454,12 @@
       case "secondary_button_pressed":
         secondary.press();
         break;
+      case "cloud_storage_result": {
+        var rid = data && typeof data.requestId === "string" ? data.requestId : "";
+        var entry = rid ? pendingCloud[rid] : null;
+        if (entry) entry(data && data.error ? String(data.error) : null, data && data.result ? data.result : {});
+        break;
+      }
       case "invoice_closed": {
         var invUrl = data && typeof data.url === "string" ? data.url : "";
         var status = data && typeof data.status === "string" ? data.status : "cancelled";

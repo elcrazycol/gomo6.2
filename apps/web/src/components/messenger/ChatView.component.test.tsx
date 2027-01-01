@@ -25,7 +25,11 @@ vi.mock("@/components/emoji/PackPreviewSheet", () => ({
 
 vi.mock("react-router-dom", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-router-dom")>();
-  return { ...actual, useNavigate: () => mockNavigate };
+  return {
+    ...actual,
+    useNavigate: () => mockNavigate,
+    useSearchParams: () => [new URLSearchParams(), vi.fn()],
+  };
 });
 
 const { mockStore } = vi.hoisted(() => {

@@ -323,10 +323,11 @@ export const MessengerView = () => {
     const convId = await createConversation(userId);
     if (convId) {
       const start = searchParams.get("start");
-      setSearchParams(
-        start ? { conversation: convId, user: userId, start } : { conversation: convId, user: userId },
-        { replace: true },
-      );
+      const startapp = searchParams.get("startapp");
+      const params: Record<string, string> = { conversation: convId, user: userId };
+      if (start) params.start = start;
+      if (startapp) params.startapp = startapp;
+      setSearchParams(params, { replace: true });
       selectConversation(convId);
       setSidebarOpen(false);
     }

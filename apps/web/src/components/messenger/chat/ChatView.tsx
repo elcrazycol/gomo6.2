@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { AppWindow, Lock, MessageCircle, StickyNote, FileUp } from "lucide-react";
 import { toast } from "sonner";
 import { PentagramLoader } from "@/components/PentagramLoader";
@@ -83,6 +83,7 @@ export const ChatView = memo(function ChatView({
 }: Props) {
   const language = useLanguageStore((state) => state.language);
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const conversation = useMessengerStore(selectSelectedConversation);
   const messages = useMessengerStore((s) => s.messages);
   const lastMessageId = messages.length > 0 ? messages[messages.length - 1]?.id ?? null : null;
@@ -1028,6 +1029,7 @@ export const ChatView = memo(function ChatView({
     try {
       const res = await messengerApi.launchBotWebApp(conversation.id, url);
       setWebAppSession({
+        conversationId: conversation.id,
         url,
         initData: res.init_data,
         buttonText,
@@ -1045,6 +1047,30 @@ export const ChatView = memo(function ChatView({
     if (state?.markup?.one_time_keyboard) setDismissedKeyboardId(state.messageId);
     void openBotWebApp(url, buttonText);
   }, [botKeyboardState, openBotWebApp]);
+
+  // Direct link `/messages?user=<bot>&startapp=<param>`: launch the bot's
+  // Web App menu button once its bot metadata has loaded.
+  const startAppHandledRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!conversation || !isBotChat) return;
+    const startApp = (searchParams.get("startapp") || "").trim();
+    if (!startApp) return;
+    const key = `${conversation.id}:${startApp}`;
+    if (startAppHandledRef.current === key) return;
+    const menu = botMenuButton;
+    if (!menu || menu.type !== "web_app" || !menu.web_app?.url) return;
+    startAppHandledRef.current = key;
+    const next = new URLSearchParams(searchParams);
+    next.delete("startapp");
+    setSearchParams(next, { replace: true });
+    try {
+      const url = new URL(menu.web_app.url);
+      url.searchParams.set("startapp", startApp);
+      void openBotWebApp(url.toString(), menu.text);
+    } catch {
+      toast.error("У бота некорректный адрес Mini App");
+    }
+  }, [conversation, isBotChat, searchParams, botMenuButton, openBotWebApp, setSearchParams]);
 
   const handleWebAppSendData = useCallback(async (data: string, buttonText?: string) => {
     if (!conversation) throw new Error("Чат не выбран");
@@ -1666,6 +1692,11 @@ export const ChatView = memo(function ChatView({
         memberCount={conversation.member_count}
         isNotes={Boolean(conversation.is_notes)}
         onOpenSecurity={() => setShowNotesInfo(true)}
+        botMenuButton={botMenuButton}
+        onOpenBotWebApp={(url, buttonText) => {
+          setShowUserInfo(false);
+          void openBotWebApp(url, buttonText);
+        }}
       />
 
       {/* Gift detail dialog */}

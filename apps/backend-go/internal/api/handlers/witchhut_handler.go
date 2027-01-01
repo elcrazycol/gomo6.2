@@ -59,15 +59,16 @@ func (h *WitchHutHandler) loadOwnedBot(c *gin.Context, userID, botID string) (ma
 	var id, ownerID, botUserID, username, displayName, description, shortDescription, avatarURL string
 	var isActive, showDropsBalance bool
 	var createdAt, updatedAt time.Time
-	var commandsRaw []byte
+	var commandsRaw, menuButtonRaw []byte
 	err := h.db.QueryRow(`
 		SELECT b.id::text, b.owner_id::text, b.user_id::text, b.username,
 		       COALESCE(b.display_name, ''), COALESCE(b.description, ''),
 		       COALESCE(b.short_description, ''), COALESCE(u.avatar_url, ''),
-		       b.is_active, b.show_drops_balance, b.created_at, b.updated_at, COALESCE(b.commands, '[]'::jsonb)
+		       b.is_active, b.show_drops_balance, b.created_at, b.updated_at, COALESCE(b.commands, '[]'::jsonb),
+		       COALESCE(b.menu_button, '{"type":"commands"}'::jsonb)
 		FROM bots b JOIN users u ON u.id = b.user_id
 		WHERE b.id = $1 AND b.owner_id = $2
-	`, botID, userID).Scan(&id, &ownerID, &botUserID, &username, &displayName, &description, &shortDescription, &avatarURL, &isActive, &showDropsBalance, &createdAt, &updatedAt, &commandsRaw)
+	`, botID, userID).Scan(&id, &ownerID, &botUserID, &username, &displayName, &description, &shortDescription, &avatarURL, &isActive, &showDropsBalance, &createdAt, &updatedAt, &commandsRaw, &menuButtonRaw)
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +83,8 @@ func (h *WitchHutHandler) loadOwnedBot(c *gin.Context, userID, botID string) (ma
 		"short_description": shortDescription, "avatar_url": avatarURL,
 		"is_active": isActive, "show_drops_balance": showDropsBalance,
 		"created_at": createdAt, "updated_at": updatedAt,
-		"commands": commands,
+		"commands":    commands,
+		"menu_button": json.RawMessage(menuButtonRaw),
 	}, nil
 }
 
@@ -96,7 +98,8 @@ func (h *WitchHutHandler) ListBots(c *gin.Context) {
 		SELECT b.id::text, b.owner_id::text, b.user_id::text, b.username,
 		       COALESCE(b.display_name, ''), COALESCE(b.description, ''),
 		       COALESCE(b.short_description, ''), COALESCE(u.avatar_url, ''),
-		       b.is_active, b.show_drops_balance, b.created_at, b.updated_at, COALESCE(b.commands, '[]'::jsonb)
+		       b.is_active, b.show_drops_balance, b.created_at, b.updated_at, COALESCE(b.commands, '[]'::jsonb),
+		       COALESCE(b.menu_button, '{"type":"commands"}'::jsonb)
 		FROM bots b JOIN users u ON u.id = b.user_id
 		WHERE b.owner_id = $1
 		ORDER BY b.created_at DESC
@@ -111,8 +114,8 @@ func (h *WitchHutHandler) ListBots(c *gin.Context) {
 		var id, ownerID, botUserID, username, displayName, description, shortDescription, avatarURL string
 		var isActive, showDropsBalance bool
 		var createdAt, updatedAt time.Time
-		var commandsRaw []byte
-		if err := rows.Scan(&id, &ownerID, &botUserID, &username, &displayName, &description, &shortDescription, &avatarURL, &isActive, &showDropsBalance, &createdAt, &updatedAt, &commandsRaw); err != nil {
+		var commandsRaw, menuButtonRaw []byte
+		if err := rows.Scan(&id, &ownerID, &botUserID, &username, &displayName, &description, &shortDescription, &avatarURL, &isActive, &showDropsBalance, &createdAt, &updatedAt, &commandsRaw, &menuButtonRaw); err != nil {
 			httpx.ServerError(c, "scan bots", err)
 			return
 		}
@@ -127,7 +130,8 @@ func (h *WitchHutHandler) ListBots(c *gin.Context) {
 			"short_description": shortDescription, "avatar_url": avatarURL,
 			"is_active": isActive, "show_drops_balance": showDropsBalance,
 			"created_at": createdAt, "updated_at": updatedAt,
-			"commands": commands,
+			"commands":    commands,
+			"menu_button": json.RawMessage(menuButtonRaw),
 		})
 	}
 	c.JSON(http.StatusOK, models.SuccessResponse(out))
@@ -491,6 +495,31 @@ func (h *WitchHutHandler) SetAvatar(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, models.SuccessResponse(gin.H{"avatar_url": avatarKey}))
+}
+
+// SetMenuButton PUT /api/v1/witchhut/bots/:id/menu-button
+// Lets the owner enable/disable a Web App (Mini App) menu button and set its
+// URL + label from WitchHutBot.
+func (h *WitchHutHandler) SetMenuButton(c *gin.Context) {
+	var req struct {
+		UserID     string          `json:"user_id" binding:"required"`
+		MenuButton json.RawMessage `json:"menu_button"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || !witchUUIDRe.MatchString(req.UserID) {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid request"))
+		return
+	}
+	var exists bool
+	if err := h.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM bots WHERE id = $1 AND owner_id = $2)`, c.Param("id"), req.UserID).Scan(&exists); err != nil || !exists {
+		c.JSON(http.StatusNotFound, models.ErrorResponse("Bot not found"))
+		return
+	}
+	if err := h.bots.SetChatMenuButton(c.Request.Context(), c.Param("id"), req.MenuButton); err != nil {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
+		return
+	}
+	menu, _ := h.bots.GetChatMenuButton(c.Request.Context(), c.Param("id"))
+	c.JSON(http.StatusOK, models.SuccessResponse(gin.H{"menu_button": menu}))
 }
 
 // RequireBotUsername restricts a group to the configured first-party bot.

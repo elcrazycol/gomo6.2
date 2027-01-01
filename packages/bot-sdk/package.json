@@ -8,7 +8,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node scripts/copy-webapp-sdk.mjs",
     "dev": "tsc -p tsconfig.build.json --watch",
     "clean": "rm -rf dist"
   },
@@ -25,5 +25,28 @@
   "engines": {
     "node": ">=18"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./webapp": {
+      "types": "./dist/webapp/index.d.ts",
+      "default": "./dist/webapp/index.js"
+    },
+    "./webapp/react": {
+      "types": "./dist/webapp/react.d.ts",
+      "default": "./dist/webapp/react.js"
+    },
+    "./webapp-sdk.js": "./dist/webapp-sdk.js"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  }
 }

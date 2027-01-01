@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/gomo6/backend/internal/models"
 	"github.com/gomo6/backend/internal/webapp"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 type webAppBotInfo struct {
@@ -237,4 +239,215 @@ func (h *MessengerHandler) SendBotWebAppData(c *gin.Context) {
 		}
 	})
 	c.JSON(http.StatusOK, models.SuccessResponse(msg))
+}
+
+var webAppStorageKeyRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
+func validateWebAppStorageKey(key string) error {
+	if len(key) == 0 || len(key) > webapp.MaxStorageKeyLen || !webAppStorageKeyRe.MatchString(key) {
+		return errors.New("invalid storage key (1..128 chars, A-Z a-z 0-9 _ -)")
+	}
+	return nil
+}
+
+// WebAppStorage is the host bridge for Telegram.WebApp.CloudStorage:
+// per-bot, per-user key-value storage synchronised across devices.
+// POST /api/v1/messenger/conversations/:id/webapp/storage
+func (h *MessengerHandler) WebAppStorage(c *gin.Context) {
+	claims := ensureAuth(c)
+	if claims == nil {
+		return
+	}
+	conversationID := c.Param("id")
+	if !isUUID(conversationID) {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid conversation_id"))
+		return
+	}
+	var req struct {
+		Op    string   `json:"op"`
+		Key   string   `json:"key"`
+		Keys  []string `json:"keys"`
+		Value *string  `json:"value"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("Invalid request body"))
+		return
+	}
+	access := h.requireMember(c, conversationID, claims.UserID)
+	if access == nil {
+		return
+	}
+	if access.IsGroup || access.IsNotes || access.IsService || access.PeerBlockedMe {
+		c.JSON(http.StatusForbidden, models.ErrorResponse("Web App storage is only available in private 1:1 bot chats"))
+		return
+	}
+	botInfo, err := h.loadWebAppBot(c.Request.Context(), conversationID, claims.UserID)
+	if err != nil {
+		if apiErr, ok := err.(*BotAPIError); ok {
+			c.JSON(apiErr.Status, models.ErrorResponse(apiErr.Description))
+			return
+		}
+		httpx.ServerError(c, "load web app bot", err)
+		return
+	}
+	ctx := c.Request.Context()
+	db := h.lookupDB()
+	switch strings.ToLower(strings.TrimSpace(req.Op)) {
+	case "get":
+		if err := validateWebAppStorageKey(req.Key); err != nil {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
+			return
+		}
+		var value string
+		err := db.QueryRowContext(ctx, `
+			SELECT value FROM bot_webapp_storage WHERE bot_id = $1 AND user_id = $2 AND key = $3
+		`, botInfo.ID, claims.UserID, req.Key).Scan(&value)
+		if errors.Is(err, sql.ErrNoRows) {
+			c.JSON(http.StatusOK, models.SuccessResponse(gin.H{"value": nil}))
+			return
+		}
+		if err != nil {
+			httpx.ServerError(c, "read web app storage", err)
+			return
+		}
+		c.JSON(http.StatusOK, models.SuccessResponse(gin.H{"value": value}))
+	case "get_many":
+		if len(req.Keys) > webapp.MaxStorageItemsPerCall {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("too many keys (max 100)"))
+			return
+		}
+		for _, key := range req.Keys {
+			if err := validateWebAppStorageKey(key); err != nil {
+				c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
+				return
+			}
+		}
+		values := map[string]string{}
+		if len(req.Keys) > 0 {
+			rows, qerr := db.QueryContext(ctx, `
+				SELECT key, value FROM bot_webapp_storage
+				WHERE bot_id = $1 AND user_id = $2 AND key = ANY($3)
+			`, botInfo.ID, claims.UserID, pq.Array(req.Keys))
+			if qerr != nil {
+				httpx.ServerError(c, "read web app storage batch", qerr)
+				return
+			}
+			for rows.Next() {
+				var k, v string
+				if serr := rows.Scan(&k, &v); serr != nil {
+					rows.Close()
+					httpx.ServerError(c, "scan web app storage", serr)
+					return
+				}
+				values[k] = v
+			}
+			if rerr := rows.Err(); rerr != nil {
+				rows.Close()
+				httpx.ServerError(c, "iterate web app storage", rerr)
+				return
+			}
+			rows.Close()
+		}
+		c.JSON(http.StatusOK, models.SuccessResponse(gin.H{"values": values}))
+	case "get_keys":
+		rows, qerr := db.QueryContext(ctx, `
+			SELECT key FROM bot_webapp_storage WHERE bot_id = $1 AND user_id = $2 ORDER BY key
+		`, botInfo.ID, claims.UserID)
+		if qerr != nil {
+			httpx.ServerError(c, "list web app storage keys", qerr)
+			return
+		}
+		defer rows.Close()
+		keys := []string{}
+		for rows.Next() {
+			var k string
+			if serr := rows.Scan(&k); serr != nil {
+				httpx.ServerError(c, "scan web app storage key", serr)
+				return
+			}
+			keys = append(keys, k)
+		}
+		if rerr := rows.Err(); rerr != nil {
+			httpx.ServerError(c, "iterate web app storage keys", rerr)
+			return
+		}
+		c.JSON(http.StatusOK, models.SuccessResponse(gin.H{"keys": keys}))
+	case "set":
+		if err := validateWebAppStorageKey(req.Key); err != nil {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
+			return
+		}
+		if req.Value == nil {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("value is required"))
+			return
+		}
+		if len([]byte(*req.Value)) > webapp.MaxStorageValueBytes {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("storage value is too large (max 4096 bytes)"))
+			return
+		}
+		var exists bool
+		if err := db.QueryRowContext(ctx, `
+			SELECT EXISTS(SELECT 1 FROM bot_webapp_storage WHERE bot_id = $1 AND user_id = $2 AND key = $3)
+		`, botInfo.ID, claims.UserID, req.Key).Scan(&exists); err != nil {
+			httpx.ServerError(c, "check web app storage key", err)
+			return
+		}
+		if !exists {
+			var count int
+			if err := db.QueryRowContext(ctx, `
+				SELECT COUNT(*) FROM bot_webapp_storage WHERE bot_id = $1 AND user_id = $2
+			`, botInfo.ID, claims.UserID).Scan(&count); err != nil {
+				httpx.ServerError(c, "count web app storage keys", err)
+				return
+			}
+			if count >= webapp.MaxStorageKeys {
+				c.JSON(http.StatusBadRequest, models.ErrorResponse("too many storage keys (max 1024)"))
+				return
+			}
+		}
+		if _, err := db.ExecContext(ctx, `
+			INSERT INTO bot_webapp_storage (bot_id, user_id, key, value, updated_at)
+			VALUES ($1, $2, $3, $4, NOW())
+			ON CONFLICT (bot_id, user_id, key)
+			DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
+		`, botInfo.ID, claims.UserID, req.Key, *req.Value); err != nil {
+			httpx.ServerError(c, "write web app storage", err)
+			return
+		}
+		c.JSON(http.StatusOK, models.SuccessResponse(gin.H{"ok": true}))
+	case "remove":
+		if err := validateWebAppStorageKey(req.Key); err != nil {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
+			return
+		}
+		if _, err := db.ExecContext(ctx, `
+			DELETE FROM bot_webapp_storage WHERE bot_id = $1 AND user_id = $2 AND key = $3
+		`, botInfo.ID, claims.UserID, req.Key); err != nil {
+			httpx.ServerError(c, "remove web app storage key", err)
+			return
+		}
+		c.JSON(http.StatusOK, models.SuccessResponse(gin.H{"ok": true}))
+	case "remove_many":
+		if len(req.Keys) > webapp.MaxStorageItemsPerCall {
+			c.JSON(http.StatusBadRequest, models.ErrorResponse("too many keys (max 100)"))
+			return
+		}
+		for _, key := range req.Keys {
+			if err := validateWebAppStorageKey(key); err != nil {
+				c.JSON(http.StatusBadRequest, models.ErrorResponse(err.Error()))
+				return
+			}
+		}
+		if len(req.Keys) > 0 {
+			if _, err := db.ExecContext(ctx, `
+				DELETE FROM bot_webapp_storage WHERE bot_id = $1 AND user_id = $2 AND key = ANY($3)
+			`, botInfo.ID, claims.UserID, pq.Array(req.Keys)); err != nil {
+				httpx.ServerError(c, "remove web app storage keys", err)
+				return
+			}
+		}
+		c.JSON(http.StatusOK, models.SuccessResponse(gin.H{"ok": true}))
+	default:
+		c.JSON(http.StatusBadRequest, models.ErrorResponse("unsupported storage op"))
+	}
 }

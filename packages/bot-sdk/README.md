@@ -563,7 +563,25 @@ bot.on("message", async (ctx) => {
 
 Страница Web App подключает `/webapp-sdk.js` (совместимое подмножество
 `Telegram.WebApp` + `window.Gomo6.WebApp`), вызывает `ready()`/`expand()` и
-отправляет данные через `Telegram.WebApp.sendData()` (до 4096 байт). Для
+отправляет данные через `Telegram.WebApp.sendData()` (до 4096 байт).
+
+SDK, типы и React-хуки также входят в `@gomo6/bot`:
+
+```ts
+import { getWebApp, getWebAppSdkUrl } from "@gomo6/bot/webapp";
+import {
+  useWebApp,
+  useWebAppInitData,
+  useWebAppTheme,
+  useMainButton,
+  useBackButton,
+} from "@gomo6/bot/webapp/react";
+```
+
+Скрипт доступен как `/webapp-sdk.js` на Gomo6 или
+`node_modules/@gomo6/bot/dist/webapp-sdk.js` (подпуть `@gomo6/bot/webapp-sdk.js`).
+CloudStorage в Web App синхронизируется через сервер Gomo6 (per-bot + user):
+ключ 1..128 символов `[A-Za-z0-9_-]`, значение ≤ 4096 байт, ≤ 1024 ключей. Для
 inline/reply/menu `web_app`-кнопок используется подписанный `initData`
 (`user`, `auth_date`, `exp` 15 мин, `aud` origin, `chat_instance`,
 `start_param?`, `hash`, `jti`).

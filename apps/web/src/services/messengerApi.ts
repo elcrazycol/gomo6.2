@@ -366,6 +366,17 @@ export const messengerApi = {
     });
   },
 
+  /** Host bridge for Telegram.WebApp.CloudStorage (per-bot/user sync). */
+  async webAppStorage(
+    conversationId: string,
+    payload: { op: string; key?: string; keys?: string[]; value?: string },
+  ): Promise<{ value?: string | null; values?: Record<string, string>; keys?: string[]; ok?: boolean }> {
+    return req(`/conversations/${conversationId}/webapp/storage`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+  },
+
   /** Presses «Стоп» on a streaming bot draft: clears it and notifies the bot. */
   async stopBotDraft(conversationId: string, draftId: string): Promise<{ stopped: boolean }> {
     return req(`/conversations/${conversationId}/bot-draft/stop`, {

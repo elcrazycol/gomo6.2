@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
-import { AppWindow, ArrowLeft, Loader2, X } from "lucide-react";
+import { AppWindow, ArrowLeft, ExternalLink, Loader2, Maximize2, Minimize2, RefreshCw, X } from "lucide-react";
 import { toast } from "sonner";
 import { APPEARANCE_CHANGED_EVENT } from "@/theme/apply";
+import { messengerApi } from "@/services/messengerApi";
 import {
   BOT_DROPS_PAYMENT_RESULT_EVENT,
   openBotDropsPayment,
@@ -10,6 +11,7 @@ import {
 } from "@/utils/botDropsPayment";
 
 export interface BotWebAppSession {
+  conversationId: string;
   url: string;
   initData: string;
   buttonText?: string;
@@ -42,7 +44,11 @@ const EMPTY_BUTTON: WebAppButtonState = {
 };
 
 const MAX_DATA_BYTES = 4096;
-const WINDOW_STORAGE_KEY = "gomo6:webapp-window:v1";
+const WINDOW_STORAGE_PREFIX = "gomo6:webapp-window:v2:";
+function windowStorageKey(botKey?: string): string {
+  const safe = (botKey || "default").toLowerCase().replace(/[^a-z0-9_@.-]+/g, "_");
+  return WINDOW_STORAGE_PREFIX + (safe || "default");
+}
 const MIN_WINDOW_WIDTH = 380;
 const MIN_WINDOW_HEIGHT = 360;
 const VIEWPORT_MARGIN = 8;
@@ -97,11 +103,11 @@ function defaultWindowRect(vw: number, vh: number): WindowRect {
   };
 }
 
-function readWindowRect(): WindowRect {
+function readWindowRect(storageKey: string = windowStorageKey()): WindowRect {
   const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
   const vh = typeof window !== "undefined" ? window.innerHeight : 900;
   try {
-    const raw = window.localStorage.getItem(WINDOW_STORAGE_KEY);
+    const raw = window.localStorage.getItem(storageKey);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<WindowRect>;
       if (
@@ -257,8 +263,14 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
   const onSendDataRef = useRef(onSendData);
   onSendDataRef.current = onSendData;
   const [isDesktop, setIsDesktop] = useState<boolean>(matchesDesktopViewport);
-  const [windowRect, setWindowRect] = useState<WindowRect>(readWindowRect);
+  const [windowRect, setWindowRect] = useState<WindowRect>(() => readWindowRect());
   const [interaction, setInteraction] = useState<"move" | ResizeDir | null>(null);
+  const [maximized, setMaximized] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [slowLoad, setSlowLoad] = useState(false);
+  const [frameNonce, setFrameNonce] = useState(0);
+  const frameWrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const mq = typeof window.matchMedia === "function" ? window.matchMedia(DESKTOP_MEDIA) : null;
@@ -278,17 +290,17 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
   }, []);
 
   useEffect(() => {
-    if (!session) return;
-    if (!isDesktop) return;
+    if (!session || !isDesktop || maximized) return;
     try {
-      window.localStorage.setItem(WINDOW_STORAGE_KEY, JSON.stringify(windowRect));
+      window.localStorage.setItem(windowStorageKey(session.botUsername), JSON.stringify(windowRect));
     } catch {
       // ignore storage failures
     }
-  }, [session, isDesktop, windowRect]);
+  }, [session?.botUsername, isDesktop, windowRect, maximized]);
 
   const beginInteraction = useCallback((mode: "move" | ResizeDir) => (event: ReactPointerEvent<HTMLElement>) => {
     if (!isDesktop || event.button !== 0) return;
+    if (maximized) return;
     if (mode === "move" && (event.target as HTMLElement).closest("button")) return;
     event.preventDefault();
     event.stopPropagation();
@@ -317,7 +329,7 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
     window.addEventListener("pointercancel", onUp);
-  }, [isDesktop, windowRect]);
+  }, [isDesktop, windowRect, maximized]);
 
   const appOrigin = useMemo(() => {
     if (!session) return "";
@@ -376,13 +388,52 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
     if (!session) {
       firstThemeRef.current = true;
       setReady(false);
+      setLoaded(false);
+      setLoadFailed(false);
+      setSlowLoad(false);
       setMainButton(EMPTY_BUTTON);
       setSecondaryButton(EMPTY_BUTTON);
       setBackVisible(false);
       closingConfirmRef.current = false;
       pendingInvoiceRef.current = null;
+      setMaximized(false);
+      return;
     }
+    // New launch: restore geometry for THIS bot and reset frame lifecycle.
+    setWindowRect(readWindowRect(windowStorageKey(session.botUsername)));
+    setMaximized(false);
+    setReady(false);
+    setLoaded(false);
+    setLoadFailed(false);
+    setSlowLoad(false);
+    setFrameNonce(0);
   }, [session]);
+
+  useEffect(() => {
+    if (!session) return;
+    const wrap = frameWrapRef.current;
+    const notify = () => {
+      if (!wrap) return;
+      postToApp("viewport_changed", {
+        height: wrap.clientHeight,
+        width: wrap.clientWidth,
+        isExpanded: maximized || !isDesktop,
+        isStateStable: true,
+      });
+    };
+    const raf = requestAnimationFrame(notify);
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined" && wrap) {
+      observer = new ResizeObserver(() => requestAnimationFrame(notify));
+      observer.observe(wrap);
+    }
+    window.addEventListener("resize", notify);
+    return () => {
+      cancelAnimationFrame(raf);
+      observer?.disconnect();
+      window.removeEventListener("resize", notify);
+    };
+  }, [session, postToApp, windowRect, maximized, isDesktop]);
 
   useEffect(() => {
     if (!session) return;
@@ -414,9 +465,19 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
 
   useEffect(() => {
     if (!session) return;
-    const fallback = window.setTimeout(() => setReady(true), 6000);
-    return () => window.clearTimeout(fallback);
-  }, [session, iframeSrc]);
+    const readyFallback = window.setTimeout(() => {
+      if (loaded) setReady(true);
+    }, 2200);
+    const slowTimer = window.setTimeout(() => setSlowLoad(true), 4000);
+    const failTimer = window.setTimeout(() => {
+      if (!loaded) setLoadFailed(true);
+    }, 12000);
+    return () => {
+      window.clearTimeout(readyFallback);
+      window.clearTimeout(slowTimer);
+      window.clearTimeout(failTimer);
+    };
+  }, [session, iframeSrc, frameNonce, loaded]);
 
   const sendData = useCallback(async (raw: unknown) => {
     if (typeof raw !== "string") return;
@@ -501,6 +562,27 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
             isStateStable: true,
           });
           break;
+        case "web_app_cloud_storage": {
+          if (!eventData || typeof eventData !== "object") break;
+          const request = eventData as Record<string, unknown>;
+          const requestId = typeof request.requestId === "string" ? request.requestId : "";
+          if (!requestId) break;
+          const op = typeof request.op === "string" ? request.op : "";
+          void messengerApi.webAppStorage(session.conversationId, {
+            op,
+            key: typeof request.key === "string" ? request.key : undefined,
+            keys: Array.isArray(request.keys) ? request.keys.filter((k): k is string => typeof k === "string") : undefined,
+            value: typeof request.value === "string" ? request.value : undefined,
+          }).then((result) => {
+            postToApp("cloud_storage_result", { requestId, result });
+          }).catch((err: unknown) => {
+            postToApp("cloud_storage_result", {
+              requestId,
+              error: err instanceof Error ? err.message : "CloudStorage request failed",
+            });
+          });
+          break;
+        }
         case "web_app_open_invoice": {
           const rawUrl = eventData && typeof eventData === "object"
             ? (eventData as Record<string, unknown>).url
@@ -556,17 +638,26 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
       data-testid="bot-webapp-overlay"
     >
       <div
-        className="bot-webapp-shell"
-        style={isDesktop ? {
+        className={`bot-webapp-shell${maximized ? " is-maximized" : ""}`}
+        style={isDesktop ? (maximized ? {
+          left: 0,
+          top: 0,
+          width: "100vw",
+          height: "100dvh",
+        } : {
           left: windowRect.x,
           top: windowRect.y,
           width: windowRect.width,
           height: windowRect.height,
-        } : undefined}
+        }) : undefined}
       >
         <header
           className="bot-webapp-header"
           onPointerDown={isDesktop ? beginInteraction("move") : undefined}
+          onDoubleClick={isDesktop ? (event) => {
+            if ((event.target as HTMLElement).closest("button")) return;
+            setMaximized((v) => !v);
+          } : undefined}
         >
           <div className="bot-webapp-header-left">
             {backVisible && (
@@ -588,18 +679,41 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
               <div className="bot-webapp-domain" title={session.url}>{host}</div>
             </div>
           </div>
-          <button
-            type="button"
-            className="bot-webapp-icon-btn bot-webapp-close"
-            aria-label="Закрыть Web App"
-            title="Закрыть"
-            onClick={() => requestClose()}
-          >
-            <X size={18} />
-          </button>
+          <div className="bot-webapp-header-actions">
+            <button
+              type="button"
+              className="bot-webapp-icon-btn"
+              aria-label="Открыть Web App в новой вкладке"
+              title="Открыть в новой вкладке"
+              onClick={() => window.open(iframeSrc, "_blank", "noopener,noreferrer")}
+            >
+              <ExternalLink size={16} />
+            </button>
+            {isDesktop && (
+              <button
+                type="button"
+                className="bot-webapp-icon-btn"
+                aria-label={maximized ? "Свернуть окно" : "Развернуть окно"}
+                title={maximized ? "Свернуть" : "Развернуть"}
+                onClick={() => setMaximized((v) => !v)}
+              >
+                {maximized ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+              </button>
+            )}
+            <button
+              type="button"
+              className="bot-webapp-icon-btn bot-webapp-close"
+              aria-label="Закрыть Web App"
+              title="Закрыть"
+              onClick={() => requestClose()}
+            >
+              <X size={18} />
+            </button>
+          </div>
         </header>
-        <div className="bot-webapp-frame-wrap">
+        <div className="bot-webapp-frame-wrap" ref={frameWrapRef}>
           <iframe
+            key={`${session.url}-${frameNonce}`}
             ref={iframeRef}
             className="bot-webapp-frame"
             src={iframeSrc}
@@ -608,14 +722,60 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
             allow="clipboard-write; clipboard-read"
             referrerPolicy="no-referrer"
             onLoad={() => {
-              // Give the app time to send `ready`; avoid hiding its loading UI too early.
-              window.setTimeout(() => setReady((r) => r), 0);
+              setLoaded(true);
+              setLoadFailed(false);
+              // Hide the placeholder shortly after load even if the app forgot
+              // to call Telegram.WebApp.ready().
+              window.setTimeout(() => setReady(true), 300);
             }}
           />
-          {!ready && (
+          {!ready && !loadFailed && (
             <div className="bot-webapp-loading" aria-live="polite">
               <Loader2 size={22} className="bot-webapp-spinner" aria-hidden="true" />
-              <span>Загрузка Web App…</span>
+              <span>{slowLoad ? "Загрузка занимает дольше обычного…" : "Загрузка Web App…"}</span>
+              {slowLoad && (
+                <button
+                  type="button"
+                  className="bot-webapp-error-link"
+                  onClick={() => window.open(iframeSrc, "_blank", "noopener,noreferrer")}
+                >
+                  Открыть в новой вкладке
+                </button>
+              )}
+            </div>
+          )}
+          {loadFailed && (
+            <div className="bot-webapp-error" role="alert">
+              <div className="bot-webapp-error-card">
+                <strong>Не удалось открыть Web App</strong>
+                <p>
+                  Возможно, сайт запрещает встраивание в iframe
+                  (<code>X-Frame-Options</code> / <code>frame-ancestors</code>) или
+                  недоступен.
+                </p>
+                <div className="bot-webapp-error-actions">
+                  <button
+                    type="button"
+                    className="bot-webapp-error-btn is-primary"
+                    onClick={() => {
+                      setLoadFailed(false);
+                      setLoaded(false);
+                      setReady(false);
+                      setSlowLoad(false);
+                      setFrameNonce((n) => n + 1);
+                    }}
+                  >
+                    <RefreshCw size={14} aria-hidden="true" /> Повторить
+                  </button>
+                  <button
+                    type="button"
+                    className="bot-webapp-error-btn"
+                    onClick={() => window.open(iframeSrc, "_blank", "noopener,noreferrer")}
+                  >
+                    <ExternalLink size={14} aria-hidden="true" /> В новой вкладке
+                  </button>
+                </div>
+              </div>
             </div>
           )}
         </div>
@@ -650,7 +810,7 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
             )}
           </footer>
         )}
-        {isDesktop && RESIZE_DIRS.map((dir) => (
+        {isDesktop && !maximized && RESIZE_DIRS.map((dir) => (
           <div
             key={dir}
             className={`bot-webapp-resize is-${dir}`}
