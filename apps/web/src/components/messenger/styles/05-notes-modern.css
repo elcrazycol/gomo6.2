@@ -955,6 +955,12 @@
 }
 
 .user-info-hero .user-info-name {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-width: 100%;
   margin: 12px 0 0;
   font-size: 19px;
   line-height: 1.25;
@@ -965,6 +971,11 @@
     oklch(1 0 0)
   );
   text-shadow: 0 1px 10px oklch(0 0 0 / calc(var(--avatar-caption-m, 0) * 0.45));
+}
+
+.user-info-hero .user-info-name-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .user-info-hero .user-info-presence {

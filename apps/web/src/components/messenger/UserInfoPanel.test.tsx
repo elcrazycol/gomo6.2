@@ -120,6 +120,26 @@ describe("UserInfoPanel", () => {
     expect(Boolean(username.compareDocumentPosition(flair) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
   });
 
+  it("renders the nickname with its custom style and level badge", () => {
+    summaryState.current = {
+      id: "user-1",
+      username: "alice",
+      display_name: "Алиса",
+      pass_level: 4,
+      pass_level_xp: 10,
+      pass_level_span: 100,
+      customization: { username_css: "color: rgb(255, 0, 0)" },
+    };
+    const { container } = render(<UserInfoPanel {...baseProps} />);
+    const name = container.querySelector(".user-info-name") as HTMLElement;
+    const text = name.querySelector(".user-info-name-text") as HTMLElement;
+    expect(text).toHaveTextContent("Алиса");
+    expect(text.style.color).toContain("255");
+    expect(name.querySelector('[data-testid="pass-level-badge"]')).not.toBeNull();
+    expect(name.querySelector('[data-testid="user-inline-badges"]')).not.toBeNull();
+    expect(container.querySelector(".user-info-username svg")).toBeNull();
+  });
+
   const openMenu = async () => {
     fireEvent.keyDown(screen.getByRole("button", { name: "Ещё" }), { key: "Enter" });
     return screen.findByRole("menuitem", { name: /уведомления/i });

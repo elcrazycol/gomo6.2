@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Link } from "react-router-dom";
-import { Ban, Bell, BellOff, ChevronLeft, ExternalLink, FileText, Image as ImageIcon, KeyRound, MoreHorizontal, Play, Search, StickyNote, Unlock, UserPlus } from "lucide-react";
+import { Ban, Bell, BellOff, ChevronLeft, FileText, Image as ImageIcon, KeyRound, MoreHorizontal, Play, Search, StickyNote, Unlock, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -24,6 +24,8 @@ import { apiClient } from "@/integrations/api/client";
 import { SharedMediaTile } from "./SharedMediaTile";
 import { GiftsTab } from "@/components/GiftsTab";
 import { ProfileFlair, normalizeFlairText } from "@/components/profile/ProfileFlair";
+import { parseCssToStyle } from "@/utils/profileCustomization";
+import { featuredBadgeToTrophy } from "@/utils/trophies";
 import { useMessengerStore } from "@/stores/messengerStore";
 import type { Attachment, GroupMember } from "../types";
 
@@ -328,6 +330,12 @@ export function UserInfoPanel({
   const dropsBalance =
     typeof profileSummary?.drops_balance === "number" ? profileSummary.drops_balance : null;
   const flairText = !isGroup && !isNotes ? normalizeFlairText(profileSummary?.flair) : "";
+  const usernameStyle = profileSummary?.customization?.username_css
+    ? parseCssToStyle(profileSummary.customization.username_css)
+    : undefined;
+  const featuredTrophy = profileSummary?.featured_badge
+    ? featuredBadgeToTrophy(profileSummary.featured_badge)
+    : null;
 
   useEffect(() => {
     setMuted(isMuted);
@@ -1239,7 +1247,18 @@ export function UserInfoPanel({
                       )}
                     </div>
                     <div className="user-info-hero-copy">
-                      <h3 className="user-info-name" ref={nameRef}>{displayName || username}</h3>
+                      <h3 className="user-info-name" ref={nameRef}>
+                        <UserLevelBadge userId={userId || ""} nicknameStyle={usernameStyle} />
+                        <span className="user-info-name-text" style={usernameStyle}>
+                          {displayName || username}
+                        </span>
+                        <UserInlineBadges
+                          userId={userId || ""}
+                          emojiId={profileSummary?.nickname_emoji_id ?? null}
+                          featuredTrophy={featuredTrophy}
+                          className="contents"
+                        />
+                      </h3>
                       <p className="user-info-presence" ref={presenceRef}>{formatPresence(isOnline ?? null, lastSeenAt ?? null, presenceHidden)}</p>
                     </div>
                   </div>
@@ -1247,7 +1266,6 @@ export function UserInfoPanel({
                     <Link to={`/profile/${userId}`} className="user-info-username" onClick={onClose} ref={usernameRef} aria-label={`@${username}`}>
                       <span className="user-info-username-at">@</span>
                       <span className="user-info-username-handle">{username}</span>
-                      <ExternalLink size={11} aria-hidden="true" />
                     </Link>
                   )}
                   {!isNotes && flairText && (

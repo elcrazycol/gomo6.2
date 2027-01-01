@@ -199,12 +199,6 @@
   letter-spacing: 0.01em;
 }
 
-.user-info-username svg {
-  flex-shrink: 0;
-  margin-left: 2px;
-  opacity: 0.75;
-}
-
 .user-info-username:hover {
   background: oklch(var(--primary) / 0.1);
 }
