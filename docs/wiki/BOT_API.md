@@ -348,6 +348,7 @@ SDK: `bot.handleWebhookRequest(request)` (Fetch API `Request` → `Response`) с
 - `<i>`, `<em>` — курсив;
 - `<u>` — подчёркнутый;
 - `<s>`, `<strike>`, `<del>` — зачёркнутый;
+- `<code>` — моноширинный фрагмент (клик по нему копирует текст в буфер);
 - `<g6-spoiler>` — спойлер;
 - `<a href="...">` — ссылка (`http`, `https`, `mailto`, `tel`);
 - `<br>` — перенос строки.
@@ -549,7 +550,7 @@ fallback. Внутренний канонический JSON хранится в
 | `paragraph` | `text` | Абзац |
 | `list` | `ordered` (bool), `items: [{text, checked?}]*` | Список; `checked` (bool) делает список чек-листом |
 | `quote` | `text`, `author?` | Цитата с необязательным автором |
-| `code` | `language?`, `text` | Блок кода (plain text, без разметки) |
+| `code` | `language?`, `text` | Блок кода (plain text, без разметки); у блока есть кнопка «Копировать», клик по тексту тоже копирует |
 | `divider` | — | Горизонтальная линия |
 | `image` | `url` (http/https), `caption?`, `credit?` | Одно изображение |
 | `gallery` | `images: [{url, caption?, credit?}]*` | Галерея изображений (2+ обычно) |

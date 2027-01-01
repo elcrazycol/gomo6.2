@@ -655,6 +655,27 @@
 .msg-bot-command:hover { opacity: 0.85; }
 .msg-bot-command:active { opacity: 0.65; }
 
+/* Inline monospace: click copies its text (Telegram-style). */
+.msg-inline-code {
+  display: inline;
+  margin: 0;
+  border: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.92em;
+  line-height: inherit;
+  color: inherit;
+  vertical-align: baseline;
+  padding: 0.08em 0.35em;
+  border-radius: 5px;
+  background: oklch(var(--muted) / 0.65);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 120ms ease, opacity 120ms ease;
+}
+.msg-inline-code:hover { background: oklch(var(--muted) / 0.9); }
+.msg-inline-code:active { opacity: 0.65; }
+.msg-inline-code.is-copied { background: oklch(var(--primary) / 0.28); }
+
 /* ── Message meta (time + status) ── */
 
 .message-content-media {
@@ -1651,14 +1672,49 @@
   background: oklch(var(--muted) / 0.55);
   overflow: hidden;
 }
-.rich-message-code-language {
-  padding: 4px 10px;
+.rich-message-code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 26px;
+  padding: 3px 5px 3px 10px;
   border-bottom: 1px solid oklch(var(--border));
+}
+.rich-message-code.is-copied {
+  border-color: oklch(var(--primary) / 0.55);
+}
+.rich-message-code-language {
   font-size: 11px;
   font-weight: 600;
   color: oklch(var(--muted-foreground));
   text-transform: uppercase;
   letter-spacing: 0.04em;
+}
+.rich-message-code-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: oklch(var(--muted-foreground));
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.rich-message-code-copy:hover {
+  background: oklch(var(--muted) / 0.7);
+  color: oklch(var(--foreground));
+}
+.rich-message-code-copy:active { opacity: 0.65; }
+.rich-message-code-body {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 .rich-message-code pre {
   margin: 0;

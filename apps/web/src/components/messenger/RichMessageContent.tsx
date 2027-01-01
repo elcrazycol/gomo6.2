@@ -1,5 +1,5 @@
-import { memo, useCallback, useState, type CSSProperties } from "react";
-import { ExternalLink, FileText } from "lucide-react";
+import { memo, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { Check, Copy, ExternalLink, FileText } from "lucide-react";
 import { openBotDropsPayment } from "@/utils/botDropsPayment";
 import { copyTextToClipboard } from "@/utils/clipboard";
 import { toast } from "sonner";
@@ -204,6 +204,73 @@ function RichButtonView({
   );
 }
 
+/** Rich code block: header row with language + one-click copy (Telegram-style). */
+function RichCodeBlock({ text, language }: { text: string; language?: string }) {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    },
+    [],
+  );
+  const copy = useCallback(() => {
+    void copyTextToClipboard(text).then((ok) => {
+      if (!ok) {
+        toast.error("Не удалось скопировать");
+        return;
+      }
+      toast.success("Скопировано");
+      setCopied(true);
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      timerRef.current = window.setTimeout(() => setCopied(false), 1500);
+    });
+  }, [text]);
+  const lang = (language ?? "").trim();
+  return (
+    <div className={`rich-message-code${copied ? " is-copied" : ""}`}>
+      <div className="rich-message-code-header">
+        <span className="rich-message-code-language">{lang || "Код"}</span>
+        <button
+          type="button"
+          className="rich-message-code-copy"
+          onClick={(event) => {
+            event.stopPropagation();
+            copy();
+          }}
+          aria-label="Скопировать код"
+          title="Скопировать код"
+        >
+          {copied ? <Check size={12} aria-hidden="true" /> : <Copy size={12} aria-hidden="true" />}
+          <span>{copied ? "Скопировано" : "Копировать"}</span>
+        </button>
+      </div>
+      <div
+        className="rich-message-code-body"
+        role="button"
+        tabIndex={0}
+        aria-label="Скопировать код"
+        title="Нажмите, чтобы скопировать"
+        onClick={(event) => {
+          event.stopPropagation();
+          if (window.getSelection?.()?.toString()) return;
+          copy();
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          event.stopPropagation();
+          copy();
+        }}
+      >
+        <pre>
+          <code>{text}</code>
+        </pre>
+      </div>
+    </div>
+  );
+}
+
 function RichBlockView({
   block,
   messageId,
@@ -277,14 +344,7 @@ function RichBlockView({
           </div>
         );
       }
-      return (
-        <div className="rich-message-code">
-          {block.language && <div className="rich-message-code-language">{block.language}</div>}
-          <pre>
-            <code>{block.text ?? ""}</code>
-          </pre>
-        </div>
-      );
+      return <RichCodeBlock text={block.text ?? ""} language={block.language} />;
     }
     case "thinking":
       return (

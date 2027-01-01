@@ -2,6 +2,10 @@ import { describe, it, expect, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MessengerRichText } from "./MessengerRichText";
 
+const copyMock = vi.fn((_text: string) => Promise.resolve(true));
+vi.mock("@/utils/clipboard", () => ({ copyTextToClipboard: (text: string) => copyMock(text) }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
 vi.mock("@/components/EmojiInline", () => ({
   EmojiInline: ({ emojiId }: { emojiId?: string }) => (
     <span data-testid="emoji-inline">{emojiId}</span>
@@ -100,6 +104,17 @@ describe("MessengerRichText", () => {
     render(<MessengerRichText text="Нажми /start" />);
     expect(screen.queryByRole("button", { name: "/start" })).toBeNull();
     expect(screen.getByText("Нажми /start")).toBeInTheDocument();
+  });
+
+  it("copies inline monospace text on click", async () => {
+    copyMock.mockClear();
+    render(<MessengerRichText text="Код: [code]gomo6_abc123[/code]" />);
+    const code = screen.getByRole("button", { name: "gomo6_abc123" });
+    expect(code.tagName).toBe("BUTTON");
+    expect(code.className).toContain("msg-inline-code");
+    fireEvent.click(code);
+    expect(copyMock).toHaveBeenCalledWith("gomo6_abc123");
+    await screen.findByText("gomo6_abc123");
   });
 
   it("turns /commands into clickable send-on-tap links in a bot chat", () => {

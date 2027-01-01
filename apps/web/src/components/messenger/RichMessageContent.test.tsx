@@ -4,6 +4,10 @@ import { RichMessageContent } from "./RichMessageContent";
 import { parseRichMessageContent, richMessagePlainText, isSafeRichUrl, richButtonKind } from "./core/richMessage";
 import { messengerPlainPreview, messengerTextToCopy } from "./messengerRichTextUtils";
 
+const copyMock = vi.fn((_text: string) => Promise.resolve(true));
+vi.mock("@/utils/clipboard", () => ({ copyTextToClipboard: (text: string) => copyMock(text) }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
 vi.mock("@/components/EmojiInline", () => ({
   EmojiInline: ({ emojiId }: { emojiId: string }) => <span data-testid="emoji">{emojiId}</span>,
 }));
@@ -144,6 +148,24 @@ describe("RichMessageContent", () => {
     expect(container.querySelector(".rich-message-button.is-success")).toHaveAttribute("href", "https://example.com");
     expect(container.querySelector(".rich-message-button.is-success")).toHaveAttribute("rel", "noopener noreferrer");
     expect(screen.getByRole("button", { name: "Нельзя" })).toBeDisabled();
+  });
+
+  it("copies a rich code block on header-button or pre click", () => {
+    copyMock.mockClear();
+    const doc = parseRichMessageContent(JSON.stringify(fullDoc))!;
+    const { container } = render(<RichMessageContent doc={doc} messageId="m1" />);
+    fireEvent.click(container.querySelector(".rich-message-code-copy")!);
+    expect(copyMock).toHaveBeenCalledWith('fmt.Println("hi")');
+    fireEvent.click(container.querySelector(".rich-message-code-body")!);
+    expect(copyMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("copies inline [code] text inside rich paragraphs on click", () => {
+    copyMock.mockClear();
+    const doc = parseRichMessageContent(JSON.stringify({ v: 1, blocks: [{ type: "paragraph", text: "токен [code]abc123[/code]" }] }))!;
+    render(<RichMessageContent doc={doc} messageId="m1" />);
+    fireEvent.click(screen.getByRole("button", { name: "abc123" }));
+    expect(copyMock).toHaveBeenCalledWith("abc123");
   });
 
   it("invokes callbacks for body buttons and inline query", () => {
