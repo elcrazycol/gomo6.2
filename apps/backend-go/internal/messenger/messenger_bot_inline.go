@@ -258,11 +258,14 @@ func (h *MessengerHandler) SendInlineResult(c *gin.Context) {
 		canonical := strings.TrimSpace(string(chosen.InputMessageContent.RichMessage))
 		msg, err = h.BotSendInlineRichMessage(c.Request.Context(), botUserID, botUsername, conversationID, canonical, chosen.ReplyMarkup, uuid.NewString())
 	case "photo", "video", "document":
-		source := chosen.PhotoURL
-		if chosen.Type == "video" {
+		var source string
+		switch chosen.Type {
+		case "video":
 			source = chosen.VideoURL
-		} else if chosen.Type == "document" {
+		case "document":
 			source = chosen.DocumentURL
+		default:
+			source = chosen.PhotoURL
 		}
 		msg, err = h.BotSendInlineMedia(c.Request.Context(), botUserID, botUsername, conversationID, chosen.Type, source, chosen.Caption, chosen.ReplyMarkup, uuid.NewString())
 	case "sticker":
