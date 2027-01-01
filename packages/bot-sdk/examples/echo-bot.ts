@@ -211,11 +211,11 @@ async function sendRichPost(chatId: string, replyTo?: string) {
     "",
     '![Пример картинки](https://picsum.photos/seed/gomo6-rich/900/480 "Rich-изображение с подписью")',
     "",
-    '<tg-button-row align="center">',
-    '  <tg-button type="callback_data" style="success" data="demo:like">👍 Нравится</tg-button>',
-    '  <tg-button type="copy_text" style="link" text="GOMO6-RICH">📋 Скопировать код</tg-button>',
-    '  <tg-button type="url" style="primary" url="https://gomo6.wtf">🌐 Сайт</tg-button>',
-    "</tg-button-row>",
+    '<g6-button-row align="center">',
+    '  <g6-button type="callback_data" style="success" data="demo:like">👍 Нравится</g6-button>',
+    '  <g6-button type="copy_text" style="link" text="GOMO6-RICH">📋 Скопировать код</g6-button>',
+    '  <g6-button type="url" style="primary" url="https://gomo6.wtf">🌐 Сайт</g6-button>',
+    "</g6-button-row>",
   ].join("\n");
   await bot.sendRichMessage({
     chat_id: chatId,
@@ -269,8 +269,8 @@ async function sendTablePost(chatId: string, replyTo?: string) {
           type: "table",
           header: ["Формат", "Когда использовать", "Наличие кнопок"],
           rows: [
-            ["[b]Markdown[/b]", "Быстрые посты и новости", "через `<tg-button-row>`"],
-            ["[i]HTML[/i]", "Точная разметка и блоки", "через `<tg-button-row>`"],
+            ["[b]Markdown[/b]", "Быстрые посты и новости", "через `<g6-button-row>`"],
+            ["[i]HTML[/i]", "Точная разметка и блоки", "через `<g6-button-row>`"],
             ["[mark]blocks[/mark]", "Полный контроль структуры", "блок `buttons`"],
           ],
         },
@@ -321,17 +321,17 @@ async function sendGallery(chatId: string, replyTo?: string) {
 async function sendHtmlPost(chatId: string, replyTo?: string) {
   const html = [
     '<h2>🧩 Rich-пост из HTML</h2>',
-    '<p>Текст <b>жирный</b>, <i>курсив</i>, <u>подчёркнутый</u>, <s>зачёркнутый</s>, <mark>маркер</mark>, <code>код</code>, <sub>sub</sub><sup>sup</sup>, <tg-spoiler>спойлер</tg-spoiler>, <a href="https://gomo6.wtf">ссылка</a>.</p>',
+    '<p>Текст <b>жирный</b>, <i>курсив</i>, <u>подчёркнутый</u>, <s>зачёркнутый</s>, <mark>маркер</mark>, <code>код</code>, <sub>sub</sub><sup>sup</sup>, <g6-spoiler>спойлер</g6-spoiler>, <a href="https://gomo6.wtf">ссылка</a>.</p>',
     '<ul><li>список</li><li><input type="checkbox" checked>готово</li><li><input type="checkbox">в работе</li></ul>',
     '<blockquote>HTML-цитата с автором<cite>Demo Echo Bot</cite></blockquote>',
     '<pre><code class="language-python">print("Hello, Gomo6!")</code></pre>',
     '<hr/>',
     '<figure><img src="https://picsum.photos/seed/gomo6-html/900/450"/><figcaption>Figure с подписью<cite>picsum</cite></figcaption></figure>',
     '<table><tr><th>Тег</th><th>Результат</th></tr><tr><td>&lt;b&gt;</td><td><b>жирный</b></td></tr><tr><td>&lt;mark&gt;</td><td><mark>маркер</mark></td></tr></table>',
-    '<tg-button-row align="center">',
-    '  <tg-button type="callback_data" style="success" data="demo:html">🧩 HTML работает</tg-button>',
-    '  <tg-button type="url" style="link" url="https://gomo6.wtf">🌐 Gomo6</tg-button>',
-    '</tg-button-row>',
+    '<g6-button-row align="center">',
+    '  <g6-button type="callback_data" style="success" data="demo:html">🧩 HTML работает</g6-button>',
+    '  <g6-button type="url" style="link" url="https://gomo6.wtf">🌐 Gomo6</g6-button>',
+    '</g6-button-row>',
   ].join("\n");
   await bot.sendRichMessage({
     chat_id: chatId,
@@ -395,7 +395,7 @@ async function sendSinglePhoto(chatId: string, replyTo?: string) {
     chat_id: chatId,
     reply_to_message_id: replyTo,
     photo: "https://picsum.photos/seed/gomo6-photo/900/600",
-    caption: "<b>Фото</b> с HTML-подписью, <i>курсивом</i> и <tg-spoiler>спойлером</tg-spoiler>.",
+    caption: "<b>Фото</b> с HTML-подписью, <i>курсивом</i> и <g6-spoiler>спойлером</g6-spoiler>.",
     parse_mode: "HTML",
     reply_markup: {
       inline_keyboard: [[
@@ -477,7 +477,7 @@ async function sendTime(chatId: string, replyTo?: string) {
     "",
     "Нажми кнопку, чтобы запросить свежее время.",
     "",
-    '<tg-button-row align="center"><tg-button type="callback_data" style="primary" data="demo:time">🔄 Обновить</tg-button><tg-button type="callback_data" style="success" data="demo:rich">🎨 Rich-пост</tg-button></tg-button-row>',
+    '<g6-button-row align="center"><g6-button type="callback_data" style="primary" data="demo:time">🔄 Обновить</g6-button><g6-button type="callback_data" style="success" data="demo:rich">🎨 Rich-пост</g6-button></g6-button-row>',
   ].join("\n");
   await bot.sendRichMessage({
     chat_id: chatId,
@@ -502,11 +502,11 @@ function editableRichMarkdown(version: number) {
     "",
     `> Ревизия: ${version}`,
     "",
-    '<tg-button-row align="center">',
-    '<tg-button type="callback_data" style="primary" data="rich:refresh">✏️ Обновить на месте</tg-button>',
-    '<tg-button type="callback_data" style="success" data="rich:info">🔍 Что видит бот</tg-button>',
-    '<tg-button type="copy_text" style="link" text="GOMO6-RICH-V2">📋 Скопировать</tg-button>',
-    "</tg-button-row>",
+    '<g6-button-row align="center">',
+    '<g6-button type="callback_data" style="primary" data="rich:refresh">✏️ Обновить на месте</g6-button>',
+    '<g6-button type="callback_data" style="success" data="rich:info">🔍 Что видит бот</g6-button>',
+    '<g6-button type="copy_text" style="link" text="GOMO6-RICH-V2">📋 Скопировать</g6-button>',
+    "</g6-button-row>",
   ].join("\n");
 }
 

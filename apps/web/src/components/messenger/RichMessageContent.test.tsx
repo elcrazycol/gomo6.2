@@ -106,6 +106,7 @@ describe("rich URL and button safety", () => {
     expect(isSafeRichUrl("javascript:alert(1)")).toBe("");
     expect(isSafeRichUrl("data:image/png;base64,AAA")).toBe("");
     expect(isSafeRichUrl("tg://emoji?id=1")).toBe("");
+    expect(isSafeRichUrl("g6://emoji?id=1")).toBe("");
   });
 
   it("classifies button actions", () => {

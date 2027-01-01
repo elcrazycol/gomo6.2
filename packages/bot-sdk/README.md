@@ -161,15 +161,15 @@ await ctx.replyWithRichMessage({
     "|---|---|",
     "| 1 | 2 |",
     "",
-    '<tg-button-row align="center">',
-    '  <tg-button type="url" style="success" url="https://example.com">Открыть</tg-button>',
-    '  <tg-button type="callback_data" data="more">Ещё</tg-button>',
-    "</tg-button-row>",
+    '<g6-button-row align="center">',
+    '  <g6-button type="url" style="success" url="https://example.com">Открыть</g6-button>',
+    '  <g6-button type="callback_data" data="more">Ещё</g6-button>',
+    "</g6-button-row>",
   ].join("\n"),
 });
 ```
 
-Сырой `<tg-button-row>` в Markdown должен начинаться с новой строки.
+Сырой `<g6-button-row>` в Markdown должен начинаться с новой строки.
 
 ### HTML
 
@@ -180,23 +180,23 @@ await bot.sendRichMessage({
     html: `
       <h2>Заголовок</h2>
       <p>Текст <b>жирный</b>, <i>курсив</i>, <u>подчёркнутый</u>,
-      <s>зачёркнутый</s>, <mark>маркер</mark>, <tg-spoiler>спойлер</tg-spoiler>,
+      <s>зачёркнутый</s>, <mark>маркер</mark>, <g6-spoiler>спойлер</g6-spoiler>,
       <a href="https://example.com">ссылка</a>,
-      <tg-emoji emoji-id="em-1">👍</tg-emoji></p>
+      <g6-emoji emoji-id="em-1">👍</g6-emoji></p>
       <ul><li>один</li><li><input type="checkbox" checked>готово</li></ul>
       <blockquote>Цитата<cite>Автор</cite></blockquote>
       <pre><code class="language-python">print(1)</code></pre>
       <hr/>
       <figure><img src="https://example.com/a.jpg"/><figcaption>Фото</figcaption></figure>
-      <tg-collage>
+      <g6-collage>
         <img src="https://example.com/1.jpg"/><img src="https://example.com/2.jpg"/>
         <figcaption>Коллаж</figcaption>
-      </tg-collage>
+      </g6-collage>
       <table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td><b>2</b></td></tr></table>
-      <tg-button-row align="center">
-        <tg-button type="url" style="success" url="https://example.com">Сайт</tg-button>
-        <tg-button type="copy_text" text="copy me">Копировать</tg-button>
-      </tg-button-row>
+      <g6-button-row align="center">
+        <g6-button type="url" style="success" url="https://example.com">Сайт</g6-button>
+        <g6-button type="copy_text" text="copy me">Копировать</g6-button>
+      </g6-button-row>
     `,
   },
 });

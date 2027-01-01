@@ -11,9 +11,11 @@ import (
 
 // FromHTML compiles the simplified rich HTML subset into blocks. Supported:
 // headings, paragraphs, formatting/inline tags, lists/tasks, blockquotes,
-// pre/code, hr, img/figure, tg-collage/tg-slideshow (images), tables and
-// tg-button-row/tg-button inside the message body.
+// pre/code, hr, img/figure, g6-collage/g6-slideshow (images), tables and
+// g6-button-row/g6-button inside the message body. Legacy <tg-*> tags are
+// normalized to the canonical <g6-*> names before parsing.
 func FromHTML(src string) (*Message, error) {
+	src = normalizeG6Tags(src)
 	if strings.TrimSpace(src) == "" {
 		return nil, errors.New("html is empty")
 	}
@@ -262,7 +264,7 @@ func parseHTMLBlockNodes(root *html.Node) ([]Block, error) {
 			case "tg-document":
 				src := strings.TrimSpace(htmlAttr(n, "src"))
 				if src == "" {
-					return errors.New("tg-document requires src")
+					return errors.New("g6-document requires src")
 				}
 				name := strings.TrimSpace(htmlAttr(n, "name"))
 				if name == "" {
@@ -406,7 +408,7 @@ func htmlInlineNode(n *html.Node) (string, error) {
 	case "tg-emoji":
 		id := strings.TrimSpace(htmlAttr(n, "emoji-id"))
 		if !customEmojiIDRe.MatchString(id) {
-			return "", errors.New("tg-emoji requires a valid emoji-id")
+			return "", errors.New("g6-emoji requires a valid emoji-id")
 		}
 		return "[e:" + id + "]", nil
 	case "tg-time":
@@ -632,7 +634,7 @@ func parseHTMLButtonRow(fragment string) (Block, error) {
 	}
 	row := findHTMLElement(doc, "tg-button-row")
 	if row == nil {
-		return Block{}, errors.New("tg-button-row is required")
+		return Block{}, errors.New("g6-button-row is required")
 	}
 	return parseHTMLButtonRowNode(row)
 }
@@ -666,12 +668,12 @@ func parseHTMLButtonRowNode(row *html.Node) (Block, error) {
 		case "disabled":
 			btn.Disabled = true
 		default:
-			return Block{}, fmt.Errorf("unsupported tg-button type %q", typ)
+			return Block{}, fmt.Errorf("unsupported g6-button type %q", typ)
 		}
 		block.Buttons = append(block.Buttons, btn)
 	}
 	if len(block.Buttons) == 0 {
-		return Block{}, errors.New("tg-button-row requires at least one tg-button")
+		return Block{}, errors.New("g6-button-row requires at least one g6-button")
 	}
 	return block, nil
 }

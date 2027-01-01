@@ -16,13 +16,22 @@ var (
 	mdImageRe    = regexp.MustCompile(`^\s*!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)\s*$`)
 	mdTableSepRe = regexp.MustCompile(`^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$`)
 	mdButtonsRe  = regexp.MustCompile(`(?s)<tg-button-row\b[^>]*>.*?</tg-button-row>`)
+	// Canonical rich HTML uses <g6-*>; legacy <tg-*> stays accepted as an alias.
+	g6TagAliasRe = regexp.MustCompile(`(?i)<\s*(/?)\s*g6-`)
 )
+
+// normalizeG6Tags rewrites canonical <g6-*> rich HTML tags to the internal
+// <tg-*> parser names (legacy <tg-*> input is accepted as an alias).
+func normalizeG6Tags(src string) string {
+	return g6TagAliasRe.ReplaceAllString(src, "<${1}tg-")
+}
 
 // FromMarkdown compiles the simplified rich Markdown subset into blocks.
 // Supported: headings, paragraphs, lists/task lists, blockquotes, fenced code,
 // dividers, pipe tables, images/galleries, typical inline marks, custom emoji
-// ![👍](g6://emoji?id=<uuid>) / [e:<id>], and raw <tg-button-row> HTML rows.
+// ![👍](g6://emoji?id=<uuid>) / [e:<id>], and raw <g6-button-row> HTML rows (legacy <tg-*> aliases accepted).
 func FromMarkdown(src string) (*Message, error) {
+	src = normalizeG6Tags(src)
 	if strings.TrimSpace(src) == "" {
 		return nil, errors.New("markdown is empty")
 	}
@@ -40,7 +49,7 @@ func FromMarkdown(src string) (*Message, error) {
 			joined := strings.TrimLeft(strings.Join(lines[i:], "\n"), " \t")
 			loc := mdButtonsRe.FindStringIndex(joined)
 			if loc == nil || loc[0] != 0 {
-				return nil, errors.New("unclosed tg-button-row")
+				return nil, errors.New("unclosed g6-button-row")
 			}
 			fragment := joined[:loc[1]]
 			row, err := parseHTMLButtonRow(fragment)

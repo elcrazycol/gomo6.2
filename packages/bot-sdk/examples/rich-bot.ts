@@ -43,10 +43,10 @@ bot.command("rich", async (ctx) => {
       "",
       '![Пример](https://picsum.photos/seed/gomo6/640/360 "Случайная картинка")',
       "",
-      '<tg-button-row align="center">',
-      '  <tg-button type="callback_data" style="success" data="rich:more">Подробнее</tg-button>',
-      '  <tg-button type="url" style="link" url="https://example.com">Сайт</tg-button>',
-      "</tg-button-row>",
+      '<g6-button-row align="center">',
+      '  <g6-button type="callback_data" style="success" data="rich:more">Подробнее</g6-button>',
+      '  <g6-button type="url" style="link" url="https://example.com">Сайт</g6-button>',
+      "</g6-button-row>",
     ].join("\n"),
   });
 });

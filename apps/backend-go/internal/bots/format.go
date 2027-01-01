@@ -34,7 +34,7 @@ func WireToPlain(wire string) string {
 
 // FormatOutgoing converts Bot API text (parse_mode "" or "HTML") into the
 // messenger wire format. HTML supports the safe subset the client renders:
-// b/strong, i/em, u, s/strike/del, tg-spoiler/spoiler and a[href].
+// b/strong, i/em, u, s/strike/del, g6-spoiler/tg-spoiler/spoiler and a[href].
 func FormatOutgoing(text, parseMode string) (string, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
@@ -87,7 +87,7 @@ func htmlToWire(input string) (string, error) {
 			wireName = "u"
 		case "s", "strike", "del":
 			wireName = "s"
-		case "tg-spoiler", "spoiler":
+		case "g6-spoiler", "tg-spoiler", "spoiler":
 			wireName = "blur"
 		case "code":
 			wireName = "code"

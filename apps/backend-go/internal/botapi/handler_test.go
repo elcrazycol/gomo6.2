@@ -832,7 +832,7 @@ func TestSendRichMessageMarkdownCompiles(t *testing.T) {
 	c, w := newTestContext("sendRichMessage", map[string]any{
 		"chat_id": "conv-1",
 		"rich_message": map[string]any{
-			"markdown": "# Заголовок\n\nТекст **жирный**\n\n- один\n- два\n\n<tg-button-row align=\"center\"><tg-button type=\"url\" url=\"https://example.com\">Сайт</tg-button></tg-button-row>",
+			"markdown": "# Заголовок\n\nТекст **жирный**\n\n- один\n- два\n\n<g6-button-row align=\"center\"><g6-button type=\"url\" url=\"https://example.com\">Сайт</g6-button></g6-button-row>",
 		},
 	})
 	h.Handle(c)

@@ -49,7 +49,7 @@ func TestFormatOutgoingHTMLRejectsUnsafe(t *testing.T) {
 }
 
 func TestFormatOutgoingHTMLAllTags(t *testing.T) {
-	out, err := FormatOutgoing(`<strong>b</strong><em>i</em><u>u</u><s>s</s><tg-spoiler>sp</tg-spoiler><br>line`, "HTML")
+	out, err := FormatOutgoing(`<strong>b</strong><em>i</em><u>u</u><s>s</s><g6-spoiler>sp</g6-spoiler><br>line`, "HTML")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,5 +1,11 @@
 # Bot API v2.0 — Gomo6
 
+> **Нейминг Gomo6:** канонические ссылки — `g6://photo|video|document|emoji?id=…`,
+> канонические rich-теги — `<g6-button-row>`, `<g6-button>`, `<g6-emoji>`,
+> `<g6-spoiler>`, `<g6-thinking>`, `<g6-document>`, `<g6-collage>`,
+> `<g6-slideshow>`, `<g6-time>`. Старые `tg://` и `<tg-*>` принимаются только
+> как legacy-алиасы.
+
 > **Bot API 2.0 (ветка `1jan2027`) — только личные 1:1 чаты.** Новое в 2.0:
 > редактирование rich-сообщений, `sendMessageDraft`/`sendRichMessageDraft` +
 > отмена генерации, блоки `thinking`, `document` и math-рендер, медиа внутри
@@ -342,7 +348,7 @@ SDK: `bot.handleWebhookRequest(request)` (Fetch API `Request` → `Response`) с
 - `<i>`, `<em>` — курсив;
 - `<u>` — подчёркнутый;
 - `<s>`, `<strike>`, `<del>` — зачёркнутый;
-- `<tg-spoiler>` — спойлер;
+- `<g6-spoiler>` — спойлер;
 - `<a href="...">` — ссылка (`http`, `https`, `mailto`, `tel`);
 - `<br>` — перенос строки.
 
@@ -474,7 +480,7 @@ Reply-клавиатура:
 
 1. Через `entities` с `type: "custom_emoji"` (см. выше).
 2. Через `[e:<id>]` прямо в тексте (включая `parse_mode` и rich-сообщения).
-3. В rich-разметке: `![👍](g6://emoji?id=<uuid>)` или `<tg-emoji emoji-id="<uuid>">👍</tg-emoji>`.
+3. В rich-разметке: `![👍](g6://emoji?id=<uuid>)` или `<g6-emoji emoji-id="<uuid>">👍</g6-emoji>`.
 
 ## 7. Медиа, альбомы и файлы
 
@@ -603,9 +609,9 @@ fallback. Внутренний канонический JSON хранится в
 - таблицы `| A | B |` + разделитель `|---|---|`;
 - consecutive-картинки на отдельных строках → `gallery`;
 - сырой HTML-ряд кнопок — **с новой строки**:
-  `<tg-button-row align="center"><tg-button type="callback_data" data="more">Ещё</tg-button></tg-button-row>`;
+  `<g6-button-row align="center"><g6-button type="callback_data" data="more">Ещё</g6-button></g6-button-row>`;
 - инлайн-HTML-теги `<b>`, `<i>`, `<u>`, `<s>`, `<code>`, `<mark>`, `<sub>`,
-  `<sup>`, `<tg-spoiler>`, `<br>`, `<tg-emoji emoji-id="…">`, `<a href="…">`.
+  `<sup>`, `<g6-spoiler>`, `<br>`, `<g6-emoji emoji-id="…">`, `<a href="…">`.
 
 ### HTML
 
@@ -613,19 +619,19 @@ fallback. Внутренний канонический JSON хранится в
 
 - `<h1>`..`<h6>`, `<p>`, `<div>`, `<section>`, `<article>`, `<header>`, `<footer>`;
 - `<b>/<strong>`, `<i>/<em>`, `<u>/<ins>`, `<s>/<strike>/<del>`, `<code>`,
-  `<mark>`, `<sub>`, `<sup>`, `<tg-spoiler>`/`<spoiler>`, `<br>`;
-- `<tg-emoji emoji-id="<uuid>">👍</tg-emoji>`, `<a href="https://…">`,
-  `<tg-time>`;
+  `<mark>`, `<sub>`, `<sup>`, `<g6-spoiler>`/`<spoiler>`, `<br>`;
+- `<g6-emoji emoji-id="<uuid>">👍</g6-emoji>`, `<a href="https://…">`,
+  `<g6-time>`;
 - `<ul>`/`<ol>`/`<li>` с чекбоксом `<input type="checkbox" checked>`;
 - `<blockquote>…<cite>Автор</cite></blockquote>`;
 - `<pre><code class="language-go">…</code></pre>`;
 - `<hr>`, `<img src="…" alt="…">`, `<figure><img><figcaption>…<cite>кредит</cite></figcaption></figure>`;
-- `<tg-collage>` / `<tg-slideshow>` с `<img>` внутри и общим `<figcaption>`;
+- `<g6-collage>` / `<g6-slideshow>` с `<img>` внутри и общим `<figcaption>`;
 - `<table>` с `<tr><th>/<td>`;
-- `<tg-button-row align="…"><tg-button …>…</tg-button></tg-button-row>` внутри
+- `<g6-button-row align="…"><g6-button …>…</g6-button></g6-button-row>` внутри
   `body`/`<p>`/любого блочного тега.
 
-`<tg-button>`: `type` = `url` (`url`), `callback_data` (`data`),
+`<g6-button>`: `type` = `url` (`url`), `callback_data` (`data`),
 `copy_text` (`text`), `switch_inline_query` / `switch_inline_query_current_chat`
 (`query`), `disabled`; `style` = `primary`/`success`/`danger`/`link`.
 `<script>`, `<style>`, `<iframe>`, `<object>`, `<embed>`, `<details>` и
@@ -637,7 +643,7 @@ fallback. Внутренний канонический JSON хранится в
 {
   "chat_id": "uuid",
   "rich_message": {
-    "markdown": "# Итоги недели\n\nПривет **мир** и [сайт](https://example.com)\n\n- [x] сделано\n- [ ] не сделано\n\n> цитата\n\n```go\nfmt.Println(\"hi\")\n```\n\n![Кот](https://example.com/cat.jpg \"Подпись\")\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n<tg-button-row align=\"center\"><tg-button type=\"url\" style=\"success\" url=\"https://example.com\">Открыть</tg-button><tg-button type=\"callback_data\" data=\"more\">Ещё</tg-button></tg-button-row>"
+    "markdown": "# Итоги недели\n\nПривет **мир** и [сайт](https://example.com)\n\n- [x] сделано\n- [ ] не сделано\n\n> цитата\n\n```go\nfmt.Println(\"hi\")\n```\n\n![Кот](https://example.com/cat.jpg \"Подпись\")\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n<g6-button-row align=\"center\"><g6-button type=\"url\" style=\"success\" url=\"https://example.com\">Открыть</g6-button><g6-button type=\"callback_data\" data=\"more\">Ещё</g6-button></g6-button-row>"
   }
 }
 ```
@@ -647,18 +653,18 @@ fallback. Внутренний канонический JSON хранится в
 ```html
 <h2>Заголовок</h2>
 <p>Текст <b>жирный</b>, <i>курсив</i>, <a href="https://example.com">ссылка</a>,
-<tg-emoji emoji-id="em-1">👍</tg-emoji></p>
+<g6-emoji emoji-id="em-1">👍</g6-emoji></p>
 <ul><li>один</li><li><input type="checkbox" checked>готово</li></ul>
 <blockquote>Цитата<cite>Автор</cite></blockquote>
 <pre><code class="language-python">print(1)</code></pre>
 <hr/>
 <figure><img src="https://example.com/a.jpg"/><figcaption>Фото<cite>Кредит</cite></figcaption></figure>
-<tg-collage><img src="https://example.com/1.jpg"/><img src="https://example.com/2.jpg"/><figcaption>Коллаж</figcaption></tg-collage>
+<g6-collage><img src="https://example.com/1.jpg"/><img src="https://example.com/2.jpg"/><figcaption>Коллаж</figcaption></g6-collage>
 <table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td><b>2</b></td></tr></table>
-<tg-button-row align="right">
-  <tg-button type="url" style="danger" url="https://example.com">Сайт</tg-button>
-  <tg-button type="copy_text" text="copy me">Копировать</tg-button>
-</tg-button-row>
+<g6-button-row align="right">
+  <g6-button type="url" style="danger" url="https://example.com">Сайт</g6-button>
+  <g6-button type="copy_text" text="copy me">Копировать</g6-button>
+</g6-button-row>
 ```
 
 ### Лимиты rich-сообщений
@@ -705,13 +711,14 @@ fallback. Внутренний канонический JSON хранится в
   разметке на медиа ссылаются как `g6://photo?id=<id>`,
   `g6://video?id=<id>`, `g6://document?id=<id>`. Загруженные файлы кладутся в
   публичный bucket `emojis` (`/storage/v1/object/emojis/rich/…`). В HTML также
-  работает `<tg-document src="g6://document?id=doc" name="report.pdf">…</tg-document>`
-  и `<tg-thinking>…</tg-thinking>`.
+  работает `<g6-document src="g6://document?id=doc" name="report.pdf">…</g6-document>`
+  и `<g6-thinking>…</g6-thinking>`.
 - **Стримининг (drafts):** `sendMessageDraft` и `sendRichMessageDraft`
   (наше расширение: принимают и `reply_to_message_id`, чтобы цитата была видна
   с первого кадра стрима; в Telegram Bot API этого параметра у drafts нет)
   публикуют эфемерный WS-событие `bot_message_draft` (в историю не
-  сохраняется); при `can_stop: true` клиент показывает кнопку «Стоп», нажатие
+  сохраняется; без обновлений черновик исчезает через 30 секунд); при
+  `can_stop: true` клиент показывает кнопку «Стоп», нажатие
   очищает черновик и присылает боту апдейт `message_generation_stopped`
   (`chat`, `user`, `draft_id`, `date`). Финальный ответ — обычный
   `sendMessage`/`sendRichMessage` (черновик исчезает сам).
@@ -849,7 +856,7 @@ export async function POST(request: Request) {
 ```ts
 // Rich-сообщение (markdown / html / blocks)
 await ctx.replyWithRichMessage({
-  markdown: "# Привет\n\nТекст **жирный**\n\n<tg-button-row><tg-button type=\"callback_data\" data=\"more\">Ещё</tg-button></tg-button-row>",
+  markdown: "# Привет\n\nТекст **жирный**\n\n<g6-button-row><g6-button type=\"callback_data\" data=\"more\">Ещё</g6-button></g6-button-row>",
 });
 await bot.sendRichMessage({ chat_id: chatId, rich_message: { blocks: [
   { type: "heading", level: 2, text: "Заголовок" },
@@ -985,7 +992,7 @@ await bot.sendRichMessage({
       "|---|---|",
       "| 1 | 2 |",
       "",
-      '<tg-button-row align="center"><tg-button type="callback_data" data="ok">Ок</tg-button></tg-button-row>',
+      '<g6-button-row align="center"><g6-button type="callback_data" data="ok">Ок</g6-button></g6-button-row>',
     ].join("\n"),
   },
 });
