@@ -69,7 +69,7 @@ function replyKeyboard() {
   return {
     reply_keyboard: [
       [{ text: "🎨 Rich-пост" }, { text: "🔄 Rich v2" }],
-      [{ text: "🧠 Thinking" }, { text: "🧮 Math" }],
+      [{ text: "📝 Draft" }, { text: "🧮 Math" }],
       [{ text: "📎 Rich-медиа" }, { text: "🎬 Стрим" }],
       [{ text: "⌨️ Клавиатуры" }, { text: "✅ Задачи" }],
       [{ text: "📊 Таблица" }, { text: "🖼 Галерея" }],
@@ -110,7 +110,7 @@ async function sendWelcome(chatId: string, replyTo?: string) {
     "- **🎛 Кнопки** — все стили и действия кнопок в теле",
     "- **🎬 Альбом** — медиа-группа из трёх фото",
     "- **🃏 Блэкджек** — игра в 21 на дропсы с живой картинкой стола",
-    "- **🔄 Rich v2** — редактирование rich-сообщения на месте, `thinking`, `math`, документы в rich",
+    "- **🔄 Rich v2** — редактирование rich-сообщения на месте, `math`, документы в rich",
     "- **📝 Draft-стриминг** — черновики с кнопкой «Стоп» и апдейтом `message_generation_stopped`",
     "- **⌨️ Клавиатуры** — `copy_text`, стили/disabled/deep-link кнопки, `force_reply`, `request_user`, `one_time_keyboard`",
     "- **🔎 Inline 2.0** — `@username` в поле ввода: article, rich, фото, видео, документ, стикер + `switch_pm`",
@@ -136,7 +136,6 @@ async function sendHelp(chatId: string, replyTo?: string) {
     "| `/start` | Приветствие и клавиатура бота |",
     "| `/rich` | Rich-пост из Markdown |",
     "| `/richv2` | Редактируемый rich-пост: обновление на месте, `rich_message` в update |",
-    "| `/thinking` | Rich-блок `thinking` |",
     "| `/math` | LaTeX-формулы (`language: \"math\"`, Markdown `$$…$$`) |",
     "| `/richmedia` | Фото + загруженный документ внутри rich (`rich_message.media`, `tg://…`) |",
     "| `/draft` | Стриминг текстового черновика (`sendMessageDraft`) |",
@@ -524,34 +523,6 @@ async function sendRichEditable(chatId: string, replyTo?: string) {
   });
 }
 
-async function sendThinkingPost(chatId: string, replyTo?: string) {
-  await bot.sendRichMessage({
-    chat_id: chatId,
-    reply_to_message_id: replyTo,
-    rich_message: {
-      blocks: [
-        { type: "heading", level: 2, text: "🧠 Rich-блок thinking (статичный)" },
-        {
-          type: "thinking",
-          text: "Это обычный блок внутри rich-сообщения — НЕ стрим. Он показывает ход размышлений модели в готовом ответе.",
-        },
-        {
-          type: "paragraph",
-          text: "Ответ готов: [b]2 + 2 = 4[/b]. Живой стриминг с обновлением текста и кнопкой остановки — команда /stream.",
-        },
-        {
-          type: "buttons",
-          align: "center",
-          buttons: [
-            { text: "🎬 Живой /stream", callback_data: "demo:stream", style: "success" },
-            { text: "🧮 Math", callback_data: "demo:math", style: "primary" },
-          ],
-        },
-      ],
-    },
-  });
-}
-
 async function sendMathPost(chatId: string, replyTo?: string) {
   await bot.sendRichMessage({
     chat_id: chatId,
@@ -577,7 +548,6 @@ async function sendMathPost(chatId: string, replyTo?: string) {
           type: "buttons",
           align: "center",
           buttons: [
-            { text: "🧠 Thinking", callback_data: "demo:thinking", style: "primary" },
             { text: "📎 Rich-медиа", callback_data: "demo:richmedia", style: "success" },
           ],
         },
@@ -777,9 +747,6 @@ bot.command("rich", async (ctx) => {
 bot.command("richv2", async (ctx) => {
   await sendRichEditable(ctx.chatId, ctx.messageId);
 });
-bot.command("thinking", async (ctx) => {
-  await sendThinkingPost(ctx.chatId, ctx.messageId);
-});
 bot.command("math", async (ctx) => {
   await sendMathPost(ctx.chatId, ctx.messageId);
 });
@@ -877,7 +844,7 @@ const BUTTON_ACTIONS: Record<string, (chatId: string, replyTo?: string, userId?:
   },
   "🎨 Rich-пост": sendRichPost,
   "🔄 Rich v2": sendRichEditable,
-  "🧠 Thinking": sendThinkingPost,
+  "📝 Draft": sendDraftDemo,
   "🧮 Math": sendMathPost,
   "📎 Rich-медиа": sendRichMediaPost,
   "🎬 Стрим": (chatId, replyTo) => {
@@ -976,11 +943,6 @@ bot.on("callback_query", async (ctx) => {
   if (data === "demo:richv2") {
     await ctx.answer("Rich v2 ✨");
     await sendRichEditable(ctx.chatId);
-    return;
-  }
-  if (data === "demo:thinking") {
-    await ctx.answer("Thinking 🧠");
-    await sendThinkingPost(ctx.chatId);
     return;
   }
   if (data === "demo:math") {
@@ -1209,7 +1171,6 @@ void bot.setMyCommands({
     { command: "help", description: "Список всех команд" },
     { command: "rich", description: "Rich-пост из Markdown" },
     { command: "richv2", description: "Редактируемый rich-пост (v2)" },
-    { command: "thinking", description: "Rich-блок thinking" },
     { command: "math", description: "Math-рендер формул" },
     { command: "richmedia", description: "Фото и документ внутри rich" },
     { command: "draft", description: "Стриминг текстового черновика" },

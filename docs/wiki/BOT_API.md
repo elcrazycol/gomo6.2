@@ -1017,7 +1017,6 @@ GOMO6_BOT_TOKEN=gomo6_bot_... GOMO6_BASE_URL=http://localhost:8080 \
 | `/richv2` → кнопка **✏️ Обновить на месте** | Rich-сообщение меняется in-place (ревизия v1 → v2), `editMessageText` с `rich_message`; нижняя inline-клавиатура (`reply_markup`) сохраняется |
 | `/richv2` → **🔍 Что видит бот** | Alert: `callback_query.message` пришёл с `rich_message` (блоки и body-кнопки) и `reply_markup` |
 | `/richv2` → **⌨️ reply_markup сохранён** | Inline-кнопка из `reply_markup` отвечает тостом — разметка пережила правку rich |
-| `/thinking` | Статичный Rich-блок `thinking` (не стрим) с анимированными точками |
 | `/math` | Три формулы отрендерены (дроби, корни, степени, Σ, lim) |
 | `/richmedia` | Rich с фото и карточкой документа `demo-report.txt` (загружен Blob → `attach://`) |
 | `/draft` | Черновик `sendMessageDraft` обновляется по словам, затем финальное сообщение с тем же текстом |
