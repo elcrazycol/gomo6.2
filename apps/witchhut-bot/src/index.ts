@@ -628,13 +628,16 @@ bot.on("callback_query", async (ctx) => {
         `Кнопка меню: <b>${escapeHtml(wa.text || "Открыть")}</b>`,
         `URL: <code>${escapeHtml(wa.web_app.url)}</code>`,
         "",
+        "Mini App запускается из чата с этим ботом (кнопка меню у поля ввода).",
+        "В чате WitchHutBot он получил бы контекст WitchHutBot, поэтому открой чат с ботом.",
+        "",
         "Изменить адрес/текст или выключить:",
       ].join("\n");
       const kb: InlineKeyboardMarkup = {
         inline_keyboard: [
           [
             { text: "Изменить URL", callback_data: botButton(botId, "webapp_edit") },
-            { text: "Открыть", web_app: { url: wa.web_app.url } },
+            { text: "Перейти в чат с ботом", url: `/messages?user=${encodeURIComponent(info.user_id)}` },
           ],
           [
             { text: "Выключить Mini App", callback_data: botButton(botId, "webapp_disable") },
