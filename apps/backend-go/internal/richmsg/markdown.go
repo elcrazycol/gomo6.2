@@ -21,7 +21,7 @@ var (
 // FromMarkdown compiles the simplified rich Markdown subset into blocks.
 // Supported: headings, paragraphs, lists/task lists, blockquotes, fenced code,
 // dividers, pipe tables, images/galleries, typical inline marks, custom emoji
-// ![👍](gomo6://emoji?id=<uuid>) / [e:<id>], and raw <tg-button-row> HTML rows.
+// ![👍](g6://emoji?id=<uuid>) / [e:<id>], and raw <tg-button-row> HTML rows.
 func FromMarkdown(src string) (*Message, error) {
 	if strings.TrimSpace(src) == "" {
 		return nil, errors.New("markdown is empty")
@@ -272,8 +272,7 @@ func parseInlineMarkdown(s string) string {
 		// Markdown image / custom emoji / link.
 		if s[i] == '!' && i+1 < len(s) && s[i+1] == '[' {
 			if text, target, next, ok := parseMarkdownLink(s, i+1); ok {
-				if strings.HasPrefix(target, "gomo6://emoji?id=") || strings.HasPrefix(target, "tg://emoji?id=") {
-					id := strings.TrimPrefix(strings.TrimPrefix(target, "gomo6://emoji?id="), "tg://emoji?id=")
+				if id, ok := customEmojiRefID(target); ok {
 					if customEmojiIDRe.MatchString(id) {
 						b.WriteString("[e:" + id + "]")
 					} else {
@@ -294,8 +293,7 @@ func parseInlineMarkdown(s string) string {
 		}
 		if s[i] == '[' {
 			if text, target, next, ok := parseMarkdownLink(s, i); ok {
-				if strings.HasPrefix(target, "gomo6://emoji?id=") || strings.HasPrefix(target, "tg://emoji?id=") {
-					id := strings.TrimPrefix(strings.TrimPrefix(target, "gomo6://emoji?id="), "tg://emoji?id=")
+				if id, ok := customEmojiRefID(target); ok {
 					if customEmojiIDRe.MatchString(id) {
 						b.WriteString("[e:" + id + "]")
 						i = next
@@ -381,4 +379,15 @@ func safeInlineURL(raw string) bool {
 		return false
 	}
 	return !strings.ContainsAny(raw, "[]\r\n ")
+}
+
+// customEmojiRefID extracts the emoji id from g6://emoji?id=<id> (also accepts
+// legacy gomo6:// and tg:// prefixes).
+func customEmojiRefID(target string) (string, bool) {
+	for _, prefix := range []string{"g6://emoji?id=", "gomo6://emoji?id=", "tg://emoji?id="} {
+		if strings.HasPrefix(target, prefix) {
+			return strings.TrimPrefix(target, prefix), true
+		}
+	}
+	return "", false
 }

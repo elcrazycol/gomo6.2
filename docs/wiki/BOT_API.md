@@ -258,7 +258,7 @@ SDK: `bot.handleWebhookRequest(request)` (Fetch API `Request` → `Response`) с
 | Метод | Параметры / описание |
 |---|---|
 | `sendMessage` | `chat_id`, `text`, `parse_mode?: "HTML"` **или** `entities?`, `reply_to_message_id?`, `client_id?`, `reply_markup?` |
-| `sendRichMessage` | `chat_id`, `rich_message` (`{markdown}` / `{html}` / `{blocks}` — ровно одно, плюс `media[]` для `gomo6://photo?id=…` / `gomo6://video?id=…` / `gomo6://document?id=…`), `reply_to_message_id?`, `reply_markup?`, `client_id?` |
+| `sendRichMessage` | `chat_id`, `rich_message` (`{markdown}` / `{html}` / `{blocks}` — ровно одно, плюс `media[]` для `g6://photo?id=…` / `g6://video?id=…` / `g6://document?id=…`), `reply_to_message_id?`, `reply_markup?`, `client_id?` |
 | `sendMessageDraft` | `chat_id`, `draft_id`, `text?`, `parse_mode?`/`entities?`, `can_stop?` — эфемерный черновик (не сохраняется в историю) |
 | `sendRichMessageDraft` | `chat_id`, `draft_id`, `rich_message`, `can_stop?` — эфемерный rich-черновик |
 | `sendSticker` | `chat_id`, `sticker` (UUID из каталога или `message.sticker.id`), `reply_to_message_id?`, `reply_markup?`, `client_id?` |
@@ -474,7 +474,7 @@ Reply-клавиатура:
 
 1. Через `entities` с `type: "custom_emoji"` (см. выше).
 2. Через `[e:<id>]` прямо в тексте (включая `parse_mode` и rich-сообщения).
-3. В rich-разметке: `![👍](gomo6://emoji?id=<uuid>)` или `<tg-emoji emoji-id="<uuid>">👍</tg-emoji>`.
+3. В rich-разметке: `![👍](g6://emoji?id=<uuid>)` или `<tg-emoji emoji-id="<uuid>">👍</tg-emoji>`.
 
 ## 7. Медиа, альбомы и файлы
 
@@ -593,7 +593,7 @@ fallback. Внутренний канонический JSON хранится в
 - инлайн: `**жирный**`, `__жирный__`, `*курсив*`, `_курсив_`, `~~зачёркнуто~~`,
   `==маркер==`, `||спойлер||`, `` `код` ``;
 - ссылки `[текст](https://…)`, картинки `![alt](https://… "подпись")`;
-- кастомные эмодзи `![👍](gomo6://emoji?id=<uuid>)` и `[e:<uuid>]`;
+- кастомные эмодзи `![👍](g6://emoji?id=<uuid>)` и `[e:<uuid>]`;
 - маркированный список `- `, `* `, `+ `; нумерованный `1. `;
   чек-лист `- [x] сделано`, `- [ ] не сделано`;
 - цитаты строками `> `;
@@ -702,10 +702,10 @@ fallback. Внутренний канонический JSON хранится в
 - **Медиа внутри rich:** `rich_message.media` описывает
   `{ id?, type: "photo"|"video"|"document", media, name?, mime? }`, где `media`
   — http(s)-URL, `file_id` или `attach://fileN` (multipart). В блоках и
-  разметке на медиа ссылаются как `gomo6://photo?id=<id>`,
-  `gomo6://video?id=<id>`, `gomo6://document?id=<id>`. Загруженные файлы кладутся в
+  разметке на медиа ссылаются как `g6://photo?id=<id>`,
+  `g6://video?id=<id>`, `g6://document?id=<id>`. Загруженные файлы кладутся в
   публичный bucket `emojis` (`/storage/v1/object/emojis/rich/…`). В HTML также
-  работает `<tg-document src="gomo6://document?id=doc" name="report.pdf">…</tg-document>`
+  работает `<tg-document src="g6://document?id=doc" name="report.pdf">…</tg-document>`
   и `<tg-thinking>…</tg-thinking>`.
 - **Стримининг (drafts):** `sendMessageDraft` и `sendRichMessageDraft`
   (наше расширение: принимают и `reply_to_message_id`, чтобы цитата была видна
@@ -927,7 +927,7 @@ update_id + 1`), либо `setWebhook` (https, публичный IP; прове
   `copy_text` (≤512) / `switch_inline_query` (≤256); стили `primary`,
   `success`, `danger`, `link`; `disabled`.
 - Кастомный эмодзи: `[e:<uuid>]` в тексте или entity `custom_emoji` с `id`;
-  в rich-разметке `![👍](gomo6://emoji?id=<uuid>)`.
+  в rich-разметке `![👍](g6://emoji?id=<uuid>)`.
 - Стикер — отдельное сообщение `type:"sticker"` с `sticker.id`; отправить:
   `sendSticker({chat_id, sticker: sticker.id})`.
 - Альбом: `sendMediaGroup` 2..10 элементов → одно сообщение с `attachments[]`.
@@ -941,7 +941,7 @@ update_id + 1`), либо `setWebhook` (https, публичный IP; прове
   обычное сообщение.
 - Rich-блоки v2: `thinking` (`text?`), `document` (`url,name?,mime?,size?,caption?`),
   math — `code` с `language:"math"`. Медиа в rich: `rich_message.media` +
-  `gomo6://photo?id=` / `gomo6://video?id=` / `gomo6://document?id=`.
+  `g6://photo?id=` / `g6://video?id=` / `g6://document?id=`.
 - Inline 2.0: типы `article|rich|photo|video|document|sticker`, `switch_pm_text`/
   `switch_pm_parameter`, ожидание ответа до 8 с через Redis pub/sub.
 - Клавиатуры v2: inline-кнопки `copy_text`, `style` (primary/success/danger/link),
@@ -961,7 +961,7 @@ update_id + 1`), либо `setWebhook` (https, публичный IP; прове
 | `400 image url must be http(s)` | Относительный/небезопасный URL картинки |
 | `400 button must have exactly one action` | У кнопки несколько/нет действий |
 | `400 rich messages must be edited with rich_message` | Попытка `editMessageText` с `text` для rich — передайте `rich_message` |
-| `400 unknown rich media id "…"` | Ссылка `gomo6://…?id=…` на несуществующий элемент `rich_message.media` |
+| `400 unknown rich media id "…"` | Ссылка `g6://…?id=…` на несуществующий элемент `rich_message.media` |
 | `400 button must have exactly one of …` | У кнопки несколько/нет действий (или `disabled` с действием) |
 | `402`/`403`/`404` при отправке | Бот не в этом чате / не приватный 1:1 / нет доступа |
 | `409 webhook is active` | Сначала `deleteWebhook` |

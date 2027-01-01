@@ -974,8 +974,8 @@ func TestSendRichMessageResolvesMediaReferences(t *testing.T) {
 		"chat_id": "conv-1",
 		"rich_message": map[string]any{
 			"blocks": []map[string]any{
-				{"type": "image", "url": "gomo6://photo?id=pic"},
-				{"type": "document", "url": "gomo6://document?id=doc", "name": "report.txt"},
+				{"type": "image", "url": "g6://photo?id=pic"},
+				{"type": "document", "url": "g6://document?id=doc", "name": "report.txt"},
 			},
 			"media": []map[string]any{
 				{"id": "pic", "type": "photo", "media": "https://example.com/pic.jpg"},
@@ -993,7 +993,7 @@ func TestSendRichMessageResolvesMediaReferences(t *testing.T) {
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
 	_ = writer.WriteField("chat_id", "conv-1")
-	_ = writer.WriteField("rich_message", `{"blocks":[{"type":"image","url":"gomo6://photo?id=pic"},{"type":"document","url":"gomo6://document?id=doc","name":"report.txt"}],"media":[{"id":"pic","type":"photo","media":"https://example.com/pic.jpg"},{"id":"doc","type":"document","media":"attach://file0","name":"report.txt"}]}`)
+	_ = writer.WriteField("rich_message", `{"blocks":[{"type":"image","url":"g6://photo?id=pic"},{"type":"document","url":"g6://document?id=doc","name":"report.txt"}],"media":[{"id":"pic","type":"photo","media":"https://example.com/pic.jpg"},{"id":"doc","type":"document","media":"attach://file0","name":"report.txt"}]}`)
 	part, _ := writer.CreateFormFile("file0", "report.txt")
 	_, _ = part.Write([]byte("hello document"))
 	_ = writer.Close()
@@ -1014,7 +1014,7 @@ func TestSendRichMessageResolvesMediaReferences(t *testing.T) {
 	if !strings.Contains(bridge.richContent, "https://example.com/pic.jpg") || !strings.Contains(bridge.richContent, bridge.uploadedRichURL) {
 		t.Fatalf("resolved rich content: %s", bridge.richContent)
 	}
-	if strings.Contains(bridge.richContent, "gomo6://") || strings.Contains(bridge.richContent, "tg://") {
+	if strings.Contains(bridge.richContent, "g6://") || strings.Contains(bridge.richContent, "gomo6://") || strings.Contains(bridge.richContent, "tg://") {
 		t.Fatalf("unresolved media refs remain: %s", bridge.richContent)
 	}
 }
