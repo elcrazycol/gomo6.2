@@ -174,24 +174,28 @@
 
 .user-info-actions {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
   margin-top: 8px;
   width: 100%;
   max-width: 240px;
 }
 
 .user-info-action-btn {
-  flex: 1;
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 8px 14px;
+  gap: 5px;
+  padding: 5px 10px;
+  white-space: nowrap;
   border-radius: 8px;
   border: 1px solid oklch(var(--border));
   background: oklch(var(--card));
   color: oklch(var(--foreground));
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 1.35;
   font-weight: 500;
   font-family: inherit;
   cursor: pointer;

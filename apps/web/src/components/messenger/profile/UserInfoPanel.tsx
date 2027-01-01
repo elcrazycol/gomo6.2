@@ -649,7 +649,7 @@ export function UserInfoPanel({
                   {botWebApp && onOpenBotWebApp && (
                     <button
                       type="button"
-                      className="user-info-action-btn primary"
+                      className="user-info-action-btn"
                       onClick={() => onOpenBotWebApp(botWebApp.url, botWebApp.text)}
                     >
                       <AppWindow size={14} />
