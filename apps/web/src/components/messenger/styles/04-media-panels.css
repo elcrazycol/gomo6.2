@@ -686,8 +686,8 @@
      the composer then sat on the home indicator. */
 
   .send-button {
-    width: 32px;
-    height: 32px;
+    width: var(--composer-control);
+    height: var(--composer-control);
   }
 }
 
@@ -1771,4 +1771,14 @@
     font-size: 16px;
     padding: 11px 12px;
   }
+}
+
+
+/* Tailwind's sm breakpoint: composer text becomes 16px/24px, so the whole
+   control lane grows to 36px (buttons + icons stay centered on the same line). */
+@media (min-width: 640px) {
+  .composer-input-pill {
+    --composer-control: 36px;
+  }
+
 }

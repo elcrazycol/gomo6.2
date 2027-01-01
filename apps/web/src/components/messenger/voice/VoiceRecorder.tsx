@@ -775,7 +775,7 @@ export function VoiceRecorder({ onSend, disabled = false, hidden = false, onRowL
           aria-label="Отправить голосовое"
           title="Отправить"
         >
-          <SendHorizontal size={16} />
+          <SendHorizontal size={18} />
         </button>
       </div>
     );
@@ -791,7 +791,7 @@ export function VoiceRecorder({ onSend, disabled = false, hidden = false, onRowL
         title="Голосовое сообщение"
         onPointerDown={handlePointerDown}
       >
-        <Mic size={17} />
+        <Mic size={18} />
       </button>
     );
   }
@@ -853,7 +853,7 @@ export function VoiceRecorder({ onSend, disabled = false, hidden = false, onRowL
           aria-label={locked ? "Отправить голосовое" : "Идёт запись"}
           title={locked ? "Отправить" : undefined}
         >
-          {busy ? <span className="voice-record-spinner" aria-hidden="true" /> : locked ? <SendHorizontal size={16} /> : <Mic size={17} />}
+          {busy ? <span className="voice-record-spinner" aria-hidden="true" /> : locked ? <SendHorizontal size={18} /> : <Mic size={18} />}
         </button>
       </div>
 

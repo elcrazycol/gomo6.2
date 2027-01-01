@@ -1211,8 +1211,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: var(--composer-control);
+  height: var(--composer-control);
   flex: 0 0 auto;
   padding: 0;
   border: 0;
@@ -1285,8 +1285,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: var(--composer-control);
+  height: var(--composer-control);
   flex: 0 0 auto;
   padding: 0;
   border: 0;
@@ -1310,7 +1310,7 @@
   gap: 7px;
   flex: 1 1 auto;
   min-width: 0;
-  height: 32px;
+  height: var(--composer-control);
   padding: 0 2px 0 5px;
   border-radius: 999px;
   background: transparent;
@@ -1450,8 +1450,8 @@
 }
 
 .composer-mic.is-action {
-  width: 32px;
-  height: 32px;
+  width: var(--composer-control);
+  height: var(--composer-control);
 }
 
 .composer-mic.is-send {
@@ -1488,9 +1488,9 @@
   position: relative;
   flex: 1 1 auto;
   min-width: 0;
-  height: 32px;
+  height: var(--composer-control);
   padding: 0 8px;
-  border-radius: 16px;
+  border-radius: 999px;
   background: oklch(var(--primary) / 0.12);
 }
 

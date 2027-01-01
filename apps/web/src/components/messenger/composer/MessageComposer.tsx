@@ -1266,7 +1266,7 @@ useEffect(() => {
       onMouseDown={(e) => e.preventDefault()}
       onClick={handleSubmit}
     >
-      {isEditing ? <Pencil size={16} /> : <SendHorizontal size={16} />}
+      {isEditing ? <Pencil size={18} /> : <SendHorizontal size={18} />}
     </button>
   );
 
@@ -1298,7 +1298,7 @@ useEffect(() => {
         aria-pressed={emojiOpen}
         onClick={handleEmojiTriggerClick}
       >
-        <Smile size={14} />
+        <Smile size={18} />
       </button>
     </EmojiPanel>
   );
@@ -1316,7 +1316,7 @@ useEffect(() => {
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => onBotWebApp?.(botMenuWebApp.web_app.url, botMenuWebApp.text)}
     >
-      <AppWindow size={13} aria-hidden="true" />
+      <AppWindow size={15} aria-hidden="true" />
       <span>{botMenuWebApp.text || "Web App"}</span>
     </button>
   ) : null;
@@ -1331,7 +1331,7 @@ useEffect(() => {
       onMouseDown={(e) => e.preventDefault()}
       onClick={handleBotKeyboardTrigger}
     >
-      <Keyboard size={15} />
+      <Keyboard size={18} />
     </button>
   ) : null;
 

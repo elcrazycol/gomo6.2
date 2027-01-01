@@ -776,7 +776,7 @@
   box-sizing: border-box;
   padding: 6px 2px;
   pointer-events: none;
-  font-size: 16px;
+  font-size: 14px;
   line-height: 20px;
   color: oklch(var(--muted-foreground));
   white-space: nowrap;
@@ -784,3 +784,9 @@
   text-overflow: ellipsis;
 }
 .composer-input-area:has(.ProseMirror p.is-editor-empty) .composer-input-placeholder { display: block; }
+@media (min-width: 640px) {
+  .composer-input-placeholder {
+    font-size: 16px;
+    line-height: 24px;
+  }
+}

@@ -449,6 +449,7 @@
   position: relative;
   flex: 1 1 auto;
   min-width: 0;
+  --composer-control: 32px;
   display: flex;
   align-items: flex-end;
   gap: 2px;
@@ -465,7 +466,7 @@
   flex: 1 1 auto;
   min-width: 0;
   box-sizing: border-box;
-  min-height: 32px;
+  min-height: var(--composer-control);
   padding: 6px 2px;
 }
 
@@ -501,9 +502,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  flex: 0 0 32px;
+  width: var(--composer-control);
+  height: var(--composer-control);
+  flex: 0 0 var(--composer-control);
 }
 
 /* ── Send button ── */
@@ -512,8 +513,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: var(--composer-control);
+  height: var(--composer-control);
   border: 0;
   border-radius: 50%;
   background: oklch(var(--primary));
@@ -556,8 +557,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: var(--composer-control);
+  height: var(--composer-control);
   border: none;
   border-radius: 50%;
   background: transparent;
@@ -764,16 +765,15 @@
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  margin-bottom: 1px;
 }
 
 .composer-emoji-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
-  flex: 0 0 30px;
+  width: var(--composer-control);
+  height: var(--composer-control);
+  flex: 0 0 var(--composer-control);
   border: none;
   border-radius: 50%;
   background: transparent;
@@ -799,10 +799,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
-  flex: 0 0 30px;
-  margin-bottom: 1px;
+  width: var(--composer-control);
+  height: var(--composer-control);
+  flex: 0 0 var(--composer-control);
   border: none;
   border-radius: 50%;
   background: transparent;

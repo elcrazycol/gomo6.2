@@ -193,11 +193,10 @@
   align-items: center;
   gap: 4px;
   max-width: 132px;
-  height: 28px;
+  height: var(--composer-control);
   flex: 0 1 auto;
   align-self: flex-end;
-  margin-bottom: 2px;
-  padding: 0 8px;
+  padding: 0 10px;
   border: 0;
   border-radius: 999px;
   background: oklch(var(--primary));
@@ -226,7 +225,7 @@
    label slides/collapses left and the input gets the space back. */
 .composer-input-pill:has(.composer-input-area:focus-within) .composer-bot-menu-btn {
   gap: 0;
-  padding: 0 9px;
+  padding: 0 calc((var(--composer-control) - 15px) / 2);
 }
 .composer-input-pill:has(.composer-input-area:focus-within) .composer-bot-menu-btn span {
   max-width: 0;
