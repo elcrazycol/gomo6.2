@@ -92,6 +92,8 @@ export interface EmojiPanelHandle {
   close: (restoreFocus?: boolean, keyboardExpected?: boolean) => void;
   /** True while the panel is mounted/open. */
   isOpen: () => boolean;
+  /** Pick which pane opens first (stickers when the composer is empty, emoji once typing). */
+  setPickerMode: (mode: "emoji" | "stickers") => void;
 }
 
 export interface EmojiKeyboardTransitionInfo {
@@ -551,8 +553,11 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
       close: (restoreFocus = true, keyboardExpected = false) =>
         closePanel(restoreFocus, keyboardExpected),
       isOpen: () => openRef.current,
+      setPickerMode: (mode) => {
+        setPickerMode(mode === "stickers" && !hasStickers ? "emoji" : mode);
+      },
     }),
-    [closePanel],
+    [closePanel, hasStickers, setPickerMode],
   );
 
   const revealPanel = useCallback(() => {

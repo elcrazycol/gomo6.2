@@ -154,7 +154,7 @@ vi.mock("@/components/emoji/EmojiPanel", () => {
       onOpenChange?.(false);
       onPanelClose?.(restore || keyboardExpected);
     };
-    React.useImperativeHandle(ref, () => ({ close, isOpen: () => openRef.current }));
+    React.useImperativeHandle(ref, () => ({ close, isOpen: () => openRef.current, setPickerMode: () => {} }));
     return (
       <div data-testid="emoji-panel" data-open={open ? "true" : "false"}>
         <div

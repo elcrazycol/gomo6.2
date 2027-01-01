@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { AppWindow, SendHorizontal, Pencil, Paperclip, Smile, Search, Keyboard, Square } from "lucide-react";
+import { AppWindow, SendHorizontal, Pencil, Paperclip, Smile, Sticker, Search, Keyboard, Square } from "lucide-react";
 import { GomoRichEditor, type GomoRichEditorHandle } from "@/components/GomoRichEditor";
 import {
   EmojiPanel,
@@ -638,13 +638,16 @@ export const MessageComposer = memo(function MessageComposer({
   // tapped — the new EmojiPanel owns opening itself, so we only hand the slot
   // over and let the sheet unmount immediately (no exit slide over the emoji).
   const handleEmojiTriggerClick = useCallback(() => {
+    // Empty composer → stickers first; once the user is typing → emoji first.
+    const preferred = hasContent || !onSendSticker ? "emoji" : "stickers";
+    emojiPanelRef.current?.setPickerMode?.(preferred);
     if (swap.open && activeSheet) {
       skipAttachCloseAnimationRef.current = true;
       setClosingSheet(null);
       setActiveSheet(null);
       swap.closePanel(false);
     }
-  }, [activeSheet, swap]);
+  }, [activeSheet, swap, hasContent, onSendSticker]);
 
   // Paperclip / attach sheet (touch): opens in the keyboard slot; switching
   // from the emoji panel transfers the frozen slot without a bounce.
@@ -1309,7 +1312,7 @@ useEffect(() => {
         aria-pressed={emojiOpen}
         onClick={handleEmojiTriggerClick}
       >
-        <Smile size={18} />
+        {hasContent ? <Smile size={18} /> : <Sticker size={18} />}
       </button>
     </EmojiPanel>
   );
