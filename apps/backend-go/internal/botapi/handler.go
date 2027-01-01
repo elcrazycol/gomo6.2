@@ -599,8 +599,9 @@ func readAvatarBytes(c *gin.Context, params map[string]any, field string, bridge
 }
 
 // richMediaRef is one entry of InputRichMessage.media. Blocks and markdown /
-// HTML reference it via tg://photo?id=<id>, tg://video?id=<id> or
-// tg://document?id=<id>. media can be an http(s) URL, a file_id or an
+// HTML reference it via gomo6://photo?id=<id>, gomo6://video?id=<id> or
+// gomo6://document?id=<id> (legacy tg:// refs are accepted as an alias).
+// media can be an http(s) URL, a file_id or an
 // attach://fileN multipart field.
 type richMediaRef struct {
 	ID    string `json:"id"`
@@ -610,7 +611,7 @@ type richMediaRef struct {
 	Mime  string `json:"mime"`
 }
 
-var richMediaRefRe = regexp.MustCompile(`tg://(?:photo|video|document|media)\?id=([A-Za-z0-9_-]+)`)
+var richMediaRefRe = regexp.MustCompile(`(?:gomo6|tg)://(?:photo|video|document|media)\?id=([A-Za-z0-9_-]+)`)
 
 // compileRichInput resolves rich_message.media references (uploading attach://
 // and file_id media into public storage) and compiles the result into the
@@ -620,7 +621,8 @@ func (h *Handler) compileRichInput(c *gin.Context, bc botCtx, raw json.RawMessag
 	if trimmed == "" || trimmed == "null" {
 		return "", errors.New("rich_message is required")
 	}
-	if _, err := richmsg.CompileInput(raw); err == nil && !strings.Contains(trimmed, "tg://") && !strings.Contains(trimmed, "\"media\"") {
+	hasMediaRef := strings.Contains(trimmed, "gomo6://") || strings.Contains(trimmed, "tg://")
+	if _, err := richmsg.CompileInput(raw); err == nil && !hasMediaRef && !strings.Contains(trimmed, "\"media\"") {
 		return richmsg.CompileInput(raw)
 	}
 	var generic map[string]any
@@ -697,7 +699,7 @@ func (h *Handler) compileRichInput(c *gin.Context, bc botCtx, raw json.RawMessag
 		}
 	}
 	delete(generic, "media")
-	if len(urls) > 0 || strings.Contains(trimmed, "tg://") {
+	if len(urls) > 0 || hasMediaRef {
 		var walk func(v any) (any, error)
 		walk = func(v any) (any, error) {
 			switch t := v.(type) {

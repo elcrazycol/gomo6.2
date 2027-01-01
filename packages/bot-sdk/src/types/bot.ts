@@ -426,7 +426,7 @@ export type RichMessageBlock =
   | { type: "buttons"; align?: "left" | "center" | "right"; buttons: RichMessageButton[] };
 
 /** One media item of InputRichMessage.media, referenced from blocks/markdown/html
- * as `tg://photo?id=<id>`, `tg://video?id=<id>` or `tg://document?id=<id>`. */
+ * as `gomo6://photo?id=<id>`, `gomo6://video?id=<id>` or `gomo6://document?id=<id>`. */
 export interface InputRichMessageMedia {
   id?: string;
   type?: "photo" | "video" | "document";
@@ -440,7 +440,7 @@ export interface InputRichMessageMedia {
  * Input for `sendRichMessage`: exactly one of `markdown`, `html` or `blocks`.
  * Inline text supports messenger wire marks (`**bold**`, `_italic_`,
  * `~~strike~~`, `==mark==`, `||spoiler||`, `` `code` ``, `[text](https://…)`)
- * and custom emojis `![👍](tg://emoji?id=<uuid>)` / `[e:<uuid>]`.
+ * and custom emojis `![👍](gomo6://emoji?id=<uuid>)` / `[e:<uuid>]`.
  */
 export interface InputRichMessage {
   markdown?: string;

@@ -431,7 +431,7 @@ const msg = await bot.sendRichMessage({
       { type: "thinking", text: "Проверяю факты…" },
       { type: "paragraph", text: "Ответ готов" },
       { type: "code", language: "math", text: "\\frac{-b \\pm \\sqrt{D}}{2a}" },
-      { type: "document", url: "tg://document?id=doc", name: "report.pdf", mime: "application/pdf" },
+      { type: "document", url: "gomo6://document?id=doc", name: "report.pdf", mime: "application/pdf" },
     ],
     media: [
       { id: "doc", type: "document", media: new Blob(["hello"], { type: "text/plain" }), name: "report.pdf" },
@@ -453,7 +453,7 @@ await bot.editMessageText({
 
 Медиа в rich: `rich_message.media[]` с `id`, `type: "photo"|"video"|"document"`,
 `media` (URL / `file_id` / `Blob` → `attach://…`), ссылки в блоках/разметке —
-`tg://photo?id=<id>`, `tg://video?id=<id>`, `tg://document?id=<id>`.
+`gomo6://photo?id=<id>`, `gomo6://video?id=<id>`, `gomo6://document?id=<id>`.
 В `message.rich_message` бот получает канонический документ (в том числе в
 `callback_query.message`).
 

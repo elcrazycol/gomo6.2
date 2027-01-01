@@ -43,7 +43,7 @@ func mustJSON(t *testing.T, v any) string {
 
 func TestMarkdownRichPostCompiles(t *testing.T) {
 	src := "# Итоги недели\n\n" +
-		"Привет **мир** и _курсив_ ~~старое~~ ==важно== ||секрет|| `code` [сайт](https://example.com) [e:em-1] ![👍](tg://emoji?id=em-2)\n\n" +
+		"Привет **мир** и _курсив_ ~~старое~~ ==важно== ||секрет|| `code` [сайт](https://example.com) [e:em-1] ![👍](gomo6://emoji?id=em-2)\n\n" +
 		"- пункт один\n" +
 		"- [x] сделано\n" +
 		"- [ ] не сделано\n\n" +

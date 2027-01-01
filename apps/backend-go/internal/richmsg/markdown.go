@@ -21,7 +21,7 @@ var (
 // FromMarkdown compiles the simplified rich Markdown subset into blocks.
 // Supported: headings, paragraphs, lists/task lists, blockquotes, fenced code,
 // dividers, pipe tables, images/galleries, typical inline marks, custom emoji
-// ![👍](tg://emoji?id=<uuid>) / [e:<id>], and raw <tg-button-row> HTML rows.
+// ![👍](gomo6://emoji?id=<uuid>) / [e:<id>], and raw <tg-button-row> HTML rows.
 func FromMarkdown(src string) (*Message, error) {
 	if strings.TrimSpace(src) == "" {
 		return nil, errors.New("markdown is empty")
@@ -272,8 +272,8 @@ func parseInlineMarkdown(s string) string {
 		// Markdown image / custom emoji / link.
 		if s[i] == '!' && i+1 < len(s) && s[i+1] == '[' {
 			if text, target, next, ok := parseMarkdownLink(s, i+1); ok {
-				if strings.HasPrefix(target, "tg://emoji?id=") {
-					id := strings.TrimPrefix(target, "tg://emoji?id=")
+				if strings.HasPrefix(target, "gomo6://emoji?id=") || strings.HasPrefix(target, "tg://emoji?id=") {
+					id := strings.TrimPrefix(strings.TrimPrefix(target, "gomo6://emoji?id="), "tg://emoji?id=")
 					if customEmojiIDRe.MatchString(id) {
 						b.WriteString("[e:" + id + "]")
 					} else {
@@ -294,8 +294,8 @@ func parseInlineMarkdown(s string) string {
 		}
 		if s[i] == '[' {
 			if text, target, next, ok := parseMarkdownLink(s, i); ok {
-				if strings.HasPrefix(target, "tg://emoji?id=") {
-					id := strings.TrimPrefix(target, "tg://emoji?id=")
+				if strings.HasPrefix(target, "gomo6://emoji?id=") || strings.HasPrefix(target, "tg://emoji?id=") {
+					id := strings.TrimPrefix(strings.TrimPrefix(target, "gomo6://emoji?id="), "tg://emoji?id=")
 					if customEmojiIDRe.MatchString(id) {
 						b.WriteString("[e:" + id + "]")
 						i = next

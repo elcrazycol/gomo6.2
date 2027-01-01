@@ -520,10 +520,21 @@ export const GomoRichEditor = forwardRef<GomoRichEditorHandle, GomoRichEditorPro
       },
       handlePaste: (view: EditorView, event: ClipboardEvent) => {
         const files = Array.from(event.clipboardData?.files ?? []);
-        if (files.length === 0 || !onFilesPastedRef.current) return false;
-        event.preventDefault();
-        onFilesPastedRef.current(files, view.state.selection.from);
-        return true;
+        if (files.length > 0 && onFilesPastedRef.current) {
+          event.preventDefault();
+          onFilesPastedRef.current(files, view.state.selection.from);
+          return true;
+        }
+        // Copying "/command" from a message bubble brings a trailing newline;
+        // pasting it used to create a second empty paragraph that stuck the
+        // composer at two lines. Collapse single-line pastes to one line.
+        const plain = event.clipboardData?.getData("text/plain") ?? "";
+        if (plain && /^[^\r\n]+[\r\n]+\s*$/.test(plain)) {
+          event.preventDefault();
+          view.dispatch(view.state.tr.insertText(plain.trim()));
+          return true;
+        }
+        return false;
       },
       handleKeyDown: (view: EditorView, event: KeyboardEvent) =>
         handleKeyDownEmojiDelete(view, event),

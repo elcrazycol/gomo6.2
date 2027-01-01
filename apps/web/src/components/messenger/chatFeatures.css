@@ -307,6 +307,10 @@
 .msg-inline-keyboard-button {
   position: relative;
   flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   min-width: 0;
   padding: 7px 10px;
   border: 1px solid oklch(var(--primary) / 0.35);
