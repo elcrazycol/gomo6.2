@@ -999,7 +999,8 @@ describe("MessageComposer", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "Открыть черновик" }));
 
-      expect(inputPill.hasAttribute("inert")).toBe(true);
+      expect(inputPill.hasAttribute("inert")).toBe(false);
+      expect(document.querySelector(".composer-input-area")?.hasAttribute("inert")).toBe(true);
       expect(document.querySelector(".composer-attach-btn-wrap")?.hasAttribute("inert")).toBe(true);
     });
 

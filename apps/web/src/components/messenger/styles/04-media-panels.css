@@ -480,7 +480,7 @@
   }
 
   .composer-row {
-    gap: 6px;
+    gap: 0;
   }
 
   .composer-input-pill {
@@ -687,8 +687,8 @@
      the composer then sat on the home indicator. */
 
   .send-button {
-    width: 38px;
-    height: 38px;
+    width: 32px;
+    height: 32px;
   }
 }
 

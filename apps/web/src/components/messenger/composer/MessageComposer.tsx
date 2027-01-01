@@ -1251,7 +1251,7 @@ useEffect(() => {
     const row = rootRef.current?.querySelector(".composer-row");
     if (!row) return;
     const targets = Array.from(
-      row.querySelectorAll<HTMLElement>(":scope > .composer-attach-btn-wrap, :scope > .composer-input-pill, :scope > .send-button"),
+      row.querySelectorAll<HTMLElement>(".composer-input-pill > *:not(.composer-action-slot)"),
     );
     targets.forEach((element) => element.toggleAttribute("inert", voiceRowLocked));
     return () => targets.forEach((element) => element.removeAttribute("inert"));
@@ -1475,15 +1475,13 @@ useEffect(() => {
       )}
 
       <div className="composer-row">
-        {/* Left of the input: the paperclip only. */}
-        <div className="composer-attach-btn-wrap">
-          {attachFileInput}
-          {attachButton}
-        </div>
-
-        {/* The input pill — bot keyboard (left) and emoji trigger live inside
-            it, on the right of the text field. */}
+        {/* One unified pill: paperclip, text field, bot/emoji controls and the
+            mic/send action all live inside the same capsule. */}
         <div className={`composer-input-pill${botKeyboardAvailable ? " has-bot-keyboard-trigger" : ""}${botMenuButtonEl ? " has-bot-menu-button" : ""}`}>
+          <div className="composer-attach-btn-wrap">
+            {attachFileInput}
+            {attachButton}
+          </div>
           <div className="composer-input-area" onPaste={handleEditorPaste}>
             {!isEditing && (
               <span className="composer-input-placeholder" aria-hidden="true">
@@ -1516,31 +1514,31 @@ useEffect(() => {
               {remaining}
             </span>
           )}
-        </div>
 
-        {/* Telegram's single round action button: microphone while the field is
-            empty, send as soon as there is something to send. One fixed slot,
-            so the swap is a quiet pop instead of a row reflow. */}
-        <div className="composer-action-slot">
-          {canStopDraft && onStopDraft ? (
-            <button
-              type="button"
-              className="send-button is-stop"
-              aria-label="Остановить генерацию"
-              title="Остановить генерацию"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={onStopDraft}
-            >
-              <Square size={13} fill="currentColor" aria-hidden="true" />
-            </button>
-          ) : showVoiceRecorder && onSendVoice ? (
-            <VoiceRecorder
-              onSend={onSendVoice}
-              onRowLockChange={setVoiceRowLocked}
-            />
-          ) : (
-            sendButton
-          )}
+          {/* Telegram's single round action button: microphone while the field
+              is empty, send as soon as there is something to send. One fixed
+              slot inside the pill, so the swap is a quiet pop, not a reflow. */}
+          <div className="composer-action-slot">
+            {canStopDraft && onStopDraft ? (
+              <button
+                type="button"
+                className="send-button is-stop"
+                aria-label="Остановить генерацию"
+                title="Остановить генерацию"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={onStopDraft}
+              >
+                <Square size={12} fill="currentColor" aria-hidden="true" />
+              </button>
+            ) : showVoiceRecorder && onSendVoice ? (
+              <VoiceRecorder
+                onSend={onSendVoice}
+                onRowLockChange={setVoiceRowLocked}
+              />
+            ) : (
+              sendButton
+            )}
+          </div>
         </div>
       </div>
 

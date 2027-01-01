@@ -439,22 +439,23 @@
   position: relative;
   display: flex;
   align-items: flex-end;
-  gap: 8px;
+  gap: 0;
   min-width: 0;
 }
 
-/* ── Input pill: one quiet line, grows on focus ── */
+/* ── One unified input pill (Telegram desktop style): paperclip, text,
+   bot/emoji controls and mic/send all live inside the same capsule. ── */
 
 .composer-input-pill {
   position: relative;
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 7px 6px 7px 12px;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 4px 5px;
   border: 1px solid oklch(var(--input));
-  border-radius: 22px;
+  border-radius: 24px;
   background: oklch(var(--background));
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
@@ -472,6 +473,9 @@
 .composer-input-area {
   flex: 1 1 auto;
   min-width: 0;
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 6px 2px;
 }
 
 /* Height is driven entirely by the Tailwind min/max-height classes on the
@@ -487,10 +491,9 @@
 
 .composer-counter {
   position: absolute;
-  /* Left of the formatting toggle + emoji trigger, which occupy the pill's
-     right edge. */
-  right: 66px;
-  bottom: 4px;
+  /* Left of the right-side controls (emoji + action button) inside the pill. */
+  right: 72px;
+  bottom: 3px;
   font-size: 10px;
   font-variant-numeric: tabular-nums;
   color: oklch(var(--muted-foreground));
@@ -501,14 +504,15 @@
   color: oklch(var(--destructive));
 }
 
-/* ── Attach button (paperclip) — always sits on the left of the input row ── */
+/* ── Attach button (paperclip) — inside the unified pill on the left ── */
 
 .composer-attach-btn-wrap {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  flex: 0 0 36px;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
 }
 
 /* ── Send button ── */
@@ -517,9 +521,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 42px;
-  height: 42px;
-  border: 1px solid oklch(var(--input));
+  width: 32px;
+  height: 32px;
+  border: 0;
   border-radius: 50%;
   background: oklch(var(--primary));
   color: oklch(var(--primary-foreground));
@@ -561,8 +565,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   border: none;
   border-radius: 50%;
   background: transparent;
@@ -776,9 +780,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
-  flex: 0 0 26px;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
   border: none;
   border-radius: 50%;
   background: transparent;
@@ -804,9 +808,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
-  flex: 0 0 26px;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
   border: none;
   border-radius: 50%;
   background: transparent;
@@ -826,7 +830,7 @@
 }
 
 .composer-input-pill.has-bot-keyboard-trigger .composer-counter {
-  right: 96px;
+  right: 104px;
 }
 
 /* ── Pending attachments preview ── */

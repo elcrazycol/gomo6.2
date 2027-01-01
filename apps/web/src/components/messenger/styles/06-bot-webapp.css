@@ -193,7 +193,7 @@
   align-items: center;
   gap: 4px;
   max-width: 132px;
-  height: 26px;
+  height: 28px;
   flex: 0 1 auto;
   margin-right: 2px;
   padding: 0 8px;
@@ -215,7 +215,7 @@
 }
 .composer-bot-menu-btn:hover { background: oklch(var(--primary) / 0.2); }
 .composer-bot-menu-btn:active { opacity: 0.7; }
-.composer-input-pill.has-bot-menu-button .composer-counter { right: 132px; }
+.composer-input-pill.has-bot-menu-button .composer-counter { right: 166px; }
 
 /* Desktop floating-window resize handles (edges + corners). */
 .bot-webapp-resize {

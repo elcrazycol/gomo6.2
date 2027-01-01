@@ -1318,6 +1318,7 @@
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
+  min-height: 32px;
 }
 
 .composer-action-slot .composer-mic,
