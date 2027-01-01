@@ -107,7 +107,7 @@ function cardText(info: BotInfo): string {
     ? info.commands.map((c) => `/${c.command}${c.takes_args ? "*" : ""}`).join(" ")
     : "—";
   const webApp = info.menu_button?.type === "web_app" && info.menu_button.web_app?.url
-    ? `🌐 включена · «${escapeHtml(info.menu_button.text || "Открыть")}» · ${escapeHtml(info.menu_button.web_app.url)}`
+    ? `включена · «${escapeHtml(info.menu_button.text || "Открыть")}» · ${escapeHtml(info.menu_button.web_app.url)}`
     : "выключена";
   return [
     `<b>@${escapeHtml(info.username)}</b> · ${status}`,
@@ -135,7 +135,7 @@ function cardKeyboard(info: BotInfo): InlineKeyboardMarkup {
       ],
       [
         { text: "Команды", callback_data: botButton(info.id, "commands") },
-        { text: "🌐 Mini App", callback_data: botButton(info.id, "webapp") },
+        { text: "Mini App", callback_data: botButton(info.id, "webapp") },
       ],
       [
         { text: "Новый токен", callback_data: botButton(info.id, "token") },
@@ -229,7 +229,7 @@ function isValidWebAppUrl(raw: string): boolean {
 async function startWebAppUrlFlow(ctx: CallbackContext | MessageContext, botId: string, edit = false): Promise<void> {
   flows.set(flowKey(ctx as MessageContext), { type: "set_webapp_url", botId });
   const prompt = [
-    "🌐 <b>Mini App (Web App)</b>",
+    "<b>Mini App (Web App)</b>",
     "",
     "Отправь адрес приложения. В продакшене — <b>https://</b> (для локальной разработки можно http://localhost/127.0.0.1).",
     "Например: <code>https://app.example.com/mini</code>",
@@ -623,7 +623,7 @@ bot.on("callback_query", async (ctx) => {
       }
       await ctx.answer();
       const text = [
-        "🌐 <b>Mini App включена</b>",
+        "<b>Mini App включена</b>",
         "",
         `Кнопка меню: <b>${escapeHtml(wa.text || "Открыть")}</b>`,
         `URL: <code>${escapeHtml(wa.web_app.url)}</code>`,
@@ -633,14 +633,14 @@ bot.on("callback_query", async (ctx) => {
       const kb: InlineKeyboardMarkup = {
         inline_keyboard: [
           [
-            { text: "✏️ Изменить URL", callback_data: botButton(botId, "webapp_edit") },
-            { text: "🚀 Открыть", web_app: { url: wa.web_app.url } },
+            { text: "Изменить URL", callback_data: botButton(botId, "webapp_edit") },
+            { text: "Открыть", web_app: { url: wa.web_app.url } },
           ],
           [
-            { text: "🚫 Выключить Mini App", callback_data: botButton(botId, "webapp_disable") },
+            { text: "Выключить Mini App", callback_data: botButton(botId, "webapp_disable") },
           ],
           [
-            { text: "← К боту", callback_data: botButton(botId, "refresh") },
+            { text: "К боту", callback_data: botButton(botId, "refresh") },
           ],
         ],
       };
