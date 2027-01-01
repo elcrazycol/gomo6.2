@@ -816,6 +816,18 @@ main.is-messenger-page {
   border-color: oklch(var(--input) / 0.85);
 }
 
+.chat-topbar-menu-btn {
+  position: relative;
+}
+
+.chat-topbar-menu-attach-badge {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  color: oklch(var(--primary));
+  pointer-events: none;
+}
+
 .chat-topbar-menu-btn:focus-visible,
 .chat-topbar-menu-btn[data-state="open"] {
   outline: none;

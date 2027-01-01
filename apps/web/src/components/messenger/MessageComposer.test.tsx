@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act, cleanup } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState, type RefObject } from "react";
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
@@ -246,6 +246,7 @@ function setup(overrides: {
   draft?: string;
   isSending?: boolean;
   onTyping?: (isTyping: boolean) => void;
+  botReplyMarkup?: any;
   composerRef?: RefObject<{ focus: () => void; insertText: (text: string) => void; clear: () => void; insertEmoji: (data: unknown, opts?: { focus?: boolean }) => void; getEditor: () => null } | null>;
 } = {}) {
   const setDraft = vi.fn();
@@ -261,6 +262,8 @@ function setup(overrides: {
       onSend={onSend}
       composerRef={composerRef}
       onTyping={onTyping}
+      botReplyMarkup={overrides.botReplyMarkup}
+      onBotReplyKeyboardPress={overrides.botReplyMarkup ? vi.fn() : undefined}
     />,
   );
 
@@ -706,13 +709,50 @@ describe("MessageComposer", () => {
 
   it("has no article editor, formatting row or fullscreen shell", () => {
     const { container } = setup({ draft: "Hello" });
-    // Telegram's composer: paperclip, field with emoji, mic/send. Nothing else.
+    // Telegram's composer: field with emoji, mic/send. Nothing else.
     expect(container.querySelector(".composer-panel-row")).not.toBeInTheDocument();
     expect(container.querySelector(".composer-fs-overlay")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "На весь экран" })).not.toBeInTheDocument();
     expect(screen.queryByTestId("external-toolbar")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Прикрепить файл" })).toBeInTheDocument();
+    // With text in the field the paperclip moves to the chat menu.
+    expect(screen.queryByRole("button", { name: "Прикрепить файл" })).not.toBeInTheDocument();
     expect(screen.getByTestId("gomo-rich-editor")).toHaveAttribute("data-max-height", "max-h-[128px] overflow-y-auto overscroll-contain");
+  });
+
+  it("hides the paperclip and bot keyboard trigger while the draft has text", () => {
+    setup({ draft: "", botReplyMarkup: { reply_keyboard: [[{ text: "Привет" }]] } });
+    expect(screen.getByRole("button", { name: "Прикрепить файл" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /клавиатуру бота/i })).toBeInTheDocument();
+    cleanup();
+    setup({ draft: "Hello", botReplyMarkup: { reply_keyboard: [[{ text: "Привет" }]] } });
+    expect(screen.queryByRole("button", { name: "Прикрепить файл" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /клавиатуру бота/i })).not.toBeInTheDocument();
+  });
+
+  it("opens the file picker when attachSignal increments", () => {
+    const { container, rerender } = render(
+      <MessageComposer
+        draft="Hello"
+        setDraft={vi.fn()}
+        isSending={false}
+        onSend={vi.fn()}
+        composerRef={{ current: null }}
+        attachSignal={0}
+      />,
+    );
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+    const clickSpy = vi.spyOn(input, "click").mockImplementation(() => {});
+    rerender(
+      <MessageComposer
+        draft="Hello"
+        setDraft={vi.fn()}
+        isSending={false}
+        onSend={vi.fn()}
+        composerRef={{ current: null }}
+        attachSignal={1}
+      />,
+    );
+    expect(clickSpy).toHaveBeenCalledTimes(1);
   });
 
   describe("emoji panel ↔ keyboard", () => {

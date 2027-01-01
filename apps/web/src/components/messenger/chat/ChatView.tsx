@@ -155,6 +155,7 @@ export const ChatView = memo(function ChatView({
     applyDraft(next, editingMessageId === null);
   }, [applyDraft, editingMessageId]);
   const [showUserInfo, setShowUserInfo] = useState(false);
+  const [composerAttachSignal, setComposerAttachSignal] = useState(0);
   const [botCommands, setBotCommands] = useState<BotCommand[]>([]);
   const [botMenuButton, setBotMenuButton] = useState<BotMenuButton | null>(null);
   const [webAppSession, setWebAppSession] = useState<BotWebAppSession | null>(null);
@@ -1485,6 +1486,8 @@ export const ChatView = memo(function ChatView({
             onOpenInfo={() => setShowUserInfo(true)}
             onOpenProfile={openConversationProfile}
             onOpenSearch={openSearch}
+            hasComposerText={messengerTextToPlain(draft).length > 0}
+            onAttach={() => setComposerAttachSignal((n) => n + 1)}
           />
         )}
 
@@ -1630,6 +1633,7 @@ export const ChatView = memo(function ChatView({
         canStopDraft={Boolean(selectedBotDraft?.canStop)}
         onStopDraft={handleStopBotDraft}
         placeholder={conversation.is_notes ? "Запиши мысль..." : botComposerPlaceholder}
+        attachSignal={composerAttachSignal}
       />
       )}
 

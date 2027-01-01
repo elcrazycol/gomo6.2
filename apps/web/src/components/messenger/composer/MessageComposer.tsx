@@ -86,6 +86,8 @@ interface Props {
   canStopDraft?: boolean;
   onStopDraft?: () => void;
   placeholder?: string;
+  /** Increment to open the attachment flow from outside (chat menu). */
+  attachSignal?: number;
 }
 
 /**
@@ -145,6 +147,7 @@ export const MessageComposer = memo(function MessageComposer({
   canStopDraft = false,
   onStopDraft,
   placeholder,
+  attachSignal = 0,
 }: Props) {
   const editorRef = useRef<GomoRichEditorHandle>(null);
   // Stable editor ref callback: keeps the local handle and mirrors it into
@@ -672,6 +675,14 @@ export const MessageComposer = memo(function MessageComposer({
     hapticTick(6);
     swap.toggle();
   }, [activeSheet, swap]);
+
+  const lastAttachSignalRef = useRef(attachSignal);
+  useEffect(() => {
+    if (attachSignal === lastAttachSignalRef.current) return;
+    lastAttachSignalRef.current = attachSignal;
+    if (isTouch) handleAttachTrigger();
+    else openFilePicker();
+  }, [attachSignal, isTouch, handleAttachTrigger, openFilePicker]);
 
   // Bot reply keyboard trigger (inside the input pill, left of emoji).
   // Touch: opens the buttons in the software keyboard's slot, like the emoji
@@ -1368,6 +1379,7 @@ useEffect(() => {
       onKeyDownCapture={handleCommandKeyDownCapture}
       className={`composer${isSending ? " is-sending" : ""}${swap.open || emojiOpen ? " is-sheet-open" : ""}`}
     >
+      {attachFileInput}
       {inlineMenuOpen && (
         <div className="composer-command-menu composer-inline-menu" role="listbox" aria-label="Inline-подсказки">
           {inlineState!.loading ? (
@@ -1500,12 +1512,13 @@ useEffect(() => {
             />
           </div>
 
-          {botKeyboardTrigger}
+          {!hasContent && botKeyboardTrigger}
 
-          <div className="composer-attach-btn-wrap">
-            {attachFileInput}
-            {attachButton}
-          </div>
+          {!hasContent && (
+            <div className="composer-attach-btn-wrap">
+              {attachButton}
+            </div>
+          )}
 
           {remaining < 100 && plainDraft.length > 0 && (
             <span className={`composer-counter ${remaining < 20 ? "is-critical" : ""}`}>

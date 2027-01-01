@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
-import { ArrowLeft, Info, MoreHorizontal, Search, StickyNote } from "lucide-react";
+import { ArrowLeft, Info, MoreHorizontal, Paperclip, Search, StickyNote } from "lucide-react";
 import { UserBadge } from "@/components/UserBadge";
 import { UserAvatar } from "@/components/UserAvatar";
 import { storageUrl } from "@/utils/storage";
@@ -10,6 +10,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
@@ -24,6 +25,9 @@ interface Props {
   onOpenInfo: () => void;
   onOpenProfile: (element: HTMLElement) => void;
   onOpenSearch: () => void;
+  /** Composer contains text: paperclip moves into the menu button. */
+  hasComposerText?: boolean;
+  onAttach?: () => void;
 }
 
 /**
@@ -39,6 +43,8 @@ export function ChatTopbar({
   onOpenInfo,
   onOpenProfile,
   onOpenSearch,
+  hasComposerText = false,
+  onAttach,
 }: Props) {
   const timerRef = useRef<number | null>(null);
   const startRef = useRef<{ x: number; y: number } | null>(null);
@@ -205,9 +211,29 @@ export function ChatTopbar({
             onClick={(event) => event.stopPropagation()}
           >
             <MoreHorizontal size={18} />
+            {hasComposerText && (
+              <Paperclip
+                size={11}
+                strokeWidth={2.4}
+                className="chat-topbar-menu-attach-badge"
+                aria-hidden="true"
+              />
+            )}
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-[12.5rem]">
+          {hasComposerText && onAttach && (
+            <>
+              <DropdownMenuItem
+                onSelect={() => onAttach()}
+                className="gap-2"
+              >
+                <Paperclip size={14} />
+                Прикрепить
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
           <DropdownMenuItem
             onSelect={() => onOpenInfo()}
             className="gap-2"
