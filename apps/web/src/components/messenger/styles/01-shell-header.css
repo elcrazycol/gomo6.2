@@ -682,7 +682,7 @@ main.is-messenger-page {
   align-items: center;
   gap: 8px;
   min-height: var(--chat-topbar-height, 70px);
-  padding: 5px 12px;
+  padding: 3px 12px;
   border-bottom: 0;
   background: transparent;
   box-shadow: none;
@@ -704,7 +704,7 @@ main.is-messenger-page {
   flex: 1 1 auto;
   min-width: 0;
   max-width: 100%;
-  padding: 2px 16px 2px 2px;
+  padding: 2px 16px 2px 4px;
   border: 0;
   border-radius: 20px;
   background: oklch(var(--card) / 0.82);
@@ -792,6 +792,7 @@ main.is-messenger-page {
 
 .presence-copy {
   margin-top: 2px;
+  margin-bottom: 3px;
   color: oklch(var(--muted-foreground));
   font-size: 12px;
 }

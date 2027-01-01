@@ -563,8 +563,8 @@
   }
 
   .chat-topbar {
-    padding: 3px 10px;
-    padding-top: max(3px, env(safe-area-inset-top));
+    padding: 1px 10px;
+    padding-top: max(1px, env(safe-area-inset-top));
     background: transparent;
   }
 

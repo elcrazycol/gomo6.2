@@ -1496,7 +1496,7 @@
   justify-content: center;
   width: 40px;
   height: 40px;
-  border: 1px solid oklch(var(--input));
+  border: 0;
   border-radius: 50%;
   /* Same glass as the header capsule and the composer: it belongs to the same
      floating layer, not to the list. */
