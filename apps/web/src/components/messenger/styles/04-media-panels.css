@@ -589,7 +589,8 @@
     min-width: 0;
   }
 
-  .messenger-back-button {
+  .messenger-back-button,
+  .chat-topbar-menu-btn {
     width: 38px;
     height: 38px;
   }

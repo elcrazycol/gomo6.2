@@ -793,7 +793,8 @@ main.is-messenger-page {
   font-size: 12px;
 }
 
-.messenger-back-button {
+.messenger-back-button,
+.chat-topbar-menu-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -809,7 +810,15 @@ main.is-messenger-page {
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
-.messenger-back-button:hover {
+.messenger-back-button:hover,
+.chat-topbar-menu-btn:hover {
+  background: oklch(var(--card));
+  border-color: oklch(var(--input) / 0.85);
+}
+
+.chat-topbar-menu-btn:focus-visible,
+.chat-topbar-menu-btn[data-state="open"] {
+  outline: none;
   background: oklch(var(--card));
   border-color: oklch(var(--input) / 0.85);
 }

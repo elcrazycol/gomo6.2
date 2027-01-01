@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useRef } from "react";
-import { ArrowLeft, StickyNote } from "lucide-react";
+import { ArrowLeft, Info, MoreHorizontal, Search, StickyNote } from "lucide-react";
 import { UserBadge } from "@/components/UserBadge";
 import { UserAvatar } from "@/components/UserAvatar";
 import { storageUrl } from "@/utils/storage";
 import type { ConversationView } from "./types";
 import type { MessengerConnectionStatus } from "@/hooks/useMessengerConnection";
 import { formatPresence, getGroupInitials, getInitials } from "./utils";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 const LONG_PRESS_MS = 450;
 const MOVE_CANCEL_PX = 10;
@@ -189,6 +195,35 @@ export function ChatTopbar({
           </div>
         </div>
       </div>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            className="chat-topbar-menu-btn"
+            aria-label="Меню чата"
+            title="Меню"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <MoreHorizontal size={18} />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="min-w-[12.5rem]">
+          <DropdownMenuItem
+            onSelect={() => onOpenInfo()}
+            className="gap-2"
+          >
+            <Info size={14} />
+            Информация о чате
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() => onOpenSearch()}
+            className="gap-2"
+          >
+            <Search size={14} />
+            Поиск по сообщениям
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   );
 }
