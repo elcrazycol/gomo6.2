@@ -581,7 +581,21 @@ console.log(data.user?.id, data.chat_instance);
 
 `initData` подписывается ключом, производным от `sha256(bot_token)`:
 `HMAC_SHA256(HMAC_SHA256("WebAppData", sha256_hex(token)), data_check_string)`.
-Полная спецификация, ограничения и URL-политика — в
+
+**Оплата дропсами внутри Web App.** Бот создаёт платёж через
+`createDropsPayment()` и передаёт `payment.id` в приложение; внутри него:
+
+```js
+Telegram.WebApp.openDropsPayment(paymentId, (status) => {
+  // "paid" | "cancelled" | "failed"
+});
+// или совместимо с Telegram:
+Telegram.WebApp.openInvoice(`g6://drops?id=${paymentId}`, (status) => {});
+```
+
+Хост открывает нативную шторку дропсов поверх Web App; после оплаты боту
+приходит обычный update `drops_payment`, а в приложение — callback и событие
+`invoiceClosed`. Полная спецификация, ограничения и URL-политика — в
 [`docs/wiki/BOT_API.md`](../../docs/wiki/BOT_API.md) (раздел «Web Apps»).
 
 ### Inline 2.0

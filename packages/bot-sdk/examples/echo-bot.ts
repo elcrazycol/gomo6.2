@@ -725,13 +725,34 @@ async function sendRequestUserDemo(chatId: string, replyTo?: string) {
 }
 
 async function sendWebAppDemo(chatId: string, replyTo?: string) {
+  // Create a pending Drops payment for the demo invoice inside the Web App.
+  let appUrl = webAppUrl;
+  let paymentId = "";
+  const amount = 5;
+  try {
+    const payment = await bot.createDropsPayment({
+      chat_id: chatId,
+      amount,
+      description: `Демо-покупка в Web App (${amount} дропсов)`,
+      payload: { source: "webapp-demo" },
+      idempotency_key: `webapp-demo:${chatId}:${Date.now()}`,
+      expires_in: 900,
+    });
+    paymentId = payment.id;
+    const u = new URL(webAppUrl);
+    u.searchParams.set("pay", paymentId);
+    u.searchParams.set("amount", String(amount));
+    appUrl = u.toString();
+  } catch (err) {
+    console.error("[demo-bot] createDropsPayment for webapp failed:", (err as Error).message);
+  }
   // Menu button (composer) + inline button both open the same Mini App.
   try {
     await bot.setChatMenuButton({
       menu_button: {
         type: "web_app",
         text: "🚀 Web App",
-        web_app: { url: webAppUrl },
+        web_app: { url: appUrl },
       },
     });
   } catch (err) {
@@ -746,16 +767,15 @@ async function sendWebAppDemo(chatId: string, replyTo?: string) {
       "",
       "Открой мини-приложение кнопкой ниже или кнопкой <b>🚀 Web App</b> у поля ввода.",
       "",
-      "Внутри: тема Gomo6, <code>MainButton</code>, <code>BackButton</code> и отправка данных через <code>Telegram.WebApp.sendData()</code> — бот получит сервисное сообщение <code>web_app_data</code> и ответит.",
+      "Внутри: тема Gomo6, <code>MainButton</code>, <code>BackButton</code>, отправка данных через <code>Telegram.WebApp.sendData()</code> и <b>оплата дропсами</b> через <code>openDropsPayment()</code> / <code>openInvoice()</code>.",
+      ...(paymentId ? ["", `Счёт на <b>${amount}</b> дропсов уже создан — кнопка оплаты внутри приложения.`] : []),
     ].join("\n"),
     reply_markup: {
       inline_keyboard: [[
-        { text: "🚀 Открыть Web App", web_app: { url: webAppUrl } },
+        { text: "🚀 Открыть Web App", web_app: { url: appUrl } },
       ]],
     },
   });
-  void chatId;
-  void replyTo;
 }
 
 async function sendHideKeyboard(chatId: string, replyTo?: string) {
@@ -1201,6 +1221,26 @@ bot.on("my_chat_member", async (ctx) => {
     } catch (err) {
       console.log("[demo-bot] welcome failed:", (err as Error).message);
     }
+  }
+});
+
+// Demo Web App invoice: confirm payment with a chat message.
+bot.on("drops_payment", async (ctx) => {
+  const payment = ctx.payment;
+  const payload = payment.payload && typeof payment.payload === "object"
+    ? payment.payload as Record<string, unknown>
+    : null;
+  if (payload?.source !== "webapp-demo") return;
+  if (payment.status === "paid") {
+    await ctx.bot.sendMessage({
+      chat_id: payment.chat_id,
+      text: `✅ Оплата получена: ${payment.amount} дропсов («${payment.description}»). Платёж прошёл внутри Web App.`,
+    });
+  } else if (payment.status === "declined" || payment.status === "expired" || payment.status === "cancelled") {
+    await ctx.bot.sendMessage({
+      chat_id: payment.chat_id,
+      text: `Счёт из Web App: статус ${payment.status} (${payment.amount} дропсов).`,
+    });
   }
 });
 

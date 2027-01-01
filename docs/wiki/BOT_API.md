@@ -334,7 +334,8 @@ SDK: `bot.handleWebhookRequest(request)` (Fetch API `Request` → `Response`) с
 ```
 
 При нажатии откроется шторка подтверждения; списание произойдёт только после
-явного согласия пользователя. После оплаты/отказа/истечения боту приходит
+явного согласия пользователя. Ту же шторку можно открыть из Web App через
+`Telegram.WebApp.openDropsPayment(payment_id, callback)` — см. раздел «Web Apps». После оплаты/отказа/истечения боту приходит
 обновление `drops_payment` (если оно разрешено в `allowed_updates`; пустой
 список = все типы). Выплата `transferDrops` идемпотентна по `idempotency_key`:
 повторный вызов с тем же ключом возвращает исходную операцию без второго
@@ -914,10 +915,11 @@ bot.on("callback_query", async (ctx) => {
 - Бот не может инициировать диалог.
 - Web Apps покрывают базовый сценарий (кнопки/меню, `initData`, тема,
   `MainButton`/`SecondaryButton`/`BackButton`, `sendData` → `web_app_data`).
-  Вне первого этапа: inline-mode Mini Apps, `answerWebAppQuery`/`query_id`,
-  прямые ссылки/main Mini App, attachment menu, платежи внутри Web App,
-  биометрия/датчики/геолокация, синхронизируемый CloudStorage (сейчас —
-  локальный fallback).
+  Поддерживаются оплаты дропсами внутри Web App (`openDropsPayment` /
+  `openInvoice("g6://drops?id=…")`). Вне первого этапа: inline-mode Mini Apps,
+  `answerWebAppQuery`/`query_id`, прямые ссылки/main Mini App, attachment menu,
+  внешние платёжные провайдеры/Telegram Stars, биометрия/датчики/геолокация,
+  синхронизируемый CloudStorage (сейчас — локальный fallback).
 - Голосовые/аудио-отправка, платежи провайдеров, игры и управление
   стикер-паками — вне scope (входящие голосовые/аудио приходят, отправка медиа —
   фото/видео/документ/альбом; экономика — дропсы).
@@ -1181,6 +1183,59 @@ bot.on("message", async (ctx) => {
 });
 ```
 
+### Оплата дропсами внутри Web App
+
+Бот может принимать дропсы прямо в Mini App — открывается та же нативная шторка
+подтверждения Gomo6 (свайп вправо), которая уже используется для
+`drops_payment_id`-кнопок.
+
+1. Бот-сервер создаёт платёж через Bot API:
+
+```ts
+const payment = await bot.createDropsPayment({
+  chat_id: chatId,
+  amount: 50,
+  description: "Подписка на месяц",
+  payload: { action: "subscribe" },
+  idempotency_key: "sub:user-42:2027-01",
+  expires_in: 900,
+});
+```
+
+2. Передаёт `payment.id` в Web App (например, через `?pay=<id>` или
+   `?startapp=pay_<id>`) — сам `payment_id` не секрет, платить может только
+   пользователь-адресат из этого чата.
+3. В Web App:
+
+```js
+// Gomo6 extension (рекомендуется)
+Telegram.WebApp.openDropsPayment(payment.id, (status) => {
+  // status: "paid" | "cancelled" | "failed"
+  if (status === "paid") showSuccess();
+});
+
+// Telegram-compatible openInvoice с канонической Gomo6-ссылкой
+Telegram.WebApp.openInvoice(`g6://drops?id=${payment.id}`, (status) => {});
+```
+
+(`Gomo6.WebApp` — тот же объект, что и `Telegram.WebApp`.)
+
+4. Хост открывает нативную шторку поверх Web App. При свайпе-подтверждении
+   бэкенд списывает дропсы (идемпотентно), шлёт боту обычный update
+   `drops_payment` (`paid` / `declined` / `expired` / `cancelled`) и возвращает
+   статус в Web App: callback `openInvoice` + событие `invoiceClosed`
+   (`{ url, status }`).
+
+Статусы callback:
+
+- `paid` — оплачено (включая случай, когда счёт уже был оплачен);
+- `cancelled` — пользователь закрыл/отклонил шторку или платёж отменён ботом;
+- `failed` — счёт истёк/не найден или не загрузился.
+
+Дополнительно `openLink`/`invoice` работают только для платежей, созданных
+этим ботом через `createDropsPayment`; `getBotPayment`/`confirm`/`decline`
+проверяют, что плательщик — текущий пользователь.
+
 ### Ограничения первого этапа
 
 - Нет inline-mode Mini Apps, `answerWebAppQuery`/`query_id`, прямых ссылок
@@ -1219,6 +1274,6 @@ GOMO6_BOT_TOKEN=gomo6_bot_... GOMO6_BASE_URL=http://localhost:8080 \
 | `/keyboard` | Inline-кнопки: стили, `copy_text` (тост «Скопировано»), `disabled`, deep-link `/messages` |
 | `/force` | В поле ввода плейсхолдер «Напиши ответ боту…» (`force_reply`) |
 | `/request` | Reply-клавиатура `one_time_keyboard`; кнопка **👤 Выбрать пользователя** открывает поиск → бот получает `users_shared` |
-| `/webapp` | Открывает **Gomo6 Web App Demo** (кнопка в сообщении + menu button «🚀 Web App»): тема, `MainButton`/`BackButton`, `sendData` → бот получает `web_app_data` и отвечает |
+| `/webapp` | Открывает **Gomo6 Web App Demo** (кнопка + menu button «🚀 Web App»): тема, `MainButton`/`BackButton`, `sendData` → `web_app_data`, и оплата **5 дропсов** через `openDropsPayment()` → бот получает `drops_payment` и отвечает |
 | `@ваш_бот любой текст` в композере | Inline 2.0: article, rich, фото, документ, видео, стикер + кнопка **Открыть Demo Echo Bot** (`switch_pm`) |
 | Reply-кнопки «🎨 Rich-пост», «🔄 Rich v2», «📝 Draft», «🧮 Math», «📎 Rich-медиа», «🎬 Стрим», «⌨️ Клавиатуры», «✅ Задачи», «📊 Таблица», «🖼 Галерея», «🎛 Кнопки», «🎬 Альбом», «🕒 Время», «❓ Помощь» | Те же демо без ввода команд |

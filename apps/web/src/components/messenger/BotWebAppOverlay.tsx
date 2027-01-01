@@ -3,6 +3,11 @@ import { createPortal } from "react-dom";
 import { AppWindow, ArrowLeft, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import { APPEARANCE_CHANGED_EVENT } from "@/theme/apply";
+import {
+  BOT_DROPS_PAYMENT_RESULT_EVENT,
+  openBotDropsPayment,
+  type BotDropsPaymentResultDetail,
+} from "@/utils/botDropsPayment";
 
 export interface BotWebAppSession {
   url: string;
@@ -200,6 +205,27 @@ function buildIframeSrc(session: BotWebAppSession, themeParams: Record<string, s
   return u.toString();
 }
 
+/** Canonical g6://drops?id=<payment_id> (legacy gomo6:// and drops://pay/<id>). */
+function parseDropsPaymentId(raw: string): string {
+  const trimmed = raw.trim();
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(trimmed)) {
+    return trimmed;
+  }
+  try {
+    const u = new URL(trimmed);
+    const protocol = u.protocol.toLowerCase();
+    if ((protocol === "g6:" || protocol === "gomo6:") && u.hostname.toLowerCase() === "drops") {
+      return (u.searchParams.get("id") || "").trim();
+    }
+    if (protocol === "drops:" && u.hostname.toLowerCase() === "pay") {
+      return u.pathname.replace(/^\/+/, "").trim();
+    }
+  } catch {
+    // not a URL
+  }
+  return "";
+}
+
 function applyButtonEvent(prev: WebAppButtonState, data: unknown): WebAppButtonState {
   if (!data || typeof data !== "object") return prev;
   const d = data as Record<string, unknown>;
@@ -224,6 +250,7 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
   const [secondaryButton, setSecondaryButton] = useState<WebAppButtonState>(EMPTY_BUTTON);
   const [backVisible, setBackVisible] = useState(false);
   const closingConfirmRef = useRef(false);
+  const pendingInvoiceRef = useRef<{ url: string; paymentId: string } | null>(null);
   const firstThemeRef = useRef(true);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -353,8 +380,25 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
       setSecondaryButton(EMPTY_BUTTON);
       setBackVisible(false);
       closingConfirmRef.current = false;
+      pendingInvoiceRef.current = null;
     }
   }, [session]);
+
+  useEffect(() => {
+    if (!session) return;
+    const onResult = (event: Event) => {
+      const detail = (event as CustomEvent<BotDropsPaymentResultDetail>).detail;
+      const pending = pendingInvoiceRef.current;
+      if (!pending || !detail || detail.paymentId !== pending.paymentId) return;
+      pendingInvoiceRef.current = null;
+      postToApp("invoice_closed", {
+        url: pending.url,
+        status: detail.status || "cancelled",
+      });
+    };
+    window.addEventListener(BOT_DROPS_PAYMENT_RESULT_EVENT, onResult);
+    return () => window.removeEventListener(BOT_DROPS_PAYMENT_RESULT_EVENT, onResult);
+  }, [session, postToApp]);
 
   useEffect(() => {
     if (!session) return;
@@ -457,6 +501,20 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
             isStateStable: true,
           });
           break;
+        case "web_app_open_invoice": {
+          const rawUrl = eventData && typeof eventData === "object"
+            ? (eventData as Record<string, unknown>).url
+            : undefined;
+          const url = typeof rawUrl === "string" ? rawUrl.trim() : "";
+          const paymentId = parseDropsPaymentId(url);
+          if (!paymentId) {
+            postToApp("invoice_closed", { url, status: "failed" });
+            break;
+          }
+          pendingInvoiceRef.current = { url, paymentId };
+          openBotDropsPayment(paymentId);
+          break;
+        }
         case "web_app_open_link": {
           const url = eventData && typeof eventData === "object" ? (eventData as Record<string, unknown>).url : undefined;
           if (typeof url === "string" && /^https?:\/\//i.test(url)) {

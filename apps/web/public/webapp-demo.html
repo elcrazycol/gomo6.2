@@ -102,6 +102,18 @@
       </p>
     </section>
 
+    <section class="card" id="pay-card" style="display: none">
+      <h2>Оплата дропсами</h2>
+      <p style="margin: 0; color: var(--hint); font-size: 12px;">
+        Счёт создан ботом. Нажми — откроется нативная шторка подтверждения дропсов Gomo6.
+      </p>
+      <div class="pill">payment_id: <code id="pay-id"></code></div>
+      <div class="row">
+        <button id="pay-btn" class="primary" type="button">Оплатить дропсы</button>
+      </div>
+      <p id="pay-status" style="margin: 0; font-size: 13px; color: var(--hint);"></p>
+    </section>
+
     <section class="card">
       <h2>События</h2>
       <ul id="log"></ul>
@@ -191,6 +203,27 @@
         backVisible = !backVisible;
         if (backVisible) wa.BackButton.show(); else wa.BackButton.hide();
         document.getElementById("back-toggle").textContent = backVisible ? "Скрыть BackButton" : "Показать BackButton";
+      });
+
+      // Native Drops payment inside the Web App (openInvoice / openDropsPayment).
+      var demoQuery = new URLSearchParams(window.location.search);
+      var payId = demoQuery.get("pay") || "";
+      var payAmount = demoQuery.get("amount") || "5";
+      if (payId) {
+        document.getElementById("pay-card").style.display = "";
+        document.getElementById("pay-id").textContent = payId;
+        document.getElementById("pay-btn").textContent = "Оплатить " + payAmount + " дропсов";
+        document.getElementById("pay-btn").addEventListener("click", function () {
+          var statusEl = document.getElementById("pay-status");
+          statusEl.textContent = "Открываем счёт…";
+          wa.openDropsPayment(payId, function (status) {
+            statusEl.textContent = status === "paid" ? "Оплачено ✓" : "Статус: " + status;
+            log("invoice callback: " + status);
+          });
+        });
+      }
+      wa.onEvent("invoiceClosed", function (data) {
+        if (data) log("invoiceClosed: " + data.status);
       });
 
       document.getElementById("close-demo")?.addEventListener("click", function () { wa.close(); });

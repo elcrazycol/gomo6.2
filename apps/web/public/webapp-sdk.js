@@ -192,6 +192,7 @@
     };
   }
 
+  var pendingInvoices = [];
   var main = makeButton("main");
   var secondary = makeButton("secondary");
   var backHandlers = [];
@@ -215,6 +216,11 @@
   var CLOUD_PREFIX = "gomo6-webapp-cloud:";
   function cloudKey(key) { return CLOUD_PREFIX + String(key); }
   function callbackDone(cb, err, result) { if (typeof cb === "function") { try { cb(err || null, result); } catch (e) { console.error(e); } } }
+  function callCallback(cb) {
+    if (typeof cb !== "function") return;
+    var args = Array.prototype.slice.call(arguments, 1);
+    try { cb.apply(null, args); } catch (e) { console.error(e); }
+  }
   var CloudStorage = {
     setItem: function (key, value, cb) {
       try { window.localStorage.setItem(cloudKey(key), String(value)); callbackDone(cb, null, true); }
@@ -326,14 +332,14 @@
     },
     showAlert: function (message, callback) {
       try { window.alert(String(message == null ? "" : message)); } catch (_) {}
-      callbackDone(callback, undefined, undefined);
+      callCallback(callback);
       emit("popupClosed", { button_id: null });
       return webApp;
     },
     showConfirm: function (message, callback) {
       var ok = false;
       try { ok = window.confirm(String(message == null ? "" : message)); } catch (_) {}
-      callbackDone(callback, undefined, ok);
+      callCallback(callback, ok);
       emit("popupClosed", { button_id: ok ? "ok" : "cancel" });
       return webApp;
     },
@@ -354,13 +360,24 @@
         }
       } catch (_) {}
       var id = chosen && chosen.id != null ? chosen.id : null;
-      callbackDone(callback, undefined, id);
+      callCallback(callback, id);
       emit("popupClosed", { button_id: id });
       return webApp;
     },
     openInvoice: function (url, callback) {
-      callbackDone(callback, "invoices are not supported yet", "failed");
+      var href = String(url == null ? "" : url).trim();
+      if (!href) {
+        callCallback(callback, "failed");
+        emit("invoiceClosed", { url: href, status: "failed" });
+        return webApp;
+      }
+      if (typeof callback === "function") pendingInvoices.push({ url: href, callback: callback });
+      post("web_app_open_invoice", { url: href });
       return webApp;
+    },
+    /** Gomo6 extension: open the native Drops payment sheet for a payment_id. */
+    openDropsPayment: function (paymentId, callback) {
+      return webApp.openInvoice("g6://drops?id=" + encodeURIComponent(String(paymentId == null ? "" : paymentId)), callback);
     }
   };
 
@@ -388,6 +405,18 @@
       case "secondary_button_pressed":
         secondary.press();
         break;
+      case "invoice_closed": {
+        var invUrl = data && typeof data.url === "string" ? data.url : "";
+        var status = data && typeof data.status === "string" ? data.status : "cancelled";
+        var idx = -1;
+        for (var ii = 0; ii < pendingInvoices.length; ii++) {
+          if (!invUrl || pendingInvoices[ii].url === invUrl) { idx = ii; break; }
+        }
+        var entry = idx >= 0 ? pendingInvoices.splice(idx, 1)[0] : null;
+        if (entry) callCallback(entry.callback, status);
+        emit("invoiceClosed", { url: invUrl || (entry && entry.url) || "", status: status });
+        break;
+      }
       case "back_button_pressed":
         backHandlers.slice().forEach(function (fn) {
           try { fn(); } catch (err) { console.error("[Gomo6.WebApp] backButtonClicked:", err); }
