@@ -307,4 +307,67 @@ describe("UserInfoPanel", () => {
     expect(onClose).not.toHaveBeenCalled();
     matchMedia.mockRestore();
   });
+
+  function fireTouch(
+    element: Element,
+    type: "touchstart" | "touchmove" | "touchend",
+    clientY: number,
+  ) {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    Object.assign(event, {
+      touches: type === "touchend" ? [] : [{ clientX: 20, clientY }],
+    });
+    fireEvent(element, event);
+  }
+
+  it("expands the avatar into a full-width 1:1 square on pull-down", () => {
+    const matchMedia = mockPageMode();
+    render(<UserInfoPanel {...baseProps} />);
+
+    const panel = screen.getByLabelText("Информация о чате");
+    fireTouch(panel, "touchstart", 200);
+    fireTouch(panel, "touchmove", 360);
+
+    expect(panel.className).toContain("is-avatar-pulling");
+    expect(panel.style.getPropertyValue("--avatar-radius")).toBe("0.00%");
+    expect(panel.style.getPropertyValue("--avatar-bleed")).toBe("1.000");
+
+    fireTouch(panel, "touchend", 360);
+    expect(panel.className).toContain("is-avatar-expanded");
+    expect(panel.className).not.toContain("is-avatar-pulling");
+    matchMedia.mockRestore();
+  });
+
+  it("snaps the avatar back when the pull is released too early", () => {
+    const matchMedia = mockPageMode();
+    render(<UserInfoPanel {...baseProps} />);
+
+    const panel = screen.getByLabelText("Информация о чате");
+    fireTouch(panel, "touchstart", 200);
+    fireTouch(panel, "touchmove", 230);
+    fireTouch(panel, "touchend", 230);
+
+    expect(panel.className).not.toContain("is-avatar-expanded");
+    expect(panel.style.getPropertyValue("--avatar-size")).toBe("96.0px");
+    matchMedia.mockRestore();
+  });
+
+  it("folds the expanded avatar back when dragging up on the hero", () => {
+    const matchMedia = mockPageMode();
+    const { container } = render(<UserInfoPanel {...baseProps} />);
+
+    const panel = screen.getByLabelText("Информация о чате");
+    fireTouch(panel, "touchstart", 200);
+    fireTouch(panel, "touchmove", 360);
+    fireTouch(panel, "touchend", 360);
+    expect(panel.className).toContain("is-avatar-expanded");
+
+    const hero = container.querySelector(".user-info-hero") as Element;
+    fireTouch(hero, "touchstart", 400);
+    fireTouch(hero, "touchmove", 100);
+    fireTouch(panel, "touchend", 100);
+
+    expect(panel.className).not.toContain("is-avatar-expanded");
+    matchMedia.mockRestore();
+  });
 });

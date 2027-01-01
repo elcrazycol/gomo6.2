@@ -834,10 +834,11 @@
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 12px;
-  background: oklch(var(--muted) / 0.4);
+  gap: 4px;
+  margin-top: 4px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .user-info-tab {
@@ -845,25 +846,26 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
-  padding: 6px 8px;
+  padding: 8px 8px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 999px;
   background: transparent;
   color: oklch(var(--muted-foreground));
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .user-info-tab:hover {
+  background: oklch(var(--foreground) / 0.05);
   color: oklch(var(--foreground));
 }
 
 .user-info-tab.is-active {
-  background: oklch(var(--card));
-  color: oklch(var(--foreground));
+  background: oklch(var(--primary) / 0.15);
+  color: oklch(var(--primary));
 }
 
 .user-info-tab-count {
@@ -876,20 +878,39 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 18px 0 4px;
+  padding: 18px 0 8px;
   text-align: center;
 }
 
+.user-info-hero .user-info-avatar {
+  box-shadow: 0 8px 22px -12px oklch(0 0 0 / 0.4);
+  transition:
+    width 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.34s ease;
+}
+
+.user-info-panel.is-avatar-expanded .user-info-hero .user-info-avatar {
+  box-shadow: none;
+}
+
+.user-info-panel.is-avatar-pulling .user-info-hero .user-info-avatar {
+  transition: none;
+}
+
 .user-info-hero .user-info-name {
-  margin: 10px 0 2px;
+  margin: 12px 0 0;
+  font-size: 19px;
+  line-height: 1.25;
 }
 
 .user-info-hero .user-info-presence {
-  margin-top: 4px;
+  margin-top: 5px;
 }
 
 .user-info-section {
-  margin: 10px 0 4px;
+  margin: 12px 0 4px;
 }
 
 .user-info-section-head {
@@ -1161,7 +1182,7 @@
   width: min(224px, 100%);
   min-height: 272px;
   padding: 16px 12px 10px;
-  border: 1px solid oklch(var(--border));
+  border: 0;
   border-radius: 16px;
   background: oklch(var(--card));
   color: inherit;

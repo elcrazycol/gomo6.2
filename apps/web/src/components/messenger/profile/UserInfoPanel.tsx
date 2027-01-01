@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Link } from "react-router-dom";
 import { Ban, Bell, BellOff, ChevronLeft, ExternalLink, FileText, Gift, Image as ImageIcon, KeyRound, MoreHorizontal, Play, Search, StickyNote, Unlock, UserPlus } from "lucide-react";
@@ -73,12 +73,45 @@ const CLOSE_VELOCITY = 0.45;
 /** `user-info-panel` becomes a full page below this width (see messenger.css). */
 const PAGE_MODE_QUERY = "(max-width: 980px)";
 
+/** Resting width of the hero avatar; mirrors the CSS fallback in `.user-info-avatar`. */
+const AVATAR_BASE_PX = 96;
+/** Finger travel (px) that grows the circle into the full-width 1:1 square. */
+const AVATAR_EXPAND_PULL_PX = 160;
+/** Share of the pull that locks the avatar in its new state on release. */
+const AVATAR_COMMIT = 0.5;
+
+/**
+ * Writes the pull gesture's geometry onto the panel as CSS variables. The
+ * avatar first grows as a circle, then its corners square off and it bleeds to
+ * the full viewport width (1:1 aspect, edge to edge).
+ */
+function writeAvatarProgress(panel: HTMLElement | null, progress: number) {
+  if (!panel) return;
+  const p = Math.max(0, Math.min(1, progress));
+  const width = panel.getBoundingClientRect().width || window.innerWidth;
+  const size = AVATAR_BASE_PX + (width - AVATAR_BASE_PX) * p;
+  const radius = p <= 0.5 ? 50 : 50 * (1 - (p - 0.5) / 0.5);
+  const bleed = p <= 0.55 ? 0 : Math.min(1, (p - 0.55) / 0.4);
+  panel.style.setProperty("--avatar-size", `${size.toFixed(1)}px`);
+  panel.style.setProperty("--avatar-radius", `${radius.toFixed(2)}%`);
+  panel.style.setProperty("--avatar-bleed", bleed.toFixed(3));
+}
+
 interface DragState {
   pointerId: number;
   startX: number;
   startY: number;
-  /** Chosen on the first few pixels: `x` drags the page, `y` is a scroll. */
+  /**
+   * Chosen on the first few pixels: `x` drags the page back, `y` is the
+   * vertical avatar pull (mouse/pen only — touch is driven by Touch Events so
+   * the scroll container never steals the gesture).
+   */
   axis: "x" | "y" | null;
+  /** Which way the vertical drag morphs the hero avatar. */
+  yMode: "expand" | "collapse" | null;
+  yProgress: number;
+  /** Whether the drag began on the hero (collapse only works from there). */
+  fromHero: boolean;
   lastX: number;
   lastAt: number;
 }
@@ -355,8 +388,150 @@ export function UserInfoPanel({
   // is part of both transforms, which lets the release animation continue from
   // the dropped position instead of jumping back to 0 first.
   const panelRef = useRef<HTMLElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [avatarExpanded, setAvatarExpanded] = useState(false);
+  const [avatarPulling, setAvatarPulling] = useState(false);
+  // Only real profiles have a photo worth expanding (not groups or notes).
+  const canExpandAvatar = !isGroup && !isNotes;
+
+  useEffect(() => {
+    setAvatarExpanded(false);
+    setAvatarPulling(false);
+  }, [open, conversationId, canExpandAvatar]);
+
+  // Keep the avatar geometry in sync at rest: the inline variables are what the
+  // CSS transitions animate between the circle (0) and the square (1).
+  useLayoutEffect(() => {
+    const el = panelRef.current;
+    if (!el) return;
+    if (!open || !canExpandAvatar || !window.matchMedia(PAGE_MODE_QUERY).matches) {
+      el.style.removeProperty("--avatar-size");
+      el.style.removeProperty("--avatar-radius");
+      el.style.removeProperty("--avatar-bleed");
+      return;
+    }
+    // While the finger/pointer drives the values, leave them untouched.
+    if (avatarPulling) return;
+    writeAvatarProgress(el, avatarExpanded ? 1 : 0);
+  }, [open, avatarPulling, avatarExpanded, canExpandAvatar, conversationId]);
+
+  useEffect(() => {
+    if (!open || !canExpandAvatar) return;
+    const onResize = () => {
+      const el = panelRef.current;
+      if (!el) return;
+      if (!window.matchMedia(PAGE_MODE_QUERY).matches) {
+        setAvatarExpanded(false);
+        setAvatarPulling(false);
+        return;
+      }
+      if (!avatarPulling) writeAvatarProgress(el, avatarExpanded ? 1 : 0);
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [open, canExpandAvatar, avatarPulling, avatarExpanded]);
+
+  // Vertical pull gesture (mobile): pulling down at the top of the page grows
+  // the avatar and unfolds it into a full-width 1:1 square; dragging up on the
+  // expanded photo folds it back into the circle. Touch Events are used here
+  // (non-passive `touchmove`) so the browser's scroll container cannot steal
+  // the gesture before the pointer handler sees it.
+  useEffect(() => {
+    const el = panelRef.current;
+    if (!el || !open || !canExpandAvatar) return;
+
+    interface TouchPull {
+      startX: number;
+      startY: number;
+      startScrollTop: number;
+      onHero: boolean;
+      blocked: boolean;
+      expanded: boolean;
+      active: "expand" | "collapse" | null;
+      progress: number;
+    }
+    let pull: TouchPull | null = null;
+
+    const onTouchStart = (event: TouchEvent) => {
+      const touch = event.touches[0];
+      if (!touch || !window.matchMedia(PAGE_MODE_QUERY).matches) {
+        pull = null;
+        return;
+      }
+      const target = event.target instanceof Element ? event.target : null;
+      pull = {
+        startX: touch.clientX,
+        startY: touch.clientY,
+        startScrollTop: bodyRef.current?.scrollTop ?? 0,
+        onHero: Boolean(target?.closest(".user-info-hero")),
+        blocked: Boolean(target?.closest("input, textarea, select, [contenteditable='true']")),
+        expanded: avatarExpanded,
+        active: null,
+        progress: avatarExpanded ? 1 : 0,
+      };
+    };
+
+    const onTouchMove = (event: TouchEvent) => {
+      const state = pull;
+      if (!state) return;
+      const touch = event.touches[0];
+      if (!touch) return;
+      const dx = touch.clientX - state.startX;
+      const dy = touch.clientY - state.startY;
+
+      if (!state.active) {
+        if (Math.abs(dx) < SWIPE_START_PX && Math.abs(dy) < SWIPE_START_PX) return;
+        if (Math.abs(dx) >= Math.abs(dy)) {
+          // Horizontal swipe-back belongs to the pointer handler.
+          pull = null;
+          return;
+        }
+        if (state.blocked || state.startScrollTop > 0) {
+          pull = null;
+          return;
+        }
+        if (!state.expanded && dy > 0) state.active = "expand";
+        else if (state.expanded && state.onHero && dy < 0) state.active = "collapse";
+        else {
+          pull = null;
+          return;
+        }
+        setAvatarPulling(true);
+        // Apply the no-transition class before the first geometry write so the
+        // avatar tracks the finger instead of easing behind it.
+        panelRef.current?.classList.add("is-avatar-pulling");
+      }
+
+      if (event.cancelable) event.preventDefault();
+      const raw = state.active === "expand"
+        ? dy / AVATAR_EXPAND_PULL_PX
+        : 1 + dy / AVATAR_EXPAND_PULL_PX;
+      state.progress = Math.max(0, Math.min(1, raw));
+      writeAvatarProgress(panelRef.current, state.progress);
+    };
+
+    const onTouchEnd = () => {
+      const state = pull;
+      pull = null;
+      if (!state?.active) return;
+      const nextExpanded = state.progress >= AVATAR_COMMIT;
+      setAvatarPulling(false);
+      setAvatarExpanded(nextExpanded);
+    };
+
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd);
+    el.addEventListener("touchcancel", onTouchEnd);
+    return () => {
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, [open, canExpandAvatar, avatarExpanded]);
 
   const writeDragOffset = useCallback((px: number) => {
     panelRef.current?.style.setProperty("--panel-drag", `${px.toFixed(1)}px`);
@@ -378,10 +553,13 @@ export function UserInfoPanel({
       startX: event.clientX,
       startY: event.clientY,
       axis: null,
+      yMode: null,
+      yProgress: avatarExpanded ? 1 : 0,
+      fromHero: Boolean(event.target.closest(".user-info-hero")),
       lastX: event.clientX,
       lastAt: event.timeStamp,
     };
-  }, [open]);
+  }, [open, avatarExpanded]);
 
   const handlePointerMove = useCallback((event: React.PointerEvent<HTMLElement>) => {
     const drag = dragRef.current;
@@ -393,13 +571,38 @@ export function UserInfoPanel({
     if (!drag.axis) {
       if (Math.abs(dx) < SWIPE_START_PX && Math.abs(dy) < SWIPE_START_PX) return;
       if (Math.abs(dy) > Math.abs(dx)) {
-        // This is a scroll, not a swipe: let the page have it.
-        dragRef.current = null;
-        return;
+        // Touch vertical drags are handled by the Touch Events listener above;
+        // for mouse/pen (narrow desktop window) the pointer drives the avatar.
+        if (event.pointerType === "touch") {
+          dragRef.current = null;
+          return;
+        }
+        const atTop = (bodyRef.current?.scrollTop ?? 0) <= 0;
+        const canExpand = !avatarExpanded && atTop && dy > 0;
+        const canCollapse = avatarExpanded && atTop && dy < 0 && drag.fromHero;
+        if (!canExpand && !canCollapse) {
+          dragRef.current = null;
+          return;
+        }
+        drag.axis = "y";
+        drag.yMode = canExpand ? "expand" : "collapse";
+        setAvatarPulling(true);
+        panelRef.current?.classList.add("is-avatar-pulling");
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+      } else {
+        drag.axis = "x";
+        setDragging(true);
+        event.currentTarget.setPointerCapture?.(event.pointerId);
       }
-      drag.axis = "x";
-      setDragging(true);
-      event.currentTarget.setPointerCapture?.(event.pointerId);
+    }
+
+    if (drag.axis === "y") {
+      const raw = drag.yMode === "expand"
+        ? dy / AVATAR_EXPAND_PULL_PX
+        : 1 + dy / AVATAR_EXPAND_PULL_PX;
+      drag.yProgress = Math.max(0, Math.min(1, raw));
+      writeAvatarProgress(panelRef.current, drag.yProgress);
+      return;
     }
 
     drag.lastX = event.clientX;
@@ -408,13 +611,23 @@ export function UserInfoPanel({
     const width = event.currentTarget.getBoundingClientRect().width || window.innerWidth;
     // Rightwards only: the page entered from the right, so that is "back".
     writeDragOffset(Math.min(width, Math.max(0, dx)));
-  }, [writeDragOffset]);
+  }, [avatarExpanded, writeDragOffset]);
 
   const finishDrag = useCallback(
     (event: React.PointerEvent<HTMLElement>, cancelled: boolean) => {
       const drag = dragRef.current;
       dragRef.current = null;
-      if (!drag || drag.axis !== "x") return;
+      if (!drag) return;
+
+      if (drag.axis === "y") {
+        if (!cancelled) setAvatarExpanded(drag.yProgress >= AVATAR_COMMIT);
+        // Dropping `is-avatar-pulling` and writing the resting geometry happen
+        // in the same layout-effect commit, so the release animates smoothly.
+        setAvatarPulling(false);
+        return;
+      }
+
+      if (drag.axis !== "x") return;
 
       const width = event.currentTarget.getBoundingClientRect().width || window.innerWidth;
       const dx = Math.min(width, Math.max(0, event.clientX - drag.startX));
@@ -439,7 +652,7 @@ export function UserInfoPanel({
 
       <aside
         ref={panelRef}
-        className={`user-info-panel ${open ? "is-open" : ""}${dragging ? " is-dragging" : ""}`}
+        className={`user-info-panel ${open ? "is-open" : ""}${dragging ? " is-dragging" : ""}${avatarPulling ? " is-avatar-pulling" : ""}${avatarExpanded ? " is-avatar-expanded" : ""}`}
         aria-label="Информация о чате"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -503,7 +716,7 @@ export function UserInfoPanel({
           </DropdownMenuContent>
         </DropdownMenu>
 
-        <div className="user-info-panel-body">
+        <div className="user-info-panel-body" ref={bodyRef}>
           {isGroup ? (
             <>
               <div className="user-info-avatar">

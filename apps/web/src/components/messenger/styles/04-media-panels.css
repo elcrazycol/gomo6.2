@@ -24,14 +24,22 @@
   justify-content: center;
   width: 38px;
   height: 38px;
-  border: 1px solid oklch(var(--border) / 0.55);
+  border: 0;
   border-radius: 50%;
-  background: oklch(var(--background) / 0.72);
-  backdrop-filter: blur(14px) saturate(1.4);
-  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  background-color: oklch(var(--card) / 0.78);
+  background-image: linear-gradient(
+    135deg,
+    oklch(1 0 0 / 0.05) 0%,
+    oklch(1 0 0 / 0) 45%,
+    oklch(0 0 0 / 0.04) 100%
+  );
+  -webkit-backdrop-filter: blur(max(var(--surface-blur, 0px), 12px)) saturate(1.35);
+  backdrop-filter: blur(max(var(--surface-blur, 0px), 12px)) saturate(1.35);
   color: oklch(var(--foreground));
   cursor: pointer;
-  box-shadow: 0 1px 6px oklch(0 0 0 / 0.12);
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.07),
+    0 2px 10px -4px oklch(0 0 0 / 0.35);
   transition: background-color 0.15s ease, transform 0.15s ease;
 }
 
@@ -45,7 +53,7 @@
 
 .user-info-panel-back:hover,
 .user-info-panel-more:hover {
-  background: oklch(var(--background) / 0.9);
+  background-color: oklch(var(--card) / 0.92);
 }
 
 .user-info-panel-back:active,
@@ -102,16 +110,20 @@
 }
 
 .user-info-avatar {
-  width: 80px;
-  height: 80px;
-  border-radius: 50%;
+  width: var(--avatar-size, 96px);
+  height: var(--avatar-size, 96px);
+  border-radius: var(--avatar-radius, 50%);
   overflow: hidden;
   background: oklch(var(--muted));
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  border: 2px solid oklch(var(--border));
+  border: 0;
+  transition:
+    width 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.34s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .user-info-avatar img {
@@ -120,8 +132,14 @@
   object-fit: cover;
 }
 
+/* The shared avatar renders a round wrapper of its own; inside the hero it
+   follows the pull-to-expand radius so the square reveal has no hidden circle. */
+.user-info-avatar .user-avatar {
+  border-radius: var(--avatar-radius, 50%);
+}
+
 .user-info-avatar span {
-  font-size: 28px;
+  font-size: calc(var(--avatar-size, 96px) * 0.3);
   font-weight: 700;
   color: oklch(var(--muted-foreground));
 }
@@ -137,18 +155,23 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 13px;
+  margin-top: 4px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: oklch(var(--primary) / 0.1);
+  font-size: 12.5px;
+  font-weight: 500;
   color: oklch(var(--primary));
   text-decoration: none;
-  transition: opacity 0.15s ease;
+  transition: background-color 0.15s ease;
 }
 
 .user-info-username:hover {
-  opacity: 0.8;
+  background: oklch(var(--primary) / 0.16);
 }
 
 .user-info-presence {
-  font-size: 12px;
+  font-size: 12.5px;
   color: oklch(var(--muted-foreground));
   margin: 0;
 }
@@ -156,12 +179,12 @@
 .user-info-balance {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  margin-top: 6px;
-  padding: 3px 8px;
-  border: 1px solid oklch(var(--border));
+  gap: 5px;
+  margin-top: 8px;
+  padding: 5px 11px;
+  border: 0;
   border-radius: 999px;
-  background: oklch(var(--muted) / 0.4);
+  background: oklch(var(--muted) / 0.55);
   font-size: 12px;
   color: oklch(var(--muted-foreground));
 }
@@ -177,7 +200,7 @@
   gap: 8px;
   margin-top: 8px;
   width: 100%;
-  max-width: 240px;
+  max-width: 220px;
 }
 
 .user-info-action-btn {
@@ -186,17 +209,17 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 8px 14px;
-  border-radius: 8px;
+  padding: 9px 16px;
+  border-radius: 999px;
   border: 0;
   background: oklch(var(--card));
   color: oklch(var(--foreground));
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
   font-family: inherit;
   cursor: pointer;
   text-decoration: none;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
 }
 
 .user-info-action-btn:hover {
@@ -254,14 +277,58 @@
     transition: none;
   }
 
+  /* Avatar pull-to-expand geometry. `--avatar-size`, `--avatar-radius` and
+     `--avatar-bleed` are driven by the pull gesture (0 = circle, 1 = the
+     full-width 1:1 square at the very top of the page). The defaults keep the
+     circular hero when nothing is being pulled. */
+  .user-info-panel {
+    --avatar-size: 96px;
+    --avatar-radius: 50%;
+    --avatar-bleed: 0;
+  }
+
   /* No title bar on the page: the floating back button is the only chrome.
      The body starts under it, with enough top room for the button not to sit
-     on the avatar. */
+     on the avatar. The top pad collapses as the avatar bleeds to the screen
+     edge so the expanded square sits flush under the status bar. */
   .user-info-panel .user-info-panel-body {
-    padding: calc(56px + env(safe-area-inset-top, 0px)) 16px calc(28px + env(safe-area-inset-bottom, 0px));
+    padding: calc((56px + env(safe-area-inset-top, 0px)) * (1 - var(--avatar-bleed, 0))) 16px calc(28px + env(safe-area-inset-bottom, 0px));
     overscroll-behavior-y: contain;
     /* The vertical list still scrolls; horizontal drags belong to the page. */
     touch-action: pan-y;
+    transition: padding-top 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* Full-bleed hero: at bleed 1 it cancels the body's 16px gutters and
+     stretches to the viewport width, so the 1:1 avatar spans the phone. */
+  .user-info-panel .user-info-hero {
+    max-width: none;
+    width: calc(100% + 32px * var(--avatar-bleed, 0));
+    margin-left: calc(-16px * var(--avatar-bleed, 0));
+    margin-right: calc(-16px * var(--avatar-bleed, 0));
+    padding-top: calc(18px * (1 - var(--avatar-bleed, 0)));
+    transition:
+      width 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+      margin-left 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+      margin-right 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+      padding-top 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+      padding-bottom 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .user-info-panel.is-avatar-expanded .user-info-hero {
+    padding-bottom: 10px;
+  }
+
+  /* While the finger drives the geometry, nothing may lag behind it. */
+  .user-info-panel.is-avatar-pulling .user-info-avatar,
+  .user-info-panel.is-avatar-pulling .user-info-panel-body,
+  .user-info-panel.is-avatar-pulling .user-info-hero {
+    transition: none;
+  }
+
+  .user-info-panel.is-avatar-pulling {
+    user-select: none;
+    -webkit-user-select: none;
   }
 }
 
