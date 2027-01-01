@@ -846,14 +846,14 @@ describe("MessageComposer", () => {
       return { ...view, onPress };
     }
 
-    it("places the keyboard trigger inside the input pill left of emoji", () => {
+    it("places emoji and the keyboard trigger inside the input pill", () => {
       const { container } = renderBotComposer();
       const pill = container.querySelector(".composer-input-pill") as HTMLElement;
       const keyboard = screen.getByRole("button", { name: "Скрыть клавиатуру бота" });
       const emoji = screen.getByRole("button", { name: /эмодзи/i });
       expect(pill).toContainElement(keyboard);
       expect(pill).toContainElement(emoji);
-      expect(keyboard.compareDocumentPosition(emoji) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(emoji.compareDocumentPosition(keyboard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     });
 
     it("hides the trigger when the bot has no reply keyboard", () => {

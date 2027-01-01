@@ -1478,10 +1478,7 @@ useEffect(() => {
             mic/send action all live inside the same capsule. */}
         <div className={`composer-input-pill${botKeyboardAvailable ? " has-bot-keyboard-trigger" : ""}${botMenuButtonEl ? " has-bot-menu-button" : ""}`}>
           {botMenuButtonEl}
-          <div className="composer-attach-btn-wrap">
-            {attachFileInput}
-            {attachButton}
-          </div>
+          {emojiPicker}
           <div className="composer-input-area" onPaste={handleEditorPaste}>
             {!isEditing && (
               <span className="composer-input-placeholder" aria-hidden="true">
@@ -1505,7 +1502,10 @@ useEffect(() => {
 
           {botKeyboardTrigger}
 
-          {emojiPicker}
+          <div className="composer-attach-btn-wrap">
+            {attachFileInput}
+            {attachButton}
+          </div>
 
           {remaining < 100 && plainDraft.length > 0 && (
             <span className={`composer-counter ${remaining < 20 ? "is-critical" : ""}`}>
