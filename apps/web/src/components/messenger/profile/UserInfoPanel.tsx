@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Link } from "react-router-dom";
-import { AppWindow, Ban, Bell, BellOff, ChevronLeft, ExternalLink, FileText, Gift, Image as ImageIcon, KeyRound, MoreHorizontal, Play, Search, StickyNote, Unlock, UserPlus } from "lucide-react";
+import { Ban, Bell, BellOff, ChevronLeft, ExternalLink, FileText, Gift, Image as ImageIcon, KeyRound, MoreHorizontal, Play, Search, StickyNote, Unlock, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -25,7 +25,7 @@ import { apiClient } from "@/integrations/api/client";
 import { SharedMediaTile } from "./SharedMediaTile";
 import { GiftsTab } from "@/components/GiftsTab";
 import { useMessengerStore } from "@/stores/messengerStore";
-import type { Attachment, BotMenuButton, GroupMember } from "../types";
+import type { Attachment, GroupMember } from "../types";
 
 interface Props {
   open: boolean;
@@ -54,9 +54,6 @@ interface Props {
   isNotes?: boolean;
   /** Notes only: open the notes encryption panel from the three-dot menu. */
   onOpenSecurity?: () => void;
-  /** Bot chat only: the bot's menu button, if it is a Web App. */
-  botMenuButton?: BotMenuButton | null;
-  onOpenBotWebApp?: (url: string, buttonText?: string) => void;
 }
 
 const SHARED_MEDIA_LIMIT = 9;
@@ -118,8 +115,6 @@ export function UserInfoPanel({
   memberCount,
   isNotes = false,
   onOpenSecurity,
-  botMenuButton,
-  onOpenBotWebApp,
 }: Props) {
   const setConversationMuted = useMessengerStore((s) => s.setConversationMuted);
   const setConversationBlockedByMe = useMessengerStore((s) => s.setConversationBlockedByMe);
@@ -138,9 +133,6 @@ export function UserInfoPanel({
   const [addMemberResults, setAddMemberResults] = useState<Array<{ id: string; username: string; display_name: string | null; avatar_url: string | null }>>([]);
 
   const myUsername = useMessengerStore((s) => s.me?.username);
-  const botWebApp = botMenuButton?.type === "web_app" && botMenuButton.web_app?.url
-    ? { url: botMenuButton.web_app.url, text: botMenuButton.text || "Открыть приложение" }
-    : null;
   const [muted, setMuted] = useState(isMuted);
   const [muteBusy, setMuteBusy] = useState(false);
   const [blocked, setBlocked] = useState(blockedByMe);
@@ -644,18 +636,8 @@ export function UserInfoPanel({
 
               {/* No "Профиль" button: the @username above is already the link
                   to the profile, so the wide button only repeated it. */}
-              {!isNotes && ((giftCatalog.length > 0) || botWebApp) && (
+              {!isNotes && giftCatalog.length > 0 && (
                 <div className="user-info-actions">
-                  {botWebApp && onOpenBotWebApp && (
-                    <button
-                      type="button"
-                      className="user-info-action-btn"
-                      onClick={() => onOpenBotWebApp(botWebApp.url, botWebApp.text)}
-                    >
-                      <AppWindow size={14} />
-                      Открыть приложение
-                    </button>
-                  )}
                   {giftCatalog.length > 0 && (
                     <button type="button" className="user-info-action-btn primary" onClick={() => setShowCatalog(true)}>
                       <Gift size={14} />

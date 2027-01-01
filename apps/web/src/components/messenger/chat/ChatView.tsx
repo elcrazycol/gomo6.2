@@ -1692,11 +1692,6 @@ export const ChatView = memo(function ChatView({
         memberCount={conversation.member_count}
         isNotes={Boolean(conversation.is_notes)}
         onOpenSecurity={() => setShowNotesInfo(true)}
-        botMenuButton={botMenuButton}
-        onOpenBotWebApp={(url, buttonText) => {
-          setShowUserInfo(false);
-          void openBotWebApp(url, buttonText);
-        }}
       />
 
       {/* Gift detail dialog */}
