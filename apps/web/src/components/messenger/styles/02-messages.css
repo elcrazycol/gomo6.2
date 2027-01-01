@@ -1217,18 +1217,28 @@
   padding: 0;
   border: 0;
   border-radius: 50%;
-  background: transparent;
-  color: oklch(var(--primary));
+  background: oklch(var(--primary));
+  color: oklch(var(--primary-foreground));
   cursor: pointer;
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
-  transition: transform 0.12s ease, background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+  transition: transform 0.12s ease, filter 0.15s ease, background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
   animation: voice-mic-in 0.18s cubic-bezier(0.2, 0.9, 0.3, 1.1);
 }
 
 .composer-mic:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.composer-mic.is-ghost {
+  background: transparent;
+  color: oklch(var(--primary));
+}
+
+.composer-mic.is-ghost:hover:not(:disabled) {
   background: oklch(var(--primary) / 0.14);
   color: oklch(var(--primary));
+  filter: none;
 }
 
 .composer-mic:active:not(:disabled) {
