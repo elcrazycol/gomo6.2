@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
-import { AppWindow, ArrowLeft, StickyNote } from "lucide-react";
+import { ArrowLeft, StickyNote } from "lucide-react";
 import { UserBadge } from "@/components/UserBadge";
 import { UserAvatar } from "@/components/UserAvatar";
 import { storageUrl } from "@/utils/storage";
@@ -18,9 +18,6 @@ interface Props {
   onOpenInfo: () => void;
   onOpenProfile: (element: HTMLElement) => void;
   onOpenSearch: () => void;
-  /** Bot menu button Web App, if the bot has one enabled. */
-  webApp?: { url: string; text?: string } | null;
-  onOpenWebApp?: (url: string, buttonText?: string) => void;
 }
 
 /**
@@ -36,8 +33,6 @@ export function ChatTopbar({
   onOpenInfo,
   onOpenProfile,
   onOpenSearch,
-  webApp,
-  onOpenWebApp,
 }: Props) {
   const timerRef = useRef<number | null>(null);
   const startRef = useRef<{ x: number; y: number } | null>(null);
@@ -194,21 +189,6 @@ export function ChatTopbar({
           </div>
         </div>
       </div>
-      {webApp?.url && onOpenWebApp && (
-        <button
-          type="button"
-          className="chat-topbar-webapp-btn"
-          title={webApp.text || "Открыть мини-приложение"}
-          aria-label={webApp.text || "Открыть мини-приложение"}
-          onClick={(event) => {
-            event.stopPropagation();
-            onOpenWebApp(webApp.url, webApp.text);
-          }}
-        >
-          <AppWindow size={15} />
-          <span>{webApp.text || "Мини-приложение"}</span>
-        </button>
-      )}
     </div>
   );
 }

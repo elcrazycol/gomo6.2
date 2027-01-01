@@ -667,41 +667,6 @@ main.is-messenger-page {
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
-.chat-topbar-webapp-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  flex: 0 0 auto;
-  height: 44px;
-  max-width: 170px;
-  padding: 0 14px;
-  border: 1px solid oklch(var(--input));
-  border-radius: 999px;
-  background: oklch(var(--background));
-  color: oklch(var(--foreground));
-  font-size: 13px;
-  font-weight: 600;
-  font-family: inherit;
-  cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-
-.chat-topbar-webapp-btn span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.chat-topbar-webapp-btn svg {
-  flex: 0 0 auto;
-}
-
-.chat-topbar-webapp-btn:hover {
-  border-color: oklch(var(--input) / 0.85);
-  background: oklch(var(--card));
-}
-
 /* Sized so the capsule's end cap (height / 2) is the avatar's radius. */
 .chat-topbar-pill .avatar.small {
   width: 44px;

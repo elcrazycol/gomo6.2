@@ -810,8 +810,7 @@
 }
 
 .user-info-actions {
-  max-width: 240px;
-  width: 100%;
+  max-width: none;
 }
 
 .user-info-gifts {
