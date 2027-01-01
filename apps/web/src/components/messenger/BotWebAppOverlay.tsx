@@ -72,9 +72,18 @@ function clampWindowRect(rect: WindowRect, vw: number, vh: number): WindowRect {
   };
 }
 
+// Web Apps are mobile-first UIs, so the desktop default is a portrait panel
+// (roughly 448×780 — the proportions of a phone mini app), not a wide dialog.
+const DEFAULT_WINDOW_WIDTH = 448;
+const DEFAULT_WINDOW_ASPECT = 1.74;
+
 function defaultWindowRect(vw: number, vh: number): WindowRect {
-  const width = Math.min(720, Math.max(MIN_WINDOW_WIDTH, vw - 64));
-  const height = Math.min(860, Math.max(MIN_WINDOW_HEIGHT, vh - 64));
+  const width = Math.min(DEFAULT_WINDOW_WIDTH, Math.max(MIN_WINDOW_WIDTH, vw - 64));
+  const maxHeight = Math.max(MIN_WINDOW_HEIGHT, vh - 32);
+  const height = Math.min(
+    Math.max(MIN_WINDOW_HEIGHT, Math.round(width * DEFAULT_WINDOW_ASPECT)),
+    maxHeight,
+  );
   return {
     width,
     height,
