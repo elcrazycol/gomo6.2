@@ -198,10 +198,11 @@
   align-self: flex-end;
   margin-bottom: 2px;
   padding: 0 8px;
-  border: 1px solid oklch(var(--border));
+  border: 0;
   border-radius: 999px;
-  background: oklch(var(--card));
-  color: oklch(var(--foreground));
+  background: oklch(var(--primary));
+  color: oklch(var(--primary-foreground));
+  box-shadow: none;
   font: inherit;
   font-size: 11.5px;
   font-weight: 600;
@@ -239,8 +240,7 @@
   }
 }
 .composer-bot-menu-btn:hover {
-  background: oklch(var(--thread-hover));
-  color: oklch(var(--foreground));
+  filter: brightness(1.06);
 }
 .composer-bot-menu-btn:active { opacity: 0.7; }
 

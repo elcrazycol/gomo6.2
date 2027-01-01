@@ -1218,7 +1218,7 @@
   border: 0;
   border-radius: 50%;
   background: transparent;
-  color: oklch(var(--muted-foreground));
+  color: oklch(var(--primary));
   cursor: pointer;
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
@@ -1227,8 +1227,8 @@
 }
 
 .composer-mic:hover:not(:disabled) {
-  background: oklch(var(--thread-hover));
-  color: oklch(var(--foreground));
+  background: oklch(var(--primary) / 0.14);
+  color: oklch(var(--primary));
 }
 
 .composer-mic:active:not(:disabled) {
