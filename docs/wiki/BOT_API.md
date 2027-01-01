@@ -708,6 +708,8 @@ fallback. Внутренний канонический JSON хранится в
   работает `<tg-document src="tg://document?id=doc" name="report.pdf">…</tg-document>`
   и `<tg-thinking>…</tg-thinking>`.
 - **Стримининг (drafts):** `sendMessageDraft` и `sendRichMessageDraft`
+  (наше расширение: принимают и `reply_to_message_id`, чтобы цитата была видна
+  с первого кадра стрима; в Telegram Bot API этого параметра у drafts нет)
   публикуют эфемерный WS-событие `bot_message_draft` (в историю не
   сохраняется); при `can_stop: true` клиент показывает кнопку «Стоп», нажатие
   очищает черновик и присылает боту апдейт `message_generation_stopped`

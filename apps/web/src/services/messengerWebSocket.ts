@@ -355,6 +355,7 @@ class MessengerWebSocket {
       type: data.type === "rich" ? "rich" : "text",
       content: typeof data.content === "string" ? data.content : "",
       canStop: data.can_stop === true,
+      replyToMessageId: typeof data.reply_to_message_id === "string" ? data.reply_to_message_id : null,
       updatedAt: typeof data.updated_at === "string" ? data.updated_at : new Date().toISOString(),
     });
   }

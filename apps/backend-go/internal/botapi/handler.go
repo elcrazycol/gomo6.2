@@ -1039,6 +1039,10 @@ func (h *Handler) Handle(c *gin.Context) {
 			return
 		}
 		canStop := boolParam(params, "can_stop")
+		var draftReplyTo *string
+		if reply := strParam(params, "reply_to_message_id"); reply != "" {
+			draftReplyTo = &reply
+		}
 		var draft messenger.BotDraftInput
 		if method == "sendMessageDraft" {
 			rawText := strParam(params, "text")
@@ -1051,7 +1055,7 @@ func (h *Handler) Handle(c *gin.Context) {
 				}
 				content = formatted
 			}
-			draft = messenger.BotDraftInput{DraftID: draftID, Type: "text", Content: content, CanStop: canStop}
+			draft = messenger.BotDraftInput{DraftID: draftID, Type: "text", Content: content, CanStop: canStop, ReplyTo: draftReplyTo}
 		} else {
 			rawRich := params["rich_message"]
 			var richRaw json.RawMessage
@@ -1073,7 +1077,7 @@ func (h *Handler) Handle(c *gin.Context) {
 				writeDropsError(c, err)
 				return
 			}
-			draft = messenger.BotDraftInput{DraftID: draftID, Type: "rich", Content: canonical, CanStop: canStop}
+			draft = messenger.BotDraftInput{DraftID: draftID, Type: "rich", Content: canonical, CanStop: canStop, ReplyTo: draftReplyTo}
 		}
 		if err := h.messenger.BotSendDraft(ctx, bc.UserID, bc.Username, chatID, draft); err != nil {
 			writeBridgeError(c, err)

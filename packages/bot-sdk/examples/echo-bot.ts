@@ -636,7 +636,7 @@ async function sendDraftDemo(chatId: string, replyTo?: string) {
   for (let i = 0; i < words.length; i += 1) {
     shown = shown ? `${shown} ${words[i]}` : words[i];
     if (i % 2 === 0 || i === words.length - 1) {
-      await bot.sendMessageDraft({ chat_id: chatId, draft_id: draftId, text: shown });
+      await bot.sendMessageDraft({ chat_id: chatId, draft_id: draftId, text: shown, reply_to_message_id: replyTo });
       await sleep(50);
     }
   }
@@ -658,6 +658,7 @@ async function sendStreamDemo(chatId: string, replyTo?: string) {
       chat_id: chatId,
       draft_id: draftId,
       can_stop: true,
+      reply_to_message_id: replyTo,
       rich_message: { blocks: [{ type: "thinking" }] },
     });
     await sleep(600);
@@ -677,6 +678,7 @@ async function sendStreamDemo(chatId: string, replyTo?: string) {
           chat_id: chatId,
           draft_id: draftId,
           can_stop: true,
+          reply_to_message_id: replyTo,
           rich_message: { blocks: [{ type: "paragraph", text: shown }] },
         });
         await sleep(90);

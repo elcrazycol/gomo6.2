@@ -63,6 +63,7 @@ export type BotDraft = {
   type: "text" | "rich";
   content: string;
   canStop: boolean;
+  replyToMessageId?: string | null;
   updatedAt: string;
 };
 

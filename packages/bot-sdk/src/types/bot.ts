@@ -466,6 +466,8 @@ export interface SendMessageDraftParams {
   entities?: MessageEntity[];
   /** Show a Stop button; tapping it delivers `message_generation_stopped`. */
   can_stop?: boolean;
+  /** Optional reply target shown on the draft bubble from the first frame. */
+  reply_to_message_id?: string;
 }
 
 export interface SendRichMessageDraftParams {
@@ -473,6 +475,8 @@ export interface SendRichMessageDraftParams {
   draft_id: string;
   rich_message: InputRichMessage;
   can_stop?: boolean;
+  /** Optional reply target shown on the draft bubble from the first frame. */
+  reply_to_message_id?: string;
 }
 
 export interface SendStickerParams {

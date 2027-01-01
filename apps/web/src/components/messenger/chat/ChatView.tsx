@@ -1442,7 +1442,12 @@ export const ChatView = memo(function ChatView({
             messagesOverride={messages}
             unreadBoundaryAt={unreadBoundaryRef.current?.at}
             trailing={selectedBotDraft && !searchOpen
-              ? <BotDraftBubble draft={selectedBotDraft} />
+              ? <BotDraftBubble
+                  draft={selectedBotDraft}
+                  quotedMessage={selectedBotDraft.replyToMessageId
+                    ? messageById.get(selectedBotDraft.replyToMessageId) ?? null
+                    : null}
+                />
               : null}
             trailingKey={selectedBotDraft ? `${selectedBotDraft.draftId}:${selectedBotDraft.updatedAt}` : null}
           />

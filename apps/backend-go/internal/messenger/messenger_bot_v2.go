@@ -26,6 +26,9 @@ type BotDraftInput struct {
 	Type    string
 	Content string
 	CanStop bool
+	// ReplyTo mirrors the final message's reply target so the draft bubble can
+	// show the quoted message from the first frame (our extension over Telegram).
+	ReplyTo *string
 }
 
 // BotSendDraft publishes an ephemeral draft update (WS event bot_message_draft)
@@ -62,6 +65,9 @@ func (h *MessengerHandler) BotSendDraft(ctx context.Context, botUserID, botUsern
 		"type":            kind,
 		"can_stop":        draft.CanStop,
 		"updated_at":      time.Now().UTC().Format(time.RFC3339Nano),
+	}
+	if draft.ReplyTo != nil && strings.TrimSpace(*draft.ReplyTo) != "" {
+		payload["reply_to_message_id"] = strings.TrimSpace(*draft.ReplyTo)
 	}
 	if draft.Content != "" {
 		encrypted, err := EncryptContentForConversation(conversationID, draft.Content)
