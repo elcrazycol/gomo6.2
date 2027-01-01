@@ -682,7 +682,7 @@ main.is-messenger-page {
   align-items: center;
   gap: 8px;
   min-height: var(--chat-topbar-height, 70px);
-  padding: 6px 12px;
+  padding: 5px 12px;
   border-bottom: 0;
   background: transparent;
   box-shadow: none;
@@ -705,10 +705,10 @@ main.is-messenger-page {
   min-width: 0;
   max-width: 100%;
   padding: 2px 16px 2px 2px;
-  border: 1px solid oklch(var(--input));
+  border: 0;
   border-radius: 20px;
-  background: oklch(var(--background));
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  background: oklch(var(--card) / 0.82);
+  transition: background-color 0.15s ease;
 }
 
 .chat-topbar-pill .avatar.small {
@@ -724,7 +724,6 @@ main.is-messenger-page {
 }
 
 .chat-topbar:hover .chat-topbar-pill {
-  border-color: oklch(var(--input) / 0.85);
   background: oklch(var(--card));
 }
 
@@ -807,17 +806,16 @@ main.is-messenger-page {
   flex: 0 0 auto;
   padding: 0;
   border-radius: 50%;
-  border: 1px solid oklch(var(--input));
-  background: oklch(var(--background));
+  border: 0;
+  background: oklch(var(--card) / 0.82);
   color: inherit;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  transition: background-color 0.15s ease;
 }
 
 .messenger-back-button:hover,
 .chat-topbar-menu-btn:hover {
   background: oklch(var(--card));
-  border-color: oklch(var(--input) / 0.85);
 }
 
 .chat-topbar-menu-btn {
@@ -836,7 +834,6 @@ main.is-messenger-page {
 .chat-topbar-menu-btn[data-state="open"] {
   outline: none;
   background: oklch(var(--card));
-  border-color: oklch(var(--input) / 0.85);
 }
 
 /* ── Pinned message banner ── */
