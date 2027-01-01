@@ -704,19 +704,17 @@ main.is-messenger-page {
   flex: 1 1 auto;
   min-width: 0;
   max-width: 100%;
-  /* No left padding: the avatar sits flush against the capsule's edge, so the
-     rounded end follows the avatar's circle exactly. */
   padding: 2px 16px 2px 2px;
   border: 1px solid oklch(var(--input));
-  border-radius: 999px;
+  border-radius: 16px;
   background: oklch(var(--background));
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
-/* Sized so the capsule's end cap (height / 2) is the avatar's radius. */
 .chat-topbar-pill .avatar.small {
   width: 44px;
   height: 44px;
+  border-radius: 14px;
 }
 
 .chat-topbar:hover .chat-topbar-pill {
@@ -732,7 +730,7 @@ main.is-messenger-page {
   flex: 0 0 auto;
   padding: 0;
   border: 0;
-  border-radius: 9999px;
+  border-radius: 14px;
   background: transparent;
   color: inherit;
   cursor: pointer;
