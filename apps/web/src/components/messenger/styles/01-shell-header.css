@@ -704,11 +704,40 @@ main.is-messenger-page {
   flex: 1 1 auto;
   min-width: 0;
   max-width: 100%;
-  padding: 2px 16px 2px 4px;
+  padding: 3px 16px 3px 3px;
   border: 0;
   border-radius: 20px;
-  background: oklch(var(--card) / 0.82);
+  isolation: isolate;
+  position: relative;
+  background-color: oklch(var(--card) / 0.52);
+  background-image: linear-gradient(
+    135deg,
+    oklch(1 0 0 / 0.1) 0%,
+    oklch(1 0 0 / 0) 45%,
+    oklch(0 0 0 / 0.06) 100%
+  );
+  -webkit-backdrop-filter: blur(max(var(--surface-blur, 0px), 16px)) saturate(1.75);
+  backdrop-filter: blur(max(var(--surface-blur, 0px), 16px)) saturate(1.75);
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.14),
+    inset 0 -1px 0 oklch(0 0 0 / 0.08),
+    0 6px 18px -12px oklch(0 0 0 / 0.4);
   transition: background-color 0.15s ease;
+}
+
+.chat-topbar-pill::before,
+.messenger-back-button::before,
+.chat-topbar-menu-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: calc(0.16 + 0.34 * var(--surface-grain, 0));
+  mix-blend-mode: soft-light;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23g)'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
 }
 
 .chat-topbar-pill .avatar.small {
@@ -724,7 +753,7 @@ main.is-messenger-page {
 }
 
 .chat-topbar:hover .chat-topbar-pill {
-  background: oklch(var(--card));
+  background-color: oklch(var(--card) / 0.68);
 }
 
 .chat-topbar-profile-trigger {
@@ -761,6 +790,7 @@ main.is-messenger-page {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  line-height: 20px;
 }
 
 /* Prevent UserBadge's internal overflow:hidden + min-width:0 from collapsing */
@@ -808,7 +838,21 @@ main.is-messenger-page {
   padding: 0;
   border-radius: 50%;
   border: 0;
-  background: oklch(var(--card) / 0.82);
+  isolation: isolate;
+  position: relative;
+  background-color: oklch(var(--card) / 0.52);
+  background-image: linear-gradient(
+    135deg,
+    oklch(1 0 0 / 0.1) 0%,
+    oklch(1 0 0 / 0) 45%,
+    oklch(0 0 0 / 0.06) 100%
+  );
+  -webkit-backdrop-filter: blur(max(var(--surface-blur, 0px), 16px)) saturate(1.75);
+  backdrop-filter: blur(max(var(--surface-blur, 0px), 16px)) saturate(1.75);
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.14),
+    inset 0 -1px 0 oklch(0 0 0 / 0.08),
+    0 6px 18px -12px oklch(0 0 0 / 0.4);
   color: inherit;
   cursor: pointer;
   transition: background-color 0.15s ease;
@@ -816,7 +860,7 @@ main.is-messenger-page {
 
 .messenger-back-button:hover,
 .chat-topbar-menu-btn:hover {
-  background: oklch(var(--card));
+  background-color: oklch(var(--card) / 0.68);
 }
 
 .chat-topbar-menu-btn {
@@ -825,6 +869,7 @@ main.is-messenger-page {
 
 .chat-topbar-menu-attach-badge {
   position: absolute;
+  z-index: 2;
   right: 5px;
   bottom: 5px;
   color: oklch(var(--primary));
@@ -834,7 +879,7 @@ main.is-messenger-page {
 .chat-topbar-menu-btn:focus-visible,
 .chat-topbar-menu-btn[data-state="open"] {
   outline: none;
-  background: oklch(var(--card));
+  background-color: oklch(var(--card) / 0.68);
 }
 
 /* ── Pinned message banner ── */
@@ -1325,3 +1370,12 @@ body:not(.is-scrolling-messages) .chat-sticky-date {
   text-transform: lowercase;
 }
 
+
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .chat-topbar-pill,
+  .messenger-back-button,
+  .chat-topbar-menu-btn {
+    background-color: oklch(var(--card) / 0.94);
+  }
+}
