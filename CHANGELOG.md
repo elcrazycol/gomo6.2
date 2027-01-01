@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.58.0](https://github.com/elcrazycol/gomo6.2/compare/v2.57.0...v2.58.0) (2027-01-01)
+
+
+### Features
+
+* bot API 2.0, Web Apps, @gomo6/bot SDK and messenger overhaul ([#721](https://github.com/elcrazycol/gomo6.2/issues/721)) ([123bd81](https://github.com/elcrazycol/gomo6.2/commit/123bd8143e92f02ca0726370a7f1a684a0a28f08))
+
 ## [2.57.0](https://github.com/elcrazycol/gomo6.2/compare/v2.56.0...v2.57.0) (2026-12-31)
 
 
