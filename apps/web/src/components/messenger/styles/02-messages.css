@@ -1824,20 +1824,15 @@
 /* ── Rich v2: thinking, math, document blocks ───────────────────────────── */
 .rich-message-thinking {
   margin: 2px 0;
-  padding: 8px 10px;
-  border: 1px dashed oklch(var(--border));
-  border-radius: 10px;
-  background: oklch(var(--muted) / 0.35);
   color: oklch(var(--muted-foreground));
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.45;
 }
 .rich-message-thinking-head {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
+  font-weight: 500;
 }
 .rich-message-thinking-dots {
   display: inline-flex;
@@ -1854,10 +1849,10 @@
 .rich-message-thinking-dots i:nth-child(2) { animation-delay: 0.15s; }
 .rich-message-thinking-dots i:nth-child(3) { animation-delay: 0.3s; }
 .rich-message-thinking-text {
-  margin-top: 5px;
+  margin-top: 3px;
   white-space: pre-wrap;
   font-style: italic;
-  opacity: 0.9;
+  opacity: 0.85;
 }
 @keyframes rich-thinking-dot {
   0%, 80%, 100% { opacity: 0.3; transform: translateY(0); }

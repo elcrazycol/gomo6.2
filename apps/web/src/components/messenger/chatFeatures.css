@@ -738,9 +738,10 @@
   color: oklch(var(--primary));
 }
 
-/* ── Bot streaming draft (regular ephemeral bubble at the tail) ─────────── */
+/* ── Bot streaming draft (Telegram-style regular incoming bubble) ───────── */
 .bot-draft-bubble .bot-draft-bubble-inner {
-  max-width: min(680px, 100%);
+  max-width: min(70%, 640px);
+  min-width: 0;
 }
 .bot-draft-content {
   font-size: 14px;
@@ -750,39 +751,30 @@
 }
 .bot-draft-content.is-empty { color: oklch(var(--muted-foreground)); font-style: italic; }
 .bot-draft-content .rich-message { max-width: 100%; }
-.bot-draft-thinking { display: inline-flex; align-items: center; gap: 7px; }
-.bot-draft-actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 6px;
+/* While a long streamed answer grows, fade its bottom line like Telegram. */
+.bot-draft-bubble-inner.is-long .bot-draft-content {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent 100%);
 }
+.bot-draft-thinking { display: inline-flex; align-items: center; gap: 7px; }
 .bot-draft-pulse {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: oklch(var(--primary));
+  background: currentColor;
+  opacity: 0.65;
   animation: bot-draft-pulse 1s ease-in-out infinite;
 }
 @keyframes bot-draft-pulse {
-  0%, 100% { opacity: 0.35; transform: scale(0.9); }
-  50% { opacity: 1; transform: scale(1.15); }
+  0%, 100% { opacity: 0.3; transform: scale(0.85); }
+  50% { opacity: 0.9; transform: scale(1.1); }
 }
-.bot-draft-stop {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  border: 1px solid oklch(var(--border));
-  border-radius: 999px;
-  background: transparent;
-  color: oklch(var(--foreground));
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.bot-draft-stop:hover { background: oklch(var(--muted) / 0.6); }
 @media (prefers-reduced-motion: reduce) {
-  .bot-draft-pulse { animation: none; opacity: 0.8; }
+  .bot-draft-pulse { animation: none; opacity: 0.7; }
+}
+.send-button.is-stop {
+  background: oklch(var(--primary));
+  color: oklch(var(--primary-foreground));
 }
 
 /* ── Inline switch_pm action + user picker ──────────────────────────────── */
@@ -837,6 +829,7 @@
 .composer-input-area { position: relative; }
 .composer-input-area .tiptap p.is-editor-empty::before { content: none !important; }
 .composer-input-placeholder {
+  display: none;
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -847,3 +840,4 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.composer-input-area:has(.ProseMirror p.is-editor-empty) .composer-input-placeholder { display: block; }

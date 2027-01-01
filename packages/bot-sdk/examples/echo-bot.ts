@@ -650,26 +650,35 @@ async function sendStreamDemo(chatId: string, replyTo?: string) {
   const key = `${chatId}:${draftId}`;
   activeStreams.set(key, true);
   try {
+    // Как в Telegram: сначала пустой пузырь «Думает…», затем текст печатается
+    // прямо в обычном пузыре сообщения и в конце заменяется финальным rich.
     await bot.sendRichMessageDraft({
       chat_id: chatId,
       draft_id: draftId,
       can_stop: true,
-      rich_message: { blocks: [{ type: "thinking", text: "Думаю над ответом…" }] },
+      rich_message: { blocks: [{ type: "thinking" }] },
     });
-    for (let step = 1; step <= 14; step += 1) {
-      await sleep(400);
+    await sleep(600);
+    const answer =
+      "Если постоянно ускоряться, время для путешественника замедляется относительно " +
+      "внешней вселенной. Чем ближе скорость к скорости света, тем сильнее эффект: " +
+      "далёкие звёзды становятся достижимыми за одну человеческую жизнь. " +
+      "Это и есть релятивистское замедление времени — оно работает как сложный процент: " +
+      "небольшая разница в скорости на длинном пути превращается в огромную разницу во времени.";
+    const words = answer.split(" ");
+    let shown = "";
+    for (let i = 0; i < words.length; i += 1) {
       if (!activeStreams.get(key)) return;
-      await bot.sendRichMessageDraft({
-        chat_id: chatId,
-        draft_id: draftId,
-        can_stop: true,
-        rich_message: {
-          blocks: [
-            { type: "thinking", text: `Шаг ${step} из 14 — собираю структурированный ответ…` },
-            { type: "paragraph", text: `[b]Готовлю ответ:[/b] ${"█".repeat(step)}${"░".repeat(14 - step)} (${step}/14)` },
-          ],
-        },
-      });
+      shown = shown ? `${shown} ${words[i]}` : words[i];
+      if (i % 2 === 0 || i === words.length - 1) {
+        await bot.sendRichMessageDraft({
+          chat_id: chatId,
+          draft_id: draftId,
+          can_stop: true,
+          rich_message: { blocks: [{ type: "paragraph", text: shown }] },
+        });
+        await sleep(90);
+      }
     }
     if (!activeStreams.get(key)) return;
     await bot.sendRichMessage({
@@ -677,13 +686,11 @@ async function sendStreamDemo(chatId: string, replyTo?: string) {
       reply_to_message_id: replyTo,
       rich_message: {
         markdown: [
-          "## ✅ Стриминг завершён",
+          "## ✅ Ответ готов",
           "",
-          "Черновик обновлялся в реальном времени, а в конце превратился в это сообщение.",
+          answer,
           "",
-          "- `sendRichMessageDraft` + `can_stop`",
-          "- Кнопка «Стоп» → апдейт `message_generation_stopped`",
-          "- Черновики не пишутся в историю чата",
+          '<tg-button-row align="center"><tg-button type="callback_data" style="primary" data="demo:stream">▶️ Ещё раз</tg-button><tg-button type="callback_data" style="success" data="demo:math">🧮 Math</tg-button></tg-button-row>',
         ].join("\n"),
       },
     });

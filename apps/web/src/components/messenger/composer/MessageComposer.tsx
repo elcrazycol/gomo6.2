@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { SendHorizontal, Pencil, Paperclip, Smile, Search, Keyboard } from "lucide-react";
+import { SendHorizontal, Pencil, Paperclip, Smile, Search, Keyboard, Square } from "lucide-react";
 import { GomoRichEditor, type GomoRichEditorHandle } from "@/components/GomoRichEditor";
 import {
   EmojiPanel,
@@ -78,6 +78,9 @@ interface Props {
   onBotReplyKeyboardPress?: (text: string) => void;
   /** Reply-keyboard request_user button: open the user picker. */
   onBotRequestUser?: (button: import("../types").BotReplyButton) => void;
+  /** Streaming bot draft can be stopped: show the Stop button in the send slot. */
+  canStopDraft?: boolean;
+  onStopDraft?: () => void;
   placeholder?: string;
 }
 
@@ -133,6 +136,8 @@ export const MessageComposer = memo(function MessageComposer({
   botReplyMarkup,
   onBotReplyKeyboardPress,
   onBotRequestUser,
+  canStopDraft = false,
+  onStopDraft,
   placeholder,
 }: Props) {
   const editorRef = useRef<GomoRichEditorHandle>(null);
@@ -1458,7 +1463,7 @@ useEffect(() => {
             it, on the right of the text field. */}
         <div className={`composer-input-pill${botKeyboardAvailable ? " has-bot-keyboard-trigger" : ""}`}>
           <div className="composer-input-area" onPaste={handleEditorPaste}>
-            {!isEditing && isMessengerTextEmpty(draft) && (
+            {!isEditing && (
               <span className="composer-input-placeholder" aria-hidden="true">
                 {placeholder ?? "Напиши сообщение..."}
               </span>
@@ -1493,7 +1498,18 @@ useEffect(() => {
             empty, send as soon as there is something to send. One fixed slot,
             so the swap is a quiet pop instead of a row reflow. */}
         <div className="composer-action-slot">
-          {showVoiceRecorder && onSendVoice ? (
+          {canStopDraft && onStopDraft ? (
+            <button
+              type="button"
+              className="send-button is-stop"
+              aria-label="Остановить генерацию"
+              title="Остановить генерацию"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={onStopDraft}
+            >
+              <Square size={13} fill="currentColor" aria-hidden="true" />
+            </button>
+          ) : showVoiceRecorder && onSendVoice ? (
             <VoiceRecorder
               onSend={onSendVoice}
               onRowLockChange={setVoiceRowLocked}

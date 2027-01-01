@@ -1442,7 +1442,7 @@ export const ChatView = memo(function ChatView({
             messagesOverride={messages}
             unreadBoundaryAt={unreadBoundaryRef.current?.at}
             trailing={selectedBotDraft && !searchOpen
-              ? <BotDraftBubble draft={selectedBotDraft} onStop={handleStopBotDraft} />
+              ? <BotDraftBubble draft={selectedBotDraft} />
               : null}
             trailingKey={selectedBotDraft ? `${selectedBotDraft.draftId}:${selectedBotDraft.updatedAt}` : null}
           />
@@ -1499,6 +1499,8 @@ export const ChatView = memo(function ChatView({
         botReplyMarkup={replyKeyboardMarkup}
         onBotReplyKeyboardPress={handleBotReplyKeyboardPress}
         onBotRequestUser={handleBotRequestUser}
+        canStopDraft={Boolean(selectedBotDraft?.canStop)}
+        onStopDraft={handleStopBotDraft}
         placeholder={conversation.is_notes ? "Запиши мысль..." : botComposerPlaceholder}
       />
       )}
