@@ -317,13 +317,14 @@ describe("Profile", () => {
     });
   });
 
-  it("offers a report entry for a foreign profile bio", async () => {
+  it("renders no three-dot report menu next to a foreign profile bio", async () => {
     setupForeignPrivateProfile({ private_profile: false });
     renderWithProviders(<ProfileComponent />);
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Пожаловаться на описание профиля" })).toBeInTheDocument();
+      expect(screen.getAllByTestId("processed-content").length).toBeGreaterThanOrEqual(1);
     });
+    expect(screen.queryByRole("button", { name: "Пожаловаться на описание профиля" })).not.toBeInTheDocument();
   });
 
   // ─── Private profile viewed by a non-friend ─────────────────────────────────

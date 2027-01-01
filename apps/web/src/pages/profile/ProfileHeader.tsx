@@ -9,7 +9,6 @@ import { AvatarUploadProgress } from "@/components/AvatarUploadProgress";
 import { NicknameEmoji } from "@/components/NicknameEmoji";
 import { BadgeDetailDialog } from "@/components/profile/BadgeDetailDialog";
 import { ProfileFlair, normalizeFlairText } from "@/components/profile/ProfileFlair";
-import { ProfileFieldReportMenu } from "@/components/profile/ProfileFieldReportMenu";
 import { formatPronounsDisplay } from "@/components/profile/ProfilePronouns";
 import { PresenceDot } from "@/components/profile/PresenceDot";
 import { ProfileSocialLinks } from "@/components/profile/ProfileSocialLinks";
@@ -510,9 +509,6 @@ export function ProfileHeader({
             : undefined
         }
       />
-      {!isOwnProfile && currentUser && (
-        <ProfileFieldReportMenu field="flair" userId={profile.id} fieldLabel="флейр" />
-      )}
     </div>
   ) : null;
 
