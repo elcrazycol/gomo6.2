@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { createPortal } from "react-dom";
 import { AppWindow, ArrowLeft, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import { APPEARANCE_CHANGED_EVENT } from "@/theme/apply";
@@ -36,6 +37,94 @@ const EMPTY_BUTTON: WebAppButtonState = {
 };
 
 const MAX_DATA_BYTES = 4096;
+const WINDOW_STORAGE_KEY = "gomo6:webapp-window:v1";
+const MIN_WINDOW_WIDTH = 380;
+const MIN_WINDOW_HEIGHT = 360;
+const VIEWPORT_MARGIN = 8;
+const DESKTOP_MEDIA = "(min-width: 720px) and (pointer: fine)";
+
+function matchesDesktopViewport(): boolean {
+  if (typeof window === "undefined") return false;
+  if (typeof window.matchMedia === "function") return window.matchMedia(DESKTOP_MEDIA).matches;
+  return window.innerWidth >= 720;
+}
+
+interface WindowRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+type ResizeDir = "n" | "e" | "s" | "w" | "ne" | "nw" | "se" | "sw";
+const RESIZE_DIRS: ResizeDir[] = ["n", "e", "s", "w", "ne", "nw", "se", "sw"];
+
+function clampWindowRect(rect: WindowRect, vw: number, vh: number): WindowRect {
+  const maxW = Math.max(MIN_WINDOW_WIDTH, vw - VIEWPORT_MARGIN * 2);
+  const maxH = Math.max(MIN_WINDOW_HEIGHT, vh - VIEWPORT_MARGIN * 2);
+  const width = Math.min(Math.max(rect.width, MIN_WINDOW_WIDTH), maxW);
+  const height = Math.min(Math.max(rect.height, MIN_WINDOW_HEIGHT), maxH);
+  return {
+    width,
+    height,
+    x: Math.min(Math.max(rect.x, VIEWPORT_MARGIN), Math.max(VIEWPORT_MARGIN, vw - width - VIEWPORT_MARGIN)),
+    y: Math.min(Math.max(rect.y, VIEWPORT_MARGIN), Math.max(VIEWPORT_MARGIN, vh - height - VIEWPORT_MARGIN)),
+  };
+}
+
+function defaultWindowRect(vw: number, vh: number): WindowRect {
+  const width = Math.min(720, Math.max(MIN_WINDOW_WIDTH, vw - 64));
+  const height = Math.min(860, Math.max(MIN_WINDOW_HEIGHT, vh - 64));
+  return {
+    width,
+    height,
+    x: Math.max(VIEWPORT_MARGIN, Math.round((vw - width) / 2)),
+    y: Math.max(VIEWPORT_MARGIN, Math.round((vh - height) / 2)),
+  };
+}
+
+function readWindowRect(): WindowRect {
+  const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
+  const vh = typeof window !== "undefined" ? window.innerHeight : 900;
+  try {
+    const raw = window.localStorage.getItem(WINDOW_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<WindowRect>;
+      if (
+        typeof parsed.x === "number" && typeof parsed.y === "number"
+        && typeof parsed.width === "number" && typeof parsed.height === "number"
+      ) {
+        return clampWindowRect(parsed as WindowRect, vw, vh);
+      }
+    }
+  } catch {
+    // storage unavailable or corrupted — fall back to the centered default
+  }
+  return defaultWindowRect(vw, vh);
+}
+
+function resizeWindowRect(start: WindowRect, mode: ResizeDir, dx: number, dy: number, vw: number, vh: number): WindowRect {
+  let { x, y, width, height } = start;
+  const rightEdge = start.x + start.width;
+  const bottomEdge = start.y + start.height;
+  if (mode.includes("e")) {
+    width = Math.min(Math.max(MIN_WINDOW_WIDTH, start.width + dx), Math.max(MIN_WINDOW_WIDTH, vw - start.x - VIEWPORT_MARGIN));
+  }
+  if (mode.includes("w")) {
+    const maxWidth = Math.max(MIN_WINDOW_WIDTH, rightEdge - VIEWPORT_MARGIN);
+    width = Math.min(Math.max(MIN_WINDOW_WIDTH, start.width - dx), maxWidth);
+    x = rightEdge - width;
+  }
+  if (mode.includes("s")) {
+    height = Math.min(Math.max(MIN_WINDOW_HEIGHT, start.height + dy), Math.max(MIN_WINDOW_HEIGHT, vh - start.y - VIEWPORT_MARGIN));
+  }
+  if (mode.includes("n")) {
+    const maxHeight = Math.max(MIN_WINDOW_HEIGHT, bottomEdge - VIEWPORT_MARGIN);
+    height = Math.min(Math.max(MIN_WINDOW_HEIGHT, start.height - dy), maxHeight);
+    y = bottomEdge - height;
+  }
+  return { x, y, width, height };
+}
 
 function oklchToken(name: string, fallback: string): string {
   const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -43,6 +132,9 @@ function oklchToken(name: string, fallback: string): string {
 }
 
 function toHex(color: string, fallback: string): string {
+  // jsdom has no 2D canvas (and logs a not-implemented error on call); tests
+  // only need deterministic fallbacks, real browsers do the oklch → sRGB probe.
+  if (typeof navigator !== "undefined" && /jsdom/i.test(navigator.userAgent)) return fallback;
   try {
     const canvas = document.createElement("canvas");
     canvas.width = 1;
@@ -59,7 +151,7 @@ function toHex(color: string, fallback: string): string {
   }
 }
 
-export function readWebAppTheme(): { themeParams: Record<string, string>; colorScheme: "light" | "dark" } {
+function readWebAppTheme(): { themeParams: Record<string, string>; colorScheme: "light" | "dark" } {
   const colorScheme: "light" | "dark" = document.documentElement.classList.contains("dark") ? "dark" : "light";
   const bg = toHex(oklchToken("--background", colorScheme === "dark" ? "#111111" : "#ffffff"), colorScheme === "dark" ? "#111111" : "#ffffff");
   const card = toHex(oklchToken("--card", bg), bg);
@@ -128,6 +220,68 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
   onCloseRef.current = onClose;
   const onSendDataRef = useRef(onSendData);
   onSendDataRef.current = onSendData;
+  const [isDesktop, setIsDesktop] = useState<boolean>(matchesDesktopViewport);
+  const [windowRect, setWindowRect] = useState<WindowRect>(readWindowRect);
+  const [interaction, setInteraction] = useState<"move" | ResizeDir | null>(null);
+
+  useEffect(() => {
+    const mq = typeof window.matchMedia === "function" ? window.matchMedia(DESKTOP_MEDIA) : null;
+    const update = () => {
+      setIsDesktop(mq ? mq.matches : matchesDesktopViewport());
+      setWindowRect((prev) => clampWindowRect(prev, window.innerWidth, window.innerHeight));
+    };
+    update();
+    if (mq?.addEventListener) mq.addEventListener("change", update);
+    else if (mq?.addListener) mq.addListener(update);
+    window.addEventListener("resize", update);
+    return () => {
+      if (mq?.removeEventListener) mq.removeEventListener("change", update);
+      else if (mq?.removeListener) mq.removeListener(update);
+      window.removeEventListener("resize", update);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!session) return;
+    if (!isDesktop) return;
+    try {
+      window.localStorage.setItem(WINDOW_STORAGE_KEY, JSON.stringify(windowRect));
+    } catch {
+      // ignore storage failures
+    }
+  }, [session, isDesktop, windowRect]);
+
+  const beginInteraction = useCallback((mode: "move" | ResizeDir) => (event: ReactPointerEvent<HTMLElement>) => {
+    if (!isDesktop || event.button !== 0) return;
+    if (mode === "move" && (event.target as HTMLElement).closest("button")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const startRect = windowRect;
+    setInteraction(mode);
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      setWindowRect(() => {
+        if (mode === "move") {
+          return clampWindowRect({ ...startRect, x: startRect.x + dx, y: startRect.y + dy }, vw, vh);
+        }
+        return resizeWindowRect(startRect, mode, dx, dy, vw, vh);
+      });
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      setInteraction(null);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  }, [isDesktop, windowRect]);
 
   const appOrigin = useMemo(() => {
     if (!session) return "";
@@ -326,16 +480,27 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
   }
   const title = session.botDisplayName || (session.botUsername ? `@${session.botUsername}` : "Web App");
 
-  return (
+  const overlay = (
     <div
-      className="bot-webapp-overlay"
+      className={`bot-webapp-overlay ${isDesktop ? "is-desktop" : "is-mobile"}${interaction ? " is-interacting" : ""}`}
       role="dialog"
       aria-modal="true"
       aria-label={`Web App ${title}`}
       data-testid="bot-webapp-overlay"
     >
-      <div className="bot-webapp-shell">
-        <header className="bot-webapp-header">
+      <div
+        className="bot-webapp-shell"
+        style={isDesktop ? {
+          left: windowRect.x,
+          top: windowRect.y,
+          width: windowRect.width,
+          height: windowRect.height,
+        } : undefined}
+      >
+        <header
+          className="bot-webapp-header"
+          onPointerDown={isDesktop ? beginInteraction("move") : undefined}
+        >
           <div className="bot-webapp-header-left">
             {backVisible && (
               <button
@@ -418,7 +583,17 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
             )}
           </footer>
         )}
+        {isDesktop && RESIZE_DIRS.map((dir) => (
+          <div
+            key={dir}
+            className={`bot-webapp-resize is-${dir}`}
+            aria-hidden="true"
+            onPointerDown={beginInteraction(dir)}
+          />
+        ))}
       </div>
     </div>
   );
+  if (typeof document === "undefined") return overlay;
+  return createPortal(overlay, document.body);
 }

@@ -2,27 +2,33 @@
 .bot-webapp-overlay {
   position: fixed;
   inset: 0;
-  z-index: 400;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
+  z-index: 1000;
   background: rgb(0 0 0 / 0.48);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
 }
+.bot-webapp-overlay.is-interacting { user-select: none; -webkit-user-select: none; }
+.bot-webapp-overlay.is-interacting .bot-webapp-frame { pointer-events: none; }
 
 .bot-webapp-shell {
+  position: fixed;
   display: flex;
   flex-direction: column;
-  width: min(720px, 100%);
-  height: min(900px, calc(100dvh - 32px));
   overflow: hidden;
   border: 1px solid oklch(var(--border));
   border-radius: 18px;
   background: oklch(var(--background));
   color: oklch(var(--foreground));
-  box-shadow: 0 24px 72px rgb(0 0 0 / 0.35);
+  box-shadow: 0 24px 72px rgb(0 0 0 / 0.45);
+}
+.bot-webapp-overlay.is-mobile .bot-webapp-shell {
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  border: 0;
+  border-radius: 0;
 }
 
 .bot-webapp-header {
@@ -35,6 +41,13 @@
   border-bottom: 1px solid oklch(var(--border));
   background: oklch(var(--card));
 }
+.bot-webapp-overlay.is-desktop .bot-webapp-header {
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.bot-webapp-overlay.is-desktop .bot-webapp-header button { cursor: pointer; }
 
 .bot-webapp-header-left {
   display: flex;
@@ -191,15 +204,35 @@
 .composer-bot-menu-btn:active { opacity: 0.7; }
 .composer-input-pill.has-bot-menu-button .composer-counter { right: 132px; }
 
-@media (max-width: 640px) {
-  .bot-webapp-overlay { padding: 0; }
-  .bot-webapp-shell {
-    width: 100%;
-    height: 100dvh;
-    max-height: 100dvh;
-    border: 0;
-    border-radius: 0;
-  }
+/* Desktop floating-window resize handles (edges + corners). */
+.bot-webapp-resize {
+  position: absolute;
+  z-index: 20;
+  touch-action: none;
+}
+.bot-webapp-resize.is-n { top: 0; left: 10px; right: 10px; height: 8px; cursor: ns-resize; }
+.bot-webapp-resize.is-s { bottom: 0; left: 10px; right: 10px; height: 8px; cursor: ns-resize; }
+.bot-webapp-resize.is-w { left: 0; top: 10px; bottom: 10px; width: 8px; cursor: ew-resize; }
+.bot-webapp-resize.is-e { right: 0; top: 10px; bottom: 10px; width: 8px; cursor: ew-resize; }
+.bot-webapp-resize.is-nw { left: 0; top: 0; width: 14px; height: 14px; cursor: nwse-resize; }
+.bot-webapp-resize.is-ne { right: 0; top: 0; width: 14px; height: 14px; cursor: nesw-resize; }
+.bot-webapp-resize.is-sw { left: 0; bottom: 0; width: 14px; height: 14px; cursor: nesw-resize; }
+.bot-webapp-resize.is-se { right: 0; bottom: 0; width: 18px; height: 18px; cursor: nwse-resize; }
+.bot-webapp-resize.is-se::after {
+  content: "";
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid oklch(var(--muted-foreground) / 0.65);
+  border-bottom: 2px solid oklch(var(--muted-foreground) / 0.65);
+  border-radius: 0 0 2px 0;
+  pointer-events: none;
+}
+
+@media (max-width: 639px) {
+  .bot-webapp-overlay.is-mobile .bot-webapp-shell { border-radius: 0; }
 }
 
 /* Service line left in the chat after WebApp.sendData. */
