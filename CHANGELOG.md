@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.58.1](https://github.com/elcrazycol/gomo6.2/compare/v2.58.0...v2.58.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **bot-sdk:** add @types/react so witchhut-bot Docker build compiles ([#723](https://github.com/elcrazycol/gomo6.2/issues/723)) ([a3bc1e1](https://github.com/elcrazycol/gomo6.2/commit/a3bc1e1006138a48a4c778f928c614dd9a05132e))
+* **bot-sdk:** declare @types/react devDependency for Docker builds ([a3bc1e1](https://github.com/elcrazycol/gomo6.2/commit/a3bc1e1006138a48a4c778f928c614dd9a05132e))
+
 ## [2.58.0](https://github.com/elcrazycol/gomo6.2/compare/v2.57.0...v2.58.0) (2027-01-01)
 
 
