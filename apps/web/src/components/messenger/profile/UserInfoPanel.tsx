@@ -859,31 +859,39 @@ export function UserInfoPanel({
             <>
               {isNotes ? (
                 <div className="user-info-hero">
-                  <div className="user-info-avatar">
-                    <div className="notes-avatar">
-                      <span className="notes-avatar-icon"><StickyNote size={30} strokeWidth={2} /></span>
+                  <div className="user-info-photo">
+                    <div className="user-info-avatar">
+                      <div className="notes-avatar">
+                        <span className="notes-avatar-icon"><StickyNote size={30} strokeWidth={2} /></span>
+                      </div>
+                    </div>
+                    <div className="user-info-hero-copy">
+                      <h3 className="user-info-name">Заметки</h3>
+                      <p className="user-info-presence">Шифрование на устройстве</p>
                     </div>
                   </div>
-                  <h3 className="user-info-name">Заметки</h3>
-                  <p className="user-info-presence">Шифрование на устройстве</p>
                 </div>
               ) : (
                 <div className="user-info-hero">
-                  <div className="user-info-avatar">
-                    {avatarSrc ? (
-                      <UserAvatar src={avatarUrl || ""} userId={userId || ""} alt={username || ""} className="h-full w-full" />
-                    ) : (
-                      <span>{getInitials(username || "")}</span>
-                    )}
+                  <div className="user-info-photo">
+                    <div className="user-info-avatar">
+                      {avatarSrc ? (
+                        <UserAvatar src={avatarUrl || ""} userId={userId || ""} alt={username || ""} className="h-full w-full" />
+                      ) : (
+                        <span>{getInitials(username || "")}</span>
+                      )}
+                    </div>
+                    <div className="user-info-hero-copy">
+                      <h3 className="user-info-name">{displayName || username}</h3>
+                      <p className="user-info-presence">{formatPresence(isOnline ?? null, lastSeenAt ?? null, presenceHidden)}</p>
+                    </div>
                   </div>
-                  <h3 className="user-info-name">{displayName || username}</h3>
                   {userId && username && (
                     <Link to={`/profile/${userId}`} className="user-info-username" onClick={onClose}>
                       @{username}
                       <ExternalLink size={11} />
                     </Link>
                   )}
-                  <p className="user-info-presence">{formatPresence(isOnline ?? null, lastSeenAt ?? null, presenceHidden)}</p>
                   {dropsBalance !== null && (
                     <div
                       className="user-info-balance"

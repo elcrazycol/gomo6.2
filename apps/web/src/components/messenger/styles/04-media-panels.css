@@ -319,6 +319,67 @@
     padding-bottom: 10px;
   }
 
+  /* Expanded photo mode: the name + presence caption sits on the bottom-left
+     of the photo, over a blurred/darkened gradient strip, like Telegram's
+     full-width profile header. */
+  .user-info-panel.is-avatar-expanded .user-info-photo {
+    display: block;
+    position: relative;
+    width: 100%;
+    flex: 0 0 auto;
+  }
+
+  .user-info-panel.is-avatar-expanded .user-info-photo::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 46%;
+    z-index: 1;
+    pointer-events: none;
+    -webkit-backdrop-filter: blur(14px) saturate(1.1);
+    backdrop-filter: blur(14px) saturate(1.1);
+    -webkit-mask-image: linear-gradient(to top, #000 28%, transparent 100%);
+    mask-image: linear-gradient(to top, #000 28%, transparent 100%);
+    background: linear-gradient(
+      to top,
+      oklch(0 0 0 / 0.62) 0%,
+      oklch(0 0 0 / 0.3) 55%,
+      transparent 100%
+    );
+  }
+
+  .user-info-panel.is-avatar-expanded .user-info-hero-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 14px;
+    z-index: 2;
+    text-align: left;
+  }
+
+  .user-info-panel.is-avatar-expanded .user-info-hero-copy .user-info-name {
+    order: 0;
+    margin: 0;
+    font-size: 22px;
+    line-height: 1.2;
+    color: oklch(1 0 0);
+    text-shadow: 0 1px 10px oklch(0 0 0 / 0.45);
+  }
+
+  .user-info-panel.is-avatar-expanded .user-info-hero-copy .user-info-presence {
+    order: 0;
+    margin: 0;
+    font-size: 13px;
+    color: oklch(1 0 0 / 0.82);
+    text-shadow: 0 1px 8px oklch(0 0 0 / 0.4);
+  }
+
   /* While the finger drives the geometry, nothing may lag behind it. */
   .user-info-panel.is-avatar-pulling .user-info-avatar,
   .user-info-panel.is-avatar-pulling .user-info-panel-body,

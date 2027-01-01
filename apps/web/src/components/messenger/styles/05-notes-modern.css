@@ -882,6 +882,31 @@
   text-align: center;
 }
 
+/* Photo + identity caption wrappers: in the resting circle layout they are
+   `display: contents`, so the existing centred stack (avatar → name →
+   username → presence → balance) is untouched; the expanded mobile mode
+   turns them into a real positioned box to overlay the caption on the photo. */
+.user-info-hero .user-info-photo,
+.user-info-hero .user-info-hero-copy {
+  display: contents;
+}
+
+.user-info-hero .user-info-name {
+  order: 1;
+}
+
+.user-info-hero .user-info-username {
+  order: 2;
+}
+
+.user-info-hero .user-info-presence {
+  order: 3;
+}
+
+.user-info-hero .user-info-balance {
+  order: 4;
+}
+
 .user-info-hero .user-info-avatar {
   box-shadow: 0 8px 22px -12px oklch(0 0 0 / 0.4);
   transition:
