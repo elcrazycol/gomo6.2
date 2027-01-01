@@ -894,7 +894,7 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
             <Link
               to="/emojis"
               onClick={closeWithoutRestore}
-              className="mt-4 inline-flex h-9 items-center justify-center rounded-full border border-border px-4 text-sm font-medium text-foreground transition-colors hover:bg-muted/60"
+              className="mt-4 inline-flex h-9 items-center justify-center rounded-full bg-muted/50 px-4 text-sm font-medium text-foreground transition-colors hover:bg-muted/70"
             >
               Найти паки
             </Link>
@@ -947,7 +947,7 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
                 className={cn(
                   "grid h-8 w-8 shrink-0 place-items-center rounded-lg transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
                   active
-                    ? "bg-primary/15 text-primary ring-1 ring-inset ring-primary/25"
+                    ? "bg-primary/15 text-primary"
                     : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
                 )}
               >
@@ -1001,7 +1001,7 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
                 className={cn(
                   "shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-medium transition-colors duration-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50",
                   active
-                    ? "bg-primary/15 text-primary ring-1 ring-inset ring-primary/25"
+                    ? "bg-primary/15 text-primary"
                     : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
                 )}
               >
@@ -1055,7 +1055,7 @@ export const EmojiPanel = forwardRef<EmojiPanelHandle, EmojiPanelProps>(function
           <div
             role="tablist"
             aria-label="Эмодзи или стикеры"
-            className="pointer-events-auto relative inline-flex items-center rounded-full border border-border/50 bg-background/85 p-0.5 shadow-lg backdrop-blur-md"
+            className="pointer-events-auto relative inline-flex items-center rounded-full bg-background/85 p-0.5 shadow-lg backdrop-blur-md"
           >
             <span
               aria-hidden="true"

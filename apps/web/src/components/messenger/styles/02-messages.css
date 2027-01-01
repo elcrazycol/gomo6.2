@@ -1259,12 +1259,12 @@
   z-index: 6;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 4px 0 8px;
-  border-radius: 24px;
-  background: oklch(var(--card));
-  border: 1px solid oklch(var(--border));
-  box-shadow: 0 8px 24px oklch(0 0 0 / 0.12);
+  gap: 4px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: inherit;
+  background: oklch(var(--background));
+  box-shadow: none;
   animation: voice-record-in 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.05);
   -webkit-user-select: none;
   user-select: none;
@@ -1285,8 +1285,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   flex: 0 0 auto;
   padding: 0;
   border: 0;
@@ -1307,13 +1307,13 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   flex: 1 1 auto;
   min-width: 0;
-  height: 40px;
-  padding: 0 10px;
-  border-radius: 12px;
-  background: oklch(var(--primary) / 0.12);
+  height: 32px;
+  padding: 0 2px 0 5px;
+  border-radius: 999px;
+  background: transparent;
 }
 
 .voice-record-timer {
@@ -1330,7 +1330,7 @@
 .voice-record-actions {
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   flex: 0 0 auto;
 }
 
@@ -1416,17 +1416,15 @@
 /* Slide hints live inside the pill, over the newest bars, so the bar keeps one
    line and the composer row never grows. */
 .voice-record-hint {
-  position: absolute;
-  right: 10px;
-  top: 50%;
-  transform: translateY(-50%);
-  padding-left: 14px;
+  position: static;
+  flex: 0 0 auto;
+  padding-left: 2px;
   font-size: 10px;
   line-height: 1.2;
   color: oklch(var(--muted-foreground));
   white-space: nowrap;
   pointer-events: none;
-  background: linear-gradient(90deg, transparent, oklch(var(--primary) / 0.12) 30%, oklch(var(--primary) / 0.12));
+  opacity: 0.9;
 }
 
 .voice-record.is-cancelling .voice-record-dot {
@@ -1452,8 +1450,8 @@
 }
 
 .composer-mic.is-action {
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
 }
 
 .composer-mic.is-send {
@@ -1468,18 +1466,13 @@
    ~43px, and content that outgrew the row's box used to paint ABOVE it, out of
    the bar's hit area — clicks there fell through to the input underneath. */
 .voice-record.is-ready {
-  /* Covers the WHOLE row (Telegram's record bar is an opaque inset layer): a
-     shorter bar left a strip of the input visible and clickable above it. */
   top: 0;
   bottom: 0;
   height: auto;
-  min-height: 46px;
-  gap: 6px;
-  padding: 0 4px;
+  min-height: 0;
+  gap: 4px;
+  padding: 0 5px;
   align-items: center;
-  background: oklch(var(--background));
-  border: 0;
-  box-shadow: none;
 }
 
 .voice-record-preview {
@@ -1495,9 +1488,9 @@
   position: relative;
   flex: 1 1 auto;
   min-width: 0;
-  height: 40px;
-  padding: 0 10px;
-  border-radius: 12px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 16px;
   background: oklch(var(--primary) / 0.12);
 }
 
