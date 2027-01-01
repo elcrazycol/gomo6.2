@@ -530,6 +530,60 @@ bot.on("message", async (ctx) => {
 });
 ```
 
+### Web Apps (Mini Apps)
+
+```ts
+// Кнопка в сообщении (inline / reply / rich-тело)
+await bot.sendMessage({
+  chat_id: chatId,
+  text: "Открой приложение:",
+  reply_markup: {
+    inline_keyboard: [[
+      { text: "🚀 Открыть", web_app: { url: "https://app.example.com/mini" } },
+    ]],
+  },
+});
+
+// Menu button у поля ввода
+await bot.setChatMenuButton({
+  menu_button: {
+    type: "web_app",
+    text: "🚀 App",
+    web_app: { url: "https://app.example.com/mini" },
+  },
+});
+
+// Бот получает данные из WebApp.sendData()
+bot.on("message", async (ctx) => {
+  if (!ctx.webAppData) return;
+  console.log(ctx.webAppData.data, ctx.webAppData.button_text);
+  await ctx.send("Получил: " + ctx.webAppData.data);
+});
+```
+
+Страница Web App подключает `/webapp-sdk.js` (совместимое подмножество
+`Telegram.WebApp` + `window.Gomo6.WebApp`), вызывает `ready()`/`expand()` и
+отправляет данные через `Telegram.WebApp.sendData()` (до 4096 байт). Для
+inline/reply/menu `web_app`-кнопок используется подписанный `initData`
+(`user`, `auth_date`, `exp` 15 мин, `aud` origin, `chat_instance`,
+`start_param?`, `hash`, `jti`).
+
+Проверка `initData` на сервере бота:
+
+```ts
+import { validateWebAppInitData } from "@gomo6/bot";
+
+const data = validateWebAppInitData(rawInitData, process.env.GOMO6_BOT_TOKEN!, {
+  expectedOrigin: "https://app.example.com",
+});
+console.log(data.user?.id, data.chat_instance);
+```
+
+`initData` подписывается ключом, производным от `sha256(bot_token)`:
+`HMAC_SHA256(HMAC_SHA256("WebAppData", sha256_hex(token)), data_check_string)`.
+Полная спецификация, ограничения и URL-политика — в
+[`docs/wiki/BOT_API.md`](../../docs/wiki/BOT_API.md) (раздел «Web Apps»).
+
 ### Inline 2.0
 
 `answerInlineQuery` принимает `article`, `rich`, `photo`, `video`, `document`,
@@ -555,6 +609,7 @@ bot.on("inline_query", async (ctx) => {
 `examples/echo-bot.ts` показывает каждую функцию: `/richv2` (правка rich на
 месте + `callback_query.message.rich_message`), `/math`, `/richmedia`
 (загрузка документа Blob), `/draft`, `/stream` (Стоп), `/keyboard`,
-`/force`, `/request` (`request_user` + `users_shared`), `/html`,
-`/buttons`, `/entities` (в т.ч. кликабельный `[code]`), inline результаты
-всех типов и `switch_pm`.
+`/force`, `/request` (`request_user` + `users_shared`), `/webapp` (Web App:
+кнопка + menu button, тема, `MainButton`/`BackButton`, `sendData` →
+`web_app_data`), `/html`, `/buttons`, `/entities` (в т.ч. кликабельный
+`[code]`), inline результаты всех типов и `switch_pm`.

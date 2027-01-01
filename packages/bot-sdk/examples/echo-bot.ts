@@ -9,6 +9,7 @@ import { Bot, type MessageEntity } from "../src/index.js";
 import { setupBlackjack } from "./blackjack.js";
 
 const baseUrl = process.env.GOMO6_BASE_URL ?? "http://localhost:8080";
+const webAppUrl = process.env.GOMO6_WEBAPP_URL ?? "http://localhost:8081/webapp-demo.html";
 const bot = new Bot({
   token: process.env.GOMO6_BOT_TOKEN ?? "",
   baseUrl,
@@ -114,6 +115,7 @@ async function sendWelcome(chatId: string, replyTo?: string) {
     "- **📝 Draft-стриминг** — черновики с кнопкой «Стоп» и апдейтом `message_generation_stopped`",
     "- **⌨️ Клавиатуры** — `copy_text`, стили/disabled/deep-link кнопки, `force_reply`, `request_user`, `one_time_keyboard`",
     "- **🔎 Inline 2.0** — `@username` в поле ввода: article, rich, фото, видео, документ, стикер + `switch_pm`",
+    "- **🚀 Web Apps** — мини-приложение в чате: тема, `MainButton`/`BackButton`, `sendData` → `web_app_data`",
     "",
     "> Нажми кнопку **клавиатуры бота** слева от эмодзи в строке ввода — она откроет кнопки вместо системной клавиатуры.",
     "",
@@ -143,6 +145,7 @@ async function sendHelp(chatId: string, replyTo?: string) {
     "| `/keyboard` | Inline-кнопки: copy_text, стили, disabled, deep-link |",
     "| `/force` | `force_reply` + `input_field_placeholder` |",
     "| `/request` | Reply-кнопка `request_user` + `one_time_keyboard` |",
+    "| `/webapp` | Мини-приложение Web App (кнопка в сообщении и menu button) + `sendData` |",
     "| `/tasks` | Чек-лист с интерактивной кнопкой |",
     "| `/table` | Таблица и цитата с автором |",
     "| `/gallery` | Галерея изображений |",
@@ -721,6 +724,40 @@ async function sendRequestUserDemo(chatId: string, replyTo?: string) {
   });
 }
 
+async function sendWebAppDemo(chatId: string, replyTo?: string) {
+  // Menu button (composer) + inline button both open the same Mini App.
+  try {
+    await bot.setChatMenuButton({
+      menu_button: {
+        type: "web_app",
+        text: "🚀 Web App",
+        web_app: { url: webAppUrl },
+      },
+    });
+  } catch (err) {
+    console.error("[demo-bot] setChatMenuButton web_app failed:", (err as Error).message);
+  }
+  await bot.sendMessage({
+    chat_id: chatId,
+    reply_to_message_id: replyTo,
+    parse_mode: "HTML",
+    text: [
+      "<b>🚀 Gomo6 Web App</b>",
+      "",
+      "Открой мини-приложение кнопкой ниже или кнопкой <b>🚀 Web App</b> у поля ввода.",
+      "",
+      "Внутри: тема Gomo6, <code>MainButton</code>, <code>BackButton</code> и отправка данных через <code>Telegram.WebApp.sendData()</code> — бот получит сервисное сообщение <code>web_app_data</code> и ответит.",
+    ].join("\n"),
+    reply_markup: {
+      inline_keyboard: [[
+        { text: "🚀 Открыть Web App", web_app: { url: webAppUrl } },
+      ]],
+    },
+  });
+  void chatId;
+  void replyTo;
+}
+
 async function sendHideKeyboard(chatId: string, replyTo?: string) {
   await bot.sendMessage({
     chat_id: chatId,
@@ -771,6 +808,9 @@ bot.command("force", async (ctx) => {
 });
 bot.command("request", async (ctx) => {
   await sendRequestUserDemo(ctx.chatId, ctx.messageId);
+});
+bot.command("webapp", async (ctx) => {
+  await sendWebAppDemo(ctx.chatId, ctx.messageId);
 });
 bot.command("tasks", async (ctx) => {
   await sendTasks(ctx.chatId, ctx.messageId);
@@ -867,6 +907,14 @@ bot.on("message", async (ctx) => {
     const user = ctx.usersShared.users[0];
     await ctx.reply(
       `Получил users_shared: @${user.username ?? user.id} (id ${user.id}, request_id ${ctx.usersShared.request_id ?? "—"}).`,
+    );
+    return;
+  }
+  if (ctx.webAppData) {
+    let parsed: unknown = ctx.webAppData.data;
+    try { parsed = JSON.parse(ctx.webAppData.data); } catch { /* plain string */ }
+    await ctx.send(
+      `Получил web_app_data (кнопка «${ctx.webAppData.button_text || "Web App"}»): ` + JSON.stringify(parsed),
     );
     return;
   }
@@ -1178,6 +1226,7 @@ void bot.setMyCommands({
     { command: "keyboard", description: "Inline-кнопки v2 (copy/style/disabled/deep-link)" },
     { command: "force", description: "force_reply + плейсхолдер" },
     { command: "request", description: "request_user + one_time_keyboard" },
+    { command: "webapp", description: "Web App (Mini App): кнопка и меню" },
     { command: "tasks", description: "Чек-лист с кнопкой" },
     { command: "table", description: "Таблица и цитата" },
     { command: "gallery", description: "Галерея изображений" },

@@ -27,6 +27,7 @@ export interface RichImage {
 export interface RichButton {
   text: string;
   url?: string;
+  web_app?: { url?: string };
   callback_data?: string;
   drops_payment_id?: string;
   copy_text?: string;
@@ -186,9 +187,16 @@ export function isSafeRichUrl(raw: string | undefined): string {
   return "";
 }
 
+/** Web App URLs are absolute http(s) URLs (https in production). */
+export function isSafeWebAppUrl(raw: string | undefined): string {
+  const trimmed = (raw ?? "").trim();
+  return /^https?:\/\/[^\s]+$/i.test(trimmed) ? trimmed : "";
+}
+
 /** Button action discriminator for the renderer. */
-export function richButtonKind(button: RichButton): "disabled" | "url" | "callback" | "payment" | "copy" | "switch_inline" | "none" {
+export function richButtonKind(button: RichButton): "disabled" | "web_app" | "url" | "callback" | "payment" | "copy" | "switch_inline" | "none" {
   if (button.disabled) return "disabled";
+  if (button.web_app?.url && isSafeWebAppUrl(button.web_app.url)) return "web_app";
   if (button.url && isSafeRichUrl(button.url)) return "url";
   if (button.callback_data) return "callback";
   if (button.drops_payment_id) return "payment";

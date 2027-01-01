@@ -12,14 +12,15 @@
 > rich (`rich_message.media`), богатые inline-кнопки и reply-клавиатуры
 > (`copy_text`, стили, `disabled`, deep-link, `force_reply`,
 > `request_user`), Inline 2.0 (`rich/photo/video/document/sticker`,
-> `switch_pm`, ответ через Redis pub/sub до 8 с) и заголовок версии
-> `X-Gomo6-Bot-Api-Version: 2.0`. Группы, GomoSub и Web App — вне этого этапа.
+> `switch_pm`, ответ через Redis pub/sub до 8 с), **Web Apps (Mini Apps)** —
+> `web_app`-кнопки/меню, `initData` с HMAC и `web_app_data` — и заголовок
+> версии `X-Gomo6-Bot-Api-Version: 2.0`. Группы и GomoSub — вне этого этапа.
 
 Полное руководство по созданию и использованию ботов в Gomo6: токен и
 аутентификация, получение обновлений (long polling и webhook), методы,
 сообщения, стикеры, кастомные эмодзи, альбомы, отправка `entities`, rich-сообщения
-(аналог Telegram Rich Messages), команды, inline-кнопки, callback/inline-режим и
-SDK `@gomo6/bot`.
+(аналог Telegram Rich Messages), Web Apps (Mini Apps), команды, inline-кнопки,
+callback/inline-режим и SDK `@gomo6/bot`.
 
 Документ написан так, чтобы им могли пользоваться и люди, и AI-агенты. В конце
 есть краткий **AI Quick Reference** со схемами и чек-листами.
@@ -244,6 +245,7 @@ SDK: `bot.handleWebhookRequest(request)` (Fetch API `Request` → `Response`) с
 | `reply_markup` | Кнопки (если есть) |
 | `rich_message` | Канонический rich-документ `{v, blocks}` (для `type: "rich"`, в т.ч. в `callback_query.message`) |
 | `users_shared` | Ответ на reply-кнопку `request_user`: `{request_id?, users: [{id, username, is_bot}]}` |
+| `web_app_data` | Данные из Web App (`sendData`): `{data, button_text}` (тип сообщения `web_app_data`, приходит в update `message`) |
 
 Типы `entities`: `bold`, `italic`, `underline`, `strikethrough`, `spoiler`,
 `code`, `mark`, `sub`, `sup`, `text_link`, `bot_command`, `custom_emoji`
@@ -295,7 +297,7 @@ SDK: `bot.handleWebhookRequest(request)` (Fetch API `Request` → `Response`) с
 | `getMyName` / `setMyName` | Имя бота (`name?`) |
 | `getMyDescription` / `setMyDescription` | Описание (до 512 символов) |
 | `getMyShortDescription` / `setMyShortDescription` | Короткое описание (до 120 символов) |
-| `getChatMenuButton` / `setChatMenuButton` | `{type: "default" \| "commands", text?}` |
+| `getChatMenuButton` / `setChatMenuButton` | `{type: "default" \| "commands" \| "web_app", text?, web_app?: {url}}` |
 | `setMyProfilePhoto` / `removeMyProfilePhoto` | Аватар: multipart `photo`, URL или `file_id` |
 | `getMyBalanceVisibility` / `setMyBalanceVisibility` | Показ баланса бота в профиле и карточке чата: `{ show_drops_balance: boolean }` (по умолчанию выключен) |
 
@@ -396,9 +398,9 @@ Inline-клавиатура (до 10 рядов, 1..8 кнопок в ряду, 
 ```
 
 Типы кнопок: `callback_data`, `url` (http/https **или** корневой deep-link
-Gomo6, например `/messages?user=…`), `copy_text` (до 256 символов),
-`switch_inline_query`, `switch_inline_query_current_chat` (до 256 символов),
-`drops_payment_id`. Оформление: `style` (`primary|success|danger|link`),
+Gomo6, например `/messages?user=…`), `web_app` (`{"url": "https://…"}` —
+открывает Web App), `copy_text` (до 256 символов), `switch_inline_query`,
+`switch_inline_query_current_chat` (до 256 символов), `drops_payment_id`. Оформление: `style` (`primary|success|danger|link`),
 `disabled: true` — неактивная кнопка без действия. Ровно одно действие на
 кнопку (у `disabled` действия нет). Пустой `inline_keyboard: []` убирает
 клавиатуру.
@@ -420,7 +422,9 @@ Reply-клавиатура:
 Она показывается над композером; нажатие обычной кнопки отправляет её текст
 как сообщение. `one_time_keyboard` скрывает клавиатуру после первого нажатия.
 `request_user` открывает поиск пользователей, после выбора приходит сообщение с
-`users_shared` (`request_id`, `users[]`). Убрать — `{ "remove_keyboard": true }`.
+`users_shared` (`request_id`, `users[]`). Кнопка может быть и `web_app`
+(`{"text": "Открыть", "web_app": {"url": "https://…"}}`) — открывает Web App.
+Убрать — `{ "remove_keyboard": true }`.
 
 `force_reply` (отдельный вид разметки, без кнопок):
 
@@ -590,9 +594,9 @@ fallback. Внутренний канонический JSON хранится в
 ```
 
 - Ровно одно действие: `url` (http/https или корневой deep-link `/…`),
-  `callback_data` (до 64 символов), `copy_text` (до 256 символов — копирует
-  текст в буфер), либо `switch_inline_query` (до 256 символов — открывает
-  inline-режим бота).
+  `web_app` (`{"url": "https://…"}` — открывает Web App), `callback_data` (до
+  64 символов), `copy_text` (до 256 символов — копирует текст в буфер), либо
+  `switch_inline_query` (до 256 символов — открывает inline-режим бота).
 - В `blocks` (JSON) дополнительно доступен `drops_payment_id` — кнопка оплаты
   из кошелька бота (см. раздел «Дропсы»).
 - `style`: `primary`, `success`, `danger`, `link` (или пусто).
@@ -643,9 +647,10 @@ fallback. Внутренний канонический JSON хранится в
 - `<g6-button-row align="…"><g6-button …>…</g6-button></g6-button-row>` внутри
   `body`/`<p>`/любого блочного тега.
 
-`<g6-button>`: `type` = `url` (`url`), `callback_data` (`data`),
-`copy_text` (`text`), `switch_inline_query` / `switch_inline_query_current_chat`
-(`query`), `disabled`; `style` = `primary`/`success`/`danger`/`link`.
+`<g6-button>`: `type` = `url` (`url`), `web_app` (`url`), `callback_data`
+(`data`), `copy_text` (`text`), `switch_inline_query` /
+`switch_inline_query_current_chat` (`query`), `disabled`; `style` =
+`primary`/`success`/`danger`/`link`.
 `<script>`, `<style>`, `<iframe>`, `<object>`, `<embed>`, `<details>` и
 небезопасные `href` (`javascript:`, `data:` и т. п.) отклоняются.
 
@@ -907,10 +912,15 @@ bot.on("callback_query", async (ctx) => {
 
 - Только личные 1:1 чаты; группы, GomoSub, каналы не поддерживаются.
 - Бот не может инициировать диалог.
-- Web App-кнопки/мини-приложения — следующий отдельный этап (deep-link-кнопки
-  `url` уже работают); голосовые/аудио-отправка, платежи провайдеров, игры и
-  управление стикер-паками — вне scope (входящие голосовые/аудио приходят,
-  отправка медиа — фото/видео/документ/альбом; экономика — дропсы).
+- Web Apps покрывают базовый сценарий (кнопки/меню, `initData`, тема,
+  `MainButton`/`SecondaryButton`/`BackButton`, `sendData` → `web_app_data`).
+  Вне первого этапа: inline-mode Mini Apps, `answerWebAppQuery`/`query_id`,
+  прямые ссылки/main Mini App, attachment menu, платежи внутри Web App,
+  биометрия/датчики/геолокация, синхронизируемый CloudStorage (сейчас —
+  локальный fallback).
+- Голосовые/аудио-отправка, платежи провайдеров, игры и управление
+  стикер-паками — вне scope (входящие голосовые/аудио приходят, отправка медиа —
+  фото/видео/документ/альбом; экономика — дропсы).
 - HTML-форматирование — только перечисленные теги; произвольный HTML
   отклоняется.
 - `parse_mode` и `entities` несовместимы; для медиа действует та же пара для
@@ -965,6 +975,7 @@ update_id + 1`), либо `setWebhook` (https, публичный IP; прове
   `g6://photo?id=` / `g6://video?id=` / `g6://document?id=`.
 - Inline 2.0: типы `article|rich|photo|video|document|sticker`, `switch_pm_text`/
   `switch_pm_parameter`, ожидание ответа до 8 с через Redis pub/sub.
+- Web Apps: `web_app: {url}` в inline/reply/rich-кнопках и `menu_button` (`type:"web_app"`); запуск через `POST /api/v1/messenger/conversations/:id/webapp/launch` → `init_data`; SDK `/webapp-sdk.js`; `sendData` → сервисное сообщение `web_app_data` и update `message.web_app_data` (`{data, button_text}`); проверка на сервере — `validateWebAppInitData(initData, botToken, {expectedOrigin})`; `exp` 15 мин, `aud` = origin, данные ≤4096 байт.
 - Клавиатуры v2: inline-кнопки `copy_text`, `style` (primary/success/danger/link),
   `disabled`, deep-link `url: "/messages"`; `force_reply` с
   `input_field_placeholder`; reply-кнопка `request_user` → сообщение с
@@ -1017,12 +1028,175 @@ await bot.sendRichMessage({
 по белому списку; не логируйте токены и содержимое личных сообщений; при утечке
 — `regenerate-token`.
 
-## 14. WitchHutBot
+## 14. Web Apps (Mini Apps)
+
+Боты могут открывать интерактивные веб-приложения прямо в чате — аналог Telegram
+Mini Apps, но с собственным мостом и подписанным контекстом Gomo6.
+
+### Где можно открыть
+
+- Inline-кнопка: `{"text": "Открыть", "web_app": {"url": "https://app.example.com/mini"}}`.
+- Reply-кнопка: `{"text": "Открыть", "web_app": {"url": "https://app.example.com/mini"}}`.
+- Кнопка меню бота: `setChatMenuButton` → `{ "menu_button": { "type": "web_app", "text": "Открыть", "web_app": { "url": "https://…" } } }`.
+  В веб-клиенте появляется кнопка в композере; `getChatMenuButton` возвращает
+  сохранённую конфигурацию, `GetConversationBotInfo` — поле `menu_button`.
+- Кнопка в rich-сообщении (`blocks` / HTML / Markdown).
+
+Политика URL:
+
+- production — только `https://`;
+- `http://localhost` / `127.0.0.1` разрешён для локальной разработки
+  (или `BOT_WEBAPP_ALLOW_HTTP=true` для LAN-теста);
+- без credentials и `#fragment`;
+- origin самого Gomo6 запрещён для сторонних ботов (кроме доверенных
+  внутренних страниц вроде `/webapp-demo.html` — иначе same-origin iframe смог
+  бы читать UI приложения).
+
+### Как открывается
+
+1. Фронтенд вызывает `POST /api/v1/messenger/conversations/:id/webapp/launch`
+   с `{ "url": "https://…" }` под сессией пользователя.
+2. Бэкенд проверяет, что это приватный 1:1-чат с активным ботом, и возвращает
+   `{ init_data, aud, start_param, bot_username, bot_display_name }`.
+3. Клиент открывает iframe в оверлее (sandbox, видимый домен, тема Gomo6) и
+   передаёт в hash: `tgWebAppData`, `tgWebAppVersion`, `tgWebAppPlatform`,
+   `tgWebAppThemeParams`, `tgWebAppStartParam`.
+4. Страница подключает `<script src="https://<gomo6>/webapp-sdk.js"></script>` —
+   SDK создаёт `window.Telegram.WebApp` (совместимое подмножество) и
+   `window.Gomo6.WebApp`.
+
+### initData и проверка на сервере бота
+
+`initData` — query-строка с полями:
+
+- `user` — JSON `{id, first_name, username, is_bot:false}`;
+- `auth_date` — Unix-время выдачи;
+- `exp` — срок действия (Gomo6: 15 минут);
+- `jti` — уникальный id запуска;
+- `aud` — origin Web App (защита от переноса на другой домен);
+- `chat_instance` — `conversation_id`, `chat_type: "private"`;
+- `start_param?` — параметр `?startapp=…` из URL;
+- `hash` — HMAC-SHA256.
+
+Алгоритм подписи (отличается от Telegram тем, что мы не храним токен бота в
+открытом виде, а используем его SHA-256):
+
+```text
+tokenHash = sha256_hex(bot_token)
+secret    = HMAC_SHA256(key = "WebAppData", data = tokenHash)
+hash      = hex(HMAC_SHA256(key = secret, data = data_check_string))
+```
+
+Где `data_check_string` — все поля `key=value`, кроме `hash`, отсортированные
+по ключу и склеенные через `\n`. В SDK `@gomo6/bot` есть готовая проверка:
+
+```ts
+import { validateWebAppInitData } from "@gomo6/bot";
+
+bot.on("message", async (ctx) => {
+  if (!ctx.webAppData) return;
+  // На сервере Web App проверяйте initData, который приложение получило
+  // в launch-параметрах:
+  const data = validateWebAppInitData(rawInitData, process.env.GOMO6_BOT_TOKEN!, {
+    expectedOrigin: "https://app.example.com",
+  });
+  console.log(data.user, data.chat_instance);
+});
+```
+
+`initData`, пришедший от клиента в `initDataUnsafe`, без проверки не доверять.
+Проверяйте `exp`/возраст, `aud` (ожидаемый origin) и при необходимости
+используйте `chat_instance` для привязки к чату.
+
+### Возврат данных боту (`sendData`)
+
+В Web App:
+
+```js
+Telegram.WebApp.sendData(JSON.stringify({ action: "order", id: 42 }));
+```
+
+- Данные — строка до **4096 байт**; при превышении — ошибка.
+- Клиент вызывает `POST /api/v1/messenger/conversations/:id/webapp/data` с
+  `{ data, button_text }`.
+- Бэкенд сохраняет сервисное сообщение типа `web_app_data` («Данные Web App
+  отправлены боту»), закрывает приложение и ставит боту update `message` с
+  полем `web_app_data: { data, button_text }`.
+- В SDK: `ctx.webAppData` (`{ data, button_text }`); бот может ответить
+  обычным `sendMessage`/`ctx.reply()` (сервисное сообщение имеет настоящий
+  `message_id`).
+- В отличие от Telegram, `sendData` разрешён для любого способа запуска
+  (inline/reply/menu/rich), а не только reply-кнопки.
+
+### SDK Web App (`/webapp-sdk.js`)
+
+Совместимое подмножество `window.Telegram.WebApp` + `window.Gomo6.WebApp`:
+
+- поля: `initData`, `initDataUnsafe`, `version`, `platform`, `colorScheme`,
+  `themeParams`, `viewportHeight`, `viewportStableHeight`, `isExpanded`,
+  `isActive`, `MainButton`, `SecondaryButton`, `BackButton`, `HapticFeedback`;
+- методы: `ready()`, `expand()`, `close()`, `sendData(data)`, `openLink(url)`,
+  `openTelegramLink(url)`, `showAlert`, `showConfirm`, `showPopup`,
+  `setHeaderColor`, `setBackgroundColor`, `setBottomBarColor`,
+  `enableClosingConfirmation` / `disableClosingConfirmation`, `onEvent`/`offEvent`;
+- `MainButton` / `SecondaryButton`: `setText`, `onClick`, `offClick`, `show`,
+  `hide`, `enable`, `disable`, `showProgress`, `hideProgress`, `setParams`;
+- `BackButton`: `show`, `hide`, `onClick`, `offClick`;
+- CSS-переменные: `--tg-theme-*`, `--tg-color-scheme`,
+  `--tg-viewport-height`, `--tg-viewport-stable-height`;
+- события: `themeChanged`, `viewportChanged`, `activated`, `deactivated`,
+  `mainButtonClicked`, `secondaryButtonClicked`, `backButtonClicked`,
+  `popupClosed`;
+- `CloudStorage` в текущей версии — локальный fallback (localStorage), не
+  синхронизируется между устройствами.
+
+Демо-страница платформы: [`/webapp-demo.html`](../../apps/web/public/webapp-demo.html)
+(исходник SDK: [`apps/web/public/webapp-sdk.js`](../../apps/web/public/webapp-sdk.js)).
+
+### Пример бота (SDK)
+
+```ts
+await bot.sendMessage({
+  chat_id: chatId,
+  text: "Открой Web App:",
+  reply_markup: {
+    inline_keyboard: [[
+      { text: "🚀 Открыть", web_app: { url: "https://app.example.com/mini" } },
+    ]],
+  },
+});
+
+await bot.setChatMenuButton({
+  menu_button: {
+    type: "web_app",
+    text: "🚀 App",
+    web_app: { url: "https://app.example.com/mini" },
+  },
+});
+
+bot.on("message", async (ctx) => {
+  if (ctx.webAppData) {
+    await ctx.send("Получил данные: " + ctx.webAppData.data);
+  }
+});
+```
+
+### Ограничения первого этапа
+
+- Нет inline-mode Mini Apps, `answerWebAppQuery`/`query_id`, прямых ссылок
+  (`startapp` передаётся через `?startapp=` в URL кнопки), attachment menu.
+- Нет реальной синхронизации CloudStorage, платежей/инвойсов, геолокации,
+  биометрии, датчиков.
+- Сайты, запрещающие встраивание (`X-Frame-Options: DENY` /
+  `Content-Security-Policy: frame-ancestors`), не откроются в iframe — для них
+  нужен отдельный fallback (в следующих версиях).
+
+## 15. WitchHutBot
 
 См. [WITCHHUT_BOT.md](WITCHHUT_BOT.md) — первый бот платформы (аналог BotFather).
 
 
-## 15. Демо Echo Bot — как проверить все новинки 2.0
+## 16. Демо Echo Bot — как проверить все новинки 2.0
 
 Исходник: [`packages/bot-sdk/examples/echo-bot.ts`](../../packages/bot-sdk/examples/echo-bot.ts).
 
@@ -1045,5 +1219,6 @@ GOMO6_BOT_TOKEN=gomo6_bot_... GOMO6_BASE_URL=http://localhost:8080 \
 | `/keyboard` | Inline-кнопки: стили, `copy_text` (тост «Скопировано»), `disabled`, deep-link `/messages` |
 | `/force` | В поле ввода плейсхолдер «Напиши ответ боту…» (`force_reply`) |
 | `/request` | Reply-клавиатура `one_time_keyboard`; кнопка **👤 Выбрать пользователя** открывает поиск → бот получает `users_shared` |
+| `/webapp` | Открывает **Gomo6 Web App Demo** (кнопка в сообщении + menu button «🚀 Web App»): тема, `MainButton`/`BackButton`, `sendData` → бот получает `web_app_data` и отвечает |
 | `@ваш_бот любой текст` в композере | Inline 2.0: article, rich, фото, документ, видео, стикер + кнопка **Открыть Demo Echo Bot** (`switch_pm`) |
 | Reply-кнопки «🎨 Rich-пост», «🔄 Rich v2», «📝 Draft», «🧮 Math», «📎 Rich-медиа», «🎬 Стрим», «⌨️ Клавиатуры», «✅ Задачи», «📊 Таблица», «🖼 Галерея», «🎛 Кнопки», «🎬 Альбом», «🕒 Время», «❓ Помощь» | Те же демо без ввода команд |

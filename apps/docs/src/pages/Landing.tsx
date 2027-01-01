@@ -5,7 +5,7 @@ const cards = [
     kicker: "Bot API v2.0",
     title: "Боты",
     description:
-      "Создание бота через @witchhutbot или API, токен, long polling и webhooks, сообщения, стикеры, кастомные эмодзи, альбомы, rich-сообщения, drafts/стриминг, клавиатуры v2, inline-режим и SDK @gomo6/bot.",
+      "Создание бота через @witchhutbot или API, токен, long polling и webhooks, сообщения, стикеры, кастомные эмодзи, альбомы, rich-сообщения, drafts/стриминг, клавиатуры v2, Web Apps, inline-режим и SDK @gomo6/bot.",
     to: "/bots",
     link: "Bot API и SDK",
   },

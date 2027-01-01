@@ -158,6 +158,8 @@ interface Props {
   onBotCallback?: (messageId: string, data: string) => void;
   /** Bot inline-keyboard switch_inline_query button pressed. */
   onBotSwitchInline?: (botUsername: string, query: string) => void;
+  /** Bot inline-keyboard/rich web_app button pressed. */
+  onBotWebApp?: (url: string, buttonText?: string) => void;
   /** Opens the forward picker for this message. */
   onForward?: (messageId: string) => void;
   /** Navigates to a user's profile (forward header username). */
@@ -196,6 +198,7 @@ export const MessageBubble = memo(function MessageBubble({
   voiceUnheard = false,
   onBotCallback,
   onBotSwitchInline,
+  onBotWebApp,
   onForward,
   onOpenProfile,
   selectionMode = false,
@@ -976,6 +979,7 @@ export const MessageBubble = memo(function MessageBubble({
               messageId={message.id}
               onBotCallback={onBotCallback}
               onBotSwitchInline={onBotSwitchInline}
+              onBotWebApp={onBotWebApp}
               botUsername={message.sender_username}
               trailingMeta={canUseInlineMeta ? (
                 <span className="message-meta-reserve" aria-hidden="true">
@@ -1037,6 +1041,7 @@ export const MessageBubble = memo(function MessageBubble({
             messageId={message.id}
             onBotCallback={onBotCallback}
             onBotSwitchInline={onBotSwitchInline}
+            onBotWebApp={onBotWebApp}
             senderUsername={message.sender_username}
           />
 

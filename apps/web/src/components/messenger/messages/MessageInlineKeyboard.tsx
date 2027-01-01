@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, ExternalLink } from "lucide-react";
+import { AppWindow, Check, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
 import { copyTextToClipboard } from "@/utils/clipboard";
 import { openBotDropsPayment } from "@/utils/botDropsPayment";
@@ -7,6 +7,7 @@ import { openBotDropsPayment } from "@/utils/botDropsPayment";
 export type InlineKeyboardButton = {
   text?: string;
   url?: string;
+  web_app?: { url?: string };
   callback_data?: string;
   switch_inline_query?: string;
   switch_inline_query_current_chat?: string;
@@ -21,6 +22,7 @@ interface Props {
   senderUsername?: string;
   onBotCallback?: (messageId: string, data: string) => void;
   onBotSwitchInline?: (botUsername: string, query: string) => void;
+  onBotWebApp?: (url: string, buttonText?: string) => void;
   messageId?: string;
 }
 
@@ -30,6 +32,7 @@ export function MessageInlineKeyboard({
   senderUsername,
   onBotCallback,
   onBotSwitchInline,
+  onBotWebApp,
   messageId,
 }: Props) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -74,6 +77,22 @@ export function MessageInlineKeyboard({
                   }}
                 >
                   {copiedKey === key ? (<><Check size={12} aria-hidden="true" /> Скопировано</>) : button.text}
+                </button>
+              );
+            }
+            if (button.web_app?.url) {
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  className={className}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onBotWebApp?.(button.web_app?.url ?? "", button.text);
+                  }}
+                >
+                  <AppWindow size={12} aria-hidden="true" />
+                  {button.text}
                 </button>
               );
             }

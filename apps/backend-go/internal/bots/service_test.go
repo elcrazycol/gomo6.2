@@ -241,6 +241,18 @@ func TestValidateReplyMarkup(t *testing.T) {
 	if _, err := ValidateReplyMarkup([]byte(`{"inline_keyboard":[[{"text":"bad","callback_data":"x","drops_payment_id":"55555555-5555-5555-5555-555555555555"}]]}`)); err == nil {
 		t.Fatal("expected drops_payment_id+callback_data rejection")
 	}
+	if _, err := ValidateReplyMarkup([]byte(`{"inline_keyboard":[[{"text":"App","web_app":{"url":"https://app.example.com/mini"}}]]}`)); err != nil {
+		t.Fatalf("valid inline web_app button: %v", err)
+	}
+	if _, err := ValidateReplyMarkup([]byte(`{"inline_keyboard":[[{"text":"App","web_app":{"url":"http://evil.example/app"}}]]}`)); err == nil {
+		t.Fatal("expected insecure web_app url rejection")
+	}
+	if _, err := ValidateReplyMarkup([]byte(`{"reply_keyboard":[[{"text":"App","web_app":{"url":"https://app.example.com/mini"}}]]}`)); err != nil {
+		t.Fatalf("valid reply web_app button: %v", err)
+	}
+	if _, err := ValidateReplyMarkup([]byte(`{"reply_keyboard":[[{"text":"Both","request_user":{},"web_app":{"url":"https://app.example.com/mini"}}]]}`)); err == nil {
+		t.Fatal("expected reply button request_user+web_app rejection")
+	}
 }
 
 func TestBuildMessageObjectIncludesReplyMarkup(t *testing.T) {
@@ -277,8 +289,15 @@ func TestNormalizeMenuButton(t *testing.T) {
 	if err != nil || string(out) != `{"type":"default"}` {
 		t.Fatalf("unexpected default button: %s %v", out, err)
 	}
+	out, err = normalizeMenuButton([]byte(`{"type":"web_app","text":"Открыть","web_app":{"url":"https://app.example.com/mini"}}`))
+	if err != nil || !strings.Contains(string(out), `"type":"web_app"`) || !strings.Contains(string(out), `"url":"https://app.example.com/mini"`) {
+		t.Fatalf("unexpected web_app menu button: %s %v", out, err)
+	}
 	if _, err := normalizeMenuButton([]byte(`{"type":"web_app"}`)); err == nil {
-		t.Fatal("expected unsupported menu button type to fail")
+		t.Fatal("expected web_app menu button without text/url to fail")
+	}
+	if _, err := normalizeMenuButton([]byte(`{"type":"web_app","text":"Открыть","web_app":{"url":"javascript:1"}}`)); err == nil {
+		t.Fatal("expected unsafe web_app menu url to fail")
 	}
 }
 
@@ -591,5 +610,21 @@ func TestValidateAllowedUpdatesRejectsUnknownType(t *testing.T) {
 	got, err := ValidateAllowedUpdates([]string{"message", "message"})
 	if err != nil || len(got) != 1 || got[0] != "message" {
 		t.Fatalf("unexpected normalized list: %v %v", got, err)
+	}
+}
+
+func TestEnqueueWebAppData(t *testing.T) {
+	svc, mock := newTestService(t)
+	now := time.Unix(1_800_000_000, 0).UTC()
+	mock.ExpectQuery(`SELECT b\.id, b\.user_id, b\.username`).
+		WithArgs(testConvID, testUserID).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "user_id", "username", "webhook_url", "webhook_secret", "allowed_updates"}).
+			AddRow(testBotID, "bot-user-1", "demo_bot", "", "", []byte("[]")))
+	mock.ExpectQuery(`INSERT INTO bot_updates`).
+		WithArgs(testBotID, "message", sqlmock.AnyArg(), int64(UpdateRetention.Seconds())).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(55)))
+
+	if err := svc.EnqueueWebAppData(context.Background(), testConvID, testUserID, "alice", "msg-webapp-1", `{"a":1}`, "Открыть", now); err != nil {
+		t.Fatalf("unexpected error: %v", err)
 	}
 }

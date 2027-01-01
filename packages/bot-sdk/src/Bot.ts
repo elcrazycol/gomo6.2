@@ -59,6 +59,7 @@ import type {
   Update,
   User,
   WebhookInfo,
+  WebAppData,
 } from "./types/bot.js";
 
 export class BotApiError extends Error {
@@ -122,6 +123,11 @@ export class MessageContext {
   /** Result of a reply-keyboard `request_user` button. */
   get usersShared() {
     return this.message.users_shared;
+  }
+
+  /** Data sent by a Web App (present on `web_app_data` service messages). */
+  get webAppData(): WebAppData | undefined {
+    return this.message.web_app_data;
   }
 
   get chatId(): string {

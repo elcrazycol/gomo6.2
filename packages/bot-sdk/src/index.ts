@@ -95,6 +95,11 @@ export type {
   SetMyShortDescriptionParams,
   SetMyBalanceVisibilityParams,
   MenuButton,
+  MenuButtonDefault,
+  MenuButtonCommands,
+  MenuButtonWebApp,
+  WebAppInfo,
+  WebAppData,
   SetChatMenuButtonParams,
   SetMyProfilePhotoParams,
   InlineQueryResult,
@@ -130,5 +135,11 @@ export type {
   PostContext,
   LikeEvent,
 } from "./types/events.js";
+export {
+  validateWebAppInitData,
+  type WebAppInitData,
+  type WebAppUser,
+  type ValidateWebAppInitDataOptions,
+} from "./webApp.js";
 export { HttpClient } from "./client/httpClient.js";
 export { WsClient } from "./client/wsClient.js";

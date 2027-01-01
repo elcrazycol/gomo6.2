@@ -207,6 +207,8 @@ interface MessageContentProps {
   onBotCallback?: (messageId: string, data: string) => void;
   /** Bot chat only: inline-query buttons inside a rich message body. */
   onBotSwitchInline?: (botUsername: string, query: string) => void;
+  /** Bot chat only: web_app buttons inside a rich message body. */
+  onBotWebApp?: (url: string, buttonText?: string) => void;
   botUsername?: string;
   /** Invisible inline twin of the time/status pill. It sits at the end of the
    *  text so normal line breaking reserves the pill's exact width — no DOM
@@ -380,7 +382,7 @@ function AttachmentView({
 
 export const MessageContent = memo(function MessageContent({
   content, payload, attachments, hasQuotedMessage = false, isMine = false, onVoiceListen, onBotCommand, trailingMeta,
-  messageType, messageId, onBotCallback, onBotSwitchInline, botUsername,
+  messageType, messageId, onBotCallback, onBotSwitchInline, onBotWebApp, botUsername,
 }: MessageContentProps) {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   // Only messages explicitly typed "rich" by the server may render as rich
@@ -445,6 +447,7 @@ export const MessageContent = memo(function MessageContent({
           onBotCommand={onBotCommand}
           onBotCallback={onBotCallback}
           onBotSwitchInline={onBotSwitchInline}
+          onBotWebApp={onBotWebApp}
           botUsername={botUsername}
         />
       </div>

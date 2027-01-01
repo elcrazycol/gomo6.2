@@ -59,6 +59,17 @@ export interface UsersShared {
   users: User[];
 }
 
+export interface WebAppInfo {
+  /** HTTPS URL (localhost HTTP is allowed in dev). */
+  url: string;
+}
+
+/** Service message payload sent by a Web App via Telegram.WebApp.sendData. */
+export interface WebAppData {
+  data: string;
+  button_text: string;
+}
+
 export interface Message {
   message_id: string;
   conversation_id?: string;
@@ -79,6 +90,8 @@ export interface Message {
   rich_message?: RichMessageDocument;
   /** Result of a reply-keyboard `request_user` button. */
   users_shared?: UsersShared;
+  /** Present on a `web_app_data` service message sent by a Web App. */
+  web_app_data?: WebAppData;
   photo?: Array<{ file_id: string; file_unique_id?: string; width?: number; height?: number; file_size?: number; mime_type?: string }>;
   video?: { file_id: string; file_unique_id?: string; width?: number; height?: number; duration?: number; file_name?: string; mime_type?: string; file_size?: number };
   document?: { file_id: string; file_unique_id?: string; file_name?: string; mime_type?: string; file_size?: number };
@@ -126,6 +139,8 @@ export interface InlineKeyboardButton {
   callback_data?: string;
   /** http(s) URL or a Gomo6 deep-link path starting with `/`. */
   url?: string;
+  /** Opens an interactive Web App (Mini App) in the bot chat. */
+  web_app?: WebAppInfo;
   switch_inline_query?: string;
   switch_inline_query_current_chat?: string;
   /** Opens the user's drops payment confirmation sheet for this payment request. */
@@ -145,6 +160,8 @@ export interface ReplyKeyboardButton {
     request_id?: string;
     is_bot?: boolean;
   };
+  /** Opens an interactive Web App (Mini App). */
+  web_app?: WebAppInfo;
 }
 
 export interface InlineKeyboardMarkup {
@@ -408,6 +425,7 @@ export interface RichMessageImage {
 export interface RichMessageButton {
   text: string;
   url?: string;
+  web_app?: WebAppInfo;
   callback_data?: string;
   drops_payment_id?: string;
   copy_text?: string;
@@ -604,10 +622,22 @@ export interface SetMyShortDescriptionParams {
   short_description?: string;
 }
 
-export interface MenuButton {
-  type: "default" | "commands";
+export interface MenuButtonDefault {
+  type: "default";
+}
+
+export interface MenuButtonCommands {
+  type: "commands";
   text?: string;
 }
+
+export interface MenuButtonWebApp {
+  type: "web_app";
+  text: string;
+  web_app: WebAppInfo;
+}
+
+export type MenuButton = MenuButtonDefault | MenuButtonCommands | MenuButtonWebApp;
 
 export interface SetChatMenuButtonParams {
   chat_id?: string;

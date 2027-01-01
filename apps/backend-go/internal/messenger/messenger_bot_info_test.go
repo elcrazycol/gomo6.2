@@ -70,8 +70,8 @@ func TestGetConversationBotInfo_BotWithCommands(t *testing.T) {
 	expectConversationAccess(mock, testConv1, testUser1, testUser2, false, false, false, "server")
 	mock.ExpectQuery(`SELECT b\.username, COALESCE\(b\.display_name`).
 		WithArgs(testConv1, testUser1).
-		WillReturnRows(sqlmock.NewRows([]string{"username", "display_name", "description", "commands"}).
-			AddRow("echo_bot", "Echo", "Echo bot", []byte(`[{"command":"start","description":"Start"}]`)))
+		WillReturnRows(sqlmock.NewRows([]string{"username", "display_name", "description", "commands", "menu_button"}).
+			AddRow("echo_bot", "Echo", "Echo bot", []byte(`[{"command":"start","description":"Start"}]`), []byte(`{"type":"web_app","text":"Открыть","web_app":{"url":"https://app.example.com/mini"}}`)))
 
 	handler.GetConversationBotInfo(c)
 	if w.Code != http.StatusOK {
@@ -87,5 +87,9 @@ func TestGetConversationBotInfo_BotWithCommands(t *testing.T) {
 	cmds, ok := data["commands"].([]interface{})
 	if !ok || len(cmds) != 1 {
 		t.Fatalf("unexpected commands: %#v", data["commands"])
+	}
+	menu, ok := data["menu_button"].(map[string]interface{})
+	if !ok || menu["type"] != "web_app" || menu["text"] != "Открыть" {
+		t.Fatalf("unexpected menu_button: %#v", data["menu_button"])
 	}
 }

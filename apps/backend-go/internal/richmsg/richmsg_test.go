@@ -241,7 +241,6 @@ func TestCompileInputValidation(t *testing.T) {
 		`{"html":"<script>alert(1)</script>"}`,
 		`{"html":"<details><summary>x</summary>y</details>"}`,
 		`{"html":"<p><a href=\"javascript:alert(1)\">x</a></p>"}`,
-		`{"html":"<g6-button-row><g6-button type=\"web_app\" url=\"https://e.com\">x</g6-button></g6-button-row>"}`,
 		"{\"markdown\":\"```go\\nunclosed\"}",
 	}
 	for _, tc := range cases {
@@ -358,5 +357,23 @@ func TestHTMLSpoilerSpanAndInlineCode(t *testing.T) {
 	text := msg.Blocks[0].Text
 	if !strings.Contains(text, "[blur]секрет[/blur]") || !strings.Contains(text, "[code]gomo6_code[/code]") {
 		t.Fatalf("unexpected text: %q", text)
+	}
+}
+
+func TestRichWebAppButton(t *testing.T) {
+	msg := compileHTML(t, `<p><g6-button-row><g6-button type="web_app" url="https://app.example.com/mini" style="primary">Открыть</g6-button></g6-button-row></p>`)
+	if len(msg.Blocks) != 1 || msg.Blocks[0].Type != "buttons" || len(msg.Blocks[0].Buttons) != 1 {
+		t.Fatalf("unexpected blocks: %#v", msg.Blocks)
+	}
+	btn := msg.Blocks[0].Buttons[0]
+	if btn.WebApp == nil || btn.WebApp.URL != "https://app.example.com/mini" {
+		t.Fatalf("unexpected web_app button: %#v", btn)
+	}
+	md := compileMarkdown(t, "Текст\n\n<g6-button-row><g6-button type=\"web_app\" url=\"https://app.example.com/mini\">Открыть</g6-button></g6-button-row>")
+	if md.Blocks[len(md.Blocks)-1].Buttons[0].WebApp == nil {
+		t.Fatalf("expected web_app from markdown row: %#v", md.Blocks)
+	}
+	if _, err := CompileInput([]byte(`{"blocks":[{"type":"buttons","buttons":[{"text":"x","web_app":{"url":"javascript:alert(1)"}}]}]}`)); err == nil {
+		t.Fatal("expected unsafe web_app url rejection")
 	}
 }

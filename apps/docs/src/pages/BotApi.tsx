@@ -24,12 +24,12 @@ export const BotApi = () => {
       <PageHeader
         eyebrow="Bot API v2.0"
         title="Боты Gomo6"
-        description="Полное руководство по созданию и использованию ботов: токен и авторизация, long polling и webhooks, сообщения, стикеры, кастомные эмодзи, альбомы, entities, rich-сообщения (редактирование, drafts/стриминг, thinking, math, медиа), клавиатуры v2, Inline 2.0 и SDK @gomo6/bot."
+        description="Полное руководство по созданию и использованию ботов: токен и авторизация, long polling и webhooks, сообщения, стикеры, кастомные эмодзи, альбомы, entities, rich-сообщения (редактирование, drafts/стриминг, thinking, math, медиа), клавиатуры v2, Web Apps (Mini Apps), Inline 2.0 и SDK @gomo6/bot."
         meta={
           <>
             <Badge tone="accent">Bot API v2.0</Badge>
             <Badge tone="amber">Rich Messages · Drafts</Badge>
-            <Badge>SDK @gomo6/bot 0.4.0</Badge>
+            <Badge>Web Apps · SDK @gomo6/bot 0.4.0</Badge>
           </>
         }
         actions={

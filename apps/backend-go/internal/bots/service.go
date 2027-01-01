@@ -20,6 +20,7 @@ import (
 
 	"github.com/gomo6/backend/internal/richmsg"
 	"github.com/gomo6/backend/internal/storage"
+	"github.com/gomo6/backend/internal/webapp"
 	"github.com/gomo6/backend/internal/websocket"
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -141,6 +142,7 @@ type MessageObjectInput struct {
 	ReplyMarkup    json.RawMessage
 	Attachments    []map[string]any
 	Payload        json.RawMessage
+	WebAppData     map[string]any
 }
 
 // BuildMessageObject returns the clean Bot API message shape used in updates
@@ -305,6 +307,9 @@ func BuildMessageObject(in MessageObjectInput) map[string]any {
 	}
 	if shared := usersSharedFromPayload(in.Payload); shared != nil {
 		msg["users_shared"] = shared
+	}
+	if len(in.WebAppData) > 0 {
+		msg["web_app_data"] = in.WebAppData
 	}
 	return msg
 }
@@ -718,15 +723,16 @@ func ReplyMarkupFromPayload(payload json.RawMessage) json.RawMessage {
 }
 
 type inlineButton struct {
-	Text                         string  `json:"text"`
-	CallbackData                 string  `json:"callback_data,omitempty"`
-	URL                          string  `json:"url,omitempty"`
-	SwitchInlineQuery            *string `json:"switch_inline_query,omitempty"`
-	SwitchInlineQueryCurrentChat *string `json:"switch_inline_query_current_chat,omitempty"`
-	DropsPaymentID               string  `json:"drops_payment_id,omitempty"`
-	CopyText                     string  `json:"copy_text,omitempty"`
-	Style                        string  `json:"style,omitempty"`
-	Disabled                     bool    `json:"disabled,omitempty"`
+	Text                         string       `json:"text"`
+	CallbackData                 string       `json:"callback_data,omitempty"`
+	URL                          string       `json:"url,omitempty"`
+	SwitchInlineQuery            *string      `json:"switch_inline_query,omitempty"`
+	SwitchInlineQueryCurrentChat *string      `json:"switch_inline_query_current_chat,omitempty"`
+	DropsPaymentID               string       `json:"drops_payment_id,omitempty"`
+	WebApp                       *webapp.Info `json:"web_app,omitempty"`
+	CopyText                     string       `json:"copy_text,omitempty"`
+	Style                        string       `json:"style,omitempty"`
+	Disabled                     bool         `json:"disabled,omitempty"`
 }
 
 type inlineKeyboard struct {
@@ -741,6 +747,7 @@ type replyButtonRequestUser struct {
 type replyButton struct {
 	Text        string                  `json:"text"`
 	RequestUser *replyButtonRequestUser `json:"request_user,omitempty"`
+	WebApp      *webapp.Info            `json:"web_app,omitempty"`
 }
 
 type replyKeyboard struct {
@@ -832,6 +839,7 @@ func ValidateReplyMarkup(raw json.RawMessage) (json.RawMessage, error) {
 					btn.SwitchInlineQuery = nil
 					btn.SwitchInlineQueryCurrentChat = nil
 					btn.DropsPaymentID = ""
+					btn.WebApp = nil
 					btn.CopyText = ""
 					total++
 					continue
@@ -853,11 +861,18 @@ func ValidateReplyMarkup(raw json.RawMessage) (json.RawMessage, error) {
 				if btn.DropsPaymentID != "" {
 					actions++
 				}
+				if btn.WebApp != nil {
+					actions++
+					if err := webapp.ValidateURL(btn.WebApp.URL); err != nil {
+						return nil, err
+					}
+					btn.WebApp.URL = strings.TrimSpace(btn.WebApp.URL)
+				}
 				if btn.CopyText != "" {
 					actions++
 				}
 				if actions != 1 {
-					return nil, errors.New("button must have exactly one of callback_data, url, copy_text, switch_inline_query, switch_inline_query_current_chat or drops_payment_id")
+					return nil, errors.New("button must have exactly one of callback_data, url, web_app, copy_text, switch_inline_query, switch_inline_query_current_chat or drops_payment_id")
 				}
 				if len(btn.CallbackData) > 64 {
 					return nil, errors.New("callback_data must be at most 64 bytes")
@@ -921,11 +936,20 @@ func ValidateReplyMarkup(raw json.RawMessage) (json.RawMessage, error) {
 				if row[i].Text == "" || len([]rune(row[i].Text)) > 64 {
 					return nil, errors.New("reply button text must be 1..64 characters")
 				}
+				if row[i].RequestUser != nil && row[i].WebApp != nil {
+					return nil, errors.New("reply button must have only one of request_user or web_app")
+				}
 				if row[i].RequestUser != nil {
 					row[i].RequestUser.RequestID = strings.TrimSpace(row[i].RequestUser.RequestID)
 					if len([]rune(row[i].RequestUser.RequestID)) > 64 {
 						return nil, errors.New("request_user.request_id must be at most 64 characters")
 					}
+				}
+				if row[i].WebApp != nil {
+					if err := webapp.ValidateURL(row[i].WebApp.URL); err != nil {
+						return nil, err
+					}
+					row[i].WebApp.URL = strings.TrimSpace(row[i].WebApp.URL)
 				}
 				total++
 			}

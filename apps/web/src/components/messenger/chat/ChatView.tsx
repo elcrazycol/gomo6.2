@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Lock, MessageCircle, StickyNote, FileUp } from "lucide-react";
+import { AppWindow, Lock, MessageCircle, StickyNote, FileUp } from "lucide-react";
 import { toast } from "sonner";
 import { PentagramLoader } from "@/components/PentagramLoader";
 import { isAnimatedAvatarUrl } from "@/components/UserAvatar";
@@ -49,8 +49,9 @@ import { openVideoEditor } from "@/stores/videoEditorStore";
 import { useFileDrop } from "@/hooks/useFileDrop";
 import type { GomoRichEditorHandle } from "@/components/GomoRichEditor";
 import { isMessengerTextEmpty, messengerTextToCopy, messengerTextToPlain } from "../messengerRichTextUtils";
-import type { Attachment, BotCommand, BotReplyButton, BotReplyMarkup, InlineQueryResult, MessageView } from "../types";
+import type { Attachment, BotCommand, BotMenuButton, BotReplyButton, BotReplyMarkup, InlineQueryResult, MessageView } from "../types";
 import { BotDraftBubble } from "../BotDraftBubble";
+import { BotWebAppOverlay, type BotWebAppSession } from "../BotWebAppOverlay";
 import { BotUserPickerDialog, type PickedBotUser } from "../BotUserPickerDialog";
 import { indexById } from "../core/messageModel";
 import { flushDrafts, readDraft, writeDraft } from "../core/drafts";
@@ -84,6 +85,7 @@ export const ChatView = memo(function ChatView({
   const navigate = useNavigate();
   const conversation = useMessengerStore(selectSelectedConversation);
   const messages = useMessengerStore((s) => s.messages);
+  const lastMessageId = messages.length > 0 ? messages[messages.length - 1]?.id ?? null : null;
   // O(1) lookups by server id for quoted replies and the pinned message —
   // renderMessage used to scan the whole array per quoted bubble.
   const messageById = useMemo(() => indexById(messages), [messages]);
@@ -153,6 +155,8 @@ export const ChatView = memo(function ChatView({
   }, [applyDraft, editingMessageId]);
   const [showUserInfo, setShowUserInfo] = useState(false);
   const [botCommands, setBotCommands] = useState<BotCommand[]>([]);
+  const [botMenuButton, setBotMenuButton] = useState<BotMenuButton | null>(null);
+  const [webAppSession, setWebAppSession] = useState<BotWebAppSession | null>(null);
   const [showNotesInfo, setShowNotesInfo] = useState(false);
   const [giftDetailId, setGiftDetailId] = useState<string | null>(null);
   const [giftDetailRecipientId, setGiftDetailRecipientId] = useState<string | null>(null);
@@ -516,17 +520,32 @@ export const ChatView = memo(function ChatView({
     && conversation.other_username?.endsWith("bot"),
   );
 
-  // Bot command menu for the composer (1:1 chat with a *_bot peer).
+  // Bot command menu + chat menu button for the composer (1:1 bot chat).
+  // Re-fetch when a new message arrives so setChatMenuButton/setMyCommands
+  // changes made by a command show up without reopening the chat.
+  const botInfoConversationRef = useRef<string | null>(null);
   useEffect(() => {
-    setBotCommands([]);
     const conv = conversation;
-    if (!conv || conv.is_group || conv.is_notes) return;
-    if (!conv.other_username?.endsWith("bot")) return;
+    const isBotPeer = Boolean(conv && !conv.is_group && !conv.is_notes && conv.other_username?.endsWith("bot"));
+    if (!conv || !isBotPeer) {
+      setBotCommands([]);
+      setBotMenuButton(null);
+      botInfoConversationRef.current = null;
+      return;
+    }
+    if (botInfoConversationRef.current !== conv.id) {
+      setBotCommands([]);
+      setBotMenuButton(null);
+      botInfoConversationRef.current = conv.id;
+    }
     if (typeof messengerApi.getConversationBot !== "function") return;
     let cancelled = false;
     void messengerApi.getConversationBot(conv.id)
       .then((info) => {
-        if (!cancelled && info?.is_bot) setBotCommands(info.commands ?? []);
+        if (!cancelled && info?.is_bot) {
+          setBotCommands(info.commands ?? []);
+          setBotMenuButton(info.menu_button ?? null);
+        }
       })
       .catch(() => {
         // Bot metadata is an enhancement; the composer works without it.
@@ -534,7 +553,7 @@ export const ChatView = memo(function ChatView({
     return () => {
       cancelled = true;
     };
-  }, [conversation?.id, conversation?.other_username, conversation?.is_group, conversation?.is_notes]);
+  }, [conversation?.id, conversation?.other_username, conversation?.is_group, conversation?.is_notes, lastMessageId]);
 
   // The unread boundary is captured when the conversation is opened: while the
   // reader reads, their own read line advances and would take the marker away
@@ -1004,6 +1023,40 @@ export const ChatView = memo(function ChatView({
     sendTextImmediate(text);
   }, [botKeyboardState, sendTextImmediate]);
 
+  const openBotWebApp = useCallback(async (url: string, buttonText?: string) => {
+    if (!conversation || !url) return;
+    try {
+      const res = await messengerApi.launchBotWebApp(conversation.id, url);
+      setWebAppSession({
+        url,
+        initData: res.init_data,
+        buttonText,
+        botUsername: res.bot_username ?? conversation.other_username,
+        botDisplayName: res.bot_display_name ?? conversation.other_display_name,
+        startParam: res.start_param || undefined,
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Не удалось открыть Web App");
+    }
+  }, [conversation]);
+
+  const handleBotReplyWebApp = useCallback((url: string, buttonText?: string) => {
+    const state = botKeyboardState;
+    if (state?.markup?.one_time_keyboard) setDismissedKeyboardId(state.messageId);
+    void openBotWebApp(url, buttonText);
+  }, [botKeyboardState, openBotWebApp]);
+
+  const handleWebAppSendData = useCallback(async (data: string, buttonText?: string) => {
+    if (!conversation) throw new Error("Чат не выбран");
+    try {
+      const msg = await messengerApi.sendBotWebAppData(conversation.id, data, buttonText ?? webAppSession?.buttonText);
+      if (msg) useMessengerStore.getState().addMessage(msg);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Не удалось отправить данные боту");
+      throw err;
+    }
+  }, [conversation, webAppSession?.buttonText]);
+
   const handleBotRequestUser = useCallback((button: BotReplyButton) => {
     setRequestUserPick({ requestId: button.request_user?.request_id });
     const state = botKeyboardState;
@@ -1219,6 +1272,18 @@ export const ChatView = memo(function ChatView({
         );
       }
 
+      if (msg.type === "web_app_data") {
+        return (
+          <div data-message-id={msg.id}>
+            {dateLabel && <div className="date-separator"><span>{dateLabel}</span></div>}
+            <div className="chat-service-line bot-webapp-data-line">
+              <AppWindow size={12} aria-hidden="true" />
+              <span>Данные Web App отправлены боту</span>
+            </div>
+          </div>
+        );
+      }
+
       const isInlineBotMessage = !conversation.is_group
         && !conversation.is_notes
         && msg.sender_user_id !== me.id
@@ -1267,6 +1332,7 @@ export const ChatView = memo(function ChatView({
             onJumpToMessage={handleJumpToMessage}
             onBotCallback={handleBotCallback}
             onBotSwitchInline={handleBotSwitchInline}
+            onBotWebApp={openBotWebApp}
             onBotCommand={isBotChat ? handleSendCommand : undefined}
             onForward={conversation.encryption_mode === "e2e" ? undefined : handleForwardSingle}
             onOpenProfile={handleOpenUserProfile}
@@ -1298,6 +1364,7 @@ export const ChatView = memo(function ChatView({
       handleJumpToMessage,
       handleBotCallback,
       handleBotSwitchInline,
+      openBotWebApp,
       handleSendCommand,
       isBotChat,
       handleForwardSingle,
@@ -1514,6 +1581,8 @@ export const ChatView = memo(function ChatView({
         botReplyMarkup={replyKeyboardMarkup}
         onBotReplyKeyboardPress={handleBotReplyKeyboardPress}
         onBotRequestUser={handleBotRequestUser}
+        onBotWebApp={handleBotReplyWebApp}
+        botMenuButton={botMenuButton}
         canStopDraft={Boolean(selectedBotDraft?.canStop)}
         onStopDraft={handleStopBotDraft}
         placeholder={conversation.is_notes ? "Запиши мысль..." : botComposerPlaceholder}
@@ -1552,6 +1621,12 @@ export const ChatView = memo(function ChatView({
             handleSendStaged(next);
           })();
         }}
+      />
+
+      <BotWebAppOverlay
+        session={webAppSession}
+        onClose={() => setWebAppSession(null)}
+        onSendData={handleWebAppSendData}
       />
 
       <BotUserPickerDialog

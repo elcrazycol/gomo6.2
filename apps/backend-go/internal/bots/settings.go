@@ -14,6 +14,7 @@ import (
 
 	"github.com/gomo6/backend/internal/media"
 	"github.com/gomo6/backend/internal/storage"
+	"github.com/gomo6/backend/internal/webapp"
 )
 
 // SetStorage wires the storage client used for bot avatars.
@@ -81,7 +82,7 @@ func (s *Service) GetMyShortDescription(ctx context.Context, botID string) (stri
 	return short, nil
 }
 
-// SetChatMenuButton stores the bot's menu button config (default | commands).
+// SetChatMenuButton stores the bot's menu button config (default | commands | web_app).
 func (s *Service) SetChatMenuButton(ctx context.Context, botID string, raw json.RawMessage) error {
 	normalized, err := normalizeMenuButton(raw)
 	if err != nil {
@@ -134,8 +135,30 @@ func normalizeMenuButton(raw json.RawMessage) (json.RawMessage, error) {
 			return nil, err
 		}
 		return encoded, nil
+	case "web_app":
+		text, _ := btn["text"].(string)
+		text = strings.TrimSpace(text)
+		if text == "" || len([]rune(text)) > 64 {
+			return nil, errors.New("menu_button text must be 1..64 characters")
+		}
+		rawWA, _ := btn["web_app"].(map[string]any)
+		urlStr, _ := rawWA["url"].(string)
+		urlStr = strings.TrimSpace(urlStr)
+		if err := webapp.ValidateURL(urlStr); err != nil {
+			return nil, err
+		}
+		out := map[string]any{
+			"type":    "web_app",
+			"text":    text,
+			"web_app": map[string]any{"url": urlStr},
+		}
+		encoded, err := json.Marshal(out)
+		if err != nil {
+			return nil, err
+		}
+		return encoded, nil
 	default:
-		return nil, errors.New("menu_button type must be default or commands")
+		return nil, errors.New("menu_button type must be default, commands or web_app")
 	}
 }
 

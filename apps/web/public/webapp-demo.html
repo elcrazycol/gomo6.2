@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <title>Gomo6 Web App Demo</title>
+  <script src="/webapp-sdk.js"></script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: var(--tg-theme-bg-color, #ffffff);
+      --text: var(--tg-theme-text-color, #111111);
+      --hint: var(--tg-theme-hint-color, #6b7280);
+      --card: var(--tg-theme-secondary-bg-color, #f3f4f6);
+      --primary: var(--tg-theme-button-color, #3b82f6);
+      --primary-text: var(--tg-theme-button-text-color, #ffffff);
+      --link: var(--tg-theme-link-color, #3b82f6);
+      --border: color-mix(in srgb, var(--text) 14%, transparent);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      min-height: 100dvh;
+      background: var(--bg);
+      color: var(--text);
+      font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding: 18px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+    }
+    .app { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    .hero { display: flex; flex-direction: column; gap: 4px; }
+    .hero h1 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
+    .hero p { margin: 0; color: var(--hint); font-size: 13px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card h2 { margin: 0; font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--hint); }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 9px; border-radius: 999px;
+      background: color-mix(in srgb, var(--text) 7%, transparent);
+      font-size: 12px; color: var(--text);
+    }
+    .swatch { width: 26px; height: 26px; border-radius: 8px; border: 1px solid var(--border); }
+    textarea {
+      width: 100%; min-height: 84px; resize: vertical;
+      border: 1px solid var(--border); border-radius: 10px;
+      background: var(--bg); color: var(--text);
+      padding: 10px; font: inherit;
+    }
+    button {
+      border: 0; border-radius: 10px; padding: 10px 14px;
+      font: inherit; font-weight: 600; cursor: pointer;
+      background: color-mix(in srgb, var(--text) 10%, transparent);
+      color: var(--text);
+    }
+    button.primary { background: var(--primary); color: var(--primary-text); }
+    button:active { opacity: 0.75; }
+    code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; word-break: break-all; }
+    #log { margin: 0; padding-left: 18px; font-size: 12px; color: var(--hint); max-height: 120px; overflow: auto; }
+    a { color: var(--link); }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <section class="hero">
+      <h1>Gomo6 Web App Demo</h1>
+      <p>Открыт из чата с ботом. Данные ниже пришли через <code>initData</code>.</p>
+    </section>
+
+    <section class="card">
+      <h2>Пользователь</h2>
+      <div id="user-line" class="row"></div>
+      <div class="pill">auth_date: <span id="auth-date">—</span></div>
+      <div class="pill">platform: <span id="platform">—</span></div>
+      <div class="pill">start_param: <span id="start-param">—</span></div>
+      <div class="pill">aud: <code id="aud">—</code></div>
+    </section>
+
+    <section class="card">
+      <h2>Тема Gomo6</h2>
+      <div id="theme-swatches" class="row"></div>
+      <div class="pill">colorScheme: <span id="scheme">—</span></div>
+    </section>
+
+    <section class="card">
+      <h2>Данные боту</h2>
+      <textarea id="message" placeholder="Что отправить боту?">Привет из Gomo6 Web App!</textarea>
+      <div class="row">
+        <button id="send" class="primary" type="button">Отправить sendData</button>
+        <button id="main-toggle" type="button">Показать MainButton</button>
+        <button id="back-toggle" type="button">Показать BackButton</button>
+      </div>
+      <p style="margin: 0; color: var(--hint); font-size: 12px;">
+        sendData отправит JSON боту как сервисное сообщение <code>web_app_data</code> и закроет приложение.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>События</h2>
+      <ul id="log"></ul>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      var wa = window.Telegram && window.Telegram.WebApp;
+      if (!wa) return;
+      var user = (wa.initDataUnsafe && wa.initDataUnsafe.user) || {};
+      var userLine = document.getElementById("user-line");
+      function pill(text) {
+        var el = document.createElement("span");
+        el.className = "pill";
+        el.textContent = text;
+        return el;
+      }
+      if (user.username) userLine.appendChild(pill("@" + user.username));
+      if (user.first_name) userLine.appendChild(pill(user.first_name));
+      if (user.id) userLine.appendChild(pill("id: " + user.id));
+      document.getElementById("auth-date").textContent = wa.initDataUnsafe.auth_date
+        ? new Date(wa.initDataUnsafe.auth_date * 1000).toLocaleString("ru-RU")
+        : "—";
+      document.getElementById("platform").textContent = wa.platform + " · SDK " + wa.version;
+      document.getElementById("start-param").textContent = wa.initDataUnsafe.start_param || "—";
+      document.getElementById("aud").textContent = wa.initDataUnsafe.aud || "—";
+
+      function renderTheme() {
+        var swatches = document.getElementById("theme-swatches");
+        swatches.innerHTML = "";
+        var keys = ["bg_color", "secondary_bg_color", "text_color", "button_color", "button_text_color", "link_color", "destructive_text_color"];
+        keys.forEach(function (key) {
+          var color = wa.themeParams && wa.themeParams[key];
+          if (!color) return;
+          var sw = document.createElement("span");
+          sw.className = "swatch";
+          sw.style.background = color;
+          sw.title = key + " " + color;
+          swatches.appendChild(sw);
+        });
+        document.getElementById("scheme").textContent = wa.colorScheme;
+      }
+      renderTheme();
+
+      function log(text) {
+        var li = document.createElement("li");
+        li.textContent = text;
+        var list = document.getElementById("log");
+        list.insertBefore(li, list.firstChild);
+        while (list.children.length > 8) list.removeChild(list.lastChild);
+      }
+      ["themeChanged", "viewportChanged", "activated", "deactivated"].forEach(function (eventName) {
+        wa.onEvent(eventName, function (data) {
+          if (eventName === "themeChanged") renderTheme();
+          log(eventName + (data ? " " + JSON.stringify(data) : ""));
+        });
+      });
+
+      function send(source) {
+        var text = document.getElementById("message").value || "Привет из Gomo6 Web App!";
+        wa.sendData(JSON.stringify({ source: source, text: text, at: Date.now() }));
+      }
+      document.getElementById("send").addEventListener("click", function () { send("button"); });
+
+      var mainVisible = false;
+      function syncMain() {
+        if (mainVisible) {
+          wa.MainButton.setText("Отправить из MainButton").show();
+        } else {
+          wa.MainButton.hide();
+        }
+        document.getElementById("main-toggle").textContent = mainVisible ? "Скрыть MainButton" : "Показать MainButton";
+      }
+      wa.MainButton.onClick(function () { send("main_button"); });
+      document.getElementById("main-toggle").addEventListener("click", function () {
+        mainVisible = !mainVisible;
+        syncMain();
+      });
+
+      var backVisible = false;
+      wa.BackButton.onClick(function () {
+        log("backButtonClicked");
+        wa.showAlert("Кнопка «Назад» работает — событие backButtonClicked пришло из Gomo6.");
+      });
+      document.getElementById("back-toggle").addEventListener("click", function () {
+        backVisible = !backVisible;
+        if (backVisible) wa.BackButton.show(); else wa.BackButton.hide();
+        document.getElementById("back-toggle").textContent = backVisible ? "Скрыть BackButton" : "Показать BackButton";
+      });
+
+      document.getElementById("close-demo")?.addEventListener("click", function () { wa.close(); });
+      wa.ready();
+      wa.expand();
+      log("WebApp ready");
+    })();
+  </script>
+</body>
+</html>

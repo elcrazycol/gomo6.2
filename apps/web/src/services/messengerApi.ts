@@ -344,6 +344,28 @@ export const messengerApi = {
     });
   },
 
+  /** Issues signed initData for opening a Web App from a 1:1 bot chat. */
+  async launchBotWebApp(conversationId: string, url: string): Promise<{
+    init_data: string;
+    aud?: string;
+    start_param?: string;
+    bot_username?: string;
+    bot_display_name?: string;
+  }> {
+    return req(`/conversations/${conversationId}/webapp/launch`, {
+      method: "POST",
+      body: JSON.stringify({ url }),
+    });
+  },
+
+  /** Sends data from a Web App to the bot and persists the service message. */
+  async sendBotWebAppData(conversationId: string, data: string, buttonText?: string): Promise<MessageView> {
+    return req<MessageView>(`/conversations/${conversationId}/webapp/data`, {
+      method: "POST",
+      body: JSON.stringify({ data, button_text: buttonText ?? "" }),
+    });
+  },
+
   /** Presses «Стоп» on a streaming bot draft: clears it and notifies the bot. */
   async stopBotDraft(conversationId: string, draftId: string): Promise<{ stopped: boolean }> {
     return req(`/conversations/${conversationId}/bot-draft/stop`, {

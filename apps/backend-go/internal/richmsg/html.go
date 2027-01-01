@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gomo6/backend/internal/webapp"
 	"golang.org/x/net/html"
 )
 
@@ -665,6 +666,8 @@ func parseHTMLButtonRowNode(row *html.Node) (Block, error) {
 		switch typ {
 		case "url":
 			btn.URL = strings.TrimSpace(htmlAttr(c, "url"))
+		case "web_app":
+			btn.WebApp = &webapp.Info{URL: strings.TrimSpace(htmlAttr(c, "url"))}
 		case "callback_data":
 			btn.CallbackData = htmlAttr(c, "data")
 		case "copy_text":

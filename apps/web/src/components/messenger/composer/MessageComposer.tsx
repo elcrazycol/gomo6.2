@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { SendHorizontal, Pencil, Paperclip, Smile, Search, Keyboard, Square } from "lucide-react";
+import { AppWindow, SendHorizontal, Pencil, Paperclip, Smile, Search, Keyboard, Square } from "lucide-react";
 import { GomoRichEditor, type GomoRichEditorHandle } from "@/components/GomoRichEditor";
 import {
   EmojiPanel,
@@ -23,7 +23,7 @@ import {
   messengerTextToPlain,
   isMessengerTextEmpty,
 } from "../messengerRichTextUtils";
-import type { Attachment, BotCommand, BotReplyMarkup, InlineQueryResult, MessageView, UploadingFile } from "../types";
+import type { Attachment, BotCommand, BotMenuButton, BotReplyMarkup, InlineQueryResult, MessageView, UploadingFile } from "../types";
 import { VoiceRecorder } from "../VoiceRecorder";
 import { ComposerBanners } from "../ComposerBanners";
 import { ComposerAttachSheet } from "../ComposerAttachSheet";
@@ -78,6 +78,10 @@ interface Props {
   onBotReplyKeyboardPress?: (text: string) => void;
   /** Reply-keyboard request_user button: open the user picker. */
   onBotRequestUser?: (button: import("../types").BotReplyButton) => void;
+  /** Open a Web App (Mini App) URL from a bot button/menu. */
+  onBotWebApp?: (url: string, buttonText?: string) => void;
+  /** Bot's chat menu button (web_app opens a Mini App). */
+  botMenuButton?: BotMenuButton | null;
   /** Streaming bot draft can be stopped: show the Stop button in the send slot. */
   canStopDraft?: boolean;
   onStopDraft?: () => void;
@@ -136,6 +140,8 @@ export const MessageComposer = memo(function MessageComposer({
   botReplyMarkup,
   onBotReplyKeyboardPress,
   onBotRequestUser,
+  onBotWebApp,
+  botMenuButton,
   canStopDraft = false,
   onStopDraft,
   placeholder,
@@ -1300,6 +1306,21 @@ useEffect(() => {
   const botKeyboardActive = isTouch
     ? swap.open && activeSheet === "bot"
     : botKeyboardOpen;
+  const botMenuWebApp = botMenuButton?.type === "web_app" && botMenuButton.web_app?.url ? botMenuButton : null;
+  const botMenuButtonEl = botMenuWebApp ? (
+    <button
+      type="button"
+      className="composer-bot-menu-btn"
+      title={botMenuWebApp.text || "Открыть Web App"}
+      aria-label={botMenuWebApp.text || "Открыть Web App"}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => onBotWebApp?.(botMenuWebApp.web_app.url, botMenuWebApp.text)}
+    >
+      <AppWindow size={13} aria-hidden="true" />
+      <span>{botMenuWebApp.text || "Web App"}</span>
+    </button>
+  ) : null;
+
   const botKeyboardTrigger = botKeyboardAvailable ? (
     <button
       type="button"
@@ -1447,6 +1468,7 @@ useEffect(() => {
           markup={botReplyMarkup}
           onPress={onBotReplyKeyboardPress}
           onRequestUser={onBotRequestUser}
+          onWebApp={onBotWebApp}
           onCollapse={() => setBotKeyboardOpen(false)}
           className="is-inline"
         />
@@ -1461,7 +1483,7 @@ useEffect(() => {
 
         {/* The input pill — bot keyboard (left) and emoji trigger live inside
             it, on the right of the text field. */}
-        <div className={`composer-input-pill${botKeyboardAvailable ? " has-bot-keyboard-trigger" : ""}`}>
+        <div className={`composer-input-pill${botKeyboardAvailable ? " has-bot-keyboard-trigger" : ""}${botMenuButtonEl ? " has-bot-menu-button" : ""}`}>
           <div className="composer-input-area" onPaste={handleEditorPaste}>
             {!isEditing && (
               <span className="composer-input-placeholder" aria-hidden="true">
@@ -1482,6 +1504,8 @@ useEffect(() => {
               showSelectionToolbar
             />
           </div>
+
+          {botMenuButtonEl}
 
           {botKeyboardTrigger}
 
@@ -1536,6 +1560,7 @@ useEffect(() => {
           height={swap.height || 300}
           onPress={(text) => onBotReplyKeyboardPress?.(text)}
           onRequestUser={onBotRequestUser}
+          onWebApp={onBotWebApp}
           onClose={() => {
             setActiveSheet(null);
             if (swap.open) swap.closePanel(true);

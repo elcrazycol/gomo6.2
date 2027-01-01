@@ -115,6 +115,8 @@ describe("rich URL and button safety", () => {
 
   it("classifies button actions", () => {
     expect(richButtonKind({ text: "x", url: "https://e.com" })).toBe("url");
+    expect(richButtonKind({ text: "x", web_app: { url: "https://e.com/app" } })).toBe("web_app");
+    expect(richButtonKind({ text: "x", web_app: { url: "javascript:1" } })).toBe("none");
     expect(richButtonKind({ text: "x", url: "javascript:1" })).toBe("none");
     expect(richButtonKind({ text: "x", callback_data: "c" })).toBe("callback");
     expect(richButtonKind({ text: "x", copy_text: "c" })).toBe("copy");
@@ -253,5 +255,18 @@ describe("RichMessageContent deep links", () => {
     const link = screen.getByRole("link", { name: /Сайт/ });
     expect(link).toHaveAttribute("target", "_blank");
     expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+});
+
+describe("RichMessageContent web_app buttons", () => {
+  it("renders a web_app button and opens the app via callback", () => {
+    const onBotWebApp = vi.fn();
+    const doc = parseRichMessageContent(JSON.stringify({
+      v: 1,
+      blocks: [{ type: "buttons", buttons: [{ text: "Открыть приложение", web_app: { url: "https://app.example.com/mini" } }] }],
+    }))!;
+    render(<RichMessageContent doc={doc} messageId="m1" onBotWebApp={onBotWebApp} />);
+    fireEvent.click(screen.getByRole("button", { name: /Открыть приложение/ }));
+    expect(onBotWebApp).toHaveBeenCalledWith("https://app.example.com/mini", "Открыть приложение");
   });
 });

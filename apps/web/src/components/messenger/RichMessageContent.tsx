@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { Check, Copy, ExternalLink, FileText } from "lucide-react";
+import { AppWindow, Check, Copy, ExternalLink, FileText } from "lucide-react";
 import { openBotDropsPayment } from "@/utils/botDropsPayment";
 import { copyTextToClipboard } from "@/utils/clipboard";
 import { toast } from "sonner";
@@ -25,6 +25,8 @@ interface RichMessageContentProps {
   messageId?: string;
   /** Bot chat only: inline-query button opens the bot's inline mode. */
   onBotSwitchInline?: (botUsername: string, query: string) => void;
+  /** Bot chat only: web_app button opens a Mini App. */
+  onBotWebApp?: (url: string, buttonText?: string) => void;
   botUsername?: string;
 }
 
@@ -61,12 +63,14 @@ function RichButtons({
   messageId,
   onBotCallback,
   onBotSwitchInline,
+  onBotWebApp,
   botUsername,
 }: {
   block: RichBlock;
   messageId?: string;
   onBotCallback?: (messageId: string, data: string) => void;
   onBotSwitchInline?: (botUsername: string, query: string) => void;
+  onBotWebApp?: (url: string, buttonText?: string) => void;
   botUsername?: string;
 }) {
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
@@ -95,6 +99,7 @@ function RichButtons({
           messageId={messageId}
           onBotCallback={onBotCallback}
           onBotSwitchInline={onBotSwitchInline}
+          onBotWebApp={onBotWebApp}
           botUsername={botUsername}
           onCopy={copy}
         />
@@ -110,6 +115,7 @@ function RichButtonView({
   messageId,
   onBotCallback,
   onBotSwitchInline,
+  onBotWebApp,
   botUsername,
   onCopy,
 }: {
@@ -119,6 +125,7 @@ function RichButtonView({
   messageId?: string;
   onBotCallback?: (messageId: string, data: string) => void;
   onBotSwitchInline?: (botUsername: string, query: string) => void;
+  onBotWebApp?: (url: string, buttonText?: string) => void;
   botUsername?: string;
   onCopy: (text: string, index: number) => void;
 }) {
@@ -127,6 +134,21 @@ function RichButtonView({
     : "";
   const className = `rich-message-button${style}`;
   const kind = richButtonKind(button);
+  if (kind === "web_app") {
+    return (
+      <button
+        type="button"
+        className={className}
+        onClick={(event) => {
+          event.stopPropagation();
+          onBotWebApp?.(button.web_app?.url ?? "", button.text);
+        }}
+      >
+        <AppWindow size={11} aria-hidden="true" />
+        {button.text}
+      </button>
+    );
+  }
   if (kind === "url") {
     const href = isSafeRichUrl(button.url);
     const internal = href.startsWith("/") && !href.startsWith("//");
@@ -279,6 +301,7 @@ function RichBlockView({
   onBotCommand,
   onBotCallback,
   onBotSwitchInline,
+  onBotWebApp,
   botUsername,
 }: {
   block: RichBlock;
@@ -286,6 +309,7 @@ function RichBlockView({
   onBotCommand?: (command: string) => void;
   onBotCallback?: (messageId: string, data: string) => void;
   onBotSwitchInline?: (botUsername: string, query: string) => void;
+  onBotWebApp?: (url: string, buttonText?: string) => void;
   botUsername?: string;
 }) {
   switch (block.type) {
@@ -458,6 +482,7 @@ function RichBlockView({
           messageId={messageId}
           onBotCallback={onBotCallback}
           onBotSwitchInline={onBotSwitchInline}
+          onBotWebApp={onBotWebApp}
           botUsername={botUsername}
         />
       );
@@ -477,6 +502,7 @@ export const RichMessageContent = memo(function RichMessageContent({
   onBotCallback,
   messageId,
   onBotSwitchInline,
+  onBotWebApp,
   botUsername,
 }: RichMessageContentProps) {
   return (
@@ -489,6 +515,7 @@ export const RichMessageContent = memo(function RichMessageContent({
           onBotCommand={onBotCommand}
           onBotCallback={onBotCallback}
           onBotSwitchInline={onBotSwitchInline}
+          onBotWebApp={onBotWebApp}
           botUsername={botUsername}
         />
       ))}

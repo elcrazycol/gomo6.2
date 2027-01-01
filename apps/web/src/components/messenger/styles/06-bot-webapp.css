@@ -1,0 +1,220 @@
+/* Web App (Mini App) overlay: bot chat iframe + native-chrome contract. */
+.bot-webapp-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgb(0 0 0 / 0.48);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.bot-webapp-shell {
+  display: flex;
+  flex-direction: column;
+  width: min(720px, 100%);
+  height: min(900px, calc(100dvh - 32px));
+  overflow: hidden;
+  border: 1px solid oklch(var(--border));
+  border-radius: 18px;
+  background: oklch(var(--background));
+  color: oklch(var(--foreground));
+  box-shadow: 0 24px 72px rgb(0 0 0 / 0.35);
+}
+
+.bot-webapp-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex: 0 0 auto;
+  padding: 10px 10px 10px 12px;
+  border-bottom: 1px solid oklch(var(--border));
+  background: oklch(var(--card));
+}
+
+.bot-webapp-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.bot-webapp-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: oklch(var(--foreground));
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.bot-webapp-icon-btn:hover { background: oklch(var(--thread-hover, var(--muted))); }
+.bot-webapp-icon-btn:active { opacity: 0.7; }
+
+.bot-webapp-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bot-webapp-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.bot-webapp-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.bot-webapp-domain {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: oklch(var(--muted-foreground));
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+.bot-webapp-frame-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  background: oklch(var(--background));
+}
+
+.bot-webapp-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: transparent;
+}
+
+.bot-webapp-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: oklch(var(--background));
+  color: oklch(var(--muted-foreground));
+  font-size: 13px;
+}
+
+.bot-webapp-spinner { animation: bot-webapp-spin 0.9s linear infinite; }
+@keyframes bot-webapp-spin { to { transform: rotate(360deg); } }
+
+.bot-webapp-bottom-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid oklch(var(--border));
+  background: oklch(var(--card));
+}
+
+.bot-webapp-bottom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 8px 16px;
+  border: 1px solid oklch(var(--border));
+  border-radius: 10px;
+  background: oklch(var(--primary));
+  color: oklch(var(--primary-foreground));
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bot-webapp-bottom-btn.is-secondary {
+  flex: 0 1 auto;
+  background: transparent;
+  color: oklch(var(--foreground));
+}
+.bot-webapp-bottom-btn:hover:not(:disabled) { filter: brightness(1.04); }
+.bot-webapp-bottom-btn:active:not(:disabled) { opacity: 0.75; }
+.bot-webapp-bottom-btn:disabled { opacity: 0.55; cursor: default; }
+
+/* Bot menu button (web_app) in the composer pill. */
+.composer-bot-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 132px;
+  height: 26px;
+  flex: 0 1 auto;
+  margin-right: 2px;
+  padding: 0 8px;
+  border: 1px solid oklch(var(--primary) / 0.35);
+  border-radius: 999px;
+  background: oklch(var(--primary) / 0.12);
+  color: oklch(var(--primary));
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.composer-bot-menu-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-bot-menu-btn:hover { background: oklch(var(--primary) / 0.2); }
+.composer-bot-menu-btn:active { opacity: 0.7; }
+.composer-input-pill.has-bot-menu-button .composer-counter { right: 132px; }
+
+@media (max-width: 640px) {
+  .bot-webapp-overlay { padding: 0; }
+  .bot-webapp-shell {
+    width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+}
+
+/* Service line left in the chat after WebApp.sendData. */
+.chat-service-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: fit-content;
+  max-width: 90%;
+  margin: 4px auto;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: oklch(var(--muted) / 0.55);
+  color: oklch(var(--muted-foreground));
+  font-size: 11.5px;
+  line-height: 1.3;
+}

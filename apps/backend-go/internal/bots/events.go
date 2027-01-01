@@ -164,3 +164,50 @@ func (s *Service) enqueueRawUpdate(ctx context.Context, botID, botUserID, botUse
 	}
 	return nil
 }
+
+// EnqueueWebAppData delivers data sent from a Web App (Telegram-compatible
+// WebApp.sendData) to the bot as a `message` update carrying `web_app_data`.
+// The service message itself is persisted by the messenger handler; this only
+// builds the Bot API update and enqueues it.
+func (s *Service) EnqueueWebAppData(ctx context.Context, conversationID, userID, username, messageID, data, buttonText string, sentAt time.Time) error {
+	if s == nil || s.db == nil || conversationID == "" || userID == "" {
+		return nil
+	}
+	var botID, botUserID, botUsername, webhookURL, webhookSecret string
+	var allowedRaw []byte
+	err := s.db.QueryRowContext(ctx, `
+		SELECT b.id, b.user_id, b.username, COALESCE(b.webhook_url, ''), COALESCE(b.webhook_secret, ''), COALESCE(b.allowed_updates, '[]'::jsonb)
+		FROM chat_members cm
+		JOIN bots b ON b.user_id = cm.user_id
+		JOIN chat_conversations c ON c.id = cm.conversation_id
+		WHERE cm.conversation_id = $1
+		  AND cm.user_id <> $2
+		  AND b.is_active = true
+		  AND COALESCE(c.is_group, false) = false
+		  AND COALESCE(c.is_notes, false) = false
+		  AND COALESCE(c.is_service, false) = false
+		LIMIT 1
+	`, conversationID, userID).Scan(&botID, &botUserID, &botUsername, &webhookURL, &webhookSecret, &allowedRaw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errors.New("bot not found in this chat")
+	}
+	if err != nil {
+		return err
+	}
+	if !allowsUpdate(parseAllowedUpdates(allowedRaw), "message") {
+		return nil
+	}
+	msg := BuildMessageObject(MessageObjectInput{
+		ID:             messageID,
+		ConversationID: conversationID,
+		SenderID:       userID,
+		SenderUsername: username,
+		Type:           "web_app_data",
+		SentAt:         sentAt,
+		WebAppData: map[string]any{
+			"data":        data,
+			"button_text": buttonText,
+		},
+	})
+	return s.enqueueRawUpdate(ctx, botID, botUserID, botUsername, webhookURL, webhookSecret, "message", map[string]any{"message": msg})
+}

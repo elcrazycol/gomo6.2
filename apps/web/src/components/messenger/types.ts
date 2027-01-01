@@ -16,18 +16,27 @@ export type BotCommand = {
   takes_args?: boolean;
 };
 
+export type BotWebAppInfo = { url: string };
+
+export type BotMenuButton =
+  | { type: "default" }
+  | { type: "commands"; text?: string }
+  | { type: "web_app"; text: string; web_app: BotWebAppInfo };
+
 export type ConversationBotInfo = {
   is_bot: boolean;
   username?: string;
   display_name?: string;
   description?: string;
   commands: BotCommand[];
+  menu_button?: BotMenuButton;
 };
 
 export type BotInlineButton = {
   text: string;
   callback_data?: string;
   url?: string;
+  web_app?: BotWebAppInfo;
   switch_inline_query?: string;
   switch_inline_query_current_chat?: string;
   drops_payment_id?: string;
@@ -42,6 +51,7 @@ export type BotReplyButton = {
     request_id?: string;
     is_bot?: boolean;
   };
+  web_app?: BotWebAppInfo;
 };
 
 export type BotReplyMarkup = {
@@ -175,7 +185,7 @@ export type ReactionSummary = {
   mineAt?: string;
 };
 
-export type MessageType = "text" | "media" | "voice" | "gift" | "share" | "system" | "sticker" | "rich";
+export type MessageType = "text" | "media" | "voice" | "gift" | "share" | "system" | "sticker" | "rich" | "web_app_data";
 
 /** Canonical sticker snapshot stored on a sticker message payload. */
 export type StickerMessagePayload = {

@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"github.com/gomo6/backend/internal/webapp"
 )
 
 const (
@@ -73,14 +75,15 @@ type Image struct {
 }
 
 type Button struct {
-	Text              string `json:"text"`
-	URL               string `json:"url,omitempty"`
-	CallbackData      string `json:"callback_data,omitempty"`
-	DropsPaymentID    string `json:"drops_payment_id,omitempty"`
-	CopyText          string `json:"copy_text,omitempty"`
-	SwitchInlineQuery string `json:"switch_inline_query,omitempty"`
-	Style             string `json:"style,omitempty"`
-	Disabled          bool   `json:"disabled,omitempty"`
+	Text              string       `json:"text"`
+	URL               string       `json:"url,omitempty"`
+	CallbackData      string       `json:"callback_data,omitempty"`
+	DropsPaymentID    string       `json:"drops_payment_id,omitempty"`
+	WebApp            *webapp.Info `json:"web_app,omitempty"`
+	CopyText          string       `json:"copy_text,omitempty"`
+	SwitchInlineQuery string       `json:"switch_inline_query,omitempty"`
+	Style             string       `json:"style,omitempty"`
+	Disabled          bool         `json:"disabled,omitempty"`
 }
 
 // Input is the Bot API InputRichMessage shape: exactly one of markdown/html/blocks.
@@ -550,6 +553,7 @@ func validateButton(b *Button) error {
 		b.URL = ""
 		b.CallbackData = ""
 		b.DropsPaymentID = ""
+		b.WebApp = nil
 		b.CopyText = ""
 		b.SwitchInlineQuery = ""
 		return nil
@@ -579,6 +583,13 @@ func validateButton(b *Button) error {
 			return errors.New("drops_payment_id is too long")
 		}
 	}
+	if b.WebApp != nil {
+		actions++
+		if err := webapp.ValidateURL(b.WebApp.URL); err != nil {
+			return err
+		}
+		b.WebApp.URL = strings.TrimSpace(b.WebApp.URL)
+	}
 	if b.CopyText != "" {
 		actions++
 		if len([]rune(b.CopyText)) > MaxCopyText {
@@ -592,7 +603,7 @@ func validateButton(b *Button) error {
 		}
 	}
 	if actions != 1 {
-		return errors.New("button must have exactly one action (url, callback_data, drops_payment_id, copy_text or switch_inline_query)")
+		return errors.New("button must have exactly one action (url, web_app, callback_data, drops_payment_id, copy_text or switch_inline_query)")
 	}
 	return nil
 }
