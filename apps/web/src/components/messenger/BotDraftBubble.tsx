@@ -21,7 +21,7 @@ export const BotDraftBubble = memo(function BotDraftBubble({ draft }: Props) {
   );
   const empty = !draft.content.trim() || (draft.type === "rich" && !richDoc);
   return (
-    <div className="bubble-row is-bot-draft bot-draft-bubble" role="status" aria-live="polite" aria-label="Черновик ответа бота">
+    <div className="message-row bubble-row is-bot-draft bot-draft-bubble" role="status" aria-live="polite" aria-label="Черновик ответа бота">
       <div className="bubble-row-inner">
         <div className="message-bubble is-rich-bubble bot-draft-bubble-inner">
           <div className={`bot-draft-content${empty ? " is-empty" : ""}`}>

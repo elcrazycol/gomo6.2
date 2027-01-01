@@ -628,19 +628,21 @@ async function sendRichMediaPost(chatId: string, replyTo?: string) {
 
 async function sendDraftDemo(chatId: string, replyTo?: string) {
   const draftId = `text-${Date.now()}`;
-  const steps = [
-    "Печатаю черновик…",
-    "Печатаю черновик… Собираю факты.",
-    "Печатаю черновик… Собираю факты ✓",
-    "Готовлю финальный ответ…",
-  ];
-  for (const text of steps) {
-    await bot.sendMessageDraft({ chat_id: chatId, draft_id: draftId, text });
-    await sleep(450);
+  const finalText =
+    "Это финальный ответ, который был виден прямо в черновике. Черновик не сохраняется " +
+    "в истории: когда бот отправляет готовое сообщение, оно просто заменяет его без скачков.";
+  const words = finalText.split(" ");
+  let shown = "";
+  for (let i = 0; i < words.length; i += 1) {
+    shown = shown ? `${shown} ${words[i]}` : words[i];
+    if (i % 2 === 0 || i === words.length - 1) {
+      await bot.sendMessageDraft({ chat_id: chatId, draft_id: draftId, text: shown });
+      await sleep(50);
+    }
   }
   await bot.sendMessage({
     chat_id: chatId,
-    text: "✅ Финальное сообщение после стриминга (черновик исчез сам).",
+    text: finalText,
     reply_to_message_id: replyTo,
   });
 }
@@ -681,18 +683,12 @@ async function sendStreamDemo(chatId: string, replyTo?: string) {
       }
     }
     if (!activeStreams.get(key)) return;
+    // Та же разметка и тот же текст, что в последнем черновике: стрим просто
+    // фиксируется как обычное сообщение без «Ответ готов» и кнопок.
     await bot.sendRichMessage({
       chat_id: chatId,
       reply_to_message_id: replyTo,
-      rich_message: {
-        markdown: [
-          "## ✅ Ответ готов",
-          "",
-          answer,
-          "",
-          '<tg-button-row align="center"><tg-button type="callback_data" style="primary" data="demo:stream">▶️ Ещё раз</tg-button><tg-button type="callback_data" style="success" data="demo:math">🧮 Math</tg-button></tg-button-row>',
-        ].join("\n"),
-      },
+      rich_message: { blocks: [{ type: "paragraph", text: answer }] },
     });
   } finally {
     activeStreams.delete(key);

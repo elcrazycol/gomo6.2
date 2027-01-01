@@ -1018,8 +1018,8 @@ GOMO6_BOT_TOKEN=gomo6_bot_... GOMO6_BASE_URL=http://localhost:8080 \
 | `/thinking` | Статичный Rich-блок `thinking` (не стрим) с анимированными точками |
 | `/math` | Три формулы отрендерены (дроби, корни, степени, Σ, lim) |
 | `/richmedia` | Rich с фото и карточкой документа `demo-report.txt` (загружен Blob → `attach://`) |
-| `/draft` | Черновик `sendMessageDraft` обновляется 4 шага, затем приходит финальное сообщение |
-| `/stream` | Rich-черновик с `can_stop`; нажми **Стоп** — приходит `message_generation_stopped`, бот отвечает «Генерация остановлена» |
+| `/draft` | Черновик `sendMessageDraft` обновляется по словам, затем финальное сообщение с тем же текстом |
+| `/stream` | Rich-черновик с `can_stop` в обычном пузыре; текст плавно фиксируется без «Ответ готов» и кнопок; нажми **Стоп** в композере — приходит `message_generation_stopped` |
 | `/keyboard` | Inline-кнопки: стили, `copy_text` (тост «Скопировано»), `disabled`, deep-link `/messages` |
 | `/force` | В поле ввода плейсхолдер «Напиши ответ боту…» (`force_reply`) |
 | `/request` | Reply-клавиатура `one_time_keyboard`; кнопка **👤 Выбрать пользователя** открывает поиск → бот получает `users_shared` |
