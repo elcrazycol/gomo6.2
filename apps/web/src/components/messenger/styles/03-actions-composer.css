@@ -459,6 +459,28 @@
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
+/* Typing layout: swap the paperclip and emoji positions — the emoji trigger
+   moves to the left slot (after the Mini App button) and the paperclip moves
+   to the right slot, next to the send/mic action. */
+.composer-input-pill:has(.composer-input-area:focus-within) > .composer-bot-menu-btn {
+  order: 1;
+}
+.composer-input-pill:has(.composer-input-area:focus-within) > div[role="button"] {
+  order: 2;
+}
+.composer-input-pill:has(.composer-input-area:focus-within) > .composer-input-area {
+  order: 3;
+}
+.composer-input-pill:has(.composer-input-area:focus-within) > .composer-bot-keyboard-btn {
+  order: 4;
+}
+.composer-input-pill:has(.composer-input-area:focus-within) > .composer-attach-btn-wrap {
+  order: 5;
+}
+.composer-input-pill:has(.composer-input-area:focus-within) > .composer-action-slot {
+  order: 6;
+}
+
 /* The editor area flexes to fill the pill; the emoji trigger is a flex item
    next to it, vertically centered on the text line. */
 .composer-input-area {
