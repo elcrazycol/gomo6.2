@@ -717,6 +717,12 @@ main.is-messenger-page {
   border-radius: 14px;
 }
 
+/* UserAvatar defaults to a full circle; in the chat header it follows the
+   pill's softer corner radius instead. */
+.chat-topbar-pill .avatar .user-avatar {
+  border-radius: inherit;
+}
+
 .chat-topbar:hover .chat-topbar-pill {
   border-color: oklch(var(--input) / 0.85);
   background: oklch(var(--card));
