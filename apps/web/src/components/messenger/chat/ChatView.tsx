@@ -1042,6 +1042,13 @@ export const ChatView = memo(function ChatView({
     }
   }, [conversation]);
 
+  const botWebAppButton = useMemo(
+    () => (botMenuButton?.type === "web_app" && botMenuButton.web_app?.url
+      ? { url: botMenuButton.web_app.url, text: botMenuButton.text || "Мини-приложение" }
+      : null),
+    [botMenuButton],
+  );
+
   const handleBotReplyWebApp = useCallback((url: string, buttonText?: string) => {
     const state = botKeyboardState;
     if (state?.markup?.one_time_keyboard) setDismissedKeyboardId(state.messageId);
@@ -1467,6 +1474,8 @@ export const ChatView = memo(function ChatView({
             onOpenInfo={() => setShowUserInfo(true)}
             onOpenProfile={openConversationProfile}
             onOpenSearch={openSearch}
+            webApp={isBotChat ? botWebAppButton : null}
+            onOpenWebApp={(url, buttonText) => { void openBotWebApp(url, buttonText); }}
           />
         )}
 

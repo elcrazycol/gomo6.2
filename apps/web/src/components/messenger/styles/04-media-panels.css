@@ -584,6 +584,14 @@
     height: 38px;
   }
 
+  .chat-topbar-webapp-btn {
+    height: 38px;
+    max-width: 116px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+
   .message-list {
     /* Mobile is edge-to-edge, so the inset carries the whole breathing room. */
     --message-gutter: 10px;
