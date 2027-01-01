@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { Link } from "react-router-dom";
-import { Ban, Bell, BellOff, ChevronLeft, ExternalLink, FileText, Gift, Image as ImageIcon, KeyRound, MoreHorizontal, Play, Search, StickyNote, Unlock, UserPlus } from "lucide-react";
+import { Ban, Bell, BellOff, ChevronLeft, ExternalLink, FileText, Image as ImageIcon, KeyRound, MoreHorizontal, Play, Search, StickyNote, Unlock, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -11,7 +11,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { storageUrl } from "@/utils/storage";
-import { GiftCatalogPickerDialog, GiftSendDialog } from "@/components/GiftSendFlow";
 import { UserInlineBadges, UserLevelBadge } from "@/components/UserInlineBadges";
 import { CurrencyIcon } from "@/components/CurrencyIcon";
 import { useProfileSummary } from "@/hooks/useProfileSummary";
@@ -57,8 +56,10 @@ interface Props {
   onOpenSecurity?: () => void;
 }
 
-const SHARED_MEDIA_LIMIT = 9;
-const SHARED_FILE_LIMIT = 4;
+/** Shared-media grid page: fills the panel and loads older tiles on scroll. */
+const SHARED_MEDIA_PAGE_SIZE = 24;
+/** Shared-files list page. */
+const SHARED_FILE_PAGE_SIZE = 20;
 
 /** Page order inside the chat profile panel — also the slide direction axis. */
 const PANEL_SECTIONS = ["media", "files", "gifts"] as const;
@@ -280,13 +281,7 @@ export function UserInfoPanel({
   const loadConversations = useMessengerStore((s) => s.loadConversations);
 
   const [giftCatalog, setGiftCatalog] = useState<GiftCatalogItem[]>([]);
-  const [showCatalog, setShowCatalog] = useState(false);
-  const [selectedGift, setSelectedGift] = useState<GiftCatalogItem | null>(null);
-  const [showSendDialog, setShowSendDialog] = useState(false);
-  const [message, setMessage] = useState("");
-  const [isAnonymous, setIsAnonymous] = useState(false);
   const [groupMembers, setGroupMembers] = useState<GroupMember[]>([]);
-  const [sending, setSending] = useState(false);
   const [showAddMember, setShowAddMember] = useState(false);
   const [addMemberQuery, setAddMemberQuery] = useState("");
   const [addMemberResults, setAddMemberResults] = useState<Array<{ id: string; username: string; display_name: string | null; avatar_url: string | null }>>([]);
@@ -299,10 +294,26 @@ export function UserInfoPanel({
   const [confirmBlock, setConfirmBlock] = useState(false);
   const [media, setMedia] = useState<SharedAttachment[]>([]);
   const [files, setFiles] = useState<SharedAttachment[]>([]);
+  const [mediaTotal, setMediaTotal] = useState(0);
+  const [filesTotal, setFilesTotal] = useState(0);
+  const [mediaHasMore, setMediaHasMore] = useState(false);
+  const [filesHasMore, setFilesHasMore] = useState(false);
   const [mediaLoading, setMediaLoading] = useState(false);
+  const [mediaLoadingMore, setMediaLoadingMore] = useState(false);
+  const [filesLoadingMore, setFilesLoadingMore] = useState(false);
   const [activeSection, setActiveSection] = useState<PanelSection>("media");
-  const [giftVersion, setGiftVersion] = useState(0);
   const mediaLoadedForRef = useRef<string | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const conversationIdRef = useRef(conversationId);
+  conversationIdRef.current = conversationId;
+  const mediaSentinelRef = useRef<HTMLDivElement | null>(null);
+  const filesSentinelRef = useRef<HTMLDivElement | null>(null);
+  const mediaLenRef = useRef(0);
+  const filesLenRef = useRef(0);
+  const mediaHasMoreRef = useRef(false);
+  const filesHasMoreRef = useRef(false);
+  const mediaLoadingMoreRef = useRef(false);
+  const filesLoadingMoreRef = useRef(false);
   const reduceMotion = useReducedMotion();
   // Slide direction: the page to the right of the current one enters from
   // the right while the old page leaves to the left (and vice versa).
@@ -331,15 +342,23 @@ export function UserInfoPanel({
   // commit that changes conversationId (no stale group members / attachments).
   useEffect(() => {
     mediaLoadedForRef.current = null;
+    mediaLenRef.current = 0;
+    filesLenRef.current = 0;
+    mediaHasMoreRef.current = false;
+    filesHasMoreRef.current = false;
+    mediaLoadingMoreRef.current = false;
+    filesLoadingMoreRef.current = false;
     setMedia([]);
     setFiles([]);
+    setMediaTotal(0);
+    setFilesTotal(0);
+    setMediaHasMore(false);
+    setFilesHasMore(false);
     setMediaLoading(false);
+    setMediaLoadingMore(false);
+    setFilesLoadingMore(false);
     setGroupMembers([]);
-    setSelectedGift(null);
-    setShowCatalog(false);
-    setShowSendDialog(false);
     setActiveSection("media");
-    setGiftVersion(0);
   }, [conversationId]);
 
   useEffect(() => {
@@ -370,24 +389,55 @@ export function UserInfoPanel({
       // Fresh conversation (or the very first open): no old list to retain.
       setMedia([]);
       setFiles([]);
+      setMediaTotal(0);
+      setFilesTotal(0);
+      setMediaHasMore(false);
+      setFilesHasMore(false);
+      setMediaLoading(false);
+      setMediaLoadingMore(false);
+      setFilesLoadingMore(false);
+      mediaLoadingMoreRef.current = false;
+      filesLoadingMoreRef.current = false;
       setMediaLoading(true);
     }
     Promise.all([
-      messengerApi.listSharedAttachments(conversationId, ["image", "video"], SHARED_MEDIA_LIMIT),
-      messengerApi.listSharedAttachments(conversationId, ["file", "audio"], SHARED_FILE_LIMIT),
+      messengerApi.listSharedAttachments(conversationId, ["image", "video"], {
+        limit: SHARED_MEDIA_PAGE_SIZE,
+        offset: 0,
+      }),
+      messengerApi.listSharedAttachments(conversationId, ["file", "audio"], {
+        limit: SHARED_FILE_PAGE_SIZE,
+        offset: 0,
+      }),
     ])
-      .then(([mediaRows, fileRows]) => {
+      .then(([mediaPage, filePage]) => {
         if (cancelled) return;
         mediaLoadedForRef.current = conversationId;
-        setMedia(mediaRows);
-        setFiles(fileRows);
+        mediaLenRef.current = mediaPage.items.length;
+        filesLenRef.current = filePage.items.length;
+        mediaHasMoreRef.current = mediaPage.has_more;
+        filesHasMoreRef.current = filePage.has_more;
+        setMedia(mediaPage.items);
+        setMediaTotal(mediaPage.total);
+        setMediaHasMore(mediaPage.has_more);
+        setFiles(filePage.items);
+        setFilesTotal(filePage.total);
+        setFilesHasMore(filePage.has_more);
       })
       .catch(() => {
         // A failed background refresh keeps the already-painted media; only a
         // failed first load falls back to the empty state.
         if (!cancelled && firstLoad) {
+          mediaLenRef.current = 0;
+          filesLenRef.current = 0;
+          mediaHasMoreRef.current = false;
+          filesHasMoreRef.current = false;
           setMedia([]);
           setFiles([]);
+          setMediaTotal(0);
+          setFilesTotal(0);
+          setMediaHasMore(false);
+          setFilesHasMore(false);
         }
       })
       .finally(() => {
@@ -395,6 +445,105 @@ export function UserInfoPanel({
       });
     return () => { cancelled = true; };
   }, [open, conversationId]);
+
+  const loadMoreMedia = useCallback(async () => {
+    if (mediaLoadingMoreRef.current || !mediaHasMoreRef.current) return;
+    const currentConversation = conversationIdRef.current;
+    const offset = mediaLenRef.current;
+    mediaLoadingMoreRef.current = true;
+    setMediaLoadingMore(true);
+    try {
+      const page = await messengerApi.listSharedAttachments(currentConversation, ["image", "video"], {
+        limit: SHARED_MEDIA_PAGE_SIZE,
+        offset,
+      });
+      if (conversationIdRef.current !== currentConversation) return;
+      mediaLenRef.current = offset + page.items.length;
+      mediaHasMoreRef.current = page.has_more;
+      setMedia((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        const next = [...prev, ...page.items.filter((item) => !seen.has(item.id))];
+        mediaLenRef.current = next.length;
+        return next;
+      });
+      setMediaTotal(page.total);
+      setMediaHasMore(page.has_more);
+    } catch {
+      // Keep hasMore so the next scroll can retry.
+    } finally {
+      if (conversationIdRef.current === currentConversation) {
+        mediaLoadingMoreRef.current = false;
+        setMediaLoadingMore(false);
+      }
+    }
+  }, []);
+
+  const loadMoreFiles = useCallback(async () => {
+    if (filesLoadingMoreRef.current || !filesHasMoreRef.current) return;
+    const currentConversation = conversationIdRef.current;
+    const offset = filesLenRef.current;
+    filesLoadingMoreRef.current = true;
+    setFilesLoadingMore(true);
+    try {
+      const page = await messengerApi.listSharedAttachments(currentConversation, ["file", "audio"], {
+        limit: SHARED_FILE_PAGE_SIZE,
+        offset,
+      });
+      if (conversationIdRef.current !== currentConversation) return;
+      filesLenRef.current = offset + page.items.length;
+      filesHasMoreRef.current = page.has_more;
+      setFiles((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        const next = [...prev, ...page.items.filter((item) => !seen.has(item.id))];
+        filesLenRef.current = next.length;
+        return next;
+      });
+      setFilesTotal(page.total);
+      setFilesHasMore(page.has_more);
+    } catch {
+      // Keep hasMore so the next scroll can retry.
+    } finally {
+      if (conversationIdRef.current === currentConversation) {
+        filesLoadingMoreRef.current = false;
+        setFilesLoadingMore(false);
+      }
+    }
+  }, []);
+
+  // Optimised pagination: an IntersectionObserver on a sentinel near the bottom
+  // of the tab panel requests the next page only when it actually scrolls into
+  // view (with a small look-ahead margin), instead of doing work on every scroll.
+  useEffect(() => {
+    if (!open || activeSection !== "media" || !mediaHasMore) return;
+    const root = bodyRef.current;
+    const sentinel = mediaSentinelRef.current;
+    const Observer = window.IntersectionObserver;
+    if (!root || !sentinel || typeof Observer !== "function") return;
+    const observer = new Observer(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) void loadMoreMedia();
+      },
+      { root, rootMargin: "200px 0px" },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [open, activeSection, mediaHasMore, mediaLoading, mediaLoadingMore, media.length, loadMoreMedia]);
+
+  useEffect(() => {
+    if (!open || activeSection !== "files" || !filesHasMore) return;
+    const root = bodyRef.current;
+    const sentinel = filesSentinelRef.current;
+    const Observer = window.IntersectionObserver;
+    if (!root || !sentinel || typeof Observer !== "function") return;
+    const observer = new Observer(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) void loadMoreFiles();
+      },
+      { root, rootMargin: "200px 0px" },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [open, activeSection, filesHasMore, filesLoadingMore, files.length, loadMoreFiles]);
 
   useEffect(() => {
     if (!open || !isGroup || !conversationId) return;
@@ -476,32 +625,6 @@ export function UserInfoPanel({
     }
   }, [userId, blocked, blockBusy, conversationId, setConversationBlockedByMe, loadConversations]);
 
-  const handleSendGift = async () => {
-    if (!selectedGift || sending) return;
-    setSending(true);
-    try {
-      await apiClient.request("/api/v1/gifts/send", {
-        method: "POST",
-        body: JSON.stringify({
-          gift_id: selectedGift.id,
-          recipient_id: userId,
-          message: message.trim() || undefined,
-          is_anonymous: isAnonymous,
-        }),
-      });
-      toast.success(`Подарок «${selectedGift.name}» отправлен!`);
-      setMessage("");
-      setIsAnonymous(false);
-      setShowSendDialog(false);
-      setSelectedGift(null);
-      setGiftVersion((v) => v + 1);
-    } catch (error) {
-      toast.error(error instanceof Error && error.message ? error.message : "Не удалось отправить подарок");
-    } finally {
-      setSending(false);
-    }
-  };
-
   const jumpTo = useCallback((messageId: string) => {
     onJumpToMessage?.(messageId);
     onClose();
@@ -515,7 +638,6 @@ export function UserInfoPanel({
   // is part of both transforms, which lets the release animation continue from
   // the dropped position instead of jumping back to 0 first.
   const panelRef = useRef<HTMLElement | null>(null);
-  const bodyRef = useRef<HTMLDivElement | null>(null);
   const heroRef = useRef<HTMLDivElement | null>(null);
   const nameRef = useRef<HTMLHeadingElement | null>(null);
   const presenceRef = useRef<HTMLParagraphElement | null>(null);
@@ -1154,19 +1276,6 @@ export function UserInfoPanel({
                 </div>
               )}
 
-              {/* No "Профиль" button: the @username above is already the link
-                  to the profile, so the wide button only repeated it. */}
-              {!isNotes && giftCatalog.length > 0 && (
-                <div className="user-info-actions">
-                  {giftCatalog.length > 0 && (
-                    <button type="button" className="user-info-action-btn primary" onClick={() => setShowCatalog(true)}>
-                      <Gift size={14} />
-                      Подарить
-                    </button>
-                  )}
-                </div>
-              )}
-
               <div className="user-info-tabs" role="tablist" aria-label="Медиа, файлы и подарки">
                 <button
                   type="button"
@@ -1176,7 +1285,7 @@ export function UserInfoPanel({
                   onClick={() => setActiveSection("media")}
                 >
                   Медиа
-                  {media.length > 0 && <span className="user-info-tab-count">{media.length}</span>}
+                  {mediaTotal > 0 && <span className="user-info-tab-count">{mediaTotal}</span>}
                 </button>
                 <button
                   type="button"
@@ -1186,7 +1295,7 @@ export function UserInfoPanel({
                   onClick={() => setActiveSection("files")}
                 >
                   Файлы
-                  {files.length > 0 && <span className="user-info-tab-count">{files.length}</span>}
+                  {filesTotal > 0 && <span className="user-info-tab-count">{filesTotal}</span>}
                 </button>
                 {!isNotes && userId && (
                   <button
@@ -1219,11 +1328,18 @@ export function UserInfoPanel({
                         {mediaLoading ? (
                           <div className="user-info-media-empty">Загружаем…</div>
                         ) : media.length > 0 ? (
-                          <div className="user-info-media-grid">
-                            {media.map((item) => (
-                              <SharedMediaTile key={item.id} item={item} onOpen={() => jumpTo(item.message_id)} />
-                            ))}
-                          </div>
+                          <>
+                            <div className="user-info-media-grid">
+                              {media.map((item) => (
+                                <SharedMediaTile key={item.id} item={item} onOpen={() => jumpTo(item.message_id)} />
+                              ))}
+                            </div>
+                            {mediaHasMore && (
+                              <div ref={mediaSentinelRef} className="user-info-tab-more" aria-hidden="true">
+                                {mediaLoadingMore ? "Загружаем…" : null}
+                              </div>
+                            )}
+                          </>
                         ) : (
                           <div className="user-info-media-empty">
                             <ImageIcon size={16} />
@@ -1236,17 +1352,24 @@ export function UserInfoPanel({
                     {activeSection === "files" && (
                       <div className="user-info-section">
                         {files.length > 0 ? (
-                          <div className="user-info-files">
-                            {files.map((item) => (
-                              <button key={item.id} type="button" className="user-info-file-row" onClick={() => jumpTo(item.message_id)}>
-                                <span className="user-info-file-icon"><FileText size={15} /></span>
-                                <span className="user-info-file-copy">
-                                  <span>{item.name}</span>
-                                  <small>{Math.max(1, Math.round(item.size / 1024))} КБ</small>
-                                </span>
-                              </button>
-                            ))}
-                          </div>
+                          <>
+                            <div className="user-info-files">
+                              {files.map((item) => (
+                                <button key={item.id} type="button" className="user-info-file-row" onClick={() => jumpTo(item.message_id)}>
+                                  <span className="user-info-file-icon"><FileText size={15} /></span>
+                                  <span className="user-info-file-copy">
+                                    <span>{item.name}</span>
+                                    <small>{Math.max(1, Math.round(item.size / 1024))} КБ</small>
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                            {filesHasMore && (
+                              <div ref={filesSentinelRef} className="user-info-tab-more" aria-hidden="true">
+                                {filesLoadingMore ? "Загружаем…" : null}
+                              </div>
+                            )}
+                          </>
                         ) : (
                           <div className="user-info-media-empty">
                             <FileText size={16} />
@@ -1259,12 +1382,12 @@ export function UserInfoPanel({
                     {activeSection === "gifts" && !isNotes && userId && (
                       <div className="user-info-section user-info-gifts">
                         <GiftsTab
-                          key={`${userId}-${giftVersion}`}
+                          key={userId}
                           userId={userId}
                           isOwnProfile={false}
                           giftCatalog={giftCatalog}
                           recipientUsername={username || ""}
-                          hideSendButton
+                          senderUsername={myUsername || ""}
                         />
                       </div>
                     )}
@@ -1275,32 +1398,6 @@ export function UserInfoPanel({
           )}
         </div>
       </aside>
-
-      <GiftCatalogPickerDialog
-        open={showCatalog}
-        onOpenChange={setShowCatalog}
-        gifts={giftCatalog}
-        onPick={(gift) => {
-          setSelectedGift(gift);
-          setShowCatalog(false);
-          setShowSendDialog(true);
-        }}
-      />
-
-      <GiftSendDialog
-        open={showSendDialog}
-        onOpenChange={setShowSendDialog}
-        gift={selectedGift}
-        recipientUsername={username || ""}
-        senderUsername={myUsername || ""}
-        isSelf={false}
-        message={message}
-        onMessageChange={setMessage}
-        isAnonymous={isAnonymous}
-        onAnonymousChange={setIsAnonymous}
-        sending={sending}
-        onConfirm={() => void handleSendGift()}
-      />
 
       <Dialog open={confirmBlock} onOpenChange={setConfirmBlock}>
         <DialogContent className="max-w-sm">

@@ -238,15 +238,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.user-info-actions {
-  display: flex;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 0;
-  width: auto;
-  max-width: 100%;
-}
-
 .user-info-action-btn {
   flex: 0 0 auto;
   display: inline-flex;

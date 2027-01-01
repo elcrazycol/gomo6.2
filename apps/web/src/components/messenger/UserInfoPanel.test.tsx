@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { UserInfoPanel } from "./UserInfoPanel";
 
 const { api, apiClient, store, summaryState } = vi.hoisted(() => ({
@@ -8,7 +8,7 @@ const { api, apiClient, store, summaryState } = vi.hoisted(() => ({
     blockUser: vi.fn().mockResolvedValue({ blocked: true }),
     unblockUser: vi.fn().mockResolvedValue({ blocked: false }),
     setMuted: vi.fn().mockResolvedValue({ muted: true }),
-    listSharedAttachments: vi.fn().mockResolvedValue([]),
+    listSharedAttachments: vi.fn().mockResolvedValue({ items: [], total: 0, has_more: false }),
     getGroupMembers: vi.fn().mockResolvedValue([]),
     addGroupMembers: vi.fn().mockResolvedValue({ added: 1 }),
   },
@@ -84,7 +84,7 @@ describe("UserInfoPanel", () => {
     vi.clearAllMocks();
     summaryState.current = null;
     api.listBlocks.mockResolvedValue([]);
-    api.listSharedAttachments.mockResolvedValue([]);
+    api.listSharedAttachments.mockResolvedValue({ items: [], total: 0, has_more: false });
     apiClient.request.mockResolvedValue({ success: true, data: [] });
   });
 
@@ -141,7 +141,9 @@ describe("UserInfoPanel", () => {
     const onClose = vi.fn();
     const onJumpToMessage = vi.fn();
     api.listSharedAttachments.mockImplementation(async (_id, types) =>
-      types.includes("image") ? [media("a1", "image", "msg-7")] : [],
+      types.includes("image")
+        ? { items: [media("a1", "image", "msg-7")], total: 1, has_more: false }
+        : { items: [], total: 0, has_more: false },
     );
 
     const { container } = render(
@@ -149,7 +151,10 @@ describe("UserInfoPanel", () => {
     );
 
     await waitFor(() => expect(container.querySelectorAll(".user-info-media-tile")).toHaveLength(1));
-    expect(api.listSharedAttachments).toHaveBeenCalledWith("conv-1", ["image", "video"], 9);
+    expect(api.listSharedAttachments).toHaveBeenCalledWith("conv-1", ["image", "video"], {
+      limit: 24,
+      offset: 0,
+    });
 
     fireEvent.click(container.querySelector(".user-info-media-tile") as HTMLElement);
     expect(onJumpToMessage).toHaveBeenCalledWith("msg-7");
@@ -159,8 +164,12 @@ describe("UserInfoPanel", () => {
   it("renders files on their own tab", async () => {
     api.listSharedAttachments.mockImplementation(async (_id, types) =>
       types.includes("file")
-        ? [{ ...media("doc", "image", "msg-9"), type: "file", name: "notes.pdf" }]
-        : [],
+        ? {
+            items: [{ ...media("doc", "image", "msg-9"), type: "file", name: "notes.pdf" }],
+            total: 1,
+            has_more: false,
+          }
+        : { items: [], total: 0, has_more: false },
     );
     render(<UserInfoPanel {...baseProps} />);
 
@@ -169,6 +178,67 @@ describe("UserInfoPanel", () => {
     expect(screen.queryByText("notes.pdf")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: /Файлы/ }));
     expect(await screen.findByText("notes.pdf")).toBeInTheDocument();
+  });
+
+  it("shows the real totals on the media and files tabs", async () => {
+    api.listSharedAttachments.mockImplementation(async (_id, types) =>
+      types.includes("image")
+        ? { items: [media("a1", "image")], total: 128, has_more: true }
+        : { items: [], total: 34, has_more: true },
+    );
+    render(<UserInfoPanel {...baseProps} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: /Медиа/ })).toHaveTextContent("128");
+      expect(screen.getByRole("tab", { name: /Файлы/ })).toHaveTextContent("34");
+    });
+  });
+
+  it("loads the next media page when the sentinel scrolls into view", async () => {
+    api.listSharedAttachments.mockImplementation(async (_id, types, options: { offset?: number } = {}) => {
+      if (types.includes("image")) {
+        if ((options.offset ?? 0) === 0) {
+          return { items: [media("a1", "image")], total: 2, has_more: true };
+        }
+        return { items: [media("a2", "image")], total: 2, has_more: false };
+      }
+      return { items: [], total: 0, has_more: false };
+    });
+    let ioCallback: IntersectionObserverCallback | null = null;
+    class MockIntersectionObserver {
+      root = null;
+      rootMargin = "";
+      thresholds = [];
+      constructor(callback: IntersectionObserverCallback) {
+        ioCallback = callback;
+      }
+      observe = vi.fn();
+      unobserve = vi.fn();
+      disconnect = vi.fn();
+      takeRecords = () => [];
+    }
+    const originalObserver = window.IntersectionObserver;
+    window.IntersectionObserver = MockIntersectionObserver as unknown as typeof window.IntersectionObserver;
+    globalThis.IntersectionObserver = window.IntersectionObserver;
+
+    const { container } = render(<UserInfoPanel {...baseProps} />);
+    await waitFor(() => expect(container.querySelectorAll(".user-info-media-tile")).toHaveLength(1));
+    await waitFor(() => expect(ioCallback).not.toBeNull());
+
+    await act(async () => {
+      ioCallback!(
+        [{ isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+    });
+
+    await waitFor(() => expect(container.querySelectorAll(".user-info-media-tile")).toHaveLength(2));
+    expect(api.listSharedAttachments).toHaveBeenCalledWith("conv-1", ["image", "video"], {
+      limit: 24,
+      offset: 1,
+    });
+    window.IntersectionObserver = originalObserver;
+    globalThis.IntersectionObserver = originalObserver;
   });
 
   it("switches to the Gifts tab and shows the same gifts grid as the profile", async () => {

@@ -809,13 +809,24 @@
   max-width: 560px;
 }
 
-.user-info-actions {
-  max-width: 240px;
-  width: 100%;
-}
-
 .user-info-gifts {
   margin-top: 4px;
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Let the gifts tab fill the remaining panel height so GiftsTab's own sticky
+   «Подарить» pill floats at the bottom of the profile sheet even when the
+   collection is empty (same behaviour as the site profile page). */
+.user-info-gifts > div {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.user-info-gifts .sticky {
+  margin-top: auto;
 }
 
 /* Tab panels slide horizontally like pages; the old page leaves to the side
@@ -824,10 +835,16 @@
   position: relative;
   width: 100%;
   overflow-x: clip;
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
 }
 
 .user-info-tab-panel {
   width: 100%;
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
 }
 
 .user-info-tabs {
@@ -1063,6 +1080,18 @@
   background: oklch(var(--muted) / 0.35);
   color: oklch(var(--muted-foreground));
   font-size: 12px;
+}
+
+/* Infinite-scroll sentinel / page loader under the media grid and files list. */
+.user-info-tab-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 22px;
+  padding: 8px 0 2px;
+  color: oklch(var(--muted-foreground));
+  font-size: 12px;
+  pointer-events: none;
 }
 
 .user-info-files {

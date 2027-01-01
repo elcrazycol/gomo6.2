@@ -28,6 +28,11 @@ export interface SharedAttachment {
   meta: string | null;
   created_at: string;
 }
+export interface SharedAttachmentsPage {
+  items: SharedAttachment[];
+  total: number;
+  has_more: boolean;
+}
 const TOKEN = () => apiClient.getToken() ?? "";
 
 async function tryRefreshToken(force = false): Promise<string | null> {
@@ -502,11 +507,12 @@ export const messengerApi = {
   async listSharedAttachments(
     conversationId: string,
     types: Array<"image" | "video" | "audio" | "file"> = ["image", "video", "audio", "file"],
-    limit?: number,
-  ): Promise<SharedAttachment[]> {
+    options: { limit?: number; offset?: number } = {},
+  ): Promise<SharedAttachmentsPage> {
     const params = new URLSearchParams({ types: types.join(",") });
-    if (limit !== undefined) params.set("limit", String(limit));
-    return req<SharedAttachment[]>(`/conversations/${conversationId}/attachments?${params.toString()}`);
+    if (options.limit !== undefined) params.set("limit", String(options.limit));
+    if (options.offset !== undefined) params.set("offset", String(options.offset));
+    return req<SharedAttachmentsPage>(`/conversations/${conversationId}/attachments?${params.toString()}`);
   },
 
   async getGroupMembers(groupId: string): Promise<GroupMember[]> {

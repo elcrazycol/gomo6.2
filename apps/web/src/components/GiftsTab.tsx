@@ -69,12 +69,9 @@ interface GiftsTabProps {
   recipientUsername: string;
   senderUsername?: string;
   onGiftSent?: () => void;
-  /** Embedded in the chat profile panel: that surface already has its own
-      «Подарить» button, so hide the sticky one here. */
-  hideSendButton?: boolean;
 }
 
-export function GiftsTab({ userId, isOwnProfile, giftCatalog, recipientUsername, senderUsername, onGiftSent, hideSendButton = false }: GiftsTabProps) {
+export function GiftsTab({ userId, isOwnProfile, giftCatalog, recipientUsername, senderUsername, onGiftSent }: GiftsTabProps) {
   const [gifts, setGifts] = useState<UserGiftItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [offset, setOffset] = useState(0);
@@ -353,7 +350,7 @@ export function GiftsTab({ userId, isOwnProfile, giftCatalog, recipientUsername,
 
       {/* Sticky "Подарить" button — on your own profile it buys the gift for
           yourself (it lands on this profile and in «Заметки»). */}
-      {!hideSendButton && giftCatalog.length > 0 && (
+      {giftCatalog.length > 0 && (
         <div className="sticky bottom-4 left-0 right-0 z-40 pt-4 pointer-events-none">
           <div className="flex justify-center pointer-events-auto">
             <Button onClick={() => setShowCatalog(true)} className="shadow-lg">
