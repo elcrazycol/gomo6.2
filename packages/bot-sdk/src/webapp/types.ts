@@ -1,4 +1,4 @@
-/** Telegram Mini Apps compatible WebApp API exposed by /webapp-sdk.js. */
+/** Gomo6 WebApp API exposed by /webapp-sdk.js (Telegram-compatible subset). */
 
 export interface WebAppThemeParams {
   bg_color?: string;
@@ -100,15 +100,42 @@ export interface WebAppCloudStorage {
 
 export type InvoiceStatus = "paid" | "cancelled" | "failed" | string;
 
+export interface WebAppSafeAreaInset {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+export type WebAppPopupButtonType = "default" | "ok" | "close" | "destructive" | string;
+
+export interface WebAppPopupButton {
+  id?: string;
+  type?: WebAppPopupButtonType;
+  text?: string;
+}
+
 export interface WebAppPopupParams {
   title?: string;
   message: string;
-  buttons?: Array<{ id?: string; type?: string; text?: string }>;
+  buttons?: WebAppPopupButton[];
 }
+
+export type DownloadFileStatus = "downloading" | "cancelled" | "failed" | string;
 
 export interface WebAppEventMap {
   themeChanged: undefined;
-  viewportChanged: { isStateStable?: boolean; isExpanded?: boolean; height?: number };
+  viewportChanged: {
+    isStateStable?: boolean;
+    isExpanded?: boolean;
+    isFullscreen?: boolean;
+    height?: number;
+    width?: number;
+    safeAreaInset?: WebAppSafeAreaInset;
+    contentSafeAreaInset?: WebAppSafeAreaInset;
+  };
+  fullscreenChanged: { isFullscreen: boolean };
+  initDataRefreshed: string;
   activated: undefined;
   deactivated: undefined;
   mainButtonClicked: undefined;
@@ -138,6 +165,8 @@ export interface WebApp {
   readonly isVerticalSwipesEnabled: boolean;
   readonly isFullscreen: boolean;
   readonly isOrientationLocked: boolean;
+  readonly safeAreaInset: WebAppSafeAreaInset;
+  readonly contentSafeAreaInset: WebAppSafeAreaInset;
   readonly MainButton: WebAppButton;
   readonly SecondaryButton: WebAppButton;
   readonly BackButton: WebAppBackButton;
@@ -148,6 +177,12 @@ export interface WebApp {
   ready(): this;
   expand(): this;
   close(): this;
+  requestFullscreen(): this;
+  exitFullscreen(): this;
+  lockOrientation(): this;
+  unlockOrientation(): this;
+  /** Gomo6 extension: re-issues fresh signed initData from the host. */
+  refreshInitData(): Promise<string>;
   /** Sends data to the bot (max 4096 bytes); the host closes the Web App. */
   sendData(data: string): this;
   openLink(url: string, options?: { try_instant_view?: boolean }): this;
@@ -167,6 +202,13 @@ export interface WebApp {
   showAlert(message: string, callback?: () => void): this;
   showConfirm(message: string, callback?: (ok: boolean) => void): this;
   showPopup(params: WebAppPopupParams, callback?: (buttonId: string | null) => void): this;
+  readTextFromClipboard(callback?: (text: string | null) => void): Promise<string | null>;
+  downloadFile(
+    params: { url: string; file_name?: string },
+    callback?: (status: DownloadFileStatus) => void,
+  ): Promise<DownloadFileStatus>;
+  /** Gomo6 extension: opens the native share sheet (or copies the link). */
+  shareToStory(mediaUrl: string, params?: { text?: string; title?: string }): this;
   onEvent<K extends keyof WebAppEventMap>(
     eventType: K,
     handler: (data: WebAppEventMap[K]) => void,
@@ -177,7 +219,8 @@ export interface WebApp {
 
 declare global {
   interface Window {
-    Telegram?: { WebApp?: WebApp };
     Gomo6?: { WebApp?: WebApp };
+    /** Legacy compatibility alias; use window.Gomo6.WebApp. */
+    Telegram?: { WebApp?: WebApp };
   }
 }

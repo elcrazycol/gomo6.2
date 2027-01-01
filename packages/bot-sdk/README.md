@@ -562,8 +562,9 @@ bot.on("message", async (ctx) => {
 ```
 
 Страница Web App подключает `/webapp-sdk.js` (совместимое подмножество
-`Telegram.WebApp` + `window.Gomo6.WebApp`), вызывает `ready()`/`expand()` и
-отправляет данные через `Telegram.WebApp.sendData()` (до 4096 байт).
+`Gomo6.WebApp`; совместимый алиас `window.Telegram.WebApp` оставлен для
+существующих Telegram Mini Apps), вызывает `ready()`/`expand()` и
+отправляет данные через `Gomo6.WebApp.sendData()` (до 4096 байт).
 
 SDK, типы и React-хуки также входят в `@gomo6/bot`:
 
@@ -605,17 +606,25 @@ console.log(data.user?.id, data.bot_username, data.chat_instance);
 `createDropsPayment()` и передаёт `payment.id` в приложение; внутри него:
 
 ```js
-Telegram.WebApp.openDropsPayment(paymentId, (status) => {
+Gomo6.WebApp.openDropsPayment(paymentId, (status) => {
   // "paid" | "cancelled" | "failed"
 });
-// или совместимо с Telegram:
-Telegram.WebApp.openInvoice(`g6://drops?id=${paymentId}`, (status) => {});
+// или через openInvoice с канонической ссылкой g6://:
+Gomo6.WebApp.openInvoice(`g6://drops?id=${paymentId}`, (status) => {});
 ```
 
 Хост открывает нативную шторку дропсов поверх Web App; после оплаты боту
 приходит обычный update `drops_payment`, а в приложение — callback и событие
-`invoiceClosed`. Полная спецификация, ограничения и URL-политика — в
-[`docs/wiki/BOT_API.md`](../../docs/wiki/BOT_API.md) (раздел «Web Apps»).
+`invoiceClosed`.
+
+Дополнительно хост-мост поддерживает: `setHeaderColor`/`setBackgroundColor`/
+`setBottomBarColor`, `expand()`/`requestFullscreen()`/`exitFullscreen()`,
+нативные `showAlert`/`showConfirm`/`showPopup` (кнопки `default`/`ok`/`close`/
+`destructive`), `refreshInitData()`, `openTelegramLink()` для `g6://`/внутренних
+ссылок, `readTextFromClipboard`, `downloadFile`, `shareToStory`,
+`safeAreaInset`/`contentSafeAreaInset`. Полная спецификация, ограничения и
+URL-политика — в [`docs/wiki/BOT_API.md`](../../docs/wiki/BOT_API.md) (раздел
+«Web Apps»).
 
 ### Inline 2.0
 

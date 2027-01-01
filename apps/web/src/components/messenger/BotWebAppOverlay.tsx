@@ -25,6 +25,8 @@ interface Props {
   onClose: () => void;
   /** Sends data to the bot; rejects on failure so the app stays open. */
   onSendData: (data: string, buttonText?: string) => Promise<void>;
+  /** Handles internal Gomo6 links opened by the app via openTelegramLink. */
+  onNavigate?: (to: string) => void;
 }
 
 interface WebAppButtonState {
@@ -202,11 +204,11 @@ function readWebAppTheme(): { themeParams: Record<string, string>; colorScheme: 
 function buildIframeSrc(session: BotWebAppSession, themeParams: Record<string, string>): string {
   const u = new URL(session.url);
   const hash = new URLSearchParams();
-  hash.set("tgWebAppData", session.initData);
-  hash.set("tgWebAppVersion", "6.0");
-  hash.set("tgWebAppPlatform", "web");
-  hash.set("tgWebAppThemeParams", JSON.stringify(themeParams));
-  if (session.startParam) hash.set("tgWebAppStartParam", session.startParam);
+  hash.set("g6WebAppData", session.initData);
+  hash.set("g6WebAppVersion", "6.0");
+  hash.set("g6WebAppPlatform", "web");
+  hash.set("g6WebAppThemeParams", JSON.stringify(themeParams));
+  if (session.startParam) hash.set("g6WebAppStartParam", session.startParam);
   u.hash = hash.toString();
   return u.toString();
 }
@@ -232,6 +234,163 @@ function parseDropsPaymentId(raw: string): string {
   return "";
 }
 
+const TRUSTED_ORIGINS_KEY = "gomo6:webapp-trusted-origins:v1";
+
+function originOf(rawURL: string): string {
+  try {
+    return new URL(rawURL).origin;
+  } catch {
+    return "";
+  }
+}
+
+function readTrustedOrigins(): string[] {
+  try {
+    const raw = window.localStorage.getItem(TRUSTED_ORIGINS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((entry): entry is string => typeof entry === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveTrustedOrigin(origin: string): void {
+  try {
+    const current = readTrustedOrigins();
+    if (current.includes(origin)) return;
+    current.push(origin);
+    window.localStorage.setItem(TRUSTED_ORIGINS_KEY, JSON.stringify(current.slice(-50)));
+  } catch {
+    // Storage can be unavailable in private browsing; the gate still works
+    // for the current session via React state.
+  }
+}
+
+function normalizeCssColor(value: unknown, themeParams: Record<string, string>): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const raw = value.trim();
+  if (raw === "bg_color" || raw === "secondary_bg_color") return themeParams[raw];
+  if (/^#[0-9a-f]{3,8}$/i.test(raw)) return raw;
+  if (/^(rgb|rgba|hsl|hsla|oklch)\([^;{}]{1,100}\)$/i.test(raw)) return raw;
+  return undefined;
+}
+
+function extractColor(data: unknown, themeParams: Record<string, string>): string | undefined {
+  if (typeof data === "string") return normalizeCssColor(data, themeParams);
+  if (data && typeof data === "object") {
+    const obj = data as Record<string, unknown>;
+    return normalizeCssColor(obj.color, themeParams);
+  }
+  return undefined;
+}
+
+const ZERO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 };
+
+function readEnvInsets(): { top: number; bottom: number; left: number; right: number } {
+  if (typeof document === "undefined" || !document.body) return ZERO_INSETS;
+  try {
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);";
+    document.body.appendChild(probe);
+    const cs = getComputedStyle(probe);
+    const insets = {
+      top: parseFloat(cs.paddingTop) || 0,
+      right: parseFloat(cs.paddingRight) || 0,
+      bottom: parseFloat(cs.paddingBottom) || 0,
+      left: parseFloat(cs.paddingLeft) || 0,
+    };
+    probe.remove();
+    return insets;
+  } catch {
+    return ZERO_INSETS;
+  }
+}
+
+function g6DeepLinkToPath(raw: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return null;
+  }
+  const proto = u.protocol.toLowerCase();
+  if (proto !== "g6:" && proto !== "gomo6:" && proto !== "tg:") return null;
+  const host = (u.hostname || u.host || "").toLowerCase();
+  const segs = u.pathname.split("/").filter(Boolean).map((part) => decodeURIComponent(part));
+  if (host === "profile" || host === "user" || host === "resolve") {
+    const value = segs[0] || u.searchParams.get("username") || u.searchParams.get("domain") || u.searchParams.get("id") || "";
+    return value ? `/profile/${encodeURIComponent(value)}` : null;
+  }
+  if (host === "board" || host === "g" || host === "gomosub") {
+    const slug = segs[0] || u.searchParams.get("slug") || "";
+    if (!slug) return null;
+    const threadIndex = segs.findIndex((part) => part === "thread" || part === "threads");
+    const threadId = (threadIndex >= 0 ? segs[threadIndex + 1] : "") || u.searchParams.get("thread") || "";
+    if (threadId) return `/g/${encodeURIComponent(slug)}/thread/${encodeURIComponent(threadId)}`;
+    return `/g/${encodeURIComponent(slug)}`;
+  }
+  if (host === "thread") {
+    const id = segs[0] || u.searchParams.get("id") || "";
+    return id ? `/thread/${encodeURIComponent(id)}` : null;
+  }
+  if (host === "messages" || host === "chat") {
+    const user = u.searchParams.get("user") || u.searchParams.get("id") || segs[0] || "";
+    return user ? `/messages?user=${encodeURIComponent(user)}` : "/messages";
+  }
+  if (["feed", "search", "notifications", "settings", "wallet", "gift", "gomosubs"].includes(host)) {
+    const rest = u.pathname === "/" ? "" : u.pathname;
+    return `/${host}${rest}${u.search}`;
+  }
+  return null;
+}
+
+function resolveTelegramLink(raw: string): { kind: "internal"; to: string } | { kind: "external"; url: string } | null {
+  const href = raw.trim();
+  if (!href) return null;
+  if (href.startsWith("/") && !href.startsWith("//")) return { kind: "internal", to: href };
+  if (/^(g6|gomo6|tg):/i.test(href)) {
+    const to = g6DeepLinkToPath(href);
+    return to ? { kind: "internal", to } : null;
+  }
+  let u: URL;
+  try {
+    u = new URL(href);
+  } catch {
+    return null;
+  }
+  const proto = u.protocol.toLowerCase();
+  if (proto !== "http:" && proto !== "https:") return null;
+  const host = u.hostname.toLowerCase();
+  if ((typeof window !== "undefined" && u.origin === window.location.origin)
+    || host === "gomo6.wtf" || host === "www.gomo6.wtf") {
+    return { kind: "internal", to: `${u.pathname}${u.search}${u.hash}` };
+  }
+  if (host === "t.me" || host === "telegram.me") {
+    const first = u.pathname.split("/").filter(Boolean)[0];
+    if (first && /^[A-Za-z0-9_]{3,}$/.test(first) && first !== "c" && first !== "joinchat") {
+      return { kind: "internal", to: `/profile/${encodeURIComponent(first)}` };
+    }
+  }
+  return { kind: "external", url: u.href };
+}
+
+interface HostDialogButton {
+  id: string;
+  text: string;
+  type?: string;
+}
+
+interface HostDialogState {
+  kind: "popup" | "confirm-close" | "domain-gate";
+  requestId?: string;
+  title?: string;
+  message: string;
+  buttons: HostDialogButton[];
+}
+
 function applyButtonEvent(prev: WebAppButtonState, data: unknown): WebAppButtonState {
   if (!data || typeof data !== "object") return prev;
   const d = data as Record<string, unknown>;
@@ -245,7 +404,7 @@ function applyButtonEvent(prev: WebAppButtonState, data: unknown): WebAppButtonS
   return next;
 }
 
-export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
+export function BotWebAppOverlay({ session, onClose, onSendData, onNavigate }: Props) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [theme, setTheme] = useState(readWebAppTheme);
   const themeRef = useRef(theme);
@@ -255,6 +414,13 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
   const [mainButton, setMainButton] = useState<WebAppButtonState>(EMPTY_BUTTON);
   const [secondaryButton, setSecondaryButton] = useState<WebAppButtonState>(EMPTY_BUTTON);
   const [backVisible, setBackVisible] = useState(false);
+  const [headerColor, setHeaderColor] = useState("");
+  const [backgroundColor, setBackgroundColor] = useState("");
+  const [bottomBarColor, setBottomBarColor] = useState("");
+  const [trustedOrigins, setTrustedOrigins] = useState<string[]>(() => readTrustedOrigins());
+  const [hostDialog, setHostDialog] = useState<HostDialogState | null>(null);
+  const hostDialogRef = useRef<HostDialogState | null>(null);
+  hostDialogRef.current = hostDialog;
   const closingConfirmRef = useRef(false);
   const pendingInvoiceRef = useRef<{ url: string; paymentId: string } | null>(null);
   const firstThemeRef = useRef(true);
@@ -262,6 +428,9 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
   onCloseRef.current = onClose;
   const onSendDataRef = useRef(onSendData);
   onSendDataRef.current = onSendData;
+  const onNavigateRef = useRef(onNavigate);
+  onNavigateRef.current = onNavigate;
+  const postToAppRef = useRef<((eventType: string, eventData?: unknown) => void) | null>(null);
   const [isDesktop, setIsDesktop] = useState<boolean>(matchesDesktopViewport);
   const [windowRect, setWindowRect] = useState<WindowRect>(() => readWindowRect());
   const [interaction, setInteraction] = useState<"move" | ResizeDir | null>(null);
@@ -350,11 +519,43 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
 
   const requestClose = useCallback((force = false) => {
     if (!force && closingConfirmRef.current) {
-      const ok = typeof window !== "undefined" ? window.confirm("Закрыть Web App?") : true;
-      if (!ok) return;
+      setHostDialog({
+        kind: "confirm-close",
+        title: "Закрыть Web App?",
+        message: "Приложение может не сохранить введённые данные.",
+        buttons: [
+          { id: "cancel", text: "Отмена", type: "close" },
+          { id: "ok", text: "Закрыть", type: "destructive" },
+        ],
+      });
+      return;
     }
     onCloseRef.current();
   }, []);
+
+  const closeHostDialog = useCallback((buttonId: string | null) => {
+    const dialog = hostDialogRef.current;
+    if (!dialog) return;
+    setHostDialog(null);
+    if (dialog.kind === "popup") {
+      postToAppRef.current?.("popup_closed", {
+        requestId: dialog.requestId ?? "",
+        button_id: buttonId,
+      });
+    } else if (dialog.kind === "confirm-close") {
+      if (buttonId === "ok") requestClose(true);
+    } else if (dialog.kind === "domain-gate") {
+      if (buttonId === "ok" && session) {
+        const origin = originOf(session.url);
+        if (origin) {
+          saveTrustedOrigin(origin);
+          setTrustedOrigins((prev) => (prev.includes(origin) ? prev : [...prev, origin]));
+        }
+      } else {
+        requestClose(true);
+      }
+    }
+  }, [requestClose, session]);
 
   const postToApp = useCallback((eventType: string, eventData?: unknown) => {
     const frame = iframeRef.current;
@@ -366,6 +567,7 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
       // A navigated/blocked frame is not fatal; it just misses host events.
     }
   }, [appOrigin]);
+  postToAppRef.current = postToApp;
 
   // Live theme sync while the app is open (Gomo6 custom themes change at runtime).
   useEffect(() => {
@@ -394,6 +596,10 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
       setMainButton(EMPTY_BUTTON);
       setSecondaryButton(EMPTY_BUTTON);
       setBackVisible(false);
+      setHeaderColor("");
+      setBackgroundColor("");
+      setBottomBarColor("");
+      setHostDialog(null);
       closingConfirmRef.current = false;
       pendingInvoiceRef.current = null;
       setMaximized(false);
@@ -407,20 +613,31 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
     setLoadFailed(false);
     setSlowLoad(false);
     setFrameNonce(0);
+    setHeaderColor("");
+    setBackgroundColor("");
+    setBottomBarColor("");
+    setHostDialog(null);
   }, [session]);
+
+  const sendViewport = useCallback(() => {
+    const wrap = frameWrapRef.current;
+    if (!wrap) return;
+    const insets = readEnvInsets();
+    postToApp("viewport_changed", {
+      height: wrap.clientHeight,
+      width: wrap.clientWidth,
+      isExpanded: maximized || !isDesktop,
+      isFullscreen: maximized || !isDesktop,
+      isStateStable: true,
+      safeAreaInset: insets,
+      contentSafeAreaInset: ZERO_INSETS,
+    });
+  }, [isDesktop, maximized, postToApp]);
 
   useEffect(() => {
     if (!session) return;
     const wrap = frameWrapRef.current;
-    const notify = () => {
-      if (!wrap) return;
-      postToApp("viewport_changed", {
-        height: wrap.clientHeight,
-        width: wrap.clientWidth,
-        isExpanded: maximized || !isDesktop,
-        isStateStable: true,
-      });
-    };
+    const notify = () => sendViewport();
     const raf = requestAnimationFrame(notify);
     let observer: ResizeObserver | null = null;
     if (typeof ResizeObserver !== "undefined" && wrap) {
@@ -433,7 +650,12 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
       observer?.disconnect();
       window.removeEventListener("resize", notify);
     };
-  }, [session, postToApp, windowRect, maximized, isDesktop]);
+  }, [session, postToApp, windowRect, maximized, isDesktop, sendViewport]);
+
+  useEffect(() => {
+    if (!session) return;
+    postToApp("fullscreen_changed", { isFullscreen: maximized || !isDesktop });
+  }, [session, maximized, isDesktop, postToApp]);
 
   useEffect(() => {
     if (!session) return;
@@ -454,14 +676,20 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
   useEffect(() => {
     if (!session) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        requestClose();
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      const dialog = hostDialogRef.current;
+      if (dialog) {
+        const closeButton = dialog.buttons.find((btn) => btn.type === "close" || btn.type === "destructive")
+          ?? dialog.buttons[0];
+        closeHostDialog(closeButton ? closeButton.id : null);
+        return;
       }
+      requestClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [session, requestClose]);
+  }, [session, requestClose, closeHostDialog]);
 
   useEffect(() => {
     if (!session) return;
@@ -519,13 +747,139 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
       switch (eventType) {
         case "web_app_ready":
           setReady(true);
+          sendViewport();
           break;
         case "web_app_expand":
           setReady(true);
+          setMaximized(true);
+          break;
+        case "web_app_request_fullscreen":
+          setMaximized(true);
+          postToApp("fullscreen_changed", { isFullscreen: true });
+          break;
+        case "web_app_exit_fullscreen":
+          setMaximized(false);
+          postToApp("fullscreen_changed", { isFullscreen: isDesktop ? false : true });
           break;
         case "web_app_close":
           requestClose();
           break;
+        case "web_app_show_popup": {
+          const request = eventData && typeof eventData === "object"
+            ? eventData as Record<string, unknown>
+            : {};
+          const rawButtons = Array.isArray(request.buttons) ? request.buttons : [];
+          const buttons: HostDialogButton[] = rawButtons.slice(0, 12).map((raw, index) => {
+            const btn = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
+            const type = typeof btn.type === "string" ? btn.type : "default";
+            return {
+              id: typeof btn.id === "string" ? btn.id : String(btn.id ?? index),
+              text: typeof btn.text === "string" && btn.text.trim() ? btn.text.trim().slice(0, 64) : "ОК",
+              type,
+            };
+          });
+          if (buttons.length === 0) buttons.push({ id: "ok", text: "ОК", type: "ok" });
+          setHostDialog({
+            kind: "popup",
+            requestId: typeof request.requestId === "string" ? request.requestId : undefined,
+            title: typeof request.title === "string" ? request.title.slice(0, 160) : "",
+            message: typeof request.message === "string" ? request.message.slice(0, 4000) : "",
+            buttons,
+          });
+          break;
+        }
+        case "web_app_set_header_color": {
+          const color = extractColor(eventData, themeRef.current.themeParams);
+          if (color) setHeaderColor(color);
+          break;
+        }
+        case "web_app_set_background_color": {
+          const color = extractColor(eventData, themeRef.current.themeParams);
+          if (color) setBackgroundColor(color);
+          break;
+        }
+        case "web_app_set_bottom_bar_color": {
+          const color = extractColor(eventData, themeRef.current.themeParams);
+          if (color) setBottomBarColor(color);
+          break;
+        }
+        case "web_app_refresh_init_data": {
+          if (!eventData || typeof eventData !== "object") break;
+          const requestId = (eventData as Record<string, unknown>).requestId;
+          if (typeof requestId !== "string" || !requestId) break;
+          void messengerApi.refreshBotWebApp(session.conversationId, session.url)
+            .then((res) => {
+              postToApp("init_data_refreshed", { requestId, initData: res.init_data });
+            })
+            .catch((err: unknown) => {
+              postToApp("init_data_refreshed", {
+                requestId,
+                error: err instanceof Error ? err.message : "initData refresh failed",
+              });
+            });
+          break;
+        }
+        case "web_app_read_text_from_clipboard": {
+          if (!eventData || typeof eventData !== "object") break;
+          const requestId = (eventData as Record<string, unknown>).requestId;
+          if (typeof requestId !== "string" || !requestId) break;
+          if (!navigator.clipboard?.readText) {
+            postToApp("clipboard_text_received", { requestId, error: "Clipboard is unavailable" });
+            break;
+          }
+          void navigator.clipboard.readText()
+            .then((text) => postToApp("clipboard_text_received", { requestId, text }))
+            .catch((err: unknown) => {
+              postToApp("clipboard_text_received", {
+                requestId,
+                error: err instanceof Error ? err.message : "Clipboard is unavailable",
+              });
+            });
+          break;
+        }
+        case "web_app_download_file": {
+          if (!eventData || typeof eventData !== "object") break;
+          const req = eventData as Record<string, unknown>;
+          const requestId = typeof req.requestId === "string" ? req.requestId : "";
+          if (!requestId) break;
+          const url = typeof req.url === "string" ? req.url.trim() : "";
+          const fileName = typeof req.file_name === "string" ? req.file_name.trim().slice(0, 128) : "";
+          if (!/^https?:\/\//i.test(url)) {
+            postToApp("download_file_result", { requestId, status: "failed" });
+            break;
+          }
+          try {
+            const link = document.createElement("a");
+            link.href = url;
+            if (fileName) link.download = fileName;
+            link.target = "_blank";
+            link.rel = "noopener,noreferrer";
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            postToApp("download_file_result", { requestId, status: "downloading" });
+          } catch {
+            postToApp("download_file_result", { requestId, status: "failed" });
+          }
+          break;
+        }
+        case "web_app_share_to_story": {
+          const req = eventData && typeof eventData === "object" ? eventData as Record<string, unknown> : {};
+          const url = typeof req.url === "string" ? req.url.trim() : "";
+          if (!/^https?:\/\//i.test(url)) break;
+          const params = req.params && typeof req.params === "object" ? req.params as Record<string, unknown> : {};
+          const text = typeof params.text === "string" ? params.text.slice(0, 500) : "";
+          if (typeof navigator.share === "function") {
+            void navigator.share({ url, text, title: typeof params.title === "string" ? params.title : undefined }).catch(() => undefined);
+          } else if (navigator.clipboard?.writeText) {
+            void navigator.clipboard.writeText(url)
+              .then(() => toast.success("Ссылка скопирована"))
+              .catch(() => undefined);
+          } else {
+            toast.error("Не удалось поделиться ссылкой");
+          }
+          break;
+        }
         case "web_app_data_send": {
           const data = eventData && typeof eventData === "object"
             ? (eventData as Record<string, unknown>).data
@@ -555,13 +909,19 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
         case "web_app_request_theme":
           postToApp("theme_changed", { themeParams: themeRef.current.themeParams, colorScheme: themeRef.current.colorScheme });
           break;
-        case "web_app_request_viewport":
+        case "web_app_request_viewport": {
+          const insets = readEnvInsets();
           postToApp("viewport_changed", {
             height: frame.clientHeight,
-            isExpanded: true,
+            width: frame.clientWidth,
+            isExpanded: maximized || !isDesktop,
+            isFullscreen: maximized || !isDesktop,
             isStateStable: true,
+            safeAreaInset: insets,
+            contentSafeAreaInset: ZERO_INSETS,
           });
           break;
+        }
         case "web_app_cloud_storage": {
           if (!eventData || typeof eventData !== "object") break;
           const request = eventData as Record<string, unknown>;
@@ -606,8 +966,17 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
         }
         case "web_app_open_telegram_link": {
           const url = eventData && typeof eventData === "object" ? (eventData as Record<string, unknown>).url : undefined;
-          if (typeof url === "string" && url.startsWith("/") && !url.startsWith("//")) {
-            window.open(url, "_blank", "noopener,noreferrer");
+          if (typeof url !== "string") break;
+          const resolved = resolveTelegramLink(url);
+          if (!resolved) break;
+          if (resolved.kind === "internal") {
+            if (onNavigateRef.current) {
+              onNavigateRef.current(resolved.to);
+            } else {
+              window.location.assign(resolved.to);
+            }
+          } else {
+            window.open(resolved.url, "_blank", "noopener,noreferrer");
           }
           break;
         }
@@ -617,9 +986,12 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [session, appOrigin, postToApp, requestClose, sendData]);
+  }, [session, appOrigin, postToApp, requestClose, sendData, sendViewport, isDesktop, maximized]);
 
   if (!session) return null;
+
+  const sessionOrigin = originOf(session.url);
+  const needsDomainApproval = Boolean(sessionOrigin && !trustedOrigins.includes(sessionOrigin));
 
   let host = session.url;
   try {
@@ -658,6 +1030,7 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
       >
         <header
           className="bot-webapp-header"
+          style={headerColor ? { backgroundColor: headerColor } : undefined}
           onPointerDown={isDesktop ? beginInteraction("move") : undefined}
           onDoubleClick={isDesktop ? (event) => {
             if ((event.target as HTMLElement).closest("button")) return;
@@ -716,25 +1089,31 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
             </button>
           </div>
         </header>
-        <div className="bot-webapp-frame-wrap" ref={frameWrapRef}>
-          <iframe
-            key={`${session.url}-${frameNonce}`}
-            ref={iframeRef}
-            className="bot-webapp-frame"
-            src={iframeSrc}
-            title={`${title} — Web App`}
-            sandbox="allow-scripts allow-forms allow-same-origin allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads"
-            allow="clipboard-write; clipboard-read"
-            referrerPolicy="no-referrer"
-            onLoad={() => {
-              setLoaded(true);
-              setLoadFailed(false);
-              // Hide the placeholder shortly after load even if the app forgot
-              // to call Telegram.WebApp.ready().
-              window.setTimeout(() => setReady(true), 300);
-            }}
-          />
-          {!ready && !loadFailed && (
+        <div
+          className="bot-webapp-frame-wrap"
+          ref={frameWrapRef}
+          style={backgroundColor ? { backgroundColor } : undefined}
+        >
+          {!needsDomainApproval && (
+            <iframe
+              key={`${session.url}-${frameNonce}`}
+              ref={iframeRef}
+              className="bot-webapp-frame"
+              src={iframeSrc}
+              title={`${title} — Web App`}
+              sandbox="allow-scripts allow-forms allow-same-origin allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads"
+              allow="clipboard-write; clipboard-read"
+              referrerPolicy="no-referrer"
+              onLoad={() => {
+                setLoaded(true);
+                setLoadFailed(false);
+                // Hide the placeholder shortly after load even if the app forgot
+                // to call Gomo6.WebApp.ready().
+                window.setTimeout(() => setReady(true), 300);
+              }}
+            />
+          )}
+          {!needsDomainApproval && !ready && !loadFailed && (
             <div className="bot-webapp-loading" aria-live="polite">
               <Loader2 size={22} className="bot-webapp-spinner" aria-hidden="true" />
               <span>{slowLoad ? "Загрузка занимает дольше обычного…" : "Загрузка Web App…"}</span>
@@ -749,7 +1128,7 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
               )}
             </div>
           )}
-          {loadFailed && (
+          {!needsDomainApproval && loadFailed && (
             <div className="bot-webapp-error" role="alert">
               <div className="bot-webapp-error-card">
                 <strong>Не удалось открыть Web App</strong>
@@ -785,7 +1164,10 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
           )}
         </div>
         {(mainButton.visible || secondaryButton.visible) && (
-          <footer className="bot-webapp-bottom-bar">
+          <footer
+            className="bot-webapp-bottom-bar"
+            style={bottomBarColor ? { backgroundColor: bottomBarColor } : undefined}
+          >
             {secondaryButton.visible && (
               <button
                 type="button"
@@ -824,6 +1206,76 @@ export function BotWebAppOverlay({ session, onClose, onSendData }: Props) {
           />
         ))}
       </div>
+      {hostDialog && (
+        <div
+          className="bot-webapp-dialog-backdrop"
+          onClick={() => {
+            const fallback = hostDialog.buttons.find((btn) => btn.type === "close" || btn.type === "destructive")
+              ?? hostDialog.buttons[hostDialog.buttons.length - 1];
+            closeHostDialog(fallback ? fallback.id : null);
+          }}
+        >
+          <div
+            className="bot-webapp-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label={hostDialog.title || "Web App"}
+            onClick={(event) => event.stopPropagation()}
+          >
+            {hostDialog.title && <div className="bot-webapp-dialog-title">{hostDialog.title}</div>}
+            {hostDialog.message && <div className="bot-webapp-dialog-message">{hostDialog.message}</div>}
+            <div className="bot-webapp-dialog-actions">
+              {hostDialog.buttons.map((btn) => (
+                <button
+                  key={btn.id}
+                  type="button"
+                  className={`bot-webapp-dialog-btn is-${btn.type || "default"}`}
+                  onClick={() => closeHostDialog(btn.id)}
+                >
+                  {btn.text}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+      {needsDomainApproval && !hostDialog && (
+        <div className="bot-webapp-dialog-backdrop">
+          <div
+            className="bot-webapp-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Открыть внешний сайт?"
+          >
+            <div className="bot-webapp-dialog-title">Открыть внешний сайт?</div>
+            <div className="bot-webapp-dialog-message">
+              {botHandle ? `Бот ${botHandle} хочет открыть ` : "Приложение хочет открыть "}
+              <strong>{sessionOrigin}</strong>. Открывайте только если доверяете этому домену.
+            </div>
+            <div className="bot-webapp-dialog-actions">
+              <button
+                type="button"
+                className="bot-webapp-dialog-btn is-ok"
+                onClick={() => {
+                  if (sessionOrigin) {
+                    saveTrustedOrigin(sessionOrigin);
+                    setTrustedOrigins((prev) => (prev.includes(sessionOrigin) ? prev : [...prev, sessionOrigin]));
+                  }
+                }}
+              >
+                Продолжить
+              </button>
+              <button
+                type="button"
+                className="bot-webapp-dialog-btn is-close"
+                onClick={() => requestClose(true)}
+              >
+                Отмена
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
   if (typeof document === "undefined") return overlay;

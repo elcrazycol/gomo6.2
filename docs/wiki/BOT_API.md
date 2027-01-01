@@ -335,7 +335,7 @@ SDK: `bot.handleWebhookRequest(request)` (Fetch API `Request` → `Response`) с
 
 При нажатии откроется шторка подтверждения; списание произойдёт только после
 явного согласия пользователя. Ту же шторку можно открыть из Web App через
-`Telegram.WebApp.openDropsPayment(payment_id, callback)` — см. раздел «Web Apps». После оплаты/отказа/истечения боту приходит
+`Gomo6.WebApp.openDropsPayment(payment_id, callback)` — см. раздел «Web Apps». После оплаты/отказа/истечения боту приходит
 обновление `drops_payment` (если оно разрешено в `allowed_updates`; пустой
 список = все типы). Выплата `transferDrops` идемпотентна по `idempotency_key`:
 повторный вызов с тем же ключом возвращает исходную операцию без второго
@@ -1053,8 +1053,9 @@ Mini Apps, но с собственным мостом и подписанным
 
 Клиент откроет чат с ботом и (если у бота `menu_button: web_app`) запустит его
 Web App, добавив `?startapp=<параметр>` к URL. В `initData` придёт `start_param`
-и в hash — `tgWebAppStartParam`. В карточке бота (панель профиля чата) при
-настроенном `menu_button: web_app` появляется кнопка «Открыть приложение».
+и в hash — `g6WebAppStartParam`. Если у бота включён `menu_button: web_app`,
+кнопка с его текстом также появляется в композере и справа в карточке чата в
+списке диалогов (под временем последнего сообщения).
 
 Политика URL:
 
@@ -1073,11 +1074,13 @@ Web App, добавив `?startapp=<параметр>` к URL. В `initData` п�
 2. Бэкенд проверяет, что это приватный 1:1-чат с активным ботом, и возвращает
    `{ init_data, aud, start_param, bot_username, bot_display_name }`.
 3. Клиент открывает iframe в оверлее (sandbox, видимый домен, тема Gomo6) и
-   передаёт в hash: `tgWebAppData`, `tgWebAppVersion`, `tgWebAppPlatform`,
-   `tgWebAppThemeParams`, `tgWebAppStartParam`.
+   передаёт в hash: `g6WebAppData`, `g6WebAppVersion`, `g6WebAppPlatform`,
+   `g6WebAppThemeParams`, `g6WebAppStartParam`. Старые ключи `tgWebApp*`
+   принимаются SDK только как входные алиасы.
 4. Страница подключает `<script src="https://<gomo6>/webapp-sdk.js"></script>` —
-   SDK создаёт `window.Telegram.WebApp` (совместимое подмножество) и
-   `window.Gomo6.WebApp`.
+   SDK создаёт канонический `window.Gomo6.WebApp` (и совместимый алиас
+   `window.Telegram.WebApp` для существующих Telegram Mini Apps). В новом коде,
+   документации и примерах используйте только `Gomo6.WebApp`.
 
 ### initData и проверка на сервере бота
 
@@ -1140,7 +1143,7 @@ Web App всегда показываются домен и `@username` бота
 В Web App:
 
 ```js
-Telegram.WebApp.sendData(JSON.stringify({ action: "order", id: 42 }));
+Gomo6.WebApp.sendData(JSON.stringify({ action: "order", id: 42 }));
 ```
 
 - Данные — строка до **4096 байт**; при превышении — ошибка.
@@ -1157,15 +1160,20 @@ Telegram.WebApp.sendData(JSON.stringify({ action: "order", id: 42 }));
 
 ### SDK Web App (`/webapp-sdk.js`)
 
-Совместимое подмножество `window.Telegram.WebApp` + `window.Gomo6.WebApp`:
+Канонический `window.Gomo6.WebApp` (совместимый алиас
+`window.Telegram.WebApp` оставлен для существующих Telegram Mini Apps):
 
 - поля: `initData`, `initDataUnsafe`, `version`, `platform`, `colorScheme`,
   `themeParams`, `viewportHeight`, `viewportStableHeight`, `isExpanded`,
-  `isActive`, `MainButton`, `SecondaryButton`, `BackButton`, `HapticFeedback`;
-- методы: `ready()`, `expand()`, `close()`, `sendData(data)`, `openLink(url)`,
-  `openTelegramLink(url)`, `showAlert`, `showConfirm`, `showPopup`,
-  `setHeaderColor`, `setBackgroundColor`, `setBottomBarColor`,
-  `enableClosingConfirmation` / `disableClosingConfirmation`, `onEvent`/`offEvent`;
+  `isFullscreen`, `isActive`, `safeAreaInset`, `contentSafeAreaInset`,
+  `MainButton`, `SecondaryButton`, `BackButton`, `HapticFeedback`;
+- методы: `ready()`, `expand()`, `close()`, `requestFullscreen()`,
+  `exitFullscreen()`, `sendData(data)`, `openLink(url)`, `openTelegramLink(url)`,
+  `showAlert`, `showConfirm`, `showPopup`, `setHeaderColor`,
+  `setBackgroundColor`, `setBottomBarColor`, `enableClosingConfirmation` /
+  `disableClosingConfirmation`, `refreshInitData()`,
+  `readTextFromClipboard(cb)`, `downloadFile(params, cb)` / `shareToStory(url, params)`,
+  `onEvent`/`offEvent`;
 - `MainButton` / `SecondaryButton`: `setText`, `onClick`, `offClick`, `show`,
   `hide`, `enable`, `disable`, `showProgress`, `hideProgress`, `setParams`;
 - `BackButton`: `show`, `hide`, `onClick`, `offClick`;
@@ -1174,11 +1182,27 @@ Telegram.WebApp.sendData(JSON.stringify({ action: "order", id: 42 }));
   лимиты: ключ `1..128` (`A-Za-z0-9_-`), значение `≤ 4096` байт, `≤ 1024` ключей;
 - `openInvoice("g6://drops?id=…", cb)` / `openDropsPayment(paymentId, cb)` —
   нативная оплата дропсами (см. ниже);
-- CSS-переменные: `--tg-theme-*`, `--tg-color-scheme`,
-  `--tg-viewport-height`, `--tg-viewport-stable-height`;
-- события: `themeChanged`, `viewportChanged`, `activated`, `deactivated`,
-  `mainButtonClicked`, `secondaryButtonClicked`, `backButtonClicked`,
-  `invoiceClosed`, `popupClosed`;
+- CSS-переменные: `--g6-theme-*`, `--g6-color-scheme`,
+  `--g6-viewport-height`, `--g6-viewport-stable-height` (алиасы `--tg-*` для
+  совместимости);
+- события: `themeChanged`, `viewportChanged`, `fullscreenChanged`,
+  `initDataRefreshed`, `activated`, `deactivated`, `mainButtonClicked`,
+  `secondaryButtonClicked`, `backButtonClicked`, `invoiceClosed`, `popupClosed`;
+- **Хост-мост**: `setHeaderColor`/`setBackgroundColor`/`setBottomBarColor`
+  реально меняют шапку/фон/нижнюю панель окна; `expand()` и
+  `requestFullscreen()` разворачивают окно, `exitFullscreen()` возвращает его;
+  `showAlert`/`showConfirm`/`showPopup` и подтверждение закрытия показываются
+  нативными themed-диалогами Gomo6 (кнопки `default`/`ok`/`close`/`destructive`,
+  любое число кнопок в `showPopup`); `refreshInitData()` перевыпускает свежий
+  `initData` через `POST …/webapp/refresh`, если форма открыта дольше 15 минут;
+- `openTelegramLink()` открывает внутренние Gomo6-ссылки как SPA-переход
+  (`/…`, `g6://profile/<username>`, `g6://g/<slug>`,
+  `g6://g/<slug>/thread/<id>`, `g6://thread/<id>`, `g6://messages?user=<id>`,
+  `https://gomo6.wtf/…`; legacy `tg://` и `https://t.me/<username>` приняты как
+  алиасы), остальные http(s)-ссылки — в новой вкладке;
+- `safeAreaInset`/`contentSafeAreaInset` приходят из хоста в `viewport_changed`;
+- `readTextFromClipboard`, `downloadFile` и `shareToStory` работают через мост
+  хоста (в отдельной вкладке — браузерные fallback);
 - `CloudStorage` синхронизируется через хост и сервер Gomo6 (per-bot + user):
   ключ `1..128` символов `[A-Za-z0-9_-]`, значение до `4096` байт, до `1024`
   ключей; вне хоста (отдельная вкладка) — локальный fallback.
@@ -1192,11 +1216,21 @@ Telegram.WebApp.sendData(JSON.stringify({ action: "order", id: 42 }));
   (`localStorage: gomo6:webapp-window:v2:<username>`).
 - В шапке всегда есть «Открыть в новой вкладке» (полезно для отладки и сайтов,
   которые запрещают iframe).
+- При первом открытии незнакомого домена показывается предупреждение
+  «Открыть внешний сайт?» с доменом и `@username` бота; после «Продолжить»
+  домен запоминается (`localStorage: gomo6:webapp-trusted-origins:v1`).
+- У бота может быть задан allowlist доменов Mini App (через WitchHutBot):
+  `web_app_allowed_domains` — точные хосты или `*.example.com`; если список
+  непустой, URL вне списка отклоняется (`web_app url domain is not allowed for
+  this bot`).
 - Если приложение не загрузилось за 12 секунд, показывается понятная ошибка с
   кнопками «Повторить» и «В новой вкладке» (частые причины:
   `X-Frame-Options: DENY` или `Content-Security-Policy: frame-ancestors`).
 - На мобильных — полноэкранный режим с `safe-area`; при изменении размера окна
-  хост шлёт `viewport_changed`, SDK обновляет `viewportHeight` и CSS-переменные.
+  хост шлёт `viewport_changed`, SDK обновляет `viewportHeight`, `safeAreaInset`
+  и CSS-переменные.
+- Нативные попапы/подтверждения рендерятся силами Gomo6 поверх оверлея (без
+  `window.alert/confirm`).
 
 ### SDK в npm (`@gomo6/bot`)
 
@@ -1290,16 +1324,14 @@ const payment = await bot.createDropsPayment({
 
 ```js
 // Gomo6 extension (рекомендуется)
-Telegram.WebApp.openDropsPayment(payment.id, (status) => {
+Gomo6.WebApp.openDropsPayment(payment.id, (status) => {
   // status: "paid" | "cancelled" | "failed"
   if (status === "paid") showSuccess();
 });
 
-// Telegram-compatible openInvoice с канонической Gomo6-ссылкой
-Telegram.WebApp.openInvoice(`g6://drops?id=${payment.id}`, (status) => {});
+// Совместимый openInvoice с канонической Gomo6-ссылкой
+Gomo6.WebApp.openInvoice(`g6://drops?id=${payment.id}`, (status) => {});
 ```
-
-(`Gomo6.WebApp` — тот же объект, что и `Telegram.WebApp`.)
 
 4. Хост открывает нативную шторку поверх Web App. При свайпе-подтверждении
    бэкенд списывает дропсы (идемпотентно), шлёт боту обычный update
@@ -1325,7 +1357,9 @@ Telegram.WebApp.openInvoice(`g6://drops?id=${payment.id}`, (status) => {});
 - Сайты, запрещающие встраивание (`X-Frame-Options: DENY` /
   `Content-Security-Policy: frame-ancestors`), не откроются в iframe — окно
   покажет ошибку и кнопку «Открыть в новой вкладке» (там будут доступны
-  `initData`/тема, но без моста `sendData`/MainButton).
+  `initData`/тема, но без моста `sendData`/MainButton/CloudStorage-синка).
+- `openTelegramLink` не умеет открывать чаты/ботов по username (в Gomo6 чат
+  открывается по id, deep links только для профиля/бордов/тредов/сообщений).
 
 ## 15. WitchHutBot
 

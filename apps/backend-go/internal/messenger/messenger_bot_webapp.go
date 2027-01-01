@@ -120,7 +120,7 @@ func (h *MessengerHandler) LaunchBotWebApp(c *gin.Context) {
 	}
 	if h.botUpdates != nil {
 		if err := h.botUpdates.ClaimWebAppURLs(c.Request.Context(), botInfo.ID, []string{rawURL}); err != nil {
-			if strings.Contains(err.Error(), "already used by another bot") {
+			if strings.Contains(err.Error(), "already used by another bot") || strings.Contains(err.Error(), "not allowed for this bot") {
 				c.JSON(http.StatusForbidden, models.ErrorResponse(err.Error()))
 				return
 			}
@@ -151,6 +151,14 @@ func (h *MessengerHandler) LaunchBotWebApp(c *gin.Context) {
 		"bot_username":     botInfo.Username,
 		"bot_display_name": botInfo.DisplayName,
 	}))
+}
+
+// RefreshBotWebApp re-issues fresh signed initData for a Web App that is
+// already open (same contract/validation as launch; long-lived forms call it
+// through the host bridge before submitting to the bot server).
+// POST /api/v1/messenger/conversations/:id/webapp/refresh
+func (h *MessengerHandler) RefreshBotWebApp(c *gin.Context) {
+	h.LaunchBotWebApp(c)
 }
 
 // SendBotWebAppData persists a service message for data sent by a Web App and

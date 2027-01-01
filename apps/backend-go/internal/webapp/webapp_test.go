@@ -99,3 +99,34 @@ func TestCanonicalURLAndExtractWebAppURLs(t *testing.T) {
 		t.Fatalf("urls=%#v", urls)
 	}
 }
+
+func TestAllowedDomainMatching(t *testing.T) {
+	domains, err := NormalizeAllowedDomains([]string{"App.Example.com", "*.example.org", "app.example.com", "localhost"})
+	if err != nil {
+		t.Fatalf("normalize: %v", err)
+	}
+	if len(domains) != 3 || domains[0] != "app.example.com" || domains[1] != "*.example.org" {
+		t.Fatalf("domains=%#v", domains)
+	}
+	if !DomainAllowed("https://app.example.com/mini?x=1", domains) {
+		t.Fatal("exact host must match")
+	}
+	if !DomainAllowed("https://sub.example.org/mini", domains) {
+		t.Fatal("wildcard must match subdomain")
+	}
+	if DomainAllowed("https://example.org/mini", domains) {
+		t.Fatal("wildcard must not match apex")
+	}
+	if DomainAllowed("https://evil.com/mini", domains) {
+		t.Fatal("unknown host must not match")
+	}
+	if !DomainAllowed("http://localhost:8081/x", domains) {
+		t.Fatal("localhost must match ignoring port")
+	}
+	if !DomainAllowed("https://anything.example", nil) {
+		t.Fatal("empty allowlist allows all")
+	}
+	if _, err := NormalizeAllowedDomain("https://evil.com/path"); err == nil {
+		t.Fatal("scheme/path must be rejected")
+	}
+}

@@ -64,7 +64,7 @@ export interface WebAppInfo {
   url: string;
 }
 
-/** Service message payload sent by a Web App via Telegram.WebApp.sendData. */
+/** Service message payload sent by a Web App via Gomo6.WebApp.sendData. */
 export interface WebAppData {
   data: string;
   button_text: string;

@@ -130,8 +130,13 @@ func ExtractWebAppURLs(raw []byte) []string {
 					out = append(out, strings.TrimSpace(u))
 				}
 			}
-			for _, child := range t {
-				walk(child)
+			keys := make([]string, 0, len(t))
+			for key := range t {
+				keys = append(keys, key)
+			}
+			sort.Strings(keys)
+			for _, key := range keys {
+				walk(t[key])
 			}
 		case []any:
 			for _, child := range t {
@@ -141,6 +146,78 @@ func ExtractWebAppURLs(raw []byte) []string {
 	}
 	walk(v)
 	return out
+}
+
+var allowedDomainRe = regexp.MustCompile(`^(\*\.)?[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$`)
+
+// NormalizeAllowedDomain validates and canonicalizes one allowlist entry:
+// lowercase hostname (no scheme, port or path) or a "*.example.com" wildcard.
+func NormalizeAllowedDomain(raw string) (string, error) {
+	domain := strings.ToLower(strings.TrimSpace(raw))
+	domain = strings.TrimSuffix(domain, ".")
+	if domain == "" || len(domain) > 253 {
+		return "", errors.New("invalid allowed domain")
+	}
+	if strings.ContainsAny(domain, "/:@?# \t\r\n") || !allowedDomainRe.MatchString(domain) {
+		return "", errors.New("invalid allowed domain (use hostname or *.example.com)")
+	}
+	if strings.HasPrefix(domain, "*.") && len(domain) == 2 {
+		return "", errors.New("invalid allowed domain")
+	}
+	return domain, nil
+}
+
+// NormalizeAllowedDomains validates/cleans a list, deduplicating entries.
+func NormalizeAllowedDomains(list []string) ([]string, error) {
+	out := make([]string, 0, len(list))
+	seen := map[string]bool{}
+	for _, raw := range list {
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		domain, err := NormalizeAllowedDomain(raw)
+		if err != nil {
+			return nil, err
+		}
+		if seen[domain] {
+			continue
+		}
+		seen[domain] = true
+		out = append(out, domain)
+	}
+	if len(out) > 50 {
+		return nil, errors.New("too many allowed domains (max 50)")
+	}
+	return out, nil
+}
+
+// DomainAllowed reports whether rawURL passes an optional bot allowlist. An
+// empty allowlist allows every URL that already passed ValidateURL.
+func DomainAllowed(rawURL string, allowed []string) bool {
+	if len(allowed) == 0 {
+		return true
+	}
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	for _, raw := range allowed {
+		entry := strings.ToLower(strings.TrimSpace(raw))
+		if entry == "" {
+			continue
+		}
+		if entry == host {
+			return true
+		}
+		if strings.HasPrefix(entry, "*.") {
+			suffix := strings.TrimPrefix(entry, "*.")
+			if strings.HasSuffix(host, "."+suffix) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Origin returns the normalized scheme://host[:port] for an absolute URL.

@@ -10,7 +10,7 @@ type WebAppGlobal = typeof globalThis & {
 function activeWebApp(): WebApp | undefined {
   if (typeof globalThis === "undefined") return undefined;
   const g = globalThis as WebAppGlobal;
-  return g.Telegram?.WebApp ?? g.Gomo6?.WebApp;
+  return g.Gomo6?.WebApp ?? g.Telegram?.WebApp;
 }
 
 /** True when /webapp-sdk.js has initialised the Web App bridge on this page. */

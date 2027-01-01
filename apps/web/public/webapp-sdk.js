@@ -1,12 +1,13 @@
 /*!
- * Gomo6 WebApp SDK — Telegram Mini Apps compatible subset + Gomo6 extensions.
+ * Gomo6 WebApp SDK — canonical Gomo6 WebApp API with a legacy
+ * Telegram.WebApp compatibility alias for existing Telegram Mini Apps.
  * Served at /webapp-sdk.js so any Web App can include:
  *   <script src="https://gomo6.wtf/webapp-sdk.js"></script>
- * then use window.Telegram.WebApp (compat) or window.Gomo6.WebApp.
+ * then use window.Gomo6.WebApp.
  */
 (function () {
   "use strict";
-  var existing = window.Telegram && window.Telegram.WebApp;
+  var existing = (window.Gomo6 && window.Gomo6.WebApp) || (window.Telegram && window.Telegram.WebApp);
   if (existing && existing.__gomo6) return;
 
   function parseJson(value, fallback) {
@@ -23,34 +24,50 @@
   }
   var hp = hashParams();
   var sp = searchParams();
+  // Canonical hash keys are g6WebApp*; legacy tgWebApp* keys stay accepted
+  // as input aliases for existing Telegram Mini Apps.
+  var LEGACY_PARAMS = {
+    g6WebAppData: "tgWebAppData",
+    g6WebAppStartParam: "tgWebAppStartParam",
+    g6WebAppVersion: "tgWebAppVersion",
+    g6WebAppPlatform: "tgWebAppPlatform",
+    g6WebAppThemeParams: "tgWebAppThemeParams"
+  };
   function param(name) {
     var v = hp.get(name);
     if (v === null || v === "") v = sp.get(name);
+    if ((v === null || v === "") && LEGACY_PARAMS[name]) {
+      v = hp.get(LEGACY_PARAMS[name]);
+      if (v === null || v === "") v = sp.get(LEGACY_PARAMS[name]);
+    }
     return v == null ? "" : v;
   }
 
-  var initData = param("tgWebAppData");
-  var initDataUnsafe = {};
-  if (initData) {
-    var idp = new URLSearchParams(initData);
+  function parseInitDataUnsafe(raw) {
+    var out = {};
+    if (!raw) return out;
+    var idp = new URLSearchParams(raw);
     idp.forEach(function (value, key) {
       if (key === "user" || key === "chat" || key === "receiver") {
-        initDataUnsafe[key] = parseJson(value, null);
+        out[key] = parseJson(value, null);
       } else if (key === "auth_date" || key === "exp" || key === "can_send_after") {
         var n = Number(value);
-        initDataUnsafe[key] = Number.isFinite(n) ? n : value;
+        out[key] = Number.isFinite(n) ? n : value;
       } else {
-        initDataUnsafe[key] = value;
+        out[key] = value;
       }
     });
+    return out;
   }
+  var initData = param("g6WebAppData");
+  var initDataUnsafe = parseInitDataUnsafe(initData);
   if (!initDataUnsafe.start_param) {
-    initDataUnsafe.start_param = param("tgWebAppStartParam") || sp.get("startapp") || undefined;
+    initDataUnsafe.start_param = param("g6WebAppStartParam") || sp.get("startapp") || undefined;
   }
-  var startParam = initDataUnsafe.start_param || param("tgWebAppStartParam") || "";
-  var version = param("tgWebAppVersion") || "6.0";
-  var platform = param("tgWebAppPlatform") || "web";
-  var themeParams = parseJson(param("tgWebAppThemeParams"), {}) || {};
+  var startParam = initDataUnsafe.start_param || param("g6WebAppStartParam") || "";
+  var version = param("g6WebAppVersion") || "6.0";
+  var platform = param("g6WebAppPlatform") || "web";
+  var themeParams = parseJson(param("g6WebAppThemeParams"), {}) || {};
 
   var eventHandlers = {};
   var debugEvents = [];
@@ -80,7 +97,9 @@
       themeParams = nextTheme;
       Object.keys(themeParams).forEach(function (key) {
         if (typeof themeParams[key] === "string") {
-          document.documentElement.style.setProperty("--tg-theme-" + key.replace(/_/g, "-"), themeParams[key]);
+          var cssName = key.replace(/_/g, "-");
+          document.documentElement.style.setProperty("--g6-theme-" + cssName, themeParams[key]);
+          document.documentElement.style.setProperty("--tg-theme-" + cssName, themeParams[key]);
         }
       });
     }
@@ -97,6 +116,7 @@
       colorScheme = (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) ? "dark" : "light";
     }
   }
+  document.documentElement.style.setProperty("--g6-color-scheme", colorScheme);
   document.documentElement.style.setProperty("--tg-color-scheme", colorScheme);
   applyTheme(themeParams, colorScheme);
 
@@ -105,6 +125,8 @@
   function applyViewport(height, stable) {
     if (typeof height === "number") viewportHeight = height;
     if (typeof stable === "number") viewportStableHeight = stable;
+    document.documentElement.style.setProperty("--g6-viewport-height", viewportHeight + "px");
+    document.documentElement.style.setProperty("--g6-viewport-stable-height", viewportStableHeight + "px");
     document.documentElement.style.setProperty("--tg-viewport-height", viewportHeight + "px");
     document.documentElement.style.setProperty("--tg-viewport-stable-height", viewportStableHeight + "px");
   }
@@ -304,10 +326,32 @@
 
   var isExpanded = false;
   var isActive = true;
+  var isFullscreen = false;
+  var isOrientationLocked = false;
   var headerColor = "";
   var backgroundColor = "";
   var bottomBarColor = "";
   var closingConfirmation = false;
+  var safeAreaInset = { top: 0, bottom: 0, left: 0, right: 0 };
+  var contentSafeAreaInset = { top: 0, bottom: 0, left: 0, right: 0 };
+  var pendingPopups = {};
+  var pendingRefresh = {};
+  var pendingClipboard = {};
+  var pendingDownloads = {};
+  var bridgeSeq = 0;
+  function nextRequestId(prefix) { bridgeSeq += 1; return prefix + "-" + bridgeSeq + "-" + Date.now(); }
+  function normalizeInsets(value) {
+    if (!value || typeof value !== "object") return { top: 0, bottom: 0, left: 0, right: 0 };
+    return {
+      top: Number(value.top) || 0,
+      bottom: Number(value.bottom) || 0,
+      left: Number(value.left) || 0,
+      right: Number(value.right) || 0
+    };
+  }
+  function copyInsets(value) {
+    return { top: value.top, bottom: value.bottom, left: value.left, right: value.right };
+  }
 
   var webApp = {
     __gomo6: true,
@@ -326,19 +370,83 @@
     get bottomBarColor() { return bottomBarColor; },
     get isClosingConfirmationEnabled() { return closingConfirmation; },
     get isVerticalSwipesEnabled() { return true; },
-    get isFullscreen() { return false; },
-    get isOrientationLocked() { return false; },
-    safeAreaInset: { top: 0, bottom: 0, left: 0, right: 0 },
-    contentSafeAreaInset: { top: 0, bottom: 0, left: 0, right: 0 },
+    get isFullscreen() { return isFullscreen; },
+    get isOrientationLocked() { return isOrientationLocked; },
+    get safeAreaInset() { return copyInsets(safeAreaInset); },
+    get contentSafeAreaInset() { return copyInsets(contentSafeAreaInset); },
     MainButton: main.button,
     SecondaryButton: secondary.button,
     BackButton: BackButton,
     HapticFeedback: HapticFeedback,
     CloudStorage: CloudStorage,
     isVersionAtLeast: versionAtLeast,
-    ready: function () { post("web_app_ready"); return webApp; },
+    ready: function () { post("web_app_ready"); post("web_app_request_viewport"); return webApp; },
     expand: function () { isExpanded = true; post("web_app_expand"); return webApp; },
     close: function () { post("web_app_close"); return webApp; },
+    requestFullscreen: function () { isFullscreen = true; post("web_app_request_fullscreen"); return webApp; },
+    exitFullscreen: function () { isFullscreen = false; post("web_app_exit_fullscreen"); return webApp; },
+    lockOrientation: function () { isOrientationLocked = true; return webApp; },
+    unlockOrientation: function () { isOrientationLocked = false; return webApp; },
+    /** Gomo6 extension: re-issues signed initData from the host (long forms). */
+    refreshInitData: function () {
+      if (!isEmbedded()) return Promise.reject(new Error("refreshInitData is only available inside Gomo6"));
+      var requestId = nextRequestId("ri");
+      return new Promise(function (resolve, reject) {
+        pendingRefresh[requestId] = { resolve: resolve, reject: reject };
+        post("web_app_refresh_init_data", { requestId: requestId });
+      });
+    },
+    /** Clipboard read over the host bridge (works even without iframe clipboard permission). */
+    readTextFromClipboard: function (callback) {
+      if (!isEmbedded()) {
+        if (navigator.clipboard && navigator.clipboard.readText) {
+          return navigator.clipboard.readText().then(function (text) {
+            callCallback(callback, text);
+            return text;
+          }).catch(function (err) {
+            callCallback(callback, null);
+            throw err;
+          });
+        }
+        callCallback(callback, null);
+        return Promise.resolve(null);
+      }
+      var requestId = nextRequestId("cb");
+      return new Promise(function (resolve, reject) {
+        pendingClipboard[requestId] = { callback: callback, resolve: resolve, reject: reject };
+        post("web_app_read_text_from_clipboard", { requestId: requestId });
+      });
+    },
+    /** Asks the host to download a file URL (falls back to a new tab). */
+    downloadFile: function (params, callback) {
+      params = params || {};
+      var url = String(params.url || "").trim();
+      var fileName = String(params.file_name || params.filename || "").trim();
+      if (!/^https?:\/\//i.test(url)) {
+        var invalidErr = new Error("downloadFile url must be http(s)");
+        callCallback(callback, "failed");
+        return Promise.reject(invalidErr);
+      }
+      if (!isEmbedded()) {
+        var opened = false;
+        try { opened = !!window.open(url, "_blank", "noopener,noreferrer"); } catch (_) {}
+        var localStatus = opened ? "downloading" : "failed";
+        callCallback(callback, localStatus);
+        return Promise.resolve(localStatus);
+      }
+      var requestId = nextRequestId("dl");
+      return new Promise(function (resolve) {
+        pendingDownloads[requestId] = { callback: callback, resolve: resolve };
+        post("web_app_download_file", { requestId: requestId, url: url, file_name: fileName });
+      });
+    },
+    /** Gomo6 extension: native share sheet / copy-link fallback. */
+    shareToStory: function (mediaUrl, params) {
+      var href = String(mediaUrl || "").trim();
+      if (!href) return webApp;
+      post("web_app_share_to_story", { url: href, params: params || {} });
+      return webApp;
+    },
     sendData: function (data) {
       var text = String(data == null ? "" : data);
       var size = 0;
@@ -380,37 +488,80 @@
       return webApp;
     },
     showAlert: function (message, callback) {
-      try { window.alert(String(message == null ? "" : message)); } catch (_) {}
-      callCallback(callback);
-      emit("popupClosed", { button_id: null });
+      var text = String(message == null ? "" : message);
+      if (!isEmbedded()) {
+        try { window.alert(text); } catch (_) {}
+        callCallback(callback);
+        emit("popupClosed", { button_id: null });
+        return webApp;
+      }
+      var requestId = nextRequestId("popup");
+      pendingPopups[requestId] = { kind: "alert", callback: callback };
+      post("web_app_show_popup", {
+        requestId: requestId,
+        title: "",
+        message: text,
+        buttons: [{ id: "ok", type: "ok", text: "ОК" }]
+      });
       return webApp;
     },
     showConfirm: function (message, callback) {
-      var ok = false;
-      try { ok = window.confirm(String(message == null ? "" : message)); } catch (_) {}
-      callCallback(callback, ok);
-      emit("popupClosed", { button_id: ok ? "ok" : "cancel" });
+      var text = String(message == null ? "" : message);
+      if (!isEmbedded()) {
+        var localOk = false;
+        try { localOk = window.confirm(text); } catch (_) {}
+        callCallback(callback, localOk);
+        emit("popupClosed", { button_id: localOk ? "ok" : "cancel" });
+        return webApp;
+      }
+      var requestId = nextRequestId("popup");
+      pendingPopups[requestId] = { kind: "confirm", callback: callback };
+      post("web_app_show_popup", {
+        requestId: requestId,
+        title: "",
+        message: text,
+        buttons: [
+          { id: "ok", type: "ok", text: "ОК" },
+          { id: "cancel", type: "close", text: "Отмена" }
+        ]
+      });
       return webApp;
     },
     showPopup: function (params, callback) {
       params = params || {};
-      var title = params.title ? String(params.title) + "\n\n" : "";
+      var title = String(params.title || "");
       var message = String(params.message || "");
-      var buttons = Array.isArray(params.buttons) && params.buttons.length ? params.buttons : [{ id: "ok", type: "default", text: "OK" }];
-      var chosen = null;
-      var ok = false;
-      try {
-        if (buttons.length >= 2) {
-          ok = window.confirm(title + message + "\n\nOK: " + (buttons[0].text || "OK") + "\nCancel: " + (buttons[1].text || "Cancel"));
-          chosen = ok ? buttons[0] : buttons[1];
-        } else {
-          window.alert(title + message);
-          chosen = buttons[0];
-        }
-      } catch (_) {}
-      var id = chosen && chosen.id != null ? chosen.id : null;
-      callCallback(callback, id);
-      emit("popupClosed", { button_id: id });
+      var rawButtons = Array.isArray(params.buttons) && params.buttons.length
+        ? params.buttons
+        : [{ id: "ok", type: "default", text: "ОК" }];
+      var buttons = rawButtons.slice(0, 12).map(function (btn, index) {
+        var b = btn && typeof btn === "object" ? btn : {};
+        return {
+          id: b.id != null ? String(b.id) : String(index),
+          type: typeof b.type === "string" ? b.type : "default",
+          text: String(b.text != null ? b.text : "ОК")
+        };
+      });
+      if (!isEmbedded()) {
+        var chosen = null;
+        var ok = false;
+        try {
+          if (buttons.length >= 2) {
+            ok = window.confirm((title ? title + "\n\n" : "") + message + "\n\nOK: " + buttons[0].text + "\nCancel: " + buttons[1].text);
+            chosen = ok ? buttons[0] : buttons[1];
+          } else {
+            window.alert((title ? title + "\n\n" : "") + message);
+            chosen = buttons[0];
+          }
+        } catch (_) {}
+        var chosenId = chosen ? chosen.id : null;
+        callCallback(callback, chosenId);
+        emit("popupClosed", { button_id: chosenId });
+        return webApp;
+      }
+      var requestId = nextRequestId("popup");
+      pendingPopups[requestId] = { kind: "popup", callback: callback };
+      post("web_app_show_popup", { requestId: requestId, title: title, message: message, buttons: buttons });
       return webApp;
     },
     openInvoice: function (url, callback) {
@@ -444,10 +595,79 @@
         emit("themeChanged");
         break;
       case "viewport_changed":
-        if (data) applyViewport(data.height, data.height);
-        if (data && typeof data.isExpanded === "boolean") isExpanded = data.isExpanded;
+        if (data) {
+          applyViewport(data.height, data.height);
+          if (typeof data.isExpanded === "boolean") isExpanded = data.isExpanded;
+          if (typeof data.isFullscreen === "boolean") isFullscreen = data.isFullscreen;
+          if (data.safeAreaInset) safeAreaInset = normalizeInsets(data.safeAreaInset);
+          if (data.contentSafeAreaInset) contentSafeAreaInset = normalizeInsets(data.contentSafeAreaInset);
+        }
         emit("viewportChanged", data || {});
         break;
+      case "fullscreen_changed":
+        if (data && typeof data.isFullscreen === "boolean") {
+          isFullscreen = data.isFullscreen;
+        } else if (data && typeof data.is_fullscreen === "boolean") {
+          isFullscreen = data.is_fullscreen;
+        }
+        emit("fullscreenChanged", { isFullscreen: isFullscreen });
+        break;
+      case "popup_closed": {
+        var pid = data && typeof data.requestId === "string" ? data.requestId : "";
+        var pop = pid ? pendingPopups[pid] : null;
+        if (pid) delete pendingPopups[pid];
+        var chosenId = data && data.button_id != null ? String(data.button_id) : null;
+        if (pop) {
+          if (pop.kind === "alert") callCallback(pop.callback);
+          else if (pop.kind === "confirm") callCallback(pop.callback, chosenId === "ok");
+          else callCallback(pop.callback, chosenId);
+        }
+        emit("popupClosed", { button_id: chosenId });
+        break;
+      }
+      case "init_data_refreshed": {
+        var rid = data && typeof data.requestId === "string" ? data.requestId : "";
+        var pending = rid ? pendingRefresh[rid] : null;
+        if (rid) delete pendingRefresh[rid];
+        if (!pending) break;
+        if (data && data.error) {
+          pending.reject(new Error(String(data.error)));
+        } else if (data && typeof data.initData === "string") {
+          initData = data.initData;
+          initDataUnsafe = parseInitDataUnsafe(initData);
+          if (!initDataUnsafe.start_param && startParam) initDataUnsafe.start_param = startParam;
+          emit("initDataRefreshed", initData);
+          pending.resolve(initData);
+        } else {
+          pending.reject(new Error("initData refresh returned no data"));
+        }
+        break;
+      }
+      case "clipboard_text_received": {
+        var cid = data && typeof data.requestId === "string" ? data.requestId : "";
+        var clip = cid ? pendingClipboard[cid] : null;
+        if (cid) delete pendingClipboard[cid];
+        if (!clip) break;
+        if (data && data.error) {
+          callCallback(clip.callback, null);
+          clip.reject(new Error(String(data.error)));
+        } else {
+          var clipText = data && typeof data.text === "string" ? data.text : "";
+          callCallback(clip.callback, clipText);
+          clip.resolve(clipText);
+        }
+        break;
+      }
+      case "download_file_result": {
+        var did = data && typeof data.requestId === "string" ? data.requestId : "";
+        var dl = did ? pendingDownloads[did] : null;
+        if (did) delete pendingDownloads[did];
+        if (!dl) break;
+        var dlStatus = data && typeof data.status === "string" ? data.status : "failed";
+        callCallback(dl.callback, dlStatus);
+        dl.resolve(dlStatus);
+        break;
+      }
       case "main_button_pressed":
         main.press();
         break;
@@ -496,8 +716,12 @@
     emit(isActive ? "activated" : "deactivated");
   });
 
-  window.Telegram = window.Telegram || {};
-  window.Telegram.WebApp = webApp;
   window.Gomo6 = window.Gomo6 || {};
   window.Gomo6.WebApp = webApp;
+  // Legacy alias for existing Telegram Mini Apps; Gomo6.WebApp is canonical.
+  window.Telegram = window.Telegram || {};
+  if (!window.Telegram.WebApp || !window.Telegram.WebApp.__gomo6) {
+    window.Telegram.WebApp = webApp;
+  }
+  post("web_app_request_viewport");
 })();

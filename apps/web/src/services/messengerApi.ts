@@ -358,6 +358,20 @@ export const messengerApi = {
     });
   },
 
+  /** Re-issues fresh signed initData for an already open Web App. */
+  async refreshBotWebApp(conversationId: string, url: string): Promise<{
+    init_data: string;
+    aud?: string;
+    start_param?: string;
+    bot_username?: string;
+    bot_display_name?: string;
+  }> {
+    return req(`/conversations/${conversationId}/webapp/refresh`, {
+      method: "POST",
+      body: JSON.stringify({ url }),
+    });
+  },
+
   /** Sends data from a Web App to the bot and persists the service message. */
   async sendBotWebAppData(conversationId: string, data: string, buttonText?: string): Promise<MessageView> {
     return req<MessageView>(`/conversations/${conversationId}/webapp/data`, {

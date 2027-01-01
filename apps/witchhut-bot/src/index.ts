@@ -45,6 +45,7 @@ interface BotInfo {
     text?: string;
     web_app?: { url?: string };
   };
+  web_app_allowed_domains?: string[];
 }
 
 type Flow =
@@ -55,7 +56,8 @@ type Flow =
   | { type: "set_avatar"; botId: string }
   | { type: "set_commands"; botId: string }
   | { type: "set_webapp_url"; botId: string }
-  | { type: "set_webapp_text"; botId: string; url: string };
+  | { type: "set_webapp_text"; botId: string; url: string }
+  | { type: "set_webapp_domains"; botId: string };
 
 const flows = new Map<string, Flow>();
 const handledMessages = new Set<string>();
@@ -116,6 +118,7 @@ function cardText(info: BotInfo): string {
     `Короткое описание: ${short}`,
     `Команды: ${cmds}`,
     `Mini App: ${webApp}`,
+    `Домены Mini App: ${info.web_app_allowed_domains?.length ? info.web_app_allowed_domains.map(escapeHtml).join(", ") : "любые"}`,
     `Аватар: ${info.avatar_url ? "есть" : "нет"}`,
     `Баланс в профиле: ${info.show_drops_balance ? "показывается" : "скрыт"}`,
     `${info.id}`,
@@ -209,6 +212,17 @@ async function startCreate(ctx: MessageContext): Promise<void> {
     "Придумай username нового бота.\nЛатиница, цифры и «_», максимум 50 символов, должен заканчиваться на <b>bot</b>.\nНапример: my_cool_bot\n\n/cancel — отмена",
     { parse_mode: "HTML" },
   );
+}
+
+function hostAllowedByBot(hostname: string, allowed: string[] | undefined): boolean {
+  if (!allowed || allowed.length === 0) return true;
+  const host = hostname.toLowerCase();
+  return allowed.some((entry) => {
+    const domain = entry.toLowerCase();
+    if (domain === host) return true;
+    if (domain.startsWith("*.")) return host.endsWith("." + domain.slice(2));
+    return false;
+  });
 }
 
 function isValidWebAppUrl(raw: string): boolean {
@@ -478,10 +492,34 @@ bot.on("message", async (ctx) => {
       await sendCard(ctx.chatId, ctx.from.id, flow.botId);
       return;
     }
+    if (flow.type === "set_webapp_domains") {
+      const raw = text.trim();
+      const clear = raw === "-" || raw.toLowerCase() === "сброс" || raw.toLowerCase() === "очистить";
+      const domains = clear
+        ? []
+        : raw.split(/[\s,;]+/).map((entry) => entry.trim()).filter(Boolean);
+      const saved = await api<{ web_app_allowed_domains: string[] }>(`/bots/${flow.botId}/webapp-domains`, {
+        method: "PUT",
+        body: { user_id: ctx.from.id, domains },
+      });
+      flows.delete(key);
+      await ctx.reply(
+        saved.web_app_allowed_domains.length
+          ? `Домены Mini App сохранены: ${saved.web_app_allowed_domains.map(escapeHtml).join(", ")}.`
+          : "Ограничение по доменам Mini App снято — разрешены любые валидные адреса.",
+      );
+      await sendCard(ctx.chatId, ctx.from.id, flow.botId);
+      return;
+    }
     if (flow.type === "set_webapp_url") {
       const url = text.trim();
       if (!isValidWebAppUrl(url)) {
         await ctx.reply("Некорректный адрес. Нужен https://… (или http://localhost/…) без #fragment и логина/пароля. Попробуй ещё раз или /cancel.");
+        return;
+      }
+      const botInfo = await getBot(ctx.from.id, flow.botId);
+      if (!hostAllowedByBot(new URL(url).hostname, botInfo.web_app_allowed_domains)) {
+        await ctx.reply(`Домен ${new URL(url).hostname} не входит в разрешённый список этого бота — добавь его в «Домены Mini App» или отправь другой адрес. /cancel — отмена.`);
         return;
       }
       flows.set(key, { type: "set_webapp_text", botId: flow.botId, url });
@@ -622,16 +660,20 @@ bot.on("callback_query", async (ctx) => {
         return;
       }
       await ctx.answer();
+      const domainsText = info.web_app_allowed_domains?.length
+        ? info.web_app_allowed_domains.map(escapeHtml).join(", ")
+        : "любые";
       const text = [
         "<b>Mini App включена</b>",
         "",
         `Кнопка меню: <b>${escapeHtml(wa.text || "Открыть")}</b>`,
         `URL: <code>${escapeHtml(wa.web_app.url)}</code>`,
+        `Разрешённые домены: ${domainsText}`,
         "",
         "Mini App запускается из чата с этим ботом (кнопка меню у поля ввода).",
         "В чате WitchHutBot он получил бы контекст WitchHutBot, поэтому открой чат с ботом.",
         "",
-        "Изменить адрес/текст или выключить:",
+        "Изменить адрес/текст, домены или выключить:",
       ].join("\n");
       const kb: InlineKeyboardMarkup = {
         inline_keyboard: [
@@ -640,6 +682,7 @@ bot.on("callback_query", async (ctx) => {
             { text: "Перейти в чат с ботом", url: `/messages?user=${encodeURIComponent(info.user_id)}` },
           ],
           [
+            { text: "Домены Mini App", callback_data: botButton(botId, "webapp_domains") },
             { text: "Выключить Mini App", callback_data: botButton(botId, "webapp_disable") },
           ],
           [
@@ -655,6 +698,26 @@ bot.on("callback_query", async (ctx) => {
     if (action === "webapp_edit") {
       await ctx.answer();
       await startWebAppUrlFlow(ctx, botId, true);
+      return;
+    }
+    if (action === "webapp_domains") {
+      await ctx.answer();
+      flows.set(userId, { type: "set_webapp_domains", botId });
+      const info = await getBot(userId, botId);
+      const current = info.web_app_allowed_domains?.length
+        ? info.web_app_allowed_domains.map(escapeHtml).join(", ")
+        : "сейчас разрешены любые домены";
+      const prompt = [
+        "<b>Домены Mini App</b>",
+        "",
+        `Текущий список: ${current}`,
+        "",
+        "Отправь домены через запятую/пробел: например <code>app.example.com, *.example.com</code>.",
+        "«-» — снять ограничение (разрешить любые валидные адреса). /cancel — отмена.",
+      ].join("\n");
+      const message = ctx.callbackQuery.message;
+      if (message) await bot.editMessageText({ chat_id: message.chat.id, message_id: message.message_id, text: prompt, parse_mode: "HTML", reply_markup: { inline_keyboard: [] } });
+      else await bot.sendMessage({ chat_id: ctx.chatId, text: prompt, parse_mode: "HTML" });
       return;
     }
     if (action === "webapp_disable") {

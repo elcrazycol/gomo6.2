@@ -8,13 +8,13 @@
   <style>
     :root {
       color-scheme: light dark;
-      --bg: var(--tg-theme-bg-color, #ffffff);
-      --text: var(--tg-theme-text-color, #111111);
-      --hint: var(--tg-theme-hint-color, #6b7280);
-      --card: var(--tg-theme-secondary-bg-color, #f3f4f6);
-      --primary: var(--tg-theme-button-color, #3b82f6);
-      --primary-text: var(--tg-theme-button-text-color, #ffffff);
-      --link: var(--tg-theme-link-color, #3b82f6);
+      --bg: var(--g6-theme-bg-color, var(--tg-theme-bg-color, #ffffff));
+      --text: var(--g6-theme-text-color, var(--tg-theme-text-color, #111111));
+      --hint: var(--g6-theme-hint-color, var(--tg-theme-hint-color, #6b7280));
+      --card: var(--g6-theme-secondary-bg-color, var(--tg-theme-secondary-bg-color, #f3f4f6));
+      --primary: var(--g6-theme-button-color, var(--tg-theme-button-color, #3b82f6));
+      --primary-text: var(--g6-theme-button-text-color, var(--tg-theme-button-text-color, #ffffff));
+      --link: var(--g6-theme-link-color, var(--tg-theme-link-color, #3b82f6));
       --border: color-mix(in srgb, var(--text) 14%, transparent);
     }
     * { box-sizing: border-box; }
@@ -82,6 +82,7 @@
       <div class="pill">start_param: <span id="start-param">—</span></div>
       <div class="pill">aud: <code id="aud">—</code></div>
       <div class="pill">бот: <span id="bot-username">—</span></div>
+      <div class="pill">safe-area: <span id="safe-area">—</span></div>
     </section>
 
     <section class="card">
@@ -116,6 +117,21 @@
     </section>
 
     <section class="card">
+      <h2>Gomo6 WebApp API</h2>
+      <div class="row">
+        <button id="popup-btn" type="button">Попап</button>
+        <button id="confirm-btn" type="button">Подтверждение</button>
+        <button id="refresh-btn" type="button">Обновить initData</button>
+        <button id="link-btn" type="button">Открыть профиль</button>
+      </div>
+      <div class="row">
+        <button id="header-color-btn" type="button">Цвет шапки</button>
+        <button id="fullscreen-btn" type="button">На весь экран</button>
+      </div>
+      <p id="api-status" style="margin: 0; font-size: 13px; color: var(--hint);"></p>
+    </section>
+
+    <section class="card">
       <h2>CloudStorage</h2>
       <p style="margin: 0; color: var(--hint); font-size: 12px;">
         Синхронизируется между устройствами для этого бота и пользователя.
@@ -137,7 +153,7 @@
 
   <script>
     (function () {
-      var wa = window.Telegram && window.Telegram.WebApp;
+      var wa = window.Gomo6 && window.Gomo6.WebApp;
       if (!wa) return;
       var user = (wa.initDataUnsafe && wa.initDataUnsafe.user) || {};
       var userLine = document.getElementById("user-line");
@@ -157,6 +173,11 @@
       document.getElementById("start-param").textContent = wa.initDataUnsafe.start_param || "—";
       document.getElementById("aud").textContent = wa.initDataUnsafe.aud || "—";
       document.getElementById("bot-username").textContent = wa.initDataUnsafe.bot_username ? "@" + wa.initDataUnsafe.bot_username : "—";
+      function renderSafeArea() {
+        var sa = wa.safeAreaInset || {};
+        document.getElementById("safe-area").textContent = [sa.top || 0, sa.right || 0, sa.bottom || 0, sa.left || 0].join("/");
+      }
+      renderSafeArea();
 
       function renderTheme() {
         var swatches = document.getElementById("theme-swatches");
@@ -182,9 +203,10 @@
         list.insertBefore(li, list.firstChild);
         while (list.children.length > 8) list.removeChild(list.lastChild);
       }
-      ["themeChanged", "viewportChanged", "activated", "deactivated"].forEach(function (eventName) {
+      ["themeChanged", "viewportChanged", "fullscreenChanged", "activated", "deactivated"].forEach(function (eventName) {
         wa.onEvent(eventName, function (data) {
           if (eventName === "themeChanged") renderTheme();
+          if (eventName === "viewportChanged") renderSafeArea();
           log(eventName + (data ? " " + JSON.stringify(data) : ""));
         });
       });
@@ -242,6 +264,48 @@
         if (data) log("invoiceClosed: " + data.status);
       });
 
+      // New host-bridged WebApp APIs.
+      var apiStatus = document.getElementById("api-status");
+      document.getElementById("popup-btn").addEventListener("click", function () {
+        wa.showPopup({
+          title: "Gomo6 WebApp",
+          message: "Нативный попап из хоста",
+          buttons: [
+            { id: "ok", type: "ok", text: "Отлично" },
+            { id: "delete", type: "destructive", text: "Удалить" },
+            { id: "cancel", type: "close", text: "Закрыть" },
+          ],
+        }, function (buttonId) {
+          apiStatus.textContent = "popup: " + buttonId;
+        });
+      });
+      document.getElementById("confirm-btn").addEventListener("click", function () {
+        wa.showConfirm("Подтвердить действие?", function (ok) {
+          apiStatus.textContent = "confirm: " + ok;
+        });
+      });
+      document.getElementById("refresh-btn").addEventListener("click", function () {
+        apiStatus.textContent = "Обновляем initData…";
+        wa.refreshInitData().then(function (fresh) {
+          apiStatus.textContent = "initData обновлён (exp: " + (wa.initDataUnsafe.exp || "—") + ")";
+          log("initDataRefreshed: len=" + fresh.length);
+        }).catch(function (err) {
+          apiStatus.textContent = "Ошибка: " + (err && err.message || err);
+        });
+      });
+      document.getElementById("link-btn").addEventListener("click", function () {
+        wa.openTelegramLink("g6://profile/" + encodeURIComponent((user.username || "demo")));
+      });
+      document.getElementById("header-color-btn").addEventListener("click", function () {
+        wa.setHeaderColor("#1f6feb");
+        wa.setBottomBarColor("#1f6feb");
+        apiStatus.textContent = "Цвет шапки/нижней панели изменён";
+      });
+      document.getElementById("fullscreen-btn").addEventListener("click", function () {
+        if (wa.isFullscreen) wa.exitFullscreen(); else wa.requestFullscreen();
+        apiStatus.textContent = "isFullscreen: " + wa.isFullscreen;
+      });
+
       // CloudStorage synchronization (server-backed inside Gomo6).
       var cloudStatus = document.getElementById("cloud-status");
       var cloudInput = document.getElementById("cloud-input");
@@ -266,7 +330,6 @@
 
       document.getElementById("close-demo")?.addEventListener("click", function () { wa.close(); });
       wa.ready();
-      wa.expand();
       log("WebApp ready");
     })();
   </script>

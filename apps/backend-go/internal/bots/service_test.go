@@ -631,9 +631,9 @@ func TestEnqueueWebAppData(t *testing.T) {
 
 func TestClaimWebAppURLsRejectsAnotherOwner(t *testing.T) {
 	svc, mock := newTestService(t)
-	mock.ExpectQuery(`SELECT owner_id::text FROM bots WHERE id = \$1`).
+	mock.ExpectQuery(`SELECT owner_id::text, COALESCE\(web_app_allowed_domains, '\[\]'::jsonb\)`).
 		WithArgs(testBotID).
-		WillReturnRows(sqlmock.NewRows([]string{"owner_id"}).AddRow("owner-a"))
+		WillReturnRows(sqlmock.NewRows([]string{"owner_id", "web_app_allowed_domains"}).AddRow("owner-a", "[]"))
 	mock.ExpectExec(`INSERT INTO bot_webapp_urls`).
 		WithArgs("https://app.example.com/mini", testBotID, "owner-a").
 		WillReturnResult(sqlmock.NewResult(0, 0))
@@ -643,5 +643,32 @@ func TestClaimWebAppURLsRejectsAnotherOwner(t *testing.T) {
 	err := svc.ClaimWebAppURLs(context.Background(), testBotID, []string{"https://app.example.com/mini?pay=1"})
 	if err == nil || !strings.Contains(err.Error(), "already used by another bot") {
 		t.Fatalf("expected ownership conflict, got %v", err)
+	}
+}
+
+func TestClaimWebAppURLsRejectsDomainOutsideAllowlist(t *testing.T) {
+	svc, mock := newTestService(t)
+	mock.ExpectQuery(`SELECT owner_id::text, COALESCE\(web_app_allowed_domains, '\[\]'::jsonb\)`).
+		WithArgs(testBotID).
+		WillReturnRows(sqlmock.NewRows([]string{"owner_id", "web_app_allowed_domains"}).AddRow("owner-a", `["app.example.com","*.example.org"]`))
+	err := svc.ClaimWebAppURLs(context.Background(), testBotID, []string{"https://evil.example.net/mini"})
+	if err == nil || !strings.Contains(err.Error(), "not allowed for this bot") {
+		t.Fatalf("expected domain rejection, got %v", err)
+	}
+}
+
+func TestClaimWebAppURLsAllowsWildcardDomain(t *testing.T) {
+	svc, mock := newTestService(t)
+	mock.ExpectQuery(`SELECT owner_id::text, COALESCE\(web_app_allowed_domains, '\[\]'::jsonb\)`).
+		WithArgs(testBotID).
+		WillReturnRows(sqlmock.NewRows([]string{"owner_id", "web_app_allowed_domains"}).AddRow("owner-a", `["*.example.org"]`))
+	mock.ExpectExec(`INSERT INTO bot_webapp_urls`).
+		WithArgs("https://sub.example.org/mini", testBotID, "owner-a").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(`SELECT owner_id::text FROM bot_webapp_urls WHERE url = \$1`).
+		WithArgs("https://sub.example.org/mini").
+		WillReturnRows(sqlmock.NewRows([]string{"owner_id"}).AddRow("owner-a"))
+	if err := svc.ClaimWebAppURLs(context.Background(), testBotID, []string{"https://sub.example.org/mini?x=1"}); err != nil {
+		t.Fatalf("wildcard domain must be allowed: %v", err)
 	}
 }

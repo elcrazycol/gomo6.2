@@ -1179,13 +1179,24 @@ func (s *Service) ClaimWebAppURLs(ctx context.Context, botID string, urls []stri
 		return nil
 	}
 	var ownerID string
-	if err := s.db.QueryRowContext(ctx, `SELECT owner_id::text FROM bots WHERE id = $1`, botID).Scan(&ownerID); err != nil {
+	var allowedRaw []byte
+	if err := s.db.QueryRowContext(ctx, `
+		SELECT owner_id::text, COALESCE(web_app_allowed_domains, '[]'::jsonb)
+		FROM bots WHERE id = $1
+	`, botID).Scan(&ownerID, &allowedRaw); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return errors.New("bot not found")
 		}
 		return err
 	}
+	var allowed []string
+	if len(allowedRaw) > 0 {
+		_ = json.Unmarshal(allowedRaw, &allowed)
+	}
 	for _, raw := range urls {
+		if len(allowed) > 0 && !webapp.DomainAllowed(raw, allowed) {
+			return errors.New("web_app url domain is not allowed for this bot")
+		}
 		canon := webapp.CanonicalURL(raw)
 		if canon == "" {
 			continue

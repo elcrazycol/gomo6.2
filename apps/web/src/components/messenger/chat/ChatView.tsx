@@ -1671,6 +1671,10 @@ export const ChatView = memo(function ChatView({
         session={webAppSession}
         onClose={() => setWebAppSession(null)}
         onSendData={handleWebAppSendData}
+        onNavigate={(to) => {
+          setWebAppSession(null);
+          navigate(to);
+        }}
       />
 
       <BotUserPickerDialog

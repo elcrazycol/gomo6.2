@@ -767,7 +767,7 @@ async function sendWebAppDemo(chatId: string, replyTo?: string) {
       "",
       "Открой мини-приложение кнопкой ниже или кнопкой <b>🚀 Web App</b> у поля ввода.",
       "",
-      "Внутри: тема Gomo6, <code>MainButton</code>, <code>BackButton</code>, отправка данных через <code>Telegram.WebApp.sendData()</code> и <b>оплата дропсами</b> через <code>openDropsPayment()</code> / <code>openInvoice()</code>.",
+      "Внутри: тема Gomo6, <code>MainButton</code>, <code>BackButton</code>, отправка данных через <code>Gomo6.WebApp.sendData()</code> и <b>оплата дропсами</b> через <code>openDropsPayment()</code> / <code>openInvoice()</code>.",
       ...(paymentId ? ["", `Счёт на <b>${amount}</b> дропсов уже создан — кнопка оплаты внутри приложения.`] : []),
     ].join("\n"),
     reply_markup: {
