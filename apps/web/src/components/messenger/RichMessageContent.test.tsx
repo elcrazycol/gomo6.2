@@ -231,3 +231,27 @@ describe("Rich v2 blocks", () => {
     expect(isSafeRichUrl("javascript:alert(1)")).toBe("");
   });
 });
+
+describe("RichMessageContent deep links", () => {
+  it("opens root-relative rich button URLs in the same tab (inline keyboard parity)", () => {
+    const doc = parseRichMessageContent(JSON.stringify({
+      v: 1,
+      blocks: [{ type: "buttons", buttons: [{ text: "Открыть чат", url: "/messages?user=bot-1" }] }],
+    }))!;
+    render(<RichMessageContent doc={doc} messageId="m1" />);
+    const link = screen.getByRole("link", { name: /Открыть чат/ });
+    expect(link.getAttribute("href")).toBe("/messages?user=bot-1");
+    expect(link.getAttribute("target")).toBeNull();
+  });
+
+  it("opens external rich button URLs in a new tab", () => {
+    const doc = parseRichMessageContent(JSON.stringify({
+      v: 1,
+      blocks: [{ type: "buttons", buttons: [{ text: "Сайт", url: "https://gomo6.wtf" }] }],
+    }))!;
+    render(<RichMessageContent doc={doc} messageId="m1" />);
+    const link = screen.getByRole("link", { name: /Сайт/ });
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+});

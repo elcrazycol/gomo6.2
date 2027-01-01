@@ -158,7 +158,8 @@ Authorization: Bearer gomo6_bot_<token>
 `message_generation_stopped`.
 
 `getUpdates`: `offset?`, `limit?` (1..100, по умолчанию 100), `timeout?`
-(0..50 сек, long poll).
+(0..50 сек, long poll), `allowed_updates?` (дополнительный фильтр типов на этот
+вызов; пустой список = все разрешённые типы).
 
 ```http
 POST /api/v1/bot/getUpdates
@@ -245,7 +246,8 @@ SDK: `bot.handleWebhookRequest(request)` (Fetch API `Request` → `Response`) с
 | `users_shared` | Ответ на reply-кнопку `request_user`: `{request_id?, users: [{id, username, is_bot}]}` |
 
 Типы `entities`: `bold`, `italic`, `underline`, `strikethrough`, `spoiler`,
-`text_link`, `bot_command`, `custom_emoji` (с полем `id`).
+`code`, `mark`, `sub`, `sup`, `text_link`, `bot_command`, `custom_emoji`
+(с полем `id`).
 
 ## 4. Методы
 
@@ -253,8 +255,8 @@ SDK: `bot.handleWebhookRequest(request)` (Fetch API `Request` → `Response`) с
 
 | Метод | Параметры / описание |
 |---|---|
-| `getMe` | Информация о боте (`id`, `is_bot`, `username`, `first_name`, `description`) |
-| `getUpdates` | `offset?`, `limit?`, `timeout?` — long polling |
+| `getMe` | Информация о боте (`id`, `is_bot`, `username`, `first_name`, `description`, `api_version`, `supports_inline_queries`; группы отключены) |
+| `getUpdates` | `offset?`, `limit?`, `timeout?`, `allowed_updates?` — long polling |
 | `setWebhook` | `url`, `secret_token?`, `allowed_updates?`, `drop_pending_updates?` |
 | `deleteWebhook` | `drop_pending_updates?` |
 | `getWebhookInfo` | Состояние webhook |
@@ -265,8 +267,8 @@ SDK: `bot.handleWebhookRequest(request)` (Fetch API `Request` → `Response`) с
 |---|---|
 | `sendMessage` | `chat_id`, `text`, `parse_mode?: "HTML"` **или** `entities?`, `reply_to_message_id?`, `client_id?`, `reply_markup?` |
 | `sendRichMessage` | `chat_id`, `rich_message` (`{markdown}` / `{html}` / `{blocks}` — ровно одно, плюс `media[]` для `g6://photo?id=…` / `g6://video?id=…` / `g6://document?id=…`), `reply_to_message_id?`, `reply_markup?`, `client_id?` |
-| `sendMessageDraft` | `chat_id`, `draft_id`, `text?`, `parse_mode?`/`entities?`, `can_stop?` — эфемерный черновик (не сохраняется в историю) |
-| `sendRichMessageDraft` | `chat_id`, `draft_id`, `rich_message`, `can_stop?` — эфемерный rich-черновик |
+| `sendMessageDraft` | `chat_id`, `draft_id`, `text?`, `parse_mode?`/`entities?`, `can_stop?`, `reply_to_message_id?` — эфемерный черновик (не сохраняется в историю) |
+| `sendRichMessageDraft` | `chat_id`, `draft_id`, `rich_message`, `can_stop?`, `reply_to_message_id?` — эфемерный rich-черновик |
 | `sendSticker` | `chat_id`, `sticker` (UUID из каталога или `message.sticker.id`), `reply_to_message_id?`, `reply_markup?`, `client_id?` |
 | `sendPhoto` | `chat_id`, `photo` (URL, `file_id` или multipart-файл), `caption?`, `parse_mode?` или `caption_entities?`, `reply_to_message_id?`, `reply_markup?`, `client_id?` |
 | `sendDocument` | то же с `document` |
@@ -349,7 +351,11 @@ SDK: `bot.handleWebhookRequest(request)` (Fetch API `Request` → `Response`) с
 - `<u>` — подчёркнутый;
 - `<s>`, `<strike>`, `<del>` — зачёркнутый;
 - `<code>` — моноширинный фрагмент (клик по нему копирует текст в буфер);
-- `<g6-spoiler>` — спойлер;
+- `<mark>` — маркер, `<sub>` / `<sup>` — нижний/верхний индекс;
+- `<g6-spoiler>` — спойлер (`<tg-spoiler>`, `<spoiler>` и
+  `<span class="tg-spoiler">` приняты как алиасы);
+- `<g6-emoji emoji-id="…">👍</g6-emoji>` — кастомный эмодзи (`<tg-emoji>`
+  принят как алиас; можно также `[e:<id>]` или entity `custom_emoji`);
 - `<a href="...">` — ссылка (`http`, `https`, `mailto`, `tel`);
 - `<br>` — перенос строки.
 
@@ -357,7 +363,8 @@ SDK: `bot.handleWebhookRequest(request)` (Fetch API `Request` → `Response`) с
 
 Можно передать компактные сущности. `entities` и `parse_mode` **взаимоисключающие**.
 Поддерживаются типы: `custom_emoji`, `bold`, `italic`, `underline`,
-`strikethrough`, `spoiler`, `text_link` (`bot_command` на входе игнорируется).
+`strikethrough`, `spoiler`, `code`, `mark`, `sub`, `sup`, `text_link`
+(`bot_command` на входе игнорируется).
 `offset`/`length` — в UTF-16 code units.
 
 ```json
@@ -389,7 +396,7 @@ Inline-клавиатура (до 10 рядов, 1..8 кнопок в ряду, 
 ```
 
 Типы кнопок: `callback_data`, `url` (http/https **или** корневой deep-link
-Gomo6, например `/messages?user=…`), `copy_text` (до 512 символов),
+Gomo6, например `/messages?user=…`), `copy_text` (до 256 символов),
 `switch_inline_query`, `switch_inline_query_current_chat` (до 256 символов),
 `drops_payment_id`. Оформление: `style` (`primary|success|danger|link`),
 `disabled: true` — неактивная кнопка без действия. Ровно одно действие на
@@ -421,7 +428,8 @@ Reply-клавиатура:
 { "force_reply": true, "input_field_placeholder": "Напиши ответ боту…" }
 ```
 
-Поле ввода получает плейсхолдер и фокус для ответа.
+Поле ввода получает плейсхолдер и фокус для ответа; после первого сообщения
+пользователя подсказка снимается.
 
 ## 6. Стикеры и кастомные эмодзи
 
@@ -542,7 +550,7 @@ fallback. Внутренний канонический JSON хранится в
 
 ### Блоки (`blocks` / результат компиляции `markdown`/`html`)
 
-Каждый блок — объект с `type`. Поддерживаются 10 типов:
+Каждый блок — объект с `type`. Поддерживаются 12 типов:
 
 | `type` | Поля | Описание |
 |---|---|---|
@@ -556,7 +564,7 @@ fallback. Внутренний канонический JSON хранится в
 | `gallery` | `images: [{url, caption?, credit?}]*` | Галерея изображений (2+ обычно) |
 | `table` | `header?: string[]`, `rows?: string[][]` | Таблица; все строки одной ширины, 1..8 колонок |
 | `buttons` | `align?` (`left`\|`center`\|`right`), `buttons: [{text, ...}]*` | Ряд кнопок в теле сообщения |
-| `thinking` | `text?` | Блок размышлений AI-бота (анимированный индикатор + текст) |
+| `thinking` | `text?` | Индикатор «бот думает»: в пузыре видны только три анимированные точки; `text` уходит в `aria-label`/`title` и plain-fallback |
 | `document` | `url` (http(s) или `/storage/…`), `name?`, `mime?`, `size?`, `caption?`, `credit?` | Карточка файла-вложения в теле rich |
 
 `text` во всех текстовых блоках, ячеек таблицы, подписей и кнопок использует
@@ -581,9 +589,12 @@ fallback. Внутренний канонический JSON хранится в
 }
 ```
 
-- Ровно одно действие: `url` (только http/https), `callback_data` (до 64
-  символов), `copy_text` (до 512 символов — копирует текст в буфер), либо
-  `switch_inline_query` (до 256 символов — открывает inline-режим бота).
+- Ровно одно действие: `url` (http/https или корневой deep-link `/…`),
+  `callback_data` (до 64 символов), `copy_text` (до 256 символов — копирует
+  текст в буфер), либо `switch_inline_query` (до 256 символов — открывает
+  inline-режим бота).
+- В `blocks` (JSON) дополнительно доступен `drops_payment_id` — кнопка оплаты
+  из кошелька бота (см. раздел «Дропсы»).
 - `style`: `primary`, `success`, `danger`, `link` (или пусто).
 - `disabled: true` — кнопка показывается неактивной (действие не требуется).
 - `callback_data` из rich-кнопок валидируется сервером по сохранённому
@@ -682,9 +693,10 @@ fallback. Внутренний канонический JSON хранится в
 | Уровень заголовка | 1..6 |
 | Текст кнопки | 1..64 символа |
 | `callback_data` | 64 символа |
-| `copy_text` | 512 символов |
+| `copy_text` | 256 символов |
 | `url` | 2048 символов |
-| URL изображений/кнопок | только `http://` или `https://` |
+| URL изображений | только `http://`, `https://` или корневой `/storage/…` |
+| URL кнопок | `http://`, `https://` или корневой deep-link `/…` |
 | Канонический JSON сообщения | 30 000 символов |
 
 ### Поведение rich-сообщений
@@ -930,10 +942,10 @@ update_id + 1`), либо `setWebhook` (https, публичный IP; прове
 - `sendRichMessage`: `rich_message` содержит **ровно одно** из `markdown`,
   `html`, `blocks`.
 - Rich-блоки: `heading`, `paragraph`, `list`, `quote`, `code`, `divider`,
-  `image`, `gallery`, `table`, `buttons`.
+  `image`, `gallery`, `table`, `buttons`, `thinking`, `document`.
 - Rich-кнопки: одно из `url` (http/https) / `callback_data` (≤64) /
-  `copy_text` (≤512) / `switch_inline_query` (≤256); стили `primary`,
-  `success`, `danger`, `link`; `disabled`.
+  `copy_text` (≤256) / `switch_inline_query` (≤256) (+ `drops_payment_id` в
+  `blocks`); стили `primary`, `success`, `danger`, `link`; `disabled`.
 - Кастомный эмодзи: `[e:<uuid>]` в тексте или entity `custom_emoji` с `id`;
   в rich-разметке `![👍](g6://emoji?id=<uuid>)`.
 - Стикер — отдельное сообщение `type:"sticker"` с `sticker.id`; отправить:
@@ -947,8 +959,9 @@ update_id + 1`), либо `setWebhook` (https, публичный IP; прове
 - Draft-стриминг: `sendMessageDraft` / `sendRichMessageDraft` с `draft_id` и
   `can_stop: true`; стоп → `message_generation_stopped` (`draft_id`), финал —
   обычное сообщение.
-- Rich-блоки v2: `thinking` (`text?`), `document` (`url,name?,mime?,size?,caption?`),
-  math — `code` с `language:"math"`. Медиа в rich: `rich_message.media` +
+- Rich-блоки v2: `thinking` (`text?` — только tooltip/ARIA, визуально три
+  точки), `document` (`url,name?,mime?,size?,caption?`), math — `code` с
+  `language:"math"`. Медиа в rich: `rich_message.media` +
   `g6://photo?id=` / `g6://video?id=` / `g6://document?id=`.
 - Inline 2.0: типы `article|rich|photo|video|document|sticker`, `switch_pm_text`/
   `switch_pm_parameter`, ожидание ответа до 8 с через Redis pub/sub.
@@ -1033,4 +1046,4 @@ GOMO6_BOT_TOKEN=gomo6_bot_... GOMO6_BASE_URL=http://localhost:8080 \
 | `/force` | В поле ввода плейсхолдер «Напиши ответ боту…» (`force_reply`) |
 | `/request` | Reply-клавиатура `one_time_keyboard`; кнопка **👤 Выбрать пользователя** открывает поиск → бот получает `users_shared` |
 | `@ваш_бот любой текст` в композере | Inline 2.0: article, rich, фото, документ, видео, стикер + кнопка **Открыть Demo Echo Bot** (`switch_pm`) |
-| Reply-кнопка «🔄 Rich v2», «🧠 Thinking», «🧮 Math», «📎 Rich-медиа», «🎬 Стрим», «⌨️ Клавиатуры» | Те же демо без ввода команд |
+| Reply-кнопки «🎨 Rich-пост», «🔄 Rich v2», «📝 Draft», «🧮 Math», «📎 Rich-медиа», «🎬 Стрим», «⌨️ Клавиатуры», «✅ Задачи», «📊 Таблица», «🖼 Галерея», «🎛 Кнопки», «🎬 Альбом», «🕒 Время», «❓ Помощь» | Те же демо без ввода команд |

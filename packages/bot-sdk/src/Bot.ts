@@ -270,7 +270,7 @@ export class MessageContext {
     return this.bot.deleteMessage({ chat_id: this.chatId, message_id: this.messageId });
   }
 
-  async sendChatAction(action: "typing" = "typing"): Promise<true> {
+  async sendChatAction(action: ChatAction = "typing"): Promise<true> {
     return this.bot.sendChatAction({ chat_id: this.chatId, action });
   }
 }
@@ -520,6 +520,30 @@ export class MessageGenerationStoppedContext {
   }
 }
 
+export class DropsPaymentContext {
+  readonly update: Update;
+  readonly payment: BotDropsPayment;
+  readonly bot: Bot;
+
+  constructor(bot: Bot, update: Update, payment: BotDropsPayment) {
+    this.bot = bot;
+    this.update = update;
+    this.payment = payment;
+  }
+
+  get id(): string {
+    return this.payment.id;
+  }
+
+  get status(): string {
+    return this.payment.status;
+  }
+
+  get chatId(): string {
+    return this.payment.chat_id;
+  }
+}
+
 export type MessageHandler = (ctx: MessageContext) => void | Promise<void>;
 export type DeletedHandler = (ctx: DeletedMessageContext) => void | Promise<void>;
 export type CallbackHandler = (ctx: CallbackContext) => void | Promise<void>;
@@ -528,6 +552,7 @@ export type ChosenInlineResultHandler = (ctx: ChosenInlineResultContext) => void
 export type MessageReactionHandler = (ctx: MessageReactionContext) => void | Promise<void>;
 export type MyChatMemberHandler = (ctx: MyChatMemberContext) => void | Promise<void>;
 export type MessageGenerationStoppedHandler = (ctx: MessageGenerationStoppedContext) => void | Promise<void>;
+export type DropsPaymentHandler = (ctx: DropsPaymentContext) => void | Promise<void>;
 export type UpdateHandler = (update: Update) => void | Promise<void>;
 export type ErrorHandler = (error: Error) => void | Promise<void>;
 
@@ -570,6 +595,7 @@ export class Bot {
   private readonly messageReactionHandlers = new Set<MessageReactionHandler>();
   private readonly myChatMemberHandlers = new Set<MyChatMemberHandler>();
   private readonly generationStoppedHandlers = new Set<MessageGenerationStoppedHandler>();
+  private readonly dropsPaymentHandlers = new Set<DropsPaymentHandler>();
   private readonly updateHandlers = new Set<UpdateHandler>();
   private readonly errorHandlers = new Set<ErrorHandler>();
   private readonly commandHandlers = new Map<string, Set<MessageHandler>>();
@@ -918,9 +944,10 @@ export class Bot {
   on(event: "message_reaction", handler: MessageReactionHandler): this;
   on(event: "my_chat_member", handler: MyChatMemberHandler): this;
   on(event: "message_generation_stopped", handler: MessageGenerationStoppedHandler): this;
+  on(event: "drops_payment", handler: DropsPaymentHandler): this;
   on(event: "update", handler: UpdateHandler): this;
   on(event: "error", handler: ErrorHandler): this;
-  on(event: string, handler: MessageHandler | DeletedHandler | CallbackHandler | InlineQueryHandler | ChosenInlineResultHandler | MessageReactionHandler | MyChatMemberHandler | MessageGenerationStoppedHandler | UpdateHandler | ErrorHandler): this {
+  on(event: string, handler: MessageHandler | DeletedHandler | CallbackHandler | InlineQueryHandler | ChosenInlineResultHandler | MessageReactionHandler | MyChatMemberHandler | MessageGenerationStoppedHandler | DropsPaymentHandler | UpdateHandler | ErrorHandler): this {
     switch (event) {
       case "message":
         this.messageHandlers.add(handler as MessageHandler);
@@ -948,6 +975,9 @@ export class Bot {
         break;
       case "message_generation_stopped":
         this.generationStoppedHandlers.add(handler as MessageGenerationStoppedHandler);
+        break;
+      case "drops_payment":
+        this.dropsPaymentHandlers.add(handler as DropsPaymentHandler);
         break;
       case "update":
         this.updateHandlers.add(handler as UpdateHandler);
@@ -1017,6 +1047,9 @@ export class Bot {
     } else if (update.message_generation_stopped) {
       const ctx = new MessageGenerationStoppedContext(this, update, update.message_generation_stopped);
       for (const handler of this.generationStoppedHandlers) await safeRun(() => handler(ctx));
+    } else if (update.drops_payment) {
+      const ctx = new DropsPaymentContext(this, update, update.drops_payment);
+      for (const handler of this.dropsPaymentHandlers) await safeRun(() => handler(ctx));
     }
   }
 

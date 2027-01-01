@@ -526,7 +526,7 @@ func TestValidateReplyMarkupV2(t *testing.T) {
 		`{"inline_keyboard":[[{"text":"x","copy_text":"a","url":"https://e.com"}]]}`,
 		`{"inline_keyboard":[[{"text":"x","url":"//evil.example"}]], "force_reply":true}`,
 		`{"force_reply":false}`,
-		`{"inline_keyboard":[[{"text":"x","copy_text":"` + strings.Repeat("a", 513) + `"}]]}`,
+		`{"inline_keyboard":[[{"text":"x","copy_text":"` + strings.Repeat("a", 257) + `"}]]}`,
 		`{"reply_keyboard":[[{"text":"x","request_user":{"request_id":"` + strings.Repeat("a", 65) + `"}}]]}`,
 		`{"input_field_placeholder":"` + strings.Repeat("a", 129) + `","reply_keyboard":[[{"text":"x"}]]}`,
 	}
@@ -561,5 +561,35 @@ func TestBuildMessageObjectRichAndUsersShared(t *testing.T) {
 	users := us["users"].([]map[string]any)
 	if len(users) != 1 || users[0]["username"] != "bob" || users[0]["id"] != "u2" {
 		t.Fatalf("users_shared users: %#v", users)
+	}
+}
+
+func TestGetUpdatesWithAllowedFiltersByUpdateType(t *testing.T) {
+	svc, mock := newTestService(t)
+	payload := []byte(`{"message":{"message_id":"m1","text":"hello"}}`)
+
+	mock.ExpectExec(`DELETE FROM bot_updates WHERE bot_id = \$1 AND expires_at < NOW\(\)`).
+		WithArgs(testBotID).
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery(`AND u\.update_type = ANY\(\$3\)`).
+		WithArgs(testBotID, 10, sqlmock.AnyArg()).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "payload"}).AddRow(int64(9), payload))
+
+	updates, err := svc.GetUpdatesWithAllowed(context.Background(), testBotID, 0, 10, 0, []string{"message", "callback_query"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(updates) != 1 || updates[0]["update_id"] != int64(9) {
+		t.Fatalf("unexpected updates: %#v", updates)
+	}
+}
+
+func TestValidateAllowedUpdatesRejectsUnknownType(t *testing.T) {
+	if _, err := ValidateAllowedUpdates([]string{"message", "made_up_update"}); err == nil {
+		t.Fatal("expected unsupported update type error")
+	}
+	got, err := ValidateAllowedUpdates([]string{"message", "message"})
+	if err != nil || len(got) != 1 || got[0] != "message" {
+		t.Fatalf("unexpected normalized list: %v %v", got, err)
 	}
 }

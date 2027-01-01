@@ -26,7 +26,7 @@ const (
 	MaxTableRows     = 50
 	MaxCallbackData  = 64
 	MaxButtonText    = 64
-	MaxCopyText      = 512
+	MaxCopyText      = 256
 	MaxURL           = 2048
 	MaxHeadingLevel  = 6
 	MaxDocNameRunes  = 128

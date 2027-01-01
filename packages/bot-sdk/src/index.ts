@@ -10,6 +10,7 @@ export {
   MessageReactionContext,
   MyChatMemberContext,
   MessageGenerationStoppedContext,
+  DropsPaymentContext,
 } from "./Bot.js";
 export type {
   BotOptions,
@@ -22,6 +23,7 @@ export type {
   MessageReactionHandler,
   MyChatMemberHandler,
   MessageGenerationStoppedHandler,
+  DropsPaymentHandler,
   UpdateHandler,
   ErrorHandler,
   PollingOptions,
@@ -91,6 +93,7 @@ export type {
   SetMyNameParams,
   SetMyDescriptionParams,
   SetMyShortDescriptionParams,
+  SetMyBalanceVisibilityParams,
   MenuButton,
   SetChatMenuButtonParams,
   SetMyProfilePhotoParams,

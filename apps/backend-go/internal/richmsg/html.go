@@ -422,7 +422,13 @@ func htmlInlineNode(n *html.Node) (string, error) {
 			return children, nil
 		}
 		return "", errors.New("unsupported link href")
-	case "span", "small", "cite", "time":
+	case "span":
+		classes := strings.ToLower(htmlAttr(n, "class"))
+		if strings.Contains(classes, "tg-spoiler") || strings.Contains(classes, "g6-spoiler") {
+			return "[blur]" + children + "[/blur]", nil
+		}
+		return children, nil
+	case "small", "cite", "time":
 		return children, nil
 	case "script", "style", "iframe":
 		return "", fmt.Errorf("unsupported HTML tag <%s>", tag)

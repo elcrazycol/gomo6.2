@@ -349,3 +349,19 @@ describe('MessageContent rich messages', () => {
     expect(container.textContent).toContain('"blocks"');
   });
 });
+
+describe('MessageContent wire formatting', () => {
+  it('renders inline code/mark/sub/sup/bold through MessengerRichText', () => {
+    const { container } = render(
+      <MessageContent
+        content="[b]жирный[/b] и [code]gomo6_code[/code] [mark]маркер[/mark] x[sub]2[/sub]"
+        messageType="text"
+      />,
+    );
+    expect(container.querySelector('strong')?.textContent).toBe('жирный');
+    expect(container.querySelector('button.msg-inline-code')?.textContent).toBe('gomo6_code');
+    expect(container.querySelector('mark')?.textContent).toBe('маркер');
+    expect(container.querySelector('sub')?.textContent).toBe('2');
+    expect(container.textContent).not.toContain('[code]');
+  });
+});

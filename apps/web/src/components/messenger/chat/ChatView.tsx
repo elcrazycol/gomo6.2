@@ -478,6 +478,16 @@ export const ChatView = memo(function ChatView({
     return null;
   }, [conversation?.id, conversation?.is_notes, conversation?.is_group, messages, me?.id]);
 
+  // force_reply is Telegram's one-shot reply prompt: focus the composer as
+  // soon as such a message arrives (placeholder alone was not enough).
+  const forceReplyMessageId = botKeyboardState?.forceReply ? botKeyboardState.messageId : null;
+  const canFocusForceReply = Boolean(conversation && !conversation.is_group && !conversation.is_notes);
+  useEffect(() => {
+    if (!forceReplyMessageId || !canFocusForceReply) return;
+    const raf = requestAnimationFrame(() => composerRef.current?.focus());
+    return () => cancelAnimationFrame(raf);
+  }, [forceReplyMessageId, canFocusForceReply, composerRef]);
+
   const replyKeyboardMarkup = useMemo<BotReplyMarkup | null>(() => {
     const state = botKeyboardState;
     if (!state || !state.markup) return null;

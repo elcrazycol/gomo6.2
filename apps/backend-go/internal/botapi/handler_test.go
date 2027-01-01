@@ -1018,3 +1018,38 @@ func TestSendRichMessageResolvesMediaReferences(t *testing.T) {
 		t.Fatalf("unresolved media refs remain: %s", bridge.richContent)
 	}
 }
+
+func TestGetUpdatesRejectsInvalidAllowedUpdates(t *testing.T) {
+	h := NewHandler(nil, &fakeBridge{})
+	c, w := newTestContext("getUpdates", map[string]any{
+		"allowed_updates": []string{"message", "not_a_real_update"},
+	})
+	h.Handle(c)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+	if w.Header().Get("X-Gomo6-Bot-Api-Version") != bots.APIVersion {
+		t.Fatalf("missing version header: %q", w.Header().Get("X-Gomo6-Bot-Api-Version"))
+	}
+}
+
+func TestSendPhotoInvalidURLReturns400(t *testing.T) {
+	h := NewHandler(nil, &fakeBridge{})
+	c, w := newTestContext("sendPhoto", map[string]any{
+		"chat_id": "conv-1",
+		"photo":   "http://",
+	})
+	h.Handle(c)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestSetMyProfilePhotoMissingPhotoReturns400(t *testing.T) {
+	h := NewHandler(nil, &fakeBridge{})
+	c, w := newTestContext("setMyProfilePhoto", map[string]any{})
+	h.Handle(c)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
+	}
+}

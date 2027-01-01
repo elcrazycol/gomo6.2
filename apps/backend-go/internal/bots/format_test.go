@@ -284,3 +284,20 @@ func TestFormatOutgoingHTMLCodeMarkSubSup(t *testing.T) {
 		t.Fatalf("wire2=%q err=%v", wire2, err)
 	}
 }
+
+func TestFormatOutgoingHTMLSpoilerSpanAndEmojiTag(t *testing.T) {
+	out, err := FormatOutgoing(`<span class="tg-spoiler">секрет</span> <g6-emoji emoji-id="em-1">👍</g6-emoji> <tg-emoji emoji-id="em-2">😺</tg-emoji>`, "HTML")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	want := `[blur]секрет[/blur] [e:em-1] [e:em-2]`
+	if out != want {
+		t.Fatalf("got %q want %q", out, want)
+	}
+	if _, err := FormatOutgoing(`<span class="x">no</span>`, "HTML"); err == nil {
+		t.Fatal("expected unsupported span class error")
+	}
+	if _, err := FormatOutgoing(`<g6-emoji emoji-id="bad id">x</g6-emoji>`, "HTML"); err == nil {
+		t.Fatal("expected invalid emoji id error")
+	}
+}

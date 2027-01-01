@@ -128,16 +128,18 @@ function RichButtonView({
   const className = `rich-message-button${style}`;
   const kind = richButtonKind(button);
   if (kind === "url") {
+    const href = isSafeRichUrl(button.url);
+    const internal = href.startsWith("/") && !href.startsWith("//");
     return (
       <a
         className={className}
-        href={isSafeRichUrl(button.url)}
-        target="_blank"
+        href={href}
+        target={internal ? undefined : "_blank"}
         rel="noopener noreferrer"
         onClick={(event) => event.stopPropagation()}
       >
         {button.text}
-        <ExternalLink size={11} aria-hidden="true" />
+        {!internal && <ExternalLink size={11} aria-hidden="true" />}
       </a>
     );
   }

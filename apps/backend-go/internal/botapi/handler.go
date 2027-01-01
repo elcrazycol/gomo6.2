@@ -1,4 +1,4 @@
-// Package botapi implements the HTTP surface of the Gomo6 Bot API v1.
+// Package botapi implements the HTTP surface of the Gomo6 Bot API v2.
 // Methods live under /api/v1/bot/:method and authenticate with
 // Authorization: Bearer gomo6_bot_<token>.
 package botapi
@@ -175,6 +175,17 @@ func writeBridgeError(c *gin.Context, err error) {
 	}
 	log.Printf("[botapi] internal error: %v", err)
 	writeError(c, http.StatusInternalServerError, "Internal server error")
+}
+
+// writeInputError reports validation/URL/upload errors as 400 while preserving
+// an explicit BotAPIError status (e.g. 404) when the bridge supplied one.
+func writeInputError(c *gin.Context, err error) {
+	var apiErr *messenger.BotAPIError
+	if errors.As(err, &apiErr) {
+		writeError(c, apiErr.Status, apiErr.Description)
+		return
+	}
+	writeError(c, http.StatusBadRequest, err.Error())
 }
 
 // parseParams merges JSON body, query string and form fields.
@@ -409,7 +420,7 @@ func handleMediaMethod(c *gin.Context, h *Handler, bc botCtx, params map[string]
 	}
 	mediaInput, err := readMediaUpload(c, params, field, h.messenger, bc.UserID)
 	if err != nil {
-		writeBridgeError(c, err)
+		writeInputError(c, err)
 		return
 	}
 	mediaInput.Kind = kind
@@ -776,12 +787,15 @@ func (h *Handler) Handle(c *gin.Context) {
 			firstName = bc.Username
 		}
 		writeOK(c, gin.H{
-			"id":          bc.UserID,
-			"is_bot":      true,
-			"username":    bc.Username,
-			"first_name":  firstName,
-			"description": bc.Description,
-			"api_version": bots.APIVersion,
+			"id":                          bc.UserID,
+			"is_bot":                      true,
+			"username":                    bc.Username,
+			"first_name":                  firstName,
+			"description":                 bc.Description,
+			"api_version":                 bots.APIVersion,
+			"can_join_groups":             false,
+			"can_read_all_group_messages": false,
+			"supports_inline_queries":     true,
 		})
 
 	case "getDropsBalance":
@@ -920,7 +934,16 @@ func (h *Handler) Handle(c *gin.Context) {
 			}
 			timeout = n
 		}
-		updates, err := h.bots.GetUpdates(ctx, bc.ID, offset, limit, time.Duration(timeout)*time.Second)
+		var allowedUpdates []string
+		if _, hasAllowed := params["allowed_updates"]; hasAllowed {
+			normalized, aerr := bots.ValidateAllowedUpdates(stringSliceParam(params, "allowed_updates"))
+			if aerr != nil {
+				writeError(c, http.StatusBadRequest, aerr.Error())
+				return
+			}
+			allowedUpdates = normalized
+		}
+		updates, err := h.bots.GetUpdatesWithAllowed(ctx, bc.ID, offset, limit, time.Duration(timeout)*time.Second, allowedUpdates)
 		if h.bots != nil {
 			h.bots.TouchOnline(bc.UserID, bc.Username)
 		}
@@ -1334,7 +1357,7 @@ func (h *Handler) Handle(c *gin.Context) {
 		}
 		mediaInput, caption, err := readEditMedia(c, params, h.messenger, bc.UserID)
 		if err != nil {
-			writeBridgeError(c, err)
+			writeInputError(c, err)
 			return
 		}
 		markup, markupSet, err := inlineMarkupParam(params, "reply_markup")
@@ -1567,7 +1590,7 @@ func (h *Handler) Handle(c *gin.Context) {
 	case "setMyProfilePhoto":
 		data, filename, err := readAvatarBytes(c, params, "photo", h.messenger, bc.UserID)
 		if err != nil {
-			writeBridgeError(c, err)
+			writeInputError(c, err)
 			return
 		}
 		if _, err := h.bots.SetBotAvatar(ctx, bc.ID, bc.UserID, data, filename); err != nil {
@@ -1594,13 +1617,15 @@ func (h *Handler) Handle(c *gin.Context) {
 			writeBridgeError(c, err)
 			return
 		}
-		user := gin.H{
-			"id":       info.UserID,
-			"is_bot":   false,
-			"username": info.Username,
+		firstName := info.DisplayName
+		if firstName == "" {
+			firstName = info.Username
 		}
-		if info.DisplayName != "" {
-			user["first_name"] = info.DisplayName
+		user := gin.H{
+			"id":         info.UserID,
+			"is_bot":     false,
+			"username":   info.Username,
+			"first_name": firstName,
 		}
 		writeOK(c, gin.H{
 			"id":   info.ID,

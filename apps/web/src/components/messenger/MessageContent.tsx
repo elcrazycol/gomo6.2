@@ -395,7 +395,7 @@ export const MessageContent = memo(function MessageContent({
   // formatting tags, bare URLs, or bot slash commands (clickable in bot chats).
   const hasLinks = /https?:\/\//.test(content);
   const hasCommands = Boolean(onBotCommand && hasBotCommand(content));
-  const hasRichText = /\[(?:b|i|u|s|spoiler|blur|col|size|url|e)[\]:=]/i.test(content) || hasLinks || hasCommands;
+  const hasRichText = /\[\/?(?:b|i|u|s|spoiler|blur|code|mark|sub|sup|col|size|url|br|e)(?:[=:][^\]]*)?\]/i.test(content) || hasLinks || hasCommands;
   // Shared posts arrive as a content token or typed payload; they render as a
   // rich card instead of raw token text.
   const share = parseShareToken(content, payload);

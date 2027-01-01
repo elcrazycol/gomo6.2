@@ -1569,7 +1569,7 @@ func SetupRoutes(router *gin.Engine, db *sql.DB, redis *redis.Client, wsHub *web
 		bots.POST("/:id/regenerate-token", botsHandler.RegenerateToken)
 	}
 
-	// Bot API v1 (token auth: Authorization: Bearer gomo6_bot_...)
+	// Bot API v2.0 (token auth: Authorization: Bearer gomo6_bot_...)
 	botAPIHandler := botapi.NewHandler(botsService, messengerHandler)
 	botAPIHandler.SetDropsService(botDropsService)
 	botAPI := api.Group("/bot")

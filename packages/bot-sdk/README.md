@@ -17,7 +17,7 @@ TypeScript SDK для ботов в социальной сети gomo6. Пак�
 npm install @gomo6/bot
 ```
 
-Требуется Node.js 18+ (или любой рантайм с `fetch`/`FormData`/`FormData`+`Blob`).
+Требуется Node.js 18+ (или любой рантайм с `fetch`/`FormData`+`Blob`).
 
 ## Получение токена
 
@@ -37,9 +37,9 @@ Content-Type: application/json
 { "username": "my_bot", "display_name": "My Bot", "description": "Помощник" }
 ```
 
-Токен действует только на `/api/v1/bot/:method`. Не коммитьте его и не
-передавайте в браузерный код; храните в `GOMO6_BOT_TOKEN`. При утечке —
-`POST /api/v1/bots/:id/regenerate-token`.
+Токен действует только на `/api/v1/bot/:method` и `/api/v1/bot/file/:file_id`.
+Не коммитьте его и не передавайте в браузерный код; храните в
+`GOMO6_BOT_TOKEN`. При утечке — `POST /api/v1/bots/:id/regenerate-token`.
 
 ## Быстрый старт (Bot API, long polling)
 
@@ -114,12 +114,13 @@ bot.on("message", async (ctx) => {
 - `message`, `edited_message`, `message_deleted`;
 - `callback_query` → `CallbackContext` (`ctx.data`, `ctx.answer(text?, showAlert?)`, `ctx.reply(...)`, `ctx.edit(...)`);
 - `inline_query` → `InlineQueryContext` (`ctx.query`, `ctx.answer(results, options?)`);
-- `chosen_inline_result`, `message_reaction`, `my_chat_member`;
+- `chosen_inline_result`, `message_reaction`, `my_chat_member`,
+  `message_generation_stopped` (`ctx.draftId`), `drops_payment` (`ctx.payment`);
 - `update` — сырой update; `error` — ошибки обработчиков/сети.
 
 `ctx` у сообщения: `reply`, `send`, `replyWithPhoto`, `replyWithDocument`,
 `replyWithVideo`, `replyWithSticker`, `replyWithMediaGroup`,
-`replyWithRichMessage`, `sendRichMessage`, `edit`, `delete`,
+`replyWithRichMessage`, `sendRichMessage`, `edit`, `editRich`, `delete`,
 `sendChatAction`.
 
 ## Rich-сообщения (Rich Messages)
@@ -238,15 +239,16 @@ await bot.sendRichMessage({
 `[s]`, `[mark]`, `[code]`, `[sub]`, `[sup]`, `[blur]` (спойлер), `[br]`,
 `[url=https://…]…[/url]`, `[e:<uuid>]`.
 
-Кнопки тела: ровно одно действие — `url` (http/https), `callback_data` (≤64),
-`copy_text` (≤512) или `switch_inline_query` (≤256); `style`:
+Кнопки тела: ровно одно действие — `url` (http/https или корневой deep-link
+`/…`), `callback_data` (≤64), `copy_text` (≤256), `switch_inline_query` (≤256)
+или `drops_payment_id` (в `blocks`, кошелёк бота); `style`:
 `primary`/`success`/`danger`/`link`; `disabled`. Нажатие `callback_data` шлёт
 боту `callback_query` (валидируется сервером по телу сообщения).
 
 Лимиты: 100 блоков, 12 000 символов текста, 24 медиа, 8 кнопок в ряду, 40
 кнопок, таблица ≤8 колонок × 50 строк, JSON ≤30 000 символов. Rich-сообщение
-нельзя редактировать (`editMessageText` → 400); `forwardMessage`/`copyMessage`
-его сохраняют.
+редактируется на месте через `editMessageText({ chat_id, message_id,
+rich_message })`; `forwardMessage`/`copyMessage` его сохраняют.
 
 ## Стикеры
 
@@ -286,8 +288,9 @@ await bot.sendMessage({ chat_id: chatId, text: "Привет [e:" + emojiId + "]
 ```
 
 Поддерживаемые типы `entities`: `custom_emoji`, `bold`, `italic`,
-`underline`, `strikethrough`, `spoiler`, `text_link` (`bot_command` на входе
-игнорируется). `parse_mode` и `entities` использовать вместе нельзя.
+`underline`, `strikethrough`, `spoiler`, `code`, `mark`, `sub`, `sup`,
+`text_link` (`bot_command` на входе игнорируется). `parse_mode` и `entities`
+использовать вместе нельзя.
 
 ## Медиа и альбомы
 
@@ -360,19 +363,22 @@ await bot.setMyCommands({
 
 ## Все методы `Bot`
 
-`getMe`, `getUpdates`, `setWebhook`, `deleteWebhook`, `getWebhookInfo`,
-`sendMessage`, `sendRichMessage`, `sendSticker`, `sendPhoto`, `sendDocument`,
-`sendVideo`, `sendMediaGroup`, `forwardMessage`, `copyMessage`,
-`editMessageText`, `editMessageReplyMarkup`, `editMessageCaption`,
-`editMessageMedia`, `deleteMessage`, `deleteMessages`, `sendChatAction`,
-`getChat`, `getFile`, `downloadFile`, `setMyCommands`, `getMyCommands`,
-`deleteMyCommands`, `getMyName`/`setMyName`,
-`getMyDescription`/`setMyDescription`,
+`getMe`, `getUpdates` (+ `allowed_updates`), `setWebhook`, `deleteWebhook`,
+`getWebhookInfo`, `sendMessage`, `sendRichMessage`, `sendMessageDraft`,
+`sendRichMessageDraft`, `sendSticker`, `sendPhoto`, `sendDocument`, `sendVideo`,
+`sendMediaGroup`, `forwardMessage`, `copyMessage`, `editMessageText`,
+`editMessageReplyMarkup`, `editMessageCaption`, `editMessageMedia`,
+`deleteMessage`, `deleteMessages`, `sendChatAction`, `getChat`, `getFile`,
+`downloadFile`, `setMyCommands`, `getMyCommands`, `deleteMyCommands`,
+`getMyName`/`setMyName`, `getMyDescription`/`setMyDescription`,
 `getMyShortDescription`/`setMyShortDescription`,
 `getChatMenuButton`/`setChatMenuButton`,
+`getMyBalanceVisibility`/`setMyBalanceVisibility`,
 `setMyProfilePhoto`/`removeMyProfilePhoto`, `answerCallbackQuery`,
 `answerInlineQuery`, `handleUpdate`, `startPolling`, `stopPolling`,
-`handleWebhookRequest`.
+`handleWebhookRequest`, а также кошелёк бота: `getDropsBalance`,
+`createDropsPayment`, `getDropsPayment`, `cancelDropsPayment`,
+`transferDrops`.
 
 ## Legacy: `GomoBot` (WebSocket-события платформы)
 
@@ -454,6 +460,8 @@ await bot.editMessageText({
 Медиа в rich: `rich_message.media[]` с `id`, `type: "photo"|"video"|"document"`,
 `media` (URL / `file_id` / `Blob` → `attach://…`), ссылки в блоках/разметке —
 `g6://photo?id=<id>`, `g6://video?id=<id>`, `g6://document?id=<id>`.
+Блок `thinking` визуально показывает только анимированные точки; его `text`
+используется как `aria-label`/tooltip и plain-fallback.
 В `message.rich_message` бот получает канонический документ (в том числе в
 `callback_query.message`).
 
@@ -545,7 +553,8 @@ bot.on("inline_query", async (ctx) => {
 ### Демо Echo Bot
 
 `examples/echo-bot.ts` показывает каждую функцию: `/richv2` (правка rich на
-месте + `callback_query.message.rich_message`), `/thinking`, `/math`,
-`/richmedia` (загрузка документа Blob), `/draft`, `/stream` (Стоп),
-`/keyboard`, `/force`, `/request` (`request_user` + `users_shared`), inline
-результаты всех типов и `switch_pm`.
+месте + `callback_query.message.rich_message`), `/math`, `/richmedia`
+(загрузка документа Blob), `/draft`, `/stream` (Стоп), `/keyboard`,
+`/force`, `/request` (`request_user` + `users_shared`), `/html`,
+`/buttons`, `/entities` (в т.ч. кликабельный `[code]`), inline результаты
+всех типов и `switch_pm`.

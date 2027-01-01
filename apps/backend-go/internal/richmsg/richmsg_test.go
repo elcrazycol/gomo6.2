@@ -349,3 +349,14 @@ func TestLegacyTgTagAliasesStillWork(t *testing.T) {
 		t.Fatalf("legacy markdown alias: %#v", md.Blocks)
 	}
 }
+
+func TestHTMLSpoilerSpanAndInlineCode(t *testing.T) {
+	msg := compileHTML(t, `<p>Тайна: <span class="tg-spoiler">секрет</span> и <code>gomo6_code</code></p>`)
+	if len(msg.Blocks) != 1 {
+		t.Fatalf("blocks=%#v", msg.Blocks)
+	}
+	text := msg.Blocks[0].Text
+	if !strings.Contains(text, "[blur]секрет[/blur]") || !strings.Contains(text, "[code]gomo6_code[/code]") {
+		t.Fatalf("unexpected text: %q", text)
+	}
+}

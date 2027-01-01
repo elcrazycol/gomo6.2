@@ -22,6 +22,7 @@ import (
 	"github.com/gomo6/backend/internal/storage"
 	"github.com/gomo6/backend/internal/websocket"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -516,6 +517,7 @@ func (s *Service) EnqueueMessageEvent(ctx context.Context, ev MessageEvent) erro
 					ReplyTo:        ev.ReplyTo,
 					EditedAt:       ev.EditedAt,
 					ReplyMarkup:    ReplyMarkupFromPayload(ev.Payload),
+					Attachments:    ev.Attachments,
 					Payload:        ev.Payload,
 				})
 				if ev.ReplyTo != nil && *ev.ReplyTo != "" {
@@ -608,6 +610,14 @@ func (s *Service) EnqueueUpdate(ctx context.Context, botID, updateType string, p
 // GetUpdates implements long polling. An offset > 0 confirms everything below
 // it (deletes confirmed rows and advances last_update_id).
 func (s *Service) GetUpdates(ctx context.Context, botID string, offset int64, limit int, timeout time.Duration) ([]map[string]any, error) {
+	return s.GetUpdatesWithAllowed(ctx, botID, offset, limit, timeout, nil)
+}
+
+// GetUpdatesWithAllowed is GetUpdates with the optional per-call
+// allowed_updates filter (Telegram getUpdates parameter). An empty list means
+// no extra filter: the bot's stored allowed_updates was already applied when
+// updates were enqueued.
+func (s *Service) GetUpdatesWithAllowed(ctx context.Context, botID string, offset int64, limit int, timeout time.Duration, allowed []string) ([]map[string]any, error) {
 	if limit <= 0 {
 		limit = 100
 	}
@@ -628,7 +638,7 @@ func (s *Service) GetUpdates(ctx context.Context, botID string, offset int64, li
 
 	deadline := time.Now().Add(timeout)
 	for {
-		updates, err := s.fetchUpdates(ctx, botID, limit)
+		updates, err := s.fetchUpdates(ctx, botID, limit, allowed)
 		if err != nil {
 			return nil, err
 		}
@@ -643,8 +653,23 @@ func (s *Service) GetUpdates(ctx context.Context, botID string, offset int64, li
 	}
 }
 
-func (s *Service) fetchUpdates(ctx context.Context, botID string, limit int) ([]map[string]any, error) {
-	rows, err := s.db.QueryContext(ctx, `
+func (s *Service) fetchUpdates(ctx context.Context, botID string, limit int, allowed ...[]string) ([]map[string]any, error) {
+	var rows *sql.Rows
+	var err error
+	if len(allowed) > 0 && len(allowed[0]) > 0 {
+		rows, err = s.db.QueryContext(ctx, `
+		SELECT u.id, u.payload
+		FROM bot_updates u
+		JOIN bots b ON b.id = u.bot_id
+		WHERE u.bot_id = $1
+		  AND u.id > b.last_update_id
+		  AND u.expires_at > NOW()
+		  AND u.update_type = ANY($3)
+		ORDER BY u.id ASC
+		LIMIT $2
+	`, botID, limit, pq.Array(allowed[0]))
+	} else {
+		rows, err = s.db.QueryContext(ctx, `
 		SELECT u.id, u.payload
 		FROM bot_updates u
 		JOIN bots b ON b.id = u.bot_id
@@ -654,6 +679,7 @@ func (s *Service) fetchUpdates(ctx context.Context, botID string, limit int) ([]
 		ORDER BY u.id ASC
 		LIMIT $2
 	`, botID, limit)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -836,8 +862,8 @@ func ValidateReplyMarkup(raw json.RawMessage) (json.RawMessage, error) {
 				if len(btn.CallbackData) > 64 {
 					return nil, errors.New("callback_data must be at most 64 bytes")
 				}
-				if len([]rune(btn.CopyText)) > 512 {
-					return nil, errors.New("copy_text must be at most 512 characters")
+				if len([]rune(btn.CopyText)) > 256 {
+					return nil, errors.New("copy_text must be at most 256 characters")
 				}
 				if btn.DropsPaymentID != "" {
 					if _, err := uuid.Parse(btn.DropsPaymentID); err != nil {
@@ -1121,6 +1147,11 @@ func generateSecret() (string, error) {
 	return hex.EncodeToString(buf), nil
 }
 
+// ValidateAllowedUpdates validates a Bot API allowed_updates list.
+func ValidateAllowedUpdates(allowed []string) ([]string, error) {
+	return validateAllowedUpdates(allowed)
+}
+
 func validateAllowedUpdates(allowed []string) ([]string, error) {
 	if len(allowed) == 0 {
 		return []string{}, nil
@@ -1257,7 +1288,7 @@ func (s *Service) deliverWebhook(ctx context.Context, botID, botUserID, botUsern
 			break
 		}
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("User-Agent", "gomo6-bot-api/1.0")
+		req.Header.Set("User-Agent", "gomo6-bot-api/"+APIVersion)
 		if secret != "" {
 			req.Header.Set("X-Gomo6-Bot-Secret", secret)
 		}

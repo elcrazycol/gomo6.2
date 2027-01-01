@@ -5,6 +5,9 @@ export interface BotUser {
   first_name?: string;
   description?: string;
   api_version?: string;
+  can_join_groups?: boolean;
+  can_read_all_group_messages?: boolean;
+  supports_inline_queries?: boolean;
 }
 
 export interface User {
@@ -334,6 +337,7 @@ export interface Update {
   message_reaction?: MessageReactionUpdate;
   my_chat_member?: MyChatMemberUpdate;
   message_generation_stopped?: MessageGenerationStopped;
+  drops_payment?: BotDropsPayment;
   [key: string]: unknown;
 }
 
@@ -405,6 +409,7 @@ export interface RichMessageButton {
   text: string;
   url?: string;
   callback_data?: string;
+  drops_payment_id?: string;
   copy_text?: string;
   switch_inline_query?: string;
   style?: "primary" | "success" | "danger" | "link";
@@ -445,7 +450,8 @@ export interface InputRichMessageMedia {
 export interface InputRichMessage {
   markdown?: string;
   html?: string;
-  blocks?: RichMessageBlock[];
+  /** Either a block array or a canonical `{ v, blocks }` document. */
+  blocks?: RichMessageBlock[] | RichMessageDocument;
   media?: InputRichMessageMedia[];
 }
 
