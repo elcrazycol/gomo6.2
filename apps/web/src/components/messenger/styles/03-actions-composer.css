@@ -460,14 +460,6 @@
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.composer-input-pill:focus-within,
-/* A keyboard-slot sheet (emoji panel / touch attach) blurs the editor —
-   keep the pill looking focused. */
-.composer.is-sheet-open .composer-input-pill {
-  border-color: oklch(var(--primary));
-  box-shadow: 0 0 0 2px oklch(var(--primary) / 0.15);
-}
-
 /* The editor area flexes to fill the pill; the emoji trigger is a flex item
    next to it, vertically centered on the text line. */
 .composer-input-area {
@@ -774,6 +766,7 @@
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
+  margin-bottom: 1px;
 }
 
 .composer-emoji-btn {
@@ -811,6 +804,7 @@
   width: 30px;
   height: 30px;
   flex: 0 0 30px;
+  margin-bottom: 1px;
   border: none;
   border-radius: 50%;
   background: transparent;

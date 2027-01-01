@@ -489,11 +489,6 @@
     box-shadow: 0 2px 10px -4px oklch(0 0 0 / 0.35);
   }
 
-  .composer-input-pill:focus-within,
-  .composer.is-sheet-open .composer-input-pill {
-    border-color: oklch(var(--primary));
-  }
-
   .conversation-list {
     min-height: 0;
     overflow-y: auto;
