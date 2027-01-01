@@ -106,10 +106,7 @@ export function ChatTopbar({
   }, [onOpenSearch]);
 
   return (
-    <div
-      className="chat-topbar"
-      onClick={onOpenInfo}
-    >
+    <div className="chat-topbar">
       <div className="chat-topbar-main">
         <button type="button" className="mobile-only messenger-back-button" onClick={(e) => { e.stopPropagation(); onBack(); }} aria-label="Назад">
           <ArrowLeft size={16} />
@@ -119,6 +116,7 @@ export function ChatTopbar({
             to the header). Long press = search. */}
         <div
           className="chat-topbar-pill"
+          onClick={onOpenInfo}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerEnd}
@@ -221,7 +219,11 @@ export function ChatTopbar({
             )}
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="min-w-[12.5rem]">
+        <DropdownMenuContent
+          align="end"
+          className="min-w-[12.5rem]"
+          onClick={(event) => event.stopPropagation()}
+        >
           {hasComposerText && onAttach && (
             <>
               <DropdownMenuItem

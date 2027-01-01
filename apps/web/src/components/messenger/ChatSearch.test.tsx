@@ -88,7 +88,7 @@ describe("ChatTopbar long-press search", () => {
 
   it("still opens the info panel on a normal click", () => {
     const props = renderTopbar();
-    fireEvent.click(document.querySelector(".chat-topbar") as HTMLElement);
+    fireEvent.click(document.querySelector(".chat-topbar-pill") as HTMLElement);
     expect(props.onOpenInfo).toHaveBeenCalledOnce();
     expect(props.onOpenSearch).not.toHaveBeenCalled();
   });
