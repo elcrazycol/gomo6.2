@@ -24,6 +24,7 @@ import { messengerApi, type SharedAttachment } from "@/services/messengerApi";
 import { apiClient } from "@/integrations/api/client";
 import { SharedMediaTile } from "./SharedMediaTile";
 import { GiftsTab } from "@/components/GiftsTab";
+import { ProfileFlair, normalizeFlairText } from "@/components/profile/ProfileFlair";
 import { useMessengerStore } from "@/stores/messengerStore";
 import type { Attachment, GroupMember } from "../types";
 
@@ -95,6 +96,7 @@ interface AvatarNodes {
   name: HTMLElement | null;
   presence: HTMLElement | null;
   username: HTMLElement | null;
+  flair: HTMLElement | null;
   balance: HTMLElement | null;
 }
 
@@ -125,7 +127,7 @@ function paintAvatarGeometry(
   panel.style.setProperty("--avatar-bleed", bleed.toFixed(3));
   panel.style.setProperty("--avatar-caption-m", caption.toFixed(3));
 
-  const { hero, name, presence, username, balance } = nodes;
+  const { hero, name, presence, username, flair, balance } = nodes;
   if (!hero || !name || !presence) return;
 
   const nameW = name.offsetWidth;
@@ -133,15 +135,18 @@ function paintAvatarGeometry(
   const presW = presence.offsetWidth;
   const presH = presence.offsetHeight;
   const userH = username?.offsetHeight ?? 0;
+  const flairH = flair?.offsetHeight ?? 0;
   const balH = balance?.offsetHeight ?? 0;
 
   // Natural flow positions (mirrors the mobile hero CSS: 18px top pad that
-  // collapses with the bleed, then the stacked margins below the avatar).
+  // collapses with the bleed, then the stacked margins below the avatar:
+  // name → presence → username → flair → balance).
   const padTop = 18 * (1 - bleed);
   const nameNatTop = padTop + size + 12;
-  const userNatTop = nameNatTop + nameH + 4;
-  const presNatTop = userNatTop + userH + 5;
-  const balNatTop = presNatTop + presH + 8;
+  const presNatTop = nameNatTop + nameH + 5;
+  const userNatTop = presNatTop + presH + 4;
+  const flairNatTop = userNatTop + userH + 6;
+  const balNatTop = flair ? flairNatTop + flairH + 8 : userNatTop + userH + 8;
 
   const nameScale = 1 + (AVATAR_NAME_SCALE - 1) * caption;
   const presScale = 1 + (AVATAR_PRESENCE_SCALE - 1) * caption;
@@ -169,7 +174,14 @@ function paintAvatarGeometry(
     username.style.transform = `translateY(${(userTop - userNatTop).toFixed(2)}px)`;
   }
 
-  const targetBalTop = targetUserTop + userH + 8;
+  const targetFlairTop = targetUserTop + userH + 6;
+  const flairTop = flairNatTop + (targetFlairTop - flairNatTop) * caption;
+  if (flair) {
+    flair.style.transformOrigin = "left top";
+    flair.style.transform = `translateY(${(flairTop - flairNatTop).toFixed(2)}px)`;
+  }
+
+  const targetBalTop = flair ? targetFlairTop + flairH + 8 : targetUserTop + userH + 8;
   const balTop = balNatTop + (targetBalTop - balNatTop) * caption;
   if (balance) {
     balance.style.transformOrigin = "left top";
@@ -180,8 +192,21 @@ function paintAvatarGeometry(
   // gives its leftover height back with a negative bottom margin: whatever is
   // below the hero lands exactly where the expanded stack ends.
   const naturalBottom =
-    padTop + size + 12 + nameH + 4 + userH + 5 + presH + (balance ? 8 + balH : 0);
-  const expandedBottom = balance ? targetBalTop + balH : targetUserTop + userH;
+    padTop +
+    size +
+    12 +
+    nameH +
+    5 +
+    presH +
+    4 +
+    userH +
+    (flair ? 6 + flairH : 0) +
+    (balance ? 8 + balH : 0);
+  const expandedBottom = balance
+    ? targetBalTop + balH
+    : flair
+      ? targetFlairTop + flairH
+      : targetUserTop + userH;
   hero.style.marginBottom = `${((expandedBottom - naturalBottom) * caption).toFixed(1)}px`;
 }
 
@@ -193,7 +218,7 @@ function clearAvatarGeometry(panel: HTMLElement | null, nodes: AvatarNodes) {
     panel.style.removeProperty("--avatar-caption-m");
   }
   if (nodes.hero) nodes.hero.style.removeProperty("margin-bottom");
-  for (const el of [nodes.name, nodes.presence, nodes.username, nodes.balance]) {
+  for (const el of [nodes.name, nodes.presence, nodes.username, nodes.flair, nodes.balance]) {
     if (!el) continue;
     el.style.removeProperty("transform");
     el.style.removeProperty("transform-origin");
@@ -291,6 +316,7 @@ export function UserInfoPanel({
   const profileSummary = useProfileSummary(!isNotes && !isGroup ? userId : undefined);
   const dropsBalance =
     typeof profileSummary?.drops_balance === "number" ? profileSummary.drops_balance : null;
+  const flairText = !isGroup && !isNotes ? normalizeFlairText(profileSummary?.flair) : "";
 
   useEffect(() => {
     setMuted(isMuted);
@@ -494,6 +520,7 @@ export function UserInfoPanel({
   const nameRef = useRef<HTMLHeadingElement | null>(null);
   const presenceRef = useRef<HTMLParagraphElement | null>(null);
   const usernameRef = useRef<HTMLAnchorElement | null>(null);
+  const flairRef = useRef<HTMLDivElement | null>(null);
   const balanceRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const avatarProgressRef = useRef(0);
@@ -517,6 +544,7 @@ export function UserInfoPanel({
       name: nameRef.current,
       presence: presenceRef.current,
       username: usernameRef.current,
+      flair: flairRef.current,
       balance: balanceRef.current,
     }),
     [],
@@ -604,6 +632,7 @@ export function UserInfoPanel({
     conversationId,
     displayName,
     username,
+    flairText,
     dropsBalance,
     isOnline,
     lastSeenAt,
@@ -1093,10 +1122,20 @@ export function UserInfoPanel({
                     </div>
                   </div>
                   {userId && username && (
-                    <Link to={`/profile/${userId}`} className="user-info-username" onClick={onClose} ref={usernameRef}>
-                      @{username}
-                      <ExternalLink size={11} />
+                    <Link to={`/profile/${userId}`} className="user-info-username" onClick={onClose} ref={usernameRef} aria-label={`@${username}`}>
+                      <span className="user-info-username-at">@</span>
+                      <span className="user-info-username-handle">{username}</span>
+                      <ExternalLink size={11} aria-hidden="true" />
                     </Link>
+                  )}
+                  {!isNotes && flairText && (
+                    <div className="user-info-flair" ref={flairRef}>
+                      <ProfileFlair
+                        flair={flairText}
+                        css={profileSummary?.customization?.flair_css ?? undefined}
+                        centered
+                      />
+                    </div>
                   )}
                   {dropsBalance !== null && (
                     <div

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { UserInfoPanel } from "./UserInfoPanel";
 
-const { api, apiClient, store } = vi.hoisted(() => ({
+const { api, apiClient, store, summaryState } = vi.hoisted(() => ({
   api: {
     listBlocks: vi.fn().mockResolvedValue([]),
     blockUser: vi.fn().mockResolvedValue({ blocked: true }),
@@ -18,6 +18,7 @@ const { api, apiClient, store } = vi.hoisted(() => ({
     setConversationBlockedByMe: vi.fn(),
     loadConversations: vi.fn().mockResolvedValue([]),
   },
+  summaryState: { current: null as null | Record<string, unknown> },
 }));
 
 vi.mock("@/services/messengerApi", () => ({ messengerApi: api }));
@@ -39,6 +40,9 @@ vi.mock("./utils", () => ({
   getGroupInitials: (name: string | null) => (name || "ГР").slice(0, 2).toUpperCase(),
 }));
 vi.mock("@/components/DropsBalance", () => ({ DropsBalance: () => null }));
+vi.mock("@/hooks/useProfileSummary", () => ({
+  useProfileSummary: () => summaryState.current,
+}));
 vi.mock("./attachmentMedia", () => ({
   useAuthenticatedAttachmentUrl: (_attachment: unknown, key: string) => key,
 }));
@@ -78,6 +82,7 @@ const baseProps = {
 describe("UserInfoPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    summaryState.current = null;
     api.listBlocks.mockResolvedValue([]);
     api.listSharedAttachments.mockResolvedValue([]);
     apiClient.request.mockResolvedValue({ success: true, data: [] });
@@ -87,7 +92,7 @@ describe("UserInfoPanel", () => {
     render(<UserInfoPanel {...baseProps} />);
 
     expect(screen.getByText("Алиса")).toBeInTheDocument();
-    expect(screen.getByText("@alice")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /@alice/ })).toHaveTextContent("@alice");
     expect(screen.getByText("в сети")).toBeInTheDocument();
     // The @username is the only way into the profile — no duplicate wide button.
     expect(screen.queryByRole("link", { name: "Профиль" })).not.toBeInTheDocument();
@@ -96,6 +101,23 @@ describe("UserInfoPanel", () => {
     expect(screen.getByRole("button", { name: "Ещё" })).toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: /уведомления/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("menuitem", { name: /Заблокировать/ })).not.toBeInTheDocument();
+  });
+
+  it("renders the profile flair below the username", () => {
+    summaryState.current = {
+      id: "user-1",
+      username: "alice",
+      drops_balance: 5,
+      flair: "звезда",
+      customization: { flair_css: "color: gold" },
+    };
+    const { container } = render(<UserInfoPanel {...baseProps} />);
+    const flair = container.querySelector('.user-info-flair [data-testid="profile-flair"]') as HTMLElement;
+    expect(flair).not.toBeNull();
+    expect(flair).toHaveTextContent("звезда");
+    expect(flair.style.color).toBe("gold");
+    const username = container.querySelector(".user-info-username") as HTMLElement;
+    expect(Boolean(username.compareDocumentPosition(flair) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
   });
 
   const openMenu = async () => {

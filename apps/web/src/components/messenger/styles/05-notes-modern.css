@@ -895,16 +895,32 @@
   order: 1;
 }
 
-.user-info-hero .user-info-username {
+.user-info-hero .user-info-presence {
   order: 2;
 }
 
-.user-info-hero .user-info-presence {
+.user-info-hero .user-info-username {
   order: 3;
 }
 
-.user-info-hero .user-info-balance {
+.user-info-hero .user-info-flair {
   order: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 6px;
+  max-width: 100%;
+}
+
+.user-info-hero .user-info-flair [data-testid="profile-flair"] {
+  max-width: 100%;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.user-info-hero .user-info-balance {
+  order: 5;
 }
 
 .user-info-hero .user-info-avatar {
