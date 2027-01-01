@@ -1478,6 +1478,7 @@ useEffect(() => {
         {/* One unified pill: paperclip, text field, bot/emoji controls and the
             mic/send action all live inside the same capsule. */}
         <div className={`composer-input-pill${botKeyboardAvailable ? " has-bot-keyboard-trigger" : ""}${botMenuButtonEl ? " has-bot-menu-button" : ""}`}>
+          {botMenuButtonEl}
           <div className="composer-attach-btn-wrap">
             {attachFileInput}
             {attachButton}
@@ -1502,8 +1503,6 @@ useEffect(() => {
               showSelectionToolbar
             />
           </div>
-
-          {botMenuButtonEl}
 
           {botKeyboardTrigger}
 
