@@ -264,7 +264,7 @@ function setup(overrides: {
     />,
   );
 
-  const textarea = screen.getByPlaceholderText("Напиши сообщение...") as HTMLTextAreaElement;
+  const textarea = screen.getByPlaceholderText("Сообщение") as HTMLTextAreaElement;
   const sendButton = screen.getByRole("button", { name: /send|отправить/i }) as HTMLButtonElement;
 
   return { ...utils, setDraft, onSend, onTyping, textarea, sendButton, composerRef };
@@ -976,7 +976,7 @@ describe("MessageComposer", () => {
           onAttachFiles={onAttachFiles}
         />,
       );
-      return screen.getByPlaceholderText("Напиши сообщение...") as HTMLTextAreaElement;
+      return screen.getByPlaceholderText("Сообщение") as HTMLTextAreaElement;
     }
 
     it("makes the input inert while a voice draft owns the row", () => {
@@ -1086,7 +1086,7 @@ describe("MessageComposer", () => {
         />,
       );
       const cancel = screen.getByRole("button", { name: "Отменить ответ" }) as HTMLButtonElement;
-      const textarea = screen.getByPlaceholderText("Напиши сообщение...") as HTMLTextAreaElement;
+      const textarea = screen.getByPlaceholderText("Сообщение") as HTMLTextAreaElement;
       textarea.focus();
       expect(document.activeElement).toBe(textarea);
       const focusBefore = editorSpies.focusCalls.length;

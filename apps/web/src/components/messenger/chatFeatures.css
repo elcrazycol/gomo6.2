@@ -816,6 +816,8 @@
   display: none;
   position: absolute;
   inset: 0;
+  box-sizing: border-box;
+  padding: 6px 2px;
   pointer-events: none;
   font-size: 16px;
   line-height: 20px;

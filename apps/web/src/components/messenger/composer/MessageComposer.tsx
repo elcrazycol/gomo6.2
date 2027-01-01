@@ -1485,7 +1485,7 @@ useEffect(() => {
           <div className="composer-input-area" onPaste={handleEditorPaste}>
             {!isEditing && (
               <span className="composer-input-placeholder" aria-hidden="true">
-                {placeholder ?? "Напиши сообщение..."}
+                {placeholder ?? "Сообщение"}
               </span>
             )}
             <GomoRichEditor
@@ -1495,7 +1495,7 @@ useEffect(() => {
               contentJson={editorJson}
               onChange={handleEditorChange}
               onSubmit={handleSubmit}
-              placeholder={isEditing ? "" : placeholder ?? "Напиши сообщение..."}
+              placeholder={isEditing ? "" : placeholder ?? "Сообщение"}
               minHeightClassName="min-h-[20px]"
               maxHeightClassName="max-h-[128px] overflow-y-auto overscroll-contain"
               showToolbar={false}
