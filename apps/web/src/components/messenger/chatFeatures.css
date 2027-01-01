@@ -313,9 +313,9 @@
   gap: 4px;
   min-width: 0;
   padding: 7px 10px;
-  border: 1px solid oklch(var(--primary) / 0.35);
+  border: 0;
   border-radius: 10px;
-  background: oklch(var(--primary) / 0.1);
+  background: oklch(var(--primary) / 0.12);
   color: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -345,7 +345,7 @@
   flex-direction: column;
   gap: 5px;
   padding: 8px;
-  border: 1px solid oklch(var(--border));
+  border: 0;
   border-radius: 16px;
   background: oklch(var(--card) / 0.96);
   backdrop-filter: blur(12px);
@@ -371,7 +371,7 @@
   overscroll-behavior: contain;
   padding: 8px 10px calc(12px + env(safe-area-inset-bottom));
   border-radius: 20px 20px 0 0;
-  border-top: 1px solid oklch(var(--border));
+  border: 0;
   background: oklch(var(--card));
   box-shadow: 0 -8px 32px -8px rgba(0, 0, 0, 0.25);
 }
@@ -407,7 +407,7 @@
   flex: 1 1 0;
   min-width: 0;
   padding: 9px 8px;
-  border: 1px solid oklch(var(--input));
+  border: 0;
   border-radius: 10px;
   background: oklch(var(--background));
   color: inherit;
@@ -426,43 +426,6 @@
 .chat-view-dnd-root .message-scroll {
   padding-bottom: calc(var(--chat-composer-height, 0px) + var(--chat-reply-keyboard-height, 0px));
   scroll-padding-bottom: calc(var(--chat-composer-height, 0px) + var(--chat-reply-keyboard-height, 0px));
-}
-
-.bot-reply-keyboard-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 2px 2px 4px;
-}
-
-.bot-reply-keyboard-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: oklch(var(--muted-foreground));
-}
-
-.bot-reply-keyboard-hide {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: oklch(var(--muted-foreground));
-  cursor: pointer;
-}
-
-.bot-reply-keyboard-hide:hover {
-  background: oklch(var(--muted) / 0.8);
-  color: oklch(var(--foreground));
 }
 
 /* With an inline keyboard the timestamp sits below the buttons in normal flow
@@ -668,7 +631,7 @@
   gap: 7px;
   height: 34px;
   padding: 0 12px 0 10px;
-  border: 1px solid oklch(var(--border));
+  border: 0;
   border-radius: 12px;
   background: oklch(var(--muted) / 0.45);
   color: oklch(var(--foreground));
@@ -680,11 +643,9 @@
 
 .chat-search-tag:hover {
   background: oklch(var(--card));
-  border-color: oklch(var(--primary) / 0.35);
 }
 
 .chat-search-tag.is-active {
-  border-color: oklch(var(--primary));
   background: oklch(var(--primary) / 0.16);
   color: oklch(var(--primary));
 }
@@ -724,20 +685,16 @@
 }
 .msg-inline-keyboard-button.is-primary {
   background: oklch(var(--primary));
-  border-color: transparent;
   color: oklch(var(--primary-foreground));
 }
 .msg-inline-keyboard-button.is-primary:hover { background: oklch(var(--primary) / 0.9); }
 .msg-inline-keyboard-button.is-success {
-  border-color: oklch(0.65 0.16 150 / 0.5);
-  background: oklch(0.65 0.16 150 / 0.14);
+  background: oklch(0.65 0.16 150 / 0.16);
 }
 .msg-inline-keyboard-button.is-danger {
-  border-color: oklch(var(--destructive) / 0.5);
-  background: oklch(var(--destructive) / 0.12);
+  background: oklch(var(--destructive) / 0.14);
 }
 .msg-inline-keyboard-button.is-link {
-  border-color: transparent;
   background: transparent;
   color: oklch(var(--primary));
 }

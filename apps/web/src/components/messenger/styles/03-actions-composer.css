@@ -231,7 +231,7 @@
   height: 38px;
   flex: 0 0 38px;
   padding: 0;
-  border: 1px solid oklch(var(--border) / 0.55);
+  border: 0;
   border-radius: 50%;
   background: oklch(var(--card) / 0.72);
   color: oklch(var(--foreground));
@@ -243,7 +243,6 @@
 .chat-selection-btn:hover,
 .chat-selection-btn:focus-visible {
   background: oklch(var(--card));
-  border-color: oklch(var(--primary) / 0.35);
   outline: none;
 }
 
@@ -688,7 +687,7 @@
   width: 100%;
   min-height: 60px;
   padding: 9px 12px;
-  border: 1px solid oklch(var(--border) / 0.8);
+  border: 0;
   border-radius: 16px;
   background: oklch(var(--background));
   color: oklch(var(--foreground));
@@ -703,8 +702,7 @@
 }
 
 .composer-attach-action.is-primary {
-  border-color: oklch(var(--primary) / 0.32);
-  background: oklch(var(--primary) / 0.06);
+  background: oklch(var(--primary) / 0.1);
 }
 
 .composer-attach-icon {
@@ -1400,7 +1398,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid oklch(var(--input));
+  border: 0;
   border-radius: var(--radius);
   background: oklch(var(--card));
   color: inherit;

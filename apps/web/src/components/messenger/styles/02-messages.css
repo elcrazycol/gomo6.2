@@ -1668,7 +1668,7 @@
 }
 
 .rich-message-code {
-  border: 1px solid oklch(var(--border));
+  border: 0;
   border-radius: 10px;
   background: oklch(var(--muted) / 0.55);
   overflow: hidden;
@@ -1798,7 +1798,7 @@
 
 .rich-message-table-wrap {
   overflow-x: auto;
-  border: 1px solid oklch(var(--border));
+  border: 0;
   border-radius: 10px;
 }
 .rich-message-table {
@@ -1840,10 +1840,10 @@
   gap: 5px;
   min-width: 0;
   padding: 7px 12px;
-  border: 1px solid oklch(var(--primary) / 0.35);
+  border: 0;
   border-radius: 10px;
-  background: oklch(var(--primary) / 0.1);
-  color: inherit;
+  background: oklch(var(--primary) / 0.12);
+  color: oklch(var(--primary));
   font-size: 13px;
   font-weight: 600;
   line-height: 1.2;
@@ -1860,19 +1860,17 @@
 }
 .rich-message-button.is-primary {
   background: oklch(var(--primary));
-  border-color: transparent;
   color: oklch(var(--primary-foreground));
 }
 .rich-message-button.is-success {
-  border-color: oklch(0.65 0.16 150 / 0.5);
-  background: oklch(0.65 0.16 150 / 0.14);
+  background: oklch(0.65 0.16 150 / 0.16);
+  color: oklch(var(--foreground));
 }
 .rich-message-button.is-danger {
-  border-color: oklch(var(--destructive) / 0.5);
-  background: oklch(var(--destructive) / 0.12);
+  background: oklch(var(--destructive) / 0.14);
+  color: oklch(var(--foreground));
 }
 .rich-message-button.is-link {
-  border-color: transparent;
   background: transparent;
   color: oklch(var(--primary));
   padding-inline: 4px;
@@ -1914,7 +1912,7 @@
   padding: 10px 12px;
   border-radius: 10px;
   background: oklch(var(--muted) / 0.35);
-  border: 1px solid oklch(var(--border));
+  border: 0;
   overflow-x: auto;
   text-align: center;
   font-family: "STIX Two Math", "Cambria Math", "Times New Roman", serif;
@@ -1944,9 +1942,9 @@
   align-items: center;
   gap: 10px;
   padding: 9px 11px;
-  border: 1px solid oklch(var(--border));
+  border: 0;
   border-radius: 12px;
-  background: oklch(var(--muted) / 0.35);
+  background: oklch(var(--muted) / 0.42);
   color: inherit;
   text-decoration: none;
   transition: background 120ms ease;

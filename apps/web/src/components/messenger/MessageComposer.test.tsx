@@ -877,7 +877,8 @@ describe("MessageComposer", () => {
       await userEvent.click(screen.getByRole("button", { name: "Привет боту" }));
       expect(onPress).toHaveBeenCalledWith("Привет боту");
 
-      await userEvent.click(screen.getByRole("button", { name: "Свернуть клавиатуру бота" }));
+      expect(screen.queryByText("Клавиатура бота")).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Скрыть клавиатуру бота" }));
       expect(screen.queryByRole("group", { name: "Клавиатура бота" })).not.toBeInTheDocument();
     });
 

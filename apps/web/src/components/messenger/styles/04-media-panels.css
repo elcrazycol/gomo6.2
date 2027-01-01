@@ -188,7 +188,7 @@
   gap: 6px;
   padding: 8px 14px;
   border-radius: 8px;
-  border: 1px solid oklch(var(--border));
+  border: 0;
   background: oklch(var(--card));
   color: oklch(var(--foreground));
   font-size: 13px;
@@ -908,7 +908,7 @@
 .notes-filter-bar button {
   flex-shrink: 0;
   padding: 5px 12px;
-  border: 1px solid oklch(var(--border));
+  border: 0;
   border-radius: 999px;
   background: oklch(var(--card));
   color: oklch(var(--muted-foreground));
@@ -921,12 +921,11 @@
 
 .notes-filter-bar button:hover {
   color: oklch(var(--foreground));
-  border-color: oklch(var(--primary) / 0.35);
+  background: oklch(var(--thread-hover));
 }
 
 .notes-filter-bar button.is-active {
   background: oklch(var(--primary));
-  border-color: transparent;
   color: oklch(var(--primary-foreground));
 }
 
@@ -969,9 +968,9 @@
   gap: 4px;
   max-width: 180px;
   padding: 2px 8px;
-  border: 1px solid oklch(var(--primary) / 0.2);
+  border: 0;
   border-radius: 999px;
-  background: oklch(var(--primary) / 0.08);
+  background: oklch(var(--primary) / 0.12);
   color: oklch(var(--primary));
   font: inherit;
   font-size: 11px;
@@ -1162,7 +1161,7 @@
 
 .notes-tag-suggestion {
   padding: 3px 9px;
-  border: 1px solid oklch(var(--border));
+  border: 0;
   border-radius: 999px;
   background: oklch(var(--card));
   color: oklch(var(--muted-foreground));
@@ -1173,8 +1172,8 @@
 }
 
 .notes-tag-suggestion:hover {
-  border-color: oklch(var(--primary) / 0.35);
-  color: oklch(var(--primary));
+  background: oklch(var(--thread-hover));
+  color: oklch(var(--foreground));
 }
 
 .notes-organize-footer {
@@ -1187,7 +1186,7 @@
 
 .notes-organize-cancel {
   padding: 7px 14px;
-  border: 1px solid oklch(var(--input));
+  border: 0;
   border-radius: 8px;
   background: oklch(var(--card));
   color: oklch(var(--foreground));
@@ -1577,7 +1576,7 @@
   justify-content: center;
   gap: 6px;
   padding: 9px 12px;
-  border: 1px solid oklch(var(--border));
+  border: 0;
   border-radius: 10px;
   background: oklch(var(--card));
   color: oklch(var(--foreground));
@@ -1589,7 +1588,6 @@
 }
 
 .notes-key-secondary:hover:not(:disabled) {
-  border-color: oklch(var(--primary) / 0.35);
   background: oklch(var(--muted) / 0.45);
 }
 
@@ -1636,7 +1634,7 @@
   align-items: center;
   gap: 8px;
   padding: 10px 12px;
-  border: 1px solid oklch(var(--border));
+  border: 0;
   border-radius: 10px;
   background: oklch(var(--muted) / 0.28);
   color: oklch(var(--foreground));
@@ -1650,7 +1648,6 @@
 
 .notes-key-action:hover:not(:disabled) {
   background: oklch(var(--muted) / 0.55);
-  border-color: oklch(var(--primary) / 0.35);
 }
 
 .notes-key-state {

@@ -1469,7 +1469,6 @@ useEffect(() => {
           onPress={onBotReplyKeyboardPress}
           onRequestUser={onBotRequestUser}
           onWebApp={onBotWebApp}
-          onCollapse={() => setBotKeyboardOpen(false)}
           className="is-inline"
         />
       )}
@@ -1558,10 +1557,6 @@ useEffect(() => {
           onPress={(text) => onBotReplyKeyboardPress?.(text)}
           onRequestUser={onBotRequestUser}
           onWebApp={onBotWebApp}
-          onClose={() => {
-            setActiveSheet(null);
-            if (swap.open) swap.closePanel(true);
-          }}
         />
       )}
     </div>

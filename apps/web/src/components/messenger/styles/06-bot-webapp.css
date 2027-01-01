@@ -165,7 +165,7 @@
   flex: 1 1 0;
   min-width: 0;
   padding: 8px 16px;
-  border: 1px solid oklch(var(--border));
+  border: 0;
   border-radius: 10px;
   background: oklch(var(--primary));
   color: oklch(var(--primary-foreground));
@@ -323,9 +323,9 @@
   width: 100%;
   min-height: 38px;
   padding: 8px 14px;
-  border: 1px solid oklch(var(--border));
+  border: 0;
   border-radius: 10px;
-  background: transparent;
+  background: oklch(var(--muted) / 0.4);
   color: oklch(var(--foreground));
   font: inherit;
   font-size: 13px;
@@ -393,9 +393,9 @@
   align-items: center;
   gap: 6px;
   padding: 8px 12px;
-  border: 1px solid oklch(var(--border));
+  border: 0;
   border-radius: 9px;
-  background: transparent;
+  background: oklch(var(--muted) / 0.4);
   color: oklch(var(--foreground));
   font: inherit;
   font-size: 13px;
