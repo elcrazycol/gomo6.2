@@ -706,7 +706,7 @@ main.is-messenger-page {
   max-width: 100%;
   padding: 2px 16px 2px 2px;
   border: 1px solid oklch(var(--input));
-  border-radius: 16px;
+  border-radius: 20px;
   background: oklch(var(--background));
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
@@ -714,7 +714,7 @@ main.is-messenger-page {
 .chat-topbar-pill .avatar.small {
   width: 44px;
   height: 44px;
-  border-radius: 14px;
+  border-radius: 18px;
 }
 
 /* UserAvatar defaults to a full circle; in the chat header it follows the
